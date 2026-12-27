@@ -43,7 +43,8 @@ COPY --from=builder --chown=node:node /app/apps/server/node_modules ./apps/serve
 COPY --from=builder --chown=node:node /app/apps/server/dist ./apps/server/dist
 COPY --from=builder --chown=node:node /app/apps/web/dist ./apps/web/dist
 
-RUN mkdir -p /data/brain /data/workspaces/inbox /data/workspaces/artifacts /data/workspaces/repos /data/tools/bin \
+RUN mkdir -p /data/brain /data/secrets /data/workspaces/inbox /data/workspaces/artifacts /data/workspaces/repos /data/tools/bin \
+    && chmod 700 /data/secrets \
     && chown -R node:node /data
 
 USER node

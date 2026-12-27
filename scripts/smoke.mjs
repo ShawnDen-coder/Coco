@@ -121,6 +121,22 @@ async function main() {
     );
     assert.equal(selectRes.status, 200);
 
+    const providersRes = await rpc(baseUrl, "provider/list", {}, { cookie: cookiePair });
+    assert.equal(providersRes.status, 200);
+    const providers = (await providersRes.json()).json;
+    assert(
+      providers.some((p) => p.providerId === "openai-codex" && p.supportsOAuth),
+      "Expected openai-codex OAuth provider",
+    );
+    assert(
+      providers.some((p) => p.providerId === "google-ai-ultra" && p.supportsOAuth),
+      "Expected google-ai-ultra OAuth provider",
+    );
+    assert(
+      !JSON.stringify(providers).includes(fakeKey),
+      "API key must never appear in provider/list",
+    );
+
     const resetRes = await rpc(baseUrl, "chat/reset", {}, { cookie: cookiePair });
     assert.equal(resetRes.status, 200);
     const resetData = (await resetRes.json()).json;

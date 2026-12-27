@@ -6,6 +6,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { type CocoBridge, sanitizeAttachmentName } from "./bridge.js";
+import type { ProviderController } from "./providers.js";
 import { appRouter, type RpcContext } from "./rpc/router.js";
 
 const COOKIE_NAME = "coco_token";
@@ -48,6 +49,7 @@ function isRequestAuthenticated(
 
 export function createHttpApp(options: {
   bridge: CocoBridge;
+  providers: ProviderController;
   accessToken: string;
   inboxDir: string;
   webDistDir: string;
@@ -74,6 +76,7 @@ export function createHttpApp(options: {
       authenticated,
       accessToken: options.accessToken,
       bridge: options.bridge,
+      providers: options.providers,
       setAuthCookie: (token) => {
         const isHttps =
           c.req.header("x-forwarded-proto") === "https" || c.req.url.startsWith("https://");

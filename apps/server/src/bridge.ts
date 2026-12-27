@@ -585,6 +585,27 @@ export class CocoBridge {
     return { sessionId: this.session.sessionId };
   }
 
+  async syncModelAfterAuthChange(providerId: string): Promise<void> {
+    const current = this.session.model;
+    const currentConfigured =
+      current &&
+      current.provider !== "unknown" &&
+      this.options.modelRuntime.hasConfiguredAuth(current.provider);
+
+    if (!currentConfigured && this.options.modelRuntime.hasConfiguredAuth(providerId)) {
+      const candidate = this.options.modelRuntime.getModels(providerId)[0];
+      if (candidate) {
+        await this.session.setModel(candidate);
+        this.emit({
+          type: "model_changed",
+          provider: candidate.provider,
+          modelId: candidate.id,
+          thinkingLevel: this.session.thinkingLevel,
+        });
+      }
+    }
+  }
+
   listModels(): ModelInfo[] {
     const models = this.options.modelRuntime.getModels();
     return models

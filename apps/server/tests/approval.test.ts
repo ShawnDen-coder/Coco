@@ -132,5 +132,27 @@ describe("createApprovalController", () => {
       input: { path: "/app/.env.example", content: "KEY=" },
     } as ToolCallEvent);
     expect(exampleWrite).toBeUndefined();
+
+    const readAuth = trigger({
+      type: "tool_call",
+      toolCallId: "tc-9",
+      toolName: "read",
+      input: { path: "/data/secrets/auth.json" },
+    } as ToolCallEvent);
+    const rec9 = onRequired.mock.calls[3]?.[0];
+    expect(rec9.riskLevel).toBe("high");
+    controller.resolve(rec9.approvalId, "deny");
+    expect(await readAuth).toMatchObject({ block: true });
+
+    const bashAuth = trigger({
+      type: "tool_call",
+      toolCallId: "tc-10",
+      toolName: "bash",
+      input: { command: "cat /data/secrets/auth.json" },
+    } as ToolCallEvent);
+    const rec10 = onRequired.mock.calls[4]?.[0];
+    expect(rec10.riskLevel).toBe("high");
+    controller.resolve(rec10.approvalId, "deny");
+    expect(await bashAuth).toMatchObject({ block: true });
   });
 });
