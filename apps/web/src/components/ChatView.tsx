@@ -1,6 +1,7 @@
 import {
   ChevronDown,
   ChevronRight,
+  KeyRound,
   LogOut,
   Paperclip,
   RotateCcw,
@@ -9,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ProvidersModal } from "@/components/ProvidersModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { CocoState } from "@/hooks/useCoco";
@@ -48,6 +50,7 @@ export function ChatView({
   onResolveApproval,
   onSubmitUiAction,
   onUploadFile,
+  onRefresh,
   onLogout,
 }: {
   state: CocoState;
@@ -67,6 +70,7 @@ export function ChatView({
     formState?: Record<string, unknown>;
   }) => Promise<void>;
   onUploadFile: (file: File) => Promise<AttachmentRef>;
+  onRefresh: () => Promise<void>;
   onLogout: () => Promise<void>;
 }) {
   const [input, setInput] = useState("");
@@ -74,6 +78,7 @@ export function ChatView({
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [providersOpen, setProvidersOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollContainerRef = useRef<HTMLElement>(null);
   const pinnedToBottomRef = useRef(true);
@@ -191,7 +196,15 @@ export function ChatView({
             const configuredModels = state.models.filter((m) => m.configured);
             const displayModels = configuredModels.length > 0 ? configuredModels : [];
             if (displayModels.length === 0) {
-              return <Badge tone="warning">未配置 LLM Key</Badge>;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setProvidersOpen(true)}
+                  className="cursor-pointer"
+                >
+                  <Badge tone="warning">配置模型账号</Badge>
+                </button>
+              );
             }
             return (
               <select
@@ -214,6 +227,14 @@ export function ChatView({
               </select>
             );
           })()}
+          <Button
+            variant="ghost"
+            size="icon"
+            title="管理订阅与 API Key"
+            onClick={() => setProvidersOpen(true)}
+          >
+            <KeyRound className="h-4 w-4" />
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -381,6 +402,12 @@ export function ChatView({
           </div>
         </form>
       </footer>
+
+      <ProvidersModal
+        open={providersOpen}
+        onClose={() => setProvidersOpen(false)}
+        onChanged={onRefresh}
+      />
     </div>
   );
 }

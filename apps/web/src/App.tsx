@@ -85,6 +85,7 @@ export function App() {
       onResolveApproval={coco.resolveApproval}
       onSubmitUiAction={coco.submitUiAction}
       onUploadFile={coco.uploadFile}
+      onRefresh={coco.refresh}
       onLogout={coco.logout}
     />
   );

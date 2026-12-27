@@ -3,7 +3,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CocoBridge } from "../src/bridge.js";
+import type { ProviderController } from "../src/providers.js";
 import { createHttpApp } from "../src/server.js";
+
+function createFakeProviders(): ProviderController {
+  return {
+    list: async () => [],
+    setApiKey: async () => [],
+    logout: async () => [],
+    startOAuth: () => ({
+      loginId: "login-1",
+      providerId: "openai-codex",
+      status: "pending",
+      messages: [],
+    }),
+    getOAuthStatus: () => null,
+    submitOAuthInput: () => false,
+    cancelOAuth: () => false,
+    dispose: () => {},
+  };
+}
 
 function createFakeBridge(): CocoBridge {
   return {
@@ -44,6 +63,7 @@ describe("createHttpApp", () => {
     try {
       const app = createHttpApp({
         bridge: createFakeBridge(),
+        providers: createFakeProviders(),
         accessToken: "secret-token",
         inboxDir: dir,
         webDistDir: join(dir, "missing-dist"),
@@ -116,6 +136,7 @@ describe("createHttpApp", () => {
 
       const app = createHttpApp({
         bridge: createFakeBridge(),
+        providers: createFakeProviders(),
         accessToken: "secret-token",
         inboxDir: dir,
         webDistDir: distDir,

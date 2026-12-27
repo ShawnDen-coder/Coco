@@ -1,42 +1,13 @@
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type CreateModelRuntimeOptions, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { serve } from "@hono/node-server";
 import { CocoBridge } from "./bridge.js";
 import { loadAndStripEnv } from "./config.js";
 import { ENV } from "./env.server.js";
+import { createProviderController } from "./providers.js";
 import { createHttpApp } from "./server.js";
-
-type CredentialStore = NonNullable<CreateModelRuntimeOptions["credentials"]>;
-type StoredCredential = NonNullable<Awaited<ReturnType<CredentialStore["read"]>>>;
-type StoredCredentialInfo = Awaited<ReturnType<CredentialStore["list"]>>[number];
-
-function createInMemoryCredentialStore(): CredentialStore {
-  const store = new Map<string, StoredCredential>();
-
-  return {
-    async read(providerId) {
-      return store.get(providerId);
-    },
-    async list() {
-      const items: StoredCredentialInfo[] = [];
-      for (const [providerId, cred] of store.entries()) {
-        items.push({ providerId, type: cred.type });
-      }
-      return items;
-    },
-    async modify(providerId, fn) {
-      const next = await fn(store.get(providerId));
-      if (next === undefined) return store.get(providerId);
-      store.set(providerId, next);
-      return next;
-    },
-    async delete(providerId) {
-      store.delete(providerId);
-    },
-  };
-}
 
 async function ensureDataLayout(dataDir: string) {
   const brainDir = join(dataDir, "brain");
@@ -48,6 +19,8 @@ async function ensureDataLayout(dataDir: string) {
   const artifactsDir = join(workspacesDir, "artifacts");
   const reposDir = join(workspacesDir, "repos");
   const toolsBinDir = join(dataDir, "tools", "bin");
+  // Keep OAuth auth.json outside brain/ so backups of brain/ never include tokens.
+  const secretsDir = join(dataDir, "secrets");
 
   await Promise.all([
     mkdir(sessionsDir, { recursive: true }),
@@ -56,7 +29,9 @@ async function ensureDataLayout(dataDir: string) {
     mkdir(artifactsDir, { recursive: true }),
     mkdir(reposDir, { recursive: true }),
     mkdir(toolsBinDir, { recursive: true }),
+    mkdir(secretsDir, { recursive: true, mode: 0o700 }),
   ]);
+  await chmod(secretsDir, 0o700).catch(() => {});
 
   const agentsFile = join(brainDir, "AGENTS.md");
   if (!existsSync(agentsFile)) {
@@ -80,7 +55,7 @@ async function ensureDataLayout(dataDir: string) {
     await writeFile(memoryFile, "# Memory\n\n_No saved memories yet._\n", "utf8");
   }
 
-  return { brainDir, agentDir, sessionsDir, workspacesDir, inboxDir };
+  return { brainDir, agentDir, sessionsDir, workspacesDir, inboxDir, secretsDir };
 }
 
 async function main() {
@@ -90,13 +65,14 @@ async function main() {
   process.env.PI_CODING_AGENT_DIR = dirs.agentDir;
 
   const modelsPath = join(dirs.agentDir, "models.json");
+  const authPath = join(dirs.secretsDir, "auth.json");
   const modelRuntime = await ModelRuntime.create({
-    credentials: createInMemoryCredentialStore(),
+    authPath,
     modelsPath: existsSync(modelsPath) ? modelsPath : null,
     refreshOnCreate: false,
   });
 
-  // Register stripped env keys via setRuntimeApiKey so Pi's availability snapshot updates immediately.
+  // Register stripped env keys via setRuntimeApiKey so they stay in memory only.
   for (const [providerId, apiKey] of config.providerApiKeys.entries()) {
     await modelRuntime.setRuntimeApiKey(providerId, apiKey);
   }
@@ -109,8 +85,16 @@ async function main() {
     approvalTimeoutMs: config.approvalTimeoutMs,
   });
 
+  const providers = createProviderController({
+    modelRuntime,
+    onProviderChanged: async (providerId) => {
+      await bridge.syncModelAfterAuthChange(providerId);
+    },
+  });
+
   const app = createHttpApp({
     bridge,
+    providers,
     accessToken: config.accessToken,
     inboxDir: dirs.inboxDir,
     webDistDir: config.webDistDir,
@@ -119,9 +103,11 @@ async function main() {
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     console.log(`[coco] server listening on http://localhost:${info.port}`);
     console.log(`[coco] data dir: ${config.dataDir}`);
-    console.log(
-      `[coco] configured providers: ${[...config.providerApiKeys.keys()].join(", ") || "none"}`,
-    );
+    const configuredIds = modelRuntime
+      .getProviders()
+      .filter((p) => modelRuntime.hasConfiguredAuth(p.id))
+      .map((p) => p.id);
+    console.log(`[coco] configured providers: ${configuredIds.join(", ") || "none"}`);
   });
 
   let shuttingDown = false;
@@ -136,6 +122,7 @@ async function main() {
     forceTimer.unref?.();
 
     server.close();
+    providers.dispose();
     await bridge.dispose();
     clearTimeout(forceTimer);
     process.exit(0);

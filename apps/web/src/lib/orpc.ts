@@ -23,6 +23,9 @@ export type {
   CocoEvent,
   CocoSnapshot,
   ModelInfo,
+  OAuthLoginState,
+  OAuthPromptView,
+  ProviderInfo,
   SessionStatus,
   ToolCallView,
 } from "../../../server/src/rpc/router";

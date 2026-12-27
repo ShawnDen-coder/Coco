@@ -22,6 +22,7 @@ const HIGH_RISK_SHELL_PATTERNS: RegExp[] = [
 ];
 
 const SENSITIVE_ENV_PATH_RE = /(?:^|[\\/])\.env(?:\.(?!example$|schema$)[^\\/\s]+)?$/i;
+const SENSITIVE_SECRET_PATH_RE = /(?:^|[\\/])secrets([\\/]|$)|(?:^|[\\/])auth\.json$/i;
 
 function classifyToolCall(
   event: ToolCallEvent,
@@ -29,6 +30,9 @@ function classifyToolCall(
   if (event.toolName === "bash" || event.toolName === "powershell") {
     const command = String(event.input.command ?? "");
     if (HIGH_RISK_SHELL_PATTERNS.some((re) => re.test(command))) {
+      return { riskLevel: "high", preview: command.slice(0, 600) };
+    }
+    if (SENSITIVE_SECRET_PATH_RE.test(command)) {
       return { riskLevel: "high", preview: command.slice(0, 600) };
     }
     if (
@@ -42,8 +46,19 @@ function classifyToolCall(
     return null;
   }
 
+  if (event.toolName === "read") {
+    const filePath = String(event.input.path ?? "");
+    if (SENSITIVE_SECRET_PATH_RE.test(filePath) || SENSITIVE_ENV_PATH_RE.test(filePath)) {
+      return { riskLevel: "high", preview: `read ${filePath}` };
+    }
+    return null;
+  }
+
   if (event.toolName === "write" || event.toolName === "edit") {
     const filePath = String(event.input.path ?? "");
+    if (SENSITIVE_SECRET_PATH_RE.test(filePath)) {
+      return { riskLevel: "high", preview: `${event.toolName} ${filePath}` };
+    }
     if (/[\\/]\.pi([\\/]|$)/.test(filePath) || SENSITIVE_ENV_PATH_RE.test(filePath)) {
       return { riskLevel: "medium", preview: `${event.toolName} ${filePath}` };
     }
