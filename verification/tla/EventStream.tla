@@ -45,6 +45,14 @@ SubscribeCheckGap ==
   /\ resyncSent' = TRUE
   /\ UNCHANGED <<lastSeq, buffer, clientSeq, clientSeen>>
 
+\* Models client recovering from resync_required by fetching a snapshot at lastSeq.
+ClientResync ==
+  /\ resyncSent
+  /\ clientSeq' = lastSeq
+  /\ clientSeen' = clientSeen \cup (1..lastSeq)
+  /\ resyncSent' = FALSE
+  /\ UNCHANGED <<lastSeq, buffer>>
+
 \* Models client applying the next available buffered event with strict seq dedupe.
 ClientReceiveNext ==
   /\ \E i \in 1..Len(buffer) :
@@ -54,11 +62,21 @@ ClientReceiveNext ==
        /\ clientSeen' = clientSeen \cup {buffer[i]}
        /\ UNCHANGED <<lastSeq, buffer, resyncSent>>
 
+\* Explicit terminal state once the finite trace bound is drained and synchronized.
+Done ==
+  /\ lastSeq = MaxEvents
+  /\ Len(buffer) = 0
+  /\ clientSeq = MaxEvents
+  /\ ~resyncSent
+  /\ UNCHANGED vars
+
 Next ==
   \/ Emit
   \/ ClearBuffer
   \/ SubscribeCheckGap
+  \/ ClientResync
   \/ ClientReceiveNext
+  \/ Done
 
 TypeOK ==
   /\ lastSeq \in 0..MaxEvents
