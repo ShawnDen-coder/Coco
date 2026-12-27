@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { loadAndStripEnv } from "../src/config.js";
 
 describe("loadAndStripEnv", () => {
-  it("reads validated config and strips secrets from process.env", () => {
+  it("loads only DEEPSEEK_API_KEY and strips all sensitive env vars from process.env", () => {
     const processEnv: NodeJS.ProcessEnv = {
       COCO_ACCESS_TOKEN: "top-secret",
+      DEEPSEEK_API_KEY: "ds-123",
       ANTHROPIC_API_KEY: "sk-ant-123",
       GEMINI_API_KEY: "gem-456",
       PATH: "/usr/bin",
@@ -13,8 +14,7 @@ describe("loadAndStripEnv", () => {
     const config = loadAndStripEnv(
       {
         COCO_ACCESS_TOKEN: "top-secret",
-        ANTHROPIC_API_KEY: "sk-ant-123",
-        GEMINI_API_KEY: "gem-456",
+        DEEPSEEK_API_KEY: "ds-123",
         PORT: 4321,
         DATA_DIR: "./.data",
         WEB_DIST_DIR: "../web/dist",
@@ -26,10 +26,10 @@ describe("loadAndStripEnv", () => {
 
     expect(config.accessToken).toBe("top-secret");
     expect(config.port).toBe(4321);
-    expect(config.providerApiKeys.get("anthropic")).toBe("sk-ant-123");
-    expect(config.providerApiKeys.get("google")).toBe("gem-456");
+    expect([...config.providerApiKeys.entries()]).toEqual([["deepseek", "ds-123"]]);
 
     expect(processEnv.COCO_ACCESS_TOKEN).toBeUndefined();
+    expect(processEnv.DEEPSEEK_API_KEY).toBeUndefined();
     expect(processEnv.ANTHROPIC_API_KEY).toBeUndefined();
     expect(processEnv.GEMINI_API_KEY).toBeUndefined();
     expect(processEnv.PATH).toBe("/usr/bin");

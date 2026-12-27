@@ -211,62 +211,22 @@ export const ActionInputSchema = z.discriminatedUnion("kind", [
 export type ActionInput = z.infer<typeof ActionInputSchema>;
 
 export const SelectModelInputSchema = z.object({
-  provider: z.string().min(1),
+  provider: z.literal("deepseek"),
   modelId: z.string().min(1),
   thinkingLevel: ThinkingLevelSchema.optional(),
 });
 export type SelectModelInput = z.infer<typeof SelectModelInputSchema>;
 
 export const ProviderInfoSchema = z.object({
-  providerId: z.string(),
+  providerId: z.literal("deepseek"),
   name: z.string(),
-  supportsOAuth: z.boolean(),
-  supportsApiKey: z.boolean(),
   configured: z.boolean(),
-  authType: z.enum(["oauth", "api_key"]).optional(),
   modelCount: z.number(),
-  featured: z.boolean(),
 });
 export type ProviderInfo = z.infer<typeof ProviderInfoSchema>;
 
-export const OAuthPromptViewSchema = z.object({
-  promptId: z.string(),
-  type: z.enum(["text", "secret", "manual_code", "select"]),
-  message: z.string(),
-  placeholder: z.string().optional(),
-  options: z
-    .array(
-      z.object({
-        id: z.string(),
-        label: z.string(),
-        description: z.string().optional(),
-      }),
-    )
-    .optional(),
-});
-export type OAuthPromptView = z.infer<typeof OAuthPromptViewSchema>;
-
-export const OAuthLoginStateSchema = z.object({
-  loginId: z.string(),
-  providerId: z.string(),
-  status: z.enum(["pending", "completed", "failed", "cancelled"]),
-  authUrl: z.string().optional(),
-  instructions: z.string().optional(),
-  deviceCode: z
-    .object({
-      userCode: z.string(),
-      verificationUri: z.string(),
-      verificationUriComplete: z.string().optional(),
-    })
-    .optional(),
-  messages: z.array(z.string()),
-  prompt: OAuthPromptViewSchema.optional(),
-  error: z.string().optional(),
-});
-export type OAuthLoginState = z.infer<typeof OAuthLoginStateSchema>;
-
 export const SetApiKeyInputSchema = z.object({
-  providerId: z.string().min(1),
+  providerId: z.literal("deepseek"),
   apiKey: z.string().trim().min(1),
 });
 export type SetApiKeyInput = z.infer<typeof SetApiKeyInputSchema>;

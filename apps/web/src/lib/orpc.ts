@@ -24,8 +24,6 @@ export type {
   CocoEvent,
   CocoSnapshot,
   ModelInfo,
-  OAuthLoginState,
-  OAuthPromptView,
   ProviderInfo,
   SendDispatch,
   SendResult,

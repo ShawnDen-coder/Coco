@@ -8,18 +8,30 @@ import { createHttpApp } from "../src/server.js";
 
 function createFakeProviders(): ProviderController {
   return {
-    list: async () => [],
-    setApiKey: async () => [],
-    logout: async () => [],
-    startOAuth: () => ({
-      loginId: "login-1",
-      providerId: "openai-codex",
-      status: "pending",
-      messages: [],
-    }),
-    getOAuthStatus: () => null,
-    submitOAuthInput: () => false,
-    cancelOAuth: () => false,
+    list: async () => [
+      {
+        providerId: "deepseek",
+        name: "DeepSeek",
+        configured: false,
+        modelCount: 2,
+      },
+    ],
+    setApiKey: async () => [
+      {
+        providerId: "deepseek",
+        name: "DeepSeek",
+        configured: true,
+        modelCount: 2,
+      },
+    ],
+    logout: async () => [
+      {
+        providerId: "deepseek",
+        name: "DeepSeek",
+        configured: false,
+        modelCount: 2,
+      },
+    ],
     dispose: () => {},
   };
 }
@@ -35,7 +47,7 @@ function createFakeBridge(): CocoBridge {
       activeTurnThinking: "",
       activeTools: [],
       pendingApprovals: [],
-      activeModel: { provider: "anthropic", modelId: "claude-test" },
+      activeModel: { provider: "deepseek", modelId: "deepseek-flash" },
       lastSeq: 0,
     }),
     send: async () => ({ accepted: true, dispatch: "started" as const }),
@@ -44,9 +56,9 @@ function createFakeBridge(): CocoBridge {
     reset: async () => ({ sessionId: "sess-2" }),
     listModels: () => [
       {
-        provider: "anthropic",
-        modelId: "claude-test",
-        label: "Claude Test",
+        provider: "deepseek",
+        modelId: "deepseek-flash",
+        label: "DeepSeek Flash",
         configured: true,
         supportsThinking: true,
       },

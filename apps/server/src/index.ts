@@ -6,7 +6,7 @@ import { serve } from "@hono/node-server";
 import { CocoBridge } from "./bridge.js";
 import { loadAndStripEnv } from "./config.js";
 import { ENV } from "./env.server.js";
-import { createProviderController } from "./providers.js";
+import { ALLOWED_PROVIDER_ID, createProviderController } from "./providers.js";
 import { createHttpApp } from "./server.js";
 
 async function ensureDataLayout(dataDir: string) {
@@ -111,11 +111,8 @@ async function main() {
       );
     }
     console.log(`[coco] data dir: ${config.dataDir}`);
-    const configuredIds = modelRuntime
-      .getProviders()
-      .filter((p) => modelRuntime.hasConfiguredAuth(p.id))
-      .map((p) => p.id);
-    console.log(`[coco] configured providers: ${configuredIds.join(", ") || "none"}`);
+    const configured = modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID);
+    console.log(`[coco] configured providers: ${configured ? ALLOWED_PROVIDER_ID : "none"}`);
   });
 
   let shuttingDown = false;

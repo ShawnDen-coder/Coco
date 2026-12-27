@@ -2,18 +2,24 @@ import { resolve } from "node:path";
 import { AppError } from "./errors.js";
 
 export const PROVIDER_ENV_MAP = {
-  ANTHROPIC_API_KEY: "anthropic",
-  OPENAI_API_KEY: "openai",
-  GEMINI_API_KEY: "google",
-  GOOGLE_API_KEY: "google",
-  OPENROUTER_API_KEY: "openrouter",
-  XAI_API_KEY: "xai",
-  GROQ_API_KEY: "groq",
-  MISTRAL_API_KEY: "mistral",
   DEEPSEEK_API_KEY: "deepseek",
-  TOGETHER_API_KEY: "together",
-  FIREWORKS_API_KEY: "fireworks",
 } as const;
+
+// Always strip common LLM provider secrets from process.env so spawned shell tools
+// never inherit unrelated host credentials.
+const STRIP_SECRET_ENV_NAMES = [
+  "ANTHROPIC_API_KEY",
+  "OPENAI_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "OPENROUTER_API_KEY",
+  "XAI_API_KEY",
+  "GROQ_API_KEY",
+  "MISTRAL_API_KEY",
+  "DEEPSEEK_API_KEY",
+  "TOGETHER_API_KEY",
+  "FIREWORKS_API_KEY",
+] as const;
 
 export type RawServerEnv = {
   NODE_ENV?: string;
@@ -41,8 +47,8 @@ export interface ServerConfig {
  * and deletes all sensitive keys from `targetProcessEnv` so spawned shell tools
  * never inherit credentials.
  *
- * In production, `COCO_ACCESS_TOKEN` is mandatory. In development/test, omitting it
- * disables auth so local testing requires no token.
+ * Only `DEEPSEEK_API_KEY` is loaded into Pi `ModelRuntime`. In production,
+ * `COCO_ACCESS_TOKEN` is mandatory; in development/test, omitting it disables auth.
  */
 export function loadAndStripEnv(
   source: RawServerEnv,
@@ -64,6 +70,8 @@ export function loadAndStripEnv(
     if (value) {
       providerApiKeys.set(providerId, value);
     }
+  }
+  for (const envName of STRIP_SECRET_ENV_NAMES) {
     delete targetProcessEnv[envName];
   }
 
