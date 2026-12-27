@@ -46,6 +46,7 @@ theorem clearBuffer_empties_buffer (s : State) :
 theorem emit_keeps_buffer_bounded (s : State) (h : s.buffer.length ≤ s.limit) :
     (emit s).buffer.length ≤ s.limit := by
   unfold emit
+  dsimp only
   by_cases hgt : (s.buffer ++ [s.lastSeq + 1]).length > s.limit
   · simp only [hgt, ↓reduceIte, List.length_drop, List.length_append, List.length_singleton]
     omega
