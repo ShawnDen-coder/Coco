@@ -1,0 +1,136 @@
+import type { ExtensionAPI, ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import { describe, expect, it, vi } from "vitest";
+import { createApprovalController } from "../src/approval.js";
+
+function setup(timeoutMs = 5_000) {
+  const handlers = new Map<string, (event: ToolCallEvent) => Promise<unknown>>();
+  const onRequired = vi.fn();
+  const onResolved = vi.fn();
+  const controller = createApprovalController({
+    timeoutMs,
+    getActiveTurnId: () => "turn-1",
+    onRequired,
+    onResolved,
+  });
+
+  const fakePi = {
+    on(event: string, handler: (event: ToolCallEvent) => Promise<unknown>) {
+      handlers.set(event, handler);
+    },
+  } as unknown as ExtensionAPI;
+
+  controller.extension(fakePi);
+  const trigger = handlers.get("tool_call");
+  if (!trigger) throw new Error("tool_call handler was not registered");
+  return { controller, trigger, onRequired, onResolved };
+}
+
+describe("createApprovalController", () => {
+  it("allows safe read and ls bash commands without approval", async () => {
+    const { trigger, onRequired } = setup();
+    const res = await trigger({
+      type: "tool_call",
+      toolCallId: "tc-1",
+      toolName: "bash",
+      input: { command: "ls -la" },
+    } as ToolCallEvent);
+    expect(res).toBeUndefined();
+    expect(onRequired).not.toHaveBeenCalled();
+  });
+
+  it("blocks high-risk bash commands when user denies", async () => {
+    const { controller, trigger, onRequired } = setup();
+    const pending = trigger({
+      type: "tool_call",
+      toolCallId: "tc-2",
+      toolName: "bash",
+      input: { command: "rm -rf /tmp/danger" },
+    } as ToolCallEvent);
+
+    expect(onRequired).toHaveBeenCalledOnce();
+    const record = onRequired.mock.calls[0]?.[0];
+    expect(record.riskLevel).toBe("high");
+    expect(controller.resolve(record.approvalId, "deny")).toBe(true);
+
+    expect(await pending).toMatchObject({ block: true });
+    expect(controller.getPending()).toHaveLength(0);
+  });
+
+  it("allows high-risk commands when user approves", async () => {
+    const { controller, trigger, onRequired } = setup();
+    const pending = trigger({
+      type: "tool_call",
+      toolCallId: "tc-3",
+      toolName: "bash",
+      input: { command: "git push --force origin main" },
+    } as ToolCallEvent);
+
+    const record = onRequired.mock.calls[0]?.[0];
+    expect(controller.resolve(record.approvalId, "approve")).toBe(true);
+    expect(await pending).toBeUndefined();
+  });
+
+  it("auto-blocks when approval times out", async () => {
+    vi.useFakeTimers();
+    try {
+      const { trigger, onResolved } = setup(50);
+      const pending = trigger({
+        type: "tool_call",
+        toolCallId: "tc-4",
+        toolName: "write",
+        input: { path: "/data/brain/.pi/models.json", content: "{}" },
+      } as ToolCallEvent);
+
+      vi.advanceTimersByTime(60);
+      expect(await pending).toMatchObject({ block: true });
+      expect(onResolved).toHaveBeenCalledWith(expect.any(String), "timeout");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("blocks split rm -r -f flags and .env writes while allowing .env.example", async () => {
+    const { controller, trigger, onRequired } = setup();
+
+    const rmSplit = trigger({
+      type: "tool_call",
+      toolCallId: "tc-5",
+      toolName: "bash",
+      input: { command: "rm -r -f ./dist" },
+    } as ToolCallEvent);
+    const rec5 = onRequired.mock.calls[0]?.[0];
+    expect(rec5.riskLevel).toBe("high");
+    controller.resolve(rec5.approvalId, "deny");
+    expect(await rmSplit).toMatchObject({ block: true });
+
+    const rmLong = trigger({
+      type: "tool_call",
+      toolCallId: "tc-6",
+      toolName: "bash",
+      input: { command: "rm --recursive --force ./tmp" },
+    } as ToolCallEvent);
+    const rec6 = onRequired.mock.calls[1]?.[0];
+    expect(rec6.riskLevel).toBe("high");
+    controller.resolve(rec6.approvalId, "deny");
+    expect(await rmLong).toMatchObject({ block: true });
+
+    const envWrite = trigger({
+      type: "tool_call",
+      toolCallId: "tc-7",
+      toolName: "write",
+      input: { path: "/app/.env.production", content: "SECRET=x" },
+    } as ToolCallEvent);
+    const rec7 = onRequired.mock.calls[2]?.[0];
+    expect(rec7.riskLevel).toBe("medium");
+    controller.resolve(rec7.approvalId, "deny");
+    expect(await envWrite).toMatchObject({ block: true });
+
+    const exampleWrite = await trigger({
+      type: "tool_call",
+      toolCallId: "tc-8",
+      toolName: "write",
+      input: { path: "/app/.env.example", content: "KEY=" },
+    } as ToolCallEvent);
+    expect(exampleWrite).toBeUndefined();
+  });
+});

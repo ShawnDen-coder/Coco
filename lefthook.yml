@@ -1,0 +1,14 @@
+pre-commit:
+  parallel: true
+  commands:
+    biome:
+      run: pnpm exec biome check --staged --no-errors-on-unmatched
+    boundaries:
+      run: pnpm check:boundaries
+    types:
+      run: pnpm typecheck
+
+commit-msg:
+  commands:
+    conventional:
+      run: cog verify --file {1}

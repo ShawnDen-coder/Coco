@@ -1,0 +1,143 @@
+import { randomUUID } from "node:crypto";
+import type { ExtensionFactory, ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import type { ApprovalRecord } from "./rpc/types.js";
+
+export type ApprovalDecision = "approve" | "deny" | "timeout";
+
+interface PendingApproval {
+  record: ApprovalRecord;
+  timer: NodeJS.Timeout;
+  resolve: (decision: ApprovalDecision) => void;
+}
+
+const HIGH_RISK_SHELL_PATTERNS: RegExp[] = [
+  /\brm\b(?=.*(?:-r\b|-[a-z]*r[a-z]*\b|--recursive\b))(?=.*(?:-f\b|-[a-z]*f[a-z]*\b|--force\b))/i,
+  /\bRemove-Item\b(?=.*-Recurse\b)(?=.*-Force\b)/i,
+  /\bgit\s+push\b.*(--force|-f\b)/i,
+  /\bgit\s+reset\s+--hard\b/i,
+  /\b(mkfs|dd\s+if=|shutdown|reboot)\b/i,
+  /\bchmod\s+(-R\s+)?777\b/i,
+  /\bcurl\b.*(-X\s*(POST|PUT|DELETE|PATCH)|--data|-d\s)/i,
+  /\bwget\b.*--post-/i,
+];
+
+const SENSITIVE_ENV_PATH_RE = /(?:^|[\\/])\.env(?:\.(?!example$|schema$)[^\\/\s]+)?$/i;
+
+function classifyToolCall(
+  event: ToolCallEvent,
+): { riskLevel: "medium" | "high"; preview: string } | null {
+  if (event.toolName === "bash" || event.toolName === "powershell") {
+    const command = String(event.input.command ?? "");
+    if (HIGH_RISK_SHELL_PATTERNS.some((re) => re.test(command))) {
+      return { riskLevel: "high", preview: command.slice(0, 600) };
+    }
+    if (
+      /[\\/]\.pi([\\/]|$)/.test(command) ||
+      /(?:>|>>|tee\s+|cp\s+|mv\s+|rm\s+|sed\s+-i).*\.env(?:\.(?!example\b|schema\b)|\b)/i.test(
+        command,
+      )
+    ) {
+      return { riskLevel: "medium", preview: command.slice(0, 600) };
+    }
+    return null;
+  }
+
+  if (event.toolName === "write" || event.toolName === "edit") {
+    const filePath = String(event.input.path ?? "");
+    if (/[\\/]\.pi([\\/]|$)/.test(filePath) || SENSITIVE_ENV_PATH_RE.test(filePath)) {
+      return { riskLevel: "medium", preview: `${event.toolName} ${filePath}` };
+    }
+    return null;
+  }
+
+  return null;
+}
+
+export interface ApprovalController {
+  extension: ExtensionFactory;
+  getPending(): ApprovalRecord[];
+  resolve(approvalId: string, decision: "approve" | "deny"): boolean;
+  denyAll(reason: ApprovalDecision): void;
+}
+
+export function createApprovalController(options: {
+  timeoutMs: number;
+  getActiveTurnId: () => string;
+  onRequired: (record: ApprovalRecord) => void;
+  onResolved: (approvalId: string, decision: ApprovalDecision) => void;
+}): ApprovalController {
+  const pending = new Map<string, PendingApproval>();
+
+  const settle = (approvalId: string, decision: ApprovalDecision): boolean => {
+    const entry = pending.get(approvalId);
+    if (!entry) return false;
+    clearTimeout(entry.timer);
+    pending.delete(approvalId);
+    entry.resolve(decision);
+    options.onResolved(approvalId, decision);
+    return true;
+  };
+
+  const requestApproval = (
+    toolCallId: string,
+    toolName: string,
+    riskLevel: "medium" | "high",
+    preview: string,
+  ): Promise<ApprovalDecision> => {
+    const approvalId = randomUUID();
+    const expiresAt = new Date(Date.now() + options.timeoutMs).toISOString();
+    const record: ApprovalRecord = {
+      approvalId,
+      turnId: options.getActiveTurnId(),
+      toolCallId,
+      toolName,
+      riskLevel,
+      preview,
+      expiresAt,
+    };
+
+    return new Promise<ApprovalDecision>((resolve) => {
+      const timer = setTimeout(() => {
+        settle(approvalId, "timeout");
+      }, options.timeoutMs);
+      timer.unref?.();
+
+      pending.set(approvalId, { record, timer, resolve });
+      options.onRequired(record);
+    });
+  };
+
+  const extension: ExtensionFactory = (pi) => {
+    pi.on("tool_call", async (event) => {
+      const risk = classifyToolCall(event);
+      if (!risk) return undefined;
+
+      const decision = await requestApproval(
+        event.toolCallId,
+        event.toolName,
+        risk.riskLevel,
+        risk.preview,
+      );
+
+      if (decision === "approve") return undefined;
+      return {
+        block: true,
+        reason:
+          decision === "timeout"
+            ? "Approval timed out and the action was blocked automatically."
+            : "User denied this tool execution.",
+      };
+    });
+  };
+
+  return {
+    extension,
+    getPending: () => [...pending.values()].map((item) => item.record),
+    resolve: (approvalId, decision) => settle(approvalId, decision),
+    denyAll: (reason) => {
+      for (const id of [...pending.keys()]) {
+        settle(id, reason);
+      }
+    },
+  };
+}
