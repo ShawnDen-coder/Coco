@@ -11,8 +11,19 @@ import {
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { createApprovalController } from "./approval.js";
+import { AppError, toErrorMessage } from "./errors.js";
+import { EventStream } from "./event-stream.js";
+import {
+  encodeUiActionMarker,
+  extractTextContent,
+  normalizeMessages,
+  sanitizeAttachmentName,
+  stripUiActionMarker,
+  summarizeToolArgs,
+} from "./messages.js";
 import type {
   ActionInput,
+  ActionResult,
   ActiveModel,
   ChatMessage,
   ClientCapabilities,
@@ -21,6 +32,7 @@ import type {
   ModelInfo,
   SelectModelInput,
   SendInput,
+  SendResult,
   SessionStatus,
   ToolCallView,
   UiActionMeta,
@@ -28,37 +40,6 @@ import type {
 
 const EVENT_BUFFER_LIMIT = 500;
 const REQUEST_ID_LIMIT = 200;
-const MAX_ATTACHMENT_NAME_LEN = 120;
-const UI_ACTION_MARKER_RE = /^<!-- coco:ui_action:(\{[^\n]+\}) -->\n?/;
-
-export function sanitizeAttachmentName(name: string): string {
-  let out = "";
-  let lastSpace = false;
-  for (let i = 0; i < name.length; i += 1) {
-    const code = name.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      if (!lastSpace) {
-        out += " ";
-        lastSpace = true;
-      }
-    } else {
-      out += name[i];
-      lastSpace = false;
-    }
-  }
-  return out.trim().slice(0, MAX_ATTACHMENT_NAME_LEN);
-}
-
-export function stripUiActionMarker(rawText: string): string {
-  return rawText.replace(UI_ACTION_MARKER_RE, "");
-}
-
-export function encodeUiActionMarker(uiAction: UiActionMeta): string {
-  const safeJson = JSON.stringify(uiAction).replaceAll("-->", "--\\u003e");
-  return `<!-- coco:ui_action:${safeJson} -->\n`;
-}
-
-type EventListener = (event: CocoEvent) => void;
 
 type RawEventPayload = {
   [K in CocoEvent["type"]]: Omit<Extract<CocoEvent, { type: K }>, "seq" | "ts">;
@@ -72,135 +53,21 @@ export interface CocoBridgeOptions {
   approvalTimeoutMs: number;
 }
 
-function summarizeArgs(args: unknown): string {
-  if (args == null) return "";
-  if (typeof args === "string") return args.slice(0, 400);
-  if (typeof args === "object") {
-    const obj = args as Record<string, unknown>;
-    if (typeof obj.command === "string") return obj.command.slice(0, 400);
-    if (typeof obj.path === "string") return obj.path;
-    try {
-      return JSON.stringify(obj).slice(0, 400);
-    } catch {
-      return String(obj).slice(0, 400);
-    }
-  }
-  return String(args).slice(0, 400);
-}
-
-function extractTextFromContent(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((part) => {
-      if (part && typeof part === "object") {
-        const p = part as Record<string, unknown>;
-        if (p.type === "text" && typeof p.text === "string") return p.text;
-      }
-      return "";
-    })
-    .filter(Boolean)
-    .join("\n");
-}
-
-export function parseUiActionMarker(rawText: string): { text: string; uiAction?: UiActionMeta } {
-  const match = rawText.match(UI_ACTION_MARKER_RE);
-  if (!match?.[1]) return { text: rawText };
-  try {
-    const parsed = JSON.parse(match[1]) as UiActionMeta;
-    return {
-      text: rawText.slice(match[0].length),
-      uiAction: parsed,
-    };
-  } catch {
-    return { text: rawText };
-  }
-}
-
-export function normalizeMessages(rawMessages: readonly unknown[]): ChatMessage[] {
-  const messages: ChatMessage[] = [];
-  const toolIndex = new Map<string, ToolCallView>();
-
-  rawMessages.forEach((raw, idx) => {
-    if (!raw || typeof raw !== "object") return;
-    const msg = raw as Record<string, unknown>;
-    const role = msg.role;
-    const ts =
-      typeof msg.timestamp === "number"
-        ? new Date(msg.timestamp).toISOString()
-        : new Date().toISOString();
-    const id = typeof msg.id === "string" ? msg.id : `msg-${idx}`;
-
-    if (role === "user") {
-      const rawText = extractTextFromContent(msg.content);
-      const { text, uiAction } = parseUiActionMarker(rawText);
-      messages.push({ id, role: "user", text, uiAction, timestamp: ts });
-      return;
-    }
-
-    if (role === "assistant") {
-      const parts = Array.isArray(msg.content) ? msg.content : [];
-      let text = "";
-      let thinking = "";
-      const toolCalls: ToolCallView[] = [];
-
-      for (const part of parts) {
-        if (!part || typeof part !== "object") continue;
-        const p = part as Record<string, unknown>;
-        if (p.type === "text" && typeof p.text === "string") {
-          text += p.text;
-        } else if (p.type === "thinking" && typeof p.thinking === "string") {
-          thinking += p.thinking;
-        } else if (
-          p.type === "toolCall" &&
-          typeof p.id === "string" &&
-          typeof p.name === "string"
-        ) {
-          const view: ToolCallView = {
-            toolCallId: p.id,
-            toolName: p.name,
-            argsSummary: summarizeArgs(p.arguments),
-            output: "",
-            status: "completed",
-          };
-          toolCalls.push(view);
-          toolIndex.set(p.id, view);
-        }
-      }
-
-      messages.push({
-        id,
-        role: "assistant",
-        text,
-        thinking: thinking || undefined,
-        toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
-        timestamp: ts,
-      });
-      return;
-    }
-
-    if (role === "toolResult" && typeof msg.toolCallId === "string") {
-      const target = toolIndex.get(msg.toolCallId);
-      if (target) {
-        target.output = extractTextFromContent(msg.content).slice(0, 4000);
-        target.status = msg.isError ? "error" : "completed";
-      }
-    }
-  });
-
-  return messages;
-}
-
+/**
+ * Thin Web facade over a single persistent Pi `AgentSession`.
+ * Delegates loop, storage, compaction, skills, queueing, and models to Pi.
+ */
 export class CocoBridge {
   private readonly options: CocoBridgeOptions;
   private readonly approval;
-  private readonly listeners = new Set<EventListener>();
   private readonly seenRequestIds = new Set<string>();
-  private readonly eventBuffer: CocoEvent[] = [];
+  private readonly events = new EventStream<CocoEvent>({
+    limit: EVENT_BUFFER_LIMIT,
+    createResync: (seq, ts) => ({ seq, ts, type: "resync_required" }),
+  });
 
   private session!: AgentSession;
   private unsubscribeSession: (() => void) | null = null;
-  private seq = 0;
   private status: SessionStatus = "idle";
   private activeTurnId = "";
   private activeTurnText = "";
@@ -278,21 +145,7 @@ export class CocoBridge {
   }
 
   private emit(payload: RawEventPayload): CocoEvent {
-    const event = {
-      ...payload,
-      seq: ++this.seq,
-      ts: new Date().toISOString(),
-    } as CocoEvent;
-
-    this.eventBuffer.push(event);
-    if (this.eventBuffer.length > EVENT_BUFFER_LIMIT) {
-      this.eventBuffer.shift();
-    }
-
-    for (const listener of this.listeners) {
-      listener(event);
-    }
-    return event;
+    return this.events.emit((seq, ts) => ({ ...payload, seq, ts }) as CocoEvent);
   }
 
   private setStatus(next: SessionStatus): void {
@@ -301,13 +154,18 @@ export class CocoBridge {
     this.emit({ type: "session_status", status: next });
   }
 
+  private resetActiveTurn(): void {
+    this.activeTurnId = "";
+    this.activeTurnText = "";
+    this.activeTurnThinking = "";
+    this.activeTools.clear();
+  }
+
   private handleSessionEvent(event: AgentSessionEvent): void {
     switch (event.type) {
       case "agent_start": {
+        this.resetActiveTurn();
         this.activeTurnId = randomUUID();
-        this.activeTurnText = "";
-        this.activeTurnThinking = "";
-        this.activeTools.clear();
         this.setStatus("running");
         this.emit({ type: "turn_start", turnId: this.activeTurnId });
         break;
@@ -317,18 +175,10 @@ export class CocoBridge {
         const sub = event.assistantMessageEvent;
         if (sub.type === "text_delta") {
           this.activeTurnText += sub.delta;
-          this.emit({
-            type: "text_delta",
-            turnId: this.activeTurnId,
-            delta: sub.delta,
-          });
+          this.emit({ type: "text_delta", turnId: this.activeTurnId, delta: sub.delta });
         } else if (sub.type === "thinking_delta") {
           this.activeTurnThinking += sub.delta;
-          this.emit({
-            type: "thinking_delta",
-            turnId: this.activeTurnId,
-            delta: sub.delta,
-          });
+          this.emit({ type: "thinking_delta", turnId: this.activeTurnId, delta: sub.delta });
         }
         break;
       }
@@ -337,7 +187,7 @@ export class CocoBridge {
         const toolView: ToolCallView = {
           toolCallId: event.toolCallId,
           toolName: event.toolName,
-          argsSummary: summarizeArgs(event.args),
+          argsSummary: summarizeToolArgs(event.args),
           output: "",
           status: "running",
         };
@@ -353,12 +203,10 @@ export class CocoBridge {
       }
 
       case "tool_execution_update": {
-        const delta = extractTextFromContent(event.partialResult?.content ?? event.partialResult);
+        const delta = extractTextContent(event.partialResult?.content ?? event.partialResult);
         if (!delta) break;
         const toolView = this.activeTools.get(event.toolCallId);
-        if (toolView) {
-          toolView.output = delta.slice(0, 4000);
-        }
+        if (toolView) toolView.output = delta.slice(0, 4000);
         this.emit({
           type: "tool_update",
           turnId: this.activeTurnId,
@@ -369,10 +217,7 @@ export class CocoBridge {
       }
 
       case "tool_execution_end": {
-        const summary = extractTextFromContent(event.result?.content ?? event.result).slice(
-          0,
-          4000,
-        );
+        const summary = extractTextContent(event.result?.content ?? event.result).slice(0, 4000);
         const toolView = this.activeTools.get(event.toolCallId);
         if (toolView) {
           toolView.output = summary;
@@ -392,10 +237,7 @@ export class CocoBridge {
 
       case "agent_settled": {
         const finishedTurnId = this.activeTurnId;
-        this.activeTurnId = "";
-        this.activeTurnText = "";
-        this.activeTurnThinking = "";
-        this.activeTools.clear();
+        this.resetActiveTurn();
         this.approval.denyAll("deny");
         this.setStatus("idle");
         this.emit({
@@ -449,11 +291,11 @@ export class CocoBridge {
       activeTools: [...this.activeTools.values()],
       pendingApprovals: this.approval.getPending(),
       activeModel: this.getActiveModel(),
-      lastSeq: this.seq,
+      lastSeq: this.events.lastSeq,
     };
   }
 
-  private recordRequestId(id?: string): boolean {
+  private isDuplicateRequest(id?: string): boolean {
     if (!id) return false;
     if (this.seenRequestIds.has(id)) return true;
     this.seenRequestIds.add(id);
@@ -464,11 +306,8 @@ export class CocoBridge {
     return false;
   }
 
-  async send(
-    input: SendInput,
-    uiAction?: UiActionMeta,
-  ): Promise<{ accepted: boolean; dispatch: "started" | "steered" | "queued" | "duplicate" }> {
-    if (this.recordRequestId(input.clientRequestId)) {
+  async send(input: SendInput, uiAction?: UiActionMeta): Promise<SendResult> {
+    if (this.isDuplicateRequest(input.clientRequestId)) {
       return { accepted: false, dispatch: "duplicate" };
     }
 
@@ -502,21 +341,15 @@ export class CocoBridge {
     }
 
     this.emit({ type: "user_message", message: userMessage });
-
-    // Run turn asynchronously so HTTP returns immediately; client follows SSE stream.
     void this.session.prompt(promptText).catch((err: unknown) => {
-      const message = err instanceof Error ? err.message : String(err);
-      this.emit({ type: "error", code: "prompt_failed", message });
+      this.emit({ type: "error", code: "prompt_failed", message: toErrorMessage(err) });
       this.setStatus("idle");
     });
 
     return { accepted: true, dispatch: "started" };
   }
 
-  async submitAction(input: ActionInput): Promise<{
-    ok: boolean;
-    dispatch?: "resolved" | "started" | "steered" | "queued" | "duplicate";
-  }> {
+  async submitAction(input: ActionInput): Promise<ActionResult> {
     if (input.kind === "approval") {
       const ok = this.approval.resolve(input.id, input.payload.decision);
       return { ok, dispatch: ok ? "resolved" : undefined };
@@ -573,12 +406,8 @@ export class CocoBridge {
       this.session.setThinkingLevel(prevThinking);
     }
 
-    this.activeTurnId = "";
-    this.activeTurnText = "";
-    this.activeTurnThinking = "";
-    this.activeTools.clear();
-    this.eventBuffer.length = 0;
-    // Keep `this.seq` strictly monotonic so already-connected SSE clients never drop session_reset.
+    this.resetActiveTurn();
+    this.events.clearBuffer();
     this.status = "idle";
     this.emit({ type: "session_reset", sessionId: this.session.sessionId });
 
@@ -607,8 +436,8 @@ export class CocoBridge {
   }
 
   listModels(): ModelInfo[] {
-    const models = this.options.modelRuntime.getModels();
-    return models
+    return this.options.modelRuntime
+      .getModels()
       .map((model) => ({
         provider: model.provider,
         modelId: model.id,
@@ -627,7 +456,7 @@ export class CocoBridge {
       .getModels(input.provider)
       .find((m) => m.id === input.modelId);
     if (!model) {
-      throw new Error(`Model not found: ${input.provider}/${input.modelId}`);
+      throw new AppError("NOT_FOUND", `Model not found: ${input.provider}/${input.modelId}`);
     }
 
     await this.session.setModel(model);
@@ -649,61 +478,8 @@ export class CocoBridge {
     return active;
   }
 
-  async *subscribe(afterSeq: number | undefined, signal?: AbortSignal): AsyncGenerator<CocoEvent> {
-    const baselineSeq = this.seq;
-    const oldestSeq = this.eventBuffer[0]?.seq ?? baselineSeq + 1;
-    if (afterSeq !== undefined && afterSeq > 0 && afterSeq < oldestSeq - 1) {
-      yield {
-        seq: baselineSeq,
-        ts: new Date().toISOString(),
-        type: "resync_required",
-      };
-    } else if (afterSeq !== undefined) {
-      for (const ev of this.eventBuffer) {
-        if (ev.seq > afterSeq) {
-          yield ev;
-        }
-      }
-    }
-
-    const queue: CocoEvent[] = [];
-    let notify: (() => void) | null = null;
-
-    const listener: EventListener = (ev) => {
-      if (ev.seq <= baselineSeq) return;
-      queue.push(ev);
-      if (notify) {
-        const fn = notify;
-        notify = null;
-        fn();
-      }
-    };
-
-    this.listeners.add(listener);
-    const onAbort = () => {
-      if (notify) {
-        const fn = notify;
-        notify = null;
-        fn();
-      }
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-
-    try {
-      while (!signal?.aborted) {
-        while (queue.length > 0) {
-          const item = queue.shift();
-          if (item) yield item;
-        }
-        if (signal?.aborted) break;
-        await new Promise<void>((resolve) => {
-          notify = resolve;
-        });
-      }
-    } finally {
-      this.listeners.delete(listener);
-      signal?.removeEventListener("abort", onAbort);
-    }
+  subscribe(afterSeq: number | undefined, signal?: AbortSignal): AsyncGenerator<CocoEvent> {
+    return this.events.subscribe(afterSeq, signal);
   }
 
   async dispose(): Promise<void> {

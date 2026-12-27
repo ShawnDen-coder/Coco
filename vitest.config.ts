@@ -13,6 +13,11 @@ export default defineConfig({
         },
       },
       {
+        resolve: {
+          alias: {
+            "@": resolve(import.meta.dirname, "apps/web/src"),
+          },
+        },
         test: {
           name: "web",
           root: resolve(import.meta.dirname, "apps/web"),

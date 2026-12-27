@@ -1,3 +1,4 @@
+import { isSafeHttpUrl } from "@/lib/utils";
 import type { CocoUIAction } from "@/renderers/BlockRegistry";
 
 export type RpcActionHandler = (params?: Record<string, unknown>) => Promise<void> | void;
@@ -6,15 +7,6 @@ export interface ActionDispatcherDeps {
   onPrefillInput: (text: string) => void;
   onAgentAction: (action: Extract<CocoUIAction, { layer: "agent" }>) => Promise<void> | void;
   rpcHandlers?: Record<string, RpcActionHandler>;
-}
-
-function isSafeExternalUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl, window.location.origin);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -32,7 +24,7 @@ export function createActionDispatcher(deps: ActionDispatcherDeps) {
           return;
         }
         case "open_url": {
-          if (isSafeExternalUrl(action.url)) {
+          if (isSafeHttpUrl(action.url, window.location.origin)) {
             window.open(action.url, "_blank", "noopener,noreferrer");
           }
           return;

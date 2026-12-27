@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useCoco } from "@/hooks/useCoco";
+import { getErrorMessage } from "@/lib/errors";
 
 function LoginScreen({
   onLogin,
@@ -24,7 +25,7 @@ function LoginScreen({
     try {
       await onLogin(token.trim());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "口令错误或连接失败");
+      setError(getErrorMessage(err, "口令错误或连接失败"));
     } finally {
       setSubmitting(false);
     }

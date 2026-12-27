@@ -15,7 +15,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { CocoState } from "@/hooks/useCoco";
 import { createActionDispatcher } from "@/lib/actions";
-import type { AttachmentRef } from "@/lib/orpc";
+import { getErrorMessage } from "@/lib/errors";
+import type { AttachmentRef, UiActionPayload } from "@/lib/orpc";
 import { MessageSegmentsView } from "@/renderers/BlockRegistry";
 import { splitMessageSegments } from "@/renderers/splitter";
 import { ApprovalCard, ToolCard } from "@/renderers/ToolCardRegistry";
@@ -62,13 +63,7 @@ export function ChatView({
   onReset: () => Promise<void>;
   onSelectModel: (provider: string, modelId: string) => Promise<void>;
   onResolveApproval: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
-  onSubmitUiAction: (payload: {
-    id: string;
-    actionType: string;
-    label?: string;
-    params?: Record<string, unknown>;
-    formState?: Record<string, unknown>;
-  }) => Promise<void>;
+  onSubmitUiAction: (payload: UiActionPayload) => Promise<void>;
   onUploadFile: (file: File) => Promise<AttachmentRef>;
   onRefresh: () => Promise<void>;
   onLogout: () => Promise<void>;
@@ -151,7 +146,7 @@ export function ChatView({
       }
       setAttachments((prev) => [...prev, ...uploaded]);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "上传失败");
+      setUploadError(getErrorMessage(err, "上传失败"));
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -243,9 +238,11 @@ export function ChatView({
           >
             <RotateCcw className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon" title="退出登录" onClick={() => void onLogout()}>
-            <LogOut className="h-4 w-4" />
-          </Button>
+          {state.authRequired && (
+            <Button variant="ghost" size="icon" title="退出登录" onClick={() => void onLogout()}>
+              <LogOut className="h-4 w-4" />
+            </Button>
+          )}
         </div>
       </header>
 

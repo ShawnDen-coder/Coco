@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -155,6 +155,95 @@ describe("createHttpApp", () => {
         body: "",
       });
       expect(bigUpload.status).toBe(413);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("handles invalid login, provider auth gate, and /api/upload happy path", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coco-upload-"));
+    try {
+      const app = createHttpApp({
+        bridge: createFakeBridge(),
+        providers: createFakeProviders(),
+        accessToken: "secret-token",
+        inboxDir: dir,
+        webDistDir: join(dir, "missing-dist"),
+      });
+
+      const badLogin = await app.request("/api/rpc/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: { token: "wrong" } }),
+      });
+      expect(badLogin.status).toBe(401);
+
+      const unauthProviders = await app.request("/api/rpc/provider/list", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: {} }),
+      });
+      expect(unauthProviders.status).toBe(401);
+
+      const unauthUpload = await app.request("/api/upload", { method: "POST" });
+      expect(unauthUpload.status).toBe(401);
+
+      const form = new FormData();
+      form.append("file", new File(["hello coco"], "note\r\n.txt", { type: "text/plain" }));
+      const uploaded = await app.request("/api/upload", {
+        method: "POST",
+        headers: { authorization: "Bearer secret-token" },
+        body: form,
+      });
+      expect(uploaded.status).toBe(200);
+      const data = (await uploaded.json()) as {
+        attachmentId: string;
+        name: string;
+        path: string;
+        size: number;
+      };
+      expect(data.name).toBe("note .txt");
+      expect(data.size).toBe(10);
+      expect(existsSync(data.path)).toBe(true);
+      expect(readFileSync(data.path, "utf8")).toBe("hello coco");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("skips auth when accessToken is null (development mode)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coco-dev-noauth-"));
+    try {
+      const app = createHttpApp({
+        bridge: createFakeBridge(),
+        providers: createFakeProviders(),
+        accessToken: null,
+        inboxDir: dir,
+        webDistDir: join(dir, "missing-dist"),
+      });
+
+      const status = await app.request("/api/rpc/auth/status", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: {} }),
+      });
+      expect(status.status).toBe(200);
+      expect((await status.json()).json).toEqual({ authenticated: true, authRequired: false });
+
+      const snap = await app.request("/api/rpc/chat/getSnapshot", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: {} }),
+      });
+      expect(snap.status).toBe(200);
+
+      const logout = await app.request("/api/rpc/auth/logout", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: {} }),
+      });
+      expect(logout.status).toBe(200);
+      expect((await logout.json()).json).toEqual({ authenticated: true });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

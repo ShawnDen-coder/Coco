@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
+import { CocoBridge } from "../src/bridge.js";
 import {
-  CocoBridge,
   encodeUiActionMarker,
   normalizeMessages,
   parseUiActionMarker,
   sanitizeAttachmentName,
   stripUiActionMarker,
-} from "../src/bridge.js";
+} from "../src/messages.js";
 
 describe("bridge pure helpers", () => {
   it("strips spoofed ui_action markers from normal user input", () => {

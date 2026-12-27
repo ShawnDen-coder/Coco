@@ -1,7 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
 import { eventIterator, ORPCError, os, type RouterClient } from "@orpc/server";
 import { z } from "zod";
+import { safeEqual } from "../auth.js";
 import type { CocoBridge } from "../bridge.js";
+import { AppError } from "../errors.js";
 import type { ProviderController } from "../providers.js";
 import {
   ActionInputSchema,
@@ -13,21 +14,32 @@ import {
 
 export interface RpcContext {
   authenticated: boolean;
-  accessToken: string;
+  accessToken: string | null;
   bridge: CocoBridge;
   providers: ProviderController;
   setAuthCookie: (token: string) => void;
   clearAuthCookie: () => void;
 }
 
-function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
-}
+const APP_ERROR_TO_ORPC = {
+  BAD_REQUEST: "BAD_REQUEST",
+  UNAUTHORIZED: "UNAUTHORIZED",
+  NOT_FOUND: "NOT_FOUND",
+  CONFLICT: "CONFLICT",
+  INTERNAL: "INTERNAL_SERVER_ERROR",
+} as const;
 
-const base = os.$context<RpcContext>();
+const base = os.$context<RpcContext>().use(async ({ next }) => {
+  try {
+    return await next();
+  } catch (err) {
+    if (err instanceof ORPCError) throw err;
+    if (err instanceof AppError) {
+      throw new ORPCError(APP_ERROR_TO_ORPC[err.code], { message: err.message });
+    }
+    throw err;
+  }
+});
 
 const authed = base.use(({ context, next }) => {
   if (!context.authenticated) {
@@ -40,17 +52,21 @@ export const appRouter = {
   auth: {
     status: base.handler(({ context }) => ({
       authenticated: context.authenticated,
+      authRequired: Boolean(context.accessToken),
     })),
     login: base.input(z.object({ token: z.string().min(1) })).handler(({ input, context }) => {
+      if (!context.accessToken) {
+        return { authenticated: true };
+      }
       if (!safeEqual(input.token, context.accessToken)) {
-        throw new ORPCError("UNAUTHORIZED", { message: "Invalid access token" });
+        throw new AppError("UNAUTHORIZED", "Invalid access token");
       }
       context.setAuthCookie(context.accessToken);
       return { authenticated: true };
     }),
     logout: base.handler(({ context }) => {
       context.clearAuthCookie();
-      return { authenticated: false };
+      return { authenticated: !context.accessToken };
     }),
   },
 
@@ -99,7 +115,7 @@ export const appRouter = {
       .handler(({ input, context }) => {
         const status = context.providers.getOAuthStatus(input.loginId);
         if (!status) {
-          throw new ORPCError("NOT_FOUND", { message: "OAuth login session not found" });
+          throw new AppError("NOT_FOUND", "OAuth login session not found");
         }
         return status;
       }),
@@ -120,6 +136,7 @@ export type AppRouter = typeof appRouter;
 export type AppRouterClient = RouterClient<typeof appRouter>;
 export type {
   ActionInput,
+  ActionResult,
   ActiveModel,
   ApprovalRecord,
   AttachmentRef,
@@ -132,10 +149,13 @@ export type {
   OAuthPromptView,
   ProviderInfo,
   SelectModelInput,
+  SendDispatch,
   SendInput,
+  SendResult,
   SessionStatus,
   SetApiKeyInput,
   ThinkingLevel,
   ToolCallView,
   UiActionMeta,
+  UiActionPayload,
 } from "./types.js";

@@ -1,15 +1,16 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { type CocoBridge, sanitizeAttachmentName } from "./bridge.js";
+import { AUTH_COOKIE_NAME, isRequestAuthenticated } from "./auth.js";
+import type { CocoBridge } from "./bridge.js";
+import { sanitizeAttachmentName } from "./messages.js";
 import type { ProviderController } from "./providers.js";
 import { appRouter, type RpcContext } from "./rpc/router.js";
 
-const COOKIE_NAME = "coco_token";
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -27,30 +28,10 @@ const MIME_BY_EXT: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
-}
-
-function isRequestAuthenticated(
-  authHeader: string | undefined,
-  cookieToken: string | undefined,
-  expectedToken: string,
-): boolean {
-  if (authHeader?.startsWith("Bearer ")) {
-    const token = authHeader.slice(7).trim();
-    if (token && safeEqual(token, expectedToken)) return true;
-  }
-  if (cookieToken && safeEqual(cookieToken, expectedToken)) return true;
-  return false;
-}
-
 export function createHttpApp(options: {
   bridge: CocoBridge;
   providers: ProviderController;
-  accessToken: string;
+  accessToken: string | null;
   inboxDir: string;
   webDistDir: string;
 }): Hono {
@@ -68,7 +49,7 @@ export function createHttpApp(options: {
   app.all("/api/rpc/*", async (c) => {
     const authenticated = isRequestAuthenticated(
       c.req.header("authorization"),
-      getCookie(c, COOKIE_NAME),
+      getCookie(c, AUTH_COOKIE_NAME),
       options.accessToken,
     );
 
@@ -80,7 +61,7 @@ export function createHttpApp(options: {
       setAuthCookie: (token) => {
         const isHttps =
           c.req.header("x-forwarded-proto") === "https" || c.req.url.startsWith("https://");
-        setCookie(c, COOKIE_NAME, token, {
+        setCookie(c, AUTH_COOKIE_NAME, token, {
           httpOnly: true,
           sameSite: "Lax",
           secure: isHttps,
@@ -89,7 +70,7 @@ export function createHttpApp(options: {
         });
       },
       clearAuthCookie: () => {
-        deleteCookie(c, COOKIE_NAME, { path: "/" });
+        deleteCookie(c, AUTH_COOKIE_NAME, { path: "/" });
       },
     };
 
@@ -100,9 +81,7 @@ export function createHttpApp(options: {
 
     if (matched) {
       const setCookies = c.res.headers.getSetCookie?.() ?? [];
-      if (setCookies.length === 0) {
-        return response;
-      }
+      if (setCookies.length === 0) return response;
       const headers = new Headers(response.headers);
       for (const cookie of setCookies) {
         headers.append("set-cookie", cookie);
@@ -119,7 +98,7 @@ export function createHttpApp(options: {
   app.post("/api/upload", async (c) => {
     const authenticated = isRequestAuthenticated(
       c.req.header("authorization"),
-      getCookie(c, COOKIE_NAME),
+      getCookie(c, AUTH_COOKIE_NAME),
       options.accessToken,
     );
     if (!authenticated) {

@@ -35,7 +35,13 @@ describe("loadAndStripEnv", () => {
     expect(processEnv.PATH).toBe("/usr/bin");
   });
 
-  it("throws when COCO_ACCESS_TOKEN is missing", () => {
-    expect(() => loadAndStripEnv({}, {})).toThrow("COCO_ACCESS_TOKEN");
+  it("throws when COCO_ACCESS_TOKEN is missing in production", () => {
+    expect(() => loadAndStripEnv({ NODE_ENV: "production" }, {})).toThrow("COCO_ACCESS_TOKEN");
+  });
+
+  it("allows omitting COCO_ACCESS_TOKEN in development mode", () => {
+    const config = loadAndStripEnv({ NODE_ENV: "development" }, {});
+    expect(config.accessToken).toBeNull();
+    expect(config.nodeEnv).toBe("development");
   });
 });

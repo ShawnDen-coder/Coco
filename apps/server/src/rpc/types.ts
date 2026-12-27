@@ -270,3 +270,23 @@ export const SetApiKeyInputSchema = z.object({
   apiKey: z.string().trim().min(1),
 });
 export type SetApiKeyInput = z.infer<typeof SetApiKeyInputSchema>;
+
+export type SendDispatch = "started" | "steered" | "queued" | "duplicate";
+
+export interface SendResult {
+  accepted: boolean;
+  dispatch: SendDispatch;
+}
+
+export interface ActionResult {
+  ok: boolean;
+  dispatch?: "resolved" | SendDispatch;
+}
+
+export interface UiActionPayload {
+  id: string;
+  actionType: string;
+  label?: string;
+  params?: Record<string, unknown>;
+  formState?: Record<string, unknown>;
+}

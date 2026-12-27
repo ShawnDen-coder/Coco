@@ -59,7 +59,7 @@ async function ensureDataLayout(dataDir: string) {
 }
 
 async function main() {
-  const config = loadAndStripEnv(ENV as unknown as Record<string, unknown>, process.env);
+  const config = loadAndStripEnv(ENV, process.env);
   const dirs = await ensureDataLayout(config.dataDir);
 
   process.env.PI_CODING_AGENT_DIR = dirs.agentDir;
@@ -100,8 +100,16 @@ async function main() {
     webDistDir: config.webDistDir,
   });
 
-  const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
-    console.log(`[coco] server listening on http://localhost:${info.port}`);
+  // Without COCO_ACCESS_TOKEN (allowed only outside production), bind to loopback only.
+  const hostname = config.accessToken ? undefined : "127.0.0.1";
+  const server = serve({ fetch: app.fetch, port: config.port, hostname }, (info) => {
+    const displayHost = hostname ?? "localhost";
+    console.log(`[coco] server listening on http://${displayHost}:${info.port}`);
+    if (!config.accessToken) {
+      console.log(
+        `[coco] auth disabled (${config.nodeEnv} mode, bound to 127.0.0.1; set COCO_ACCESS_TOKEN to enable)`,
+      );
+    }
     console.log(`[coco] data dir: ${config.dataDir}`);
     const configuredIds = modelRuntime
       .getProviders()

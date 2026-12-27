@@ -1,56 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { type CocoState, initialCocoState, reduceCocoEvent } from "@/hooks/coco-state";
+import { getErrorMessage, isUnauthorizedError } from "@/lib/errors";
 import {
-  type ActiveModel,
-  type ApprovalRecord,
   type AttachmentRef,
-  type ChatMessage,
   type ClientCapabilities,
   type CocoEvent,
-  type ModelInfo,
   orpc,
-  type SessionStatus,
-  type ToolCallView,
+  type UiActionPayload,
 } from "@/lib/orpc";
+
+export type { CocoState } from "@/hooks/coco-state";
 
 // Flip to "openui" once @openuidev/react-lang and openui/SKILL.md are added.
 export const DEFAULT_CAPABILITIES: ClientCapabilities = { genui: "none" };
 
-export interface CocoState {
-  authChecked: boolean;
-  authenticated: boolean;
-  connected: boolean;
-  sessionId: string;
-  status: SessionStatus;
-  messages: ChatMessage[];
-  activeTurnId: string;
-  activeTurnText: string;
-  activeTurnThinking: string;
-  activeTools: ToolCallView[];
-  pendingApprovals: ApprovalRecord[];
-  activeModel: ActiveModel | null;
-  models: ModelInfo[];
-  error: string | null;
-}
-
-const initialState: CocoState = {
-  authChecked: false,
-  authenticated: false,
-  connected: false,
-  sessionId: "",
-  status: "idle",
-  messages: [],
-  activeTurnId: "",
-  activeTurnText: "",
-  activeTurnThinking: "",
-  activeTools: [],
-  pendingApprovals: [],
-  activeModel: null,
-  models: [],
-  error: null,
-};
-
 export function useCoco() {
-  const [state, setState] = useState<CocoState>(initialState);
+  const [state, setState] = useState<CocoState>(initialCocoState);
   const lastSeqRef = useRef<number>(0);
   const streamAbortRef = useRef<AbortController | null>(null);
 
@@ -87,156 +52,7 @@ export function useCoco() {
       }
       lastSeqRef.current = event.seq;
 
-      setState((prev) => {
-        switch (event.type) {
-          case "session_status":
-            return { ...prev, status: event.status };
-
-          case "session_reset":
-            return {
-              ...prev,
-              sessionId: event.sessionId,
-              status: "idle",
-              messages: [],
-              activeTurnId: "",
-              activeTurnText: "",
-              activeTurnThinking: "",
-              activeTools: [],
-              pendingApprovals: [],
-              error: null,
-            };
-
-          case "model_changed":
-            return {
-              ...prev,
-              activeModel: {
-                provider: event.provider,
-                modelId: event.modelId,
-                thinkingLevel: event.thinkingLevel,
-              },
-            };
-
-          case "user_message":
-            if (prev.messages.some((m) => m.id === event.message.id)) return prev;
-            return {
-              ...prev,
-              messages: [...prev.messages, event.message],
-            };
-
-          case "turn_start":
-            return {
-              ...prev,
-              status: "running",
-              activeTurnId: event.turnId,
-              activeTurnText: "",
-              activeTurnThinking: "",
-              activeTools: [],
-              error: null,
-            };
-
-          case "text_delta":
-            return {
-              ...prev,
-              activeTurnText: prev.activeTurnText + event.delta,
-            };
-
-          case "thinking_delta":
-            return {
-              ...prev,
-              activeTurnThinking: prev.activeTurnThinking + event.delta,
-            };
-
-          case "tool_start": {
-            if (prev.activeTools.some((t) => t.toolCallId === event.toolCallId)) return prev;
-            const nextTool: ToolCallView = {
-              toolCallId: event.toolCallId,
-              toolName: event.toolName,
-              argsSummary: event.argsSummary,
-              output: "",
-              status: "running",
-            };
-            return {
-              ...prev,
-              activeTools: [...prev.activeTools, nextTool],
-            };
-          }
-
-          case "tool_update":
-            return {
-              ...prev,
-              activeTools: prev.activeTools.map((t) =>
-                t.toolCallId === event.toolCallId ? { ...t, output: event.outputDelta } : t,
-              ),
-            };
-
-          case "tool_end":
-            return {
-              ...prev,
-              activeTools: prev.activeTools.map((t) =>
-                t.toolCallId === event.toolCallId
-                  ? {
-                      ...t,
-                      output: event.resultSummary,
-                      status: event.isError ? "error" : "completed",
-                      durationMs: event.durationMs,
-                    }
-                  : t,
-              ),
-            };
-
-          case "approval_required":
-            if (prev.pendingApprovals.some((a) => a.approvalId === event.approval.approvalId)) {
-              return prev;
-            }
-            return {
-              ...prev,
-              status: "waiting_approval",
-              pendingApprovals: [...prev.pendingApprovals, event.approval],
-            };
-
-          case "approval_resolved":
-            return {
-              ...prev,
-              pendingApprovals: prev.pendingApprovals.filter(
-                (a) => a.approvalId !== event.approvalId,
-              ),
-            };
-
-          case "turn_end": {
-            const nextMessages =
-              prev.activeTurnText || prev.activeTurnThinking || prev.activeTools.length > 0
-                ? [
-                    ...prev.messages,
-                    {
-                      id: `turn-${event.turnId || event.seq}`,
-                      role: "assistant" as const,
-                      text: prev.activeTurnText,
-                      thinking: prev.activeTurnThinking || undefined,
-                      toolCalls: prev.activeTools.length > 0 ? prev.activeTools : undefined,
-                      timestamp: event.ts,
-                    },
-                  ]
-                : prev.messages;
-
-            return {
-              ...prev,
-              status: "idle",
-              messages: nextMessages,
-              activeTurnId: "",
-              activeTurnText: "",
-              activeTurnThinking: "",
-              activeTools: [],
-              pendingApprovals: [],
-            };
-          }
-
-          case "error":
-            return { ...prev, error: event.message };
-
-          default:
-            return prev;
-        }
-      });
+      setState((prev) => reduceCocoEvent(prev, event));
     },
     [loadSnapshotAndModels],
   );
@@ -249,16 +65,22 @@ export function useCoco() {
         const res = await orpc.auth.status();
         if (!active) return;
         if (res.authenticated) {
+          setState((prev) => ({ ...prev, authRequired: res.authRequired }));
           await loadSnapshotAndModels();
         } else {
-          setState((prev) => ({ ...prev, authChecked: true, authenticated: false }));
+          setState((prev) => ({
+            ...prev,
+            authChecked: true,
+            authenticated: false,
+            authRequired: res.authRequired,
+          }));
         }
       } catch (err) {
         if (!active) return;
         setState((prev) => ({
           ...prev,
           authChecked: true,
-          error: err instanceof Error ? err.message : "Failed to connect to server",
+          error: getErrorMessage(err, "Failed to connect to server"),
         }));
       }
     })();
@@ -335,10 +157,11 @@ export function useCoco() {
   );
 
   const logout = useCallback(async () => {
+    const res = await orpc.auth.logout();
+    if (res.authenticated) return;
     streamAbortRef.current?.abort();
-    await orpc.auth.logout();
     lastSeqRef.current = 0;
-    setState({ ...initialState, authChecked: true, authenticated: false });
+    setState({ ...initialCocoState, authChecked: true, authenticated: false, authRequired: true });
   }, []);
 
   const runAction = useCallback(
@@ -347,12 +170,8 @@ export function useCoco() {
         setState((prev) => (prev.error ? { ...prev, error: null } : prev));
         return await fn();
       } catch (err) {
-        const message = err instanceof Error ? err.message : fallbackMessage;
-        const isUnauth =
-          typeof err === "object" &&
-          err !== null &&
-          "code" in err &&
-          (err as { code?: unknown }).code === "UNAUTHORIZED";
+        const message = getErrorMessage(err, fallbackMessage);
+        const isUnauth = isUnauthorizedError(err);
         setState((prev) => ({
           ...prev,
           authenticated: isUnauth ? false : prev.authenticated,
@@ -418,13 +237,7 @@ export function useCoco() {
   );
 
   const submitUiAction = useCallback(
-    async (payload: {
-      id: string;
-      actionType: string;
-      label?: string;
-      params?: Record<string, unknown>;
-      formState?: Record<string, unknown>;
-    }) => {
+    async (payload: UiActionPayload) => {
       await runAction(
         () =>
           orpc.action.submit({
