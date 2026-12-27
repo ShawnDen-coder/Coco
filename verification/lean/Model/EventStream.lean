@@ -48,9 +48,9 @@ theorem emit_keeps_buffer_bounded (s : State) (h : s.buffer.length ≤ s.limit) 
   unfold emit
   dsimp only
   by_cases hgt : (s.buffer ++ [s.lastSeq + 1]).length > s.limit
-  · rw [if_pos hgt, List.length_drop, List.length_append, List.length_singleton]
+  · rw [ite_eq_left hgt, List.length_drop, List.length_append, List.length_singleton]
     omega
-  · rw [if_neg hgt]
+  · rw [ite_eq_right hgt]
     exact Nat.le_of_not_gt hgt
 
 theorem needsResync_iff_gap (afterSeq oldest : Nat) :
