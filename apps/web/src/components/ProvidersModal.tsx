@@ -1,19 +1,12 @@
-import { Check, Copy, ExternalLink, KeyRound, Loader2, LogOut, X } from "lucide-react";
+import { KeyRound, LogOut, X } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { OAuthLoginPanel } from "@/components/OAuthLoginPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { getErrorMessage } from "@/lib/errors";
 import { type OAuthLoginState, orpc, type ProviderInfo } from "@/lib/orpc";
-
-function isSafeHttpUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
 
 export function ProvidersModal({
   open,
@@ -32,48 +25,49 @@ export function ProvidersModal({
   const [apiKeyProvider, setApiKeyProvider] = useState<string | null>(null);
   const [apiKeyValue, setApiKeyValue] = useState("");
   const [savingKey, setSavingKey] = useState(false);
-
   const [loginState, setLoginState] = useState<OAuthLoginState | null>(null);
-  const [promptInput, setPromptInput] = useState("");
-  const [copiedCode, setCopiedCode] = useState(false);
+
+  const run = useCallback(
+    async <T,>(fn: () => Promise<T>, fallback: string): Promise<T | undefined> => {
+      setError(null);
+      try {
+        return await fn();
+      } catch (err) {
+        setError(getErrorMessage(err, fallback));
+        return undefined;
+      }
+    },
+    [],
+  );
 
   const loadProviders = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
-      setProviders(await orpc.provider.list());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "加载 Provider 列表失败");
+      const list = await run(() => orpc.provider.list(), "加载 Provider 列表失败");
+      if (list) setProviders(list);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [run]);
 
   useEffect(() => {
-    if (open) {
-      void loadProviders();
-    }
+    if (open) void loadProviders();
   }, [open, loadProviders]);
 
-  // Poll active OAuth login session until settled
   useEffect(() => {
     if (!open || !loginState || loginState.status !== "pending") return;
     let cancelled = false;
 
     const timer = setInterval(async () => {
-      try {
-        const next = await orpc.provider.getOAuthStatus({ loginId: loginState.loginId });
-        if (cancelled) return;
-        setLoginState(next);
-        if (next.status === "completed") {
-          setPromptInput("");
-          await loadProviders();
-          await onChanged();
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "查询登录状态失败");
-        }
+      const next = await run(
+        () => orpc.provider.getOAuthStatus({ loginId: loginState.loginId }),
+        "查询登录状态失败",
+      );
+      if (cancelled || !next) return;
+      setLoginState(next);
+      if (next.status === "completed") {
+        await loadProviders();
+        await onChanged();
       }
     }, 1000);
 
@@ -81,7 +75,7 @@ export function ProvidersModal({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [open, loginState, loadProviders, onChanged]);
+  }, [open, loginState, loadProviders, onChanged, run]);
 
   if (!open) return null;
 
@@ -89,101 +83,25 @@ export function ProvidersModal({
     ? providers
     : providers.filter((p) => p.configured || p.featured);
 
-  const handleStartOAuth = async (providerId: string) => {
-    setError(null);
-    setPromptInput("");
-    setApiKeyProvider(null);
-    try {
-      const started = await orpc.provider.startOAuth({ providerId });
-      setLoginState(started);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "启动 OAuth 登录失败");
-    }
-  };
-
-  const handleSubmitPrompt = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!loginState || !promptInput.trim()) return;
-    setError(null);
-    try {
-      await orpc.provider.submitOAuthInput({
-        loginId: loginState.loginId,
-        value: promptInput.trim(),
-      });
-      setPromptInput("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "提交授权信息失败");
-    }
-  };
-
-  const handleSelectOption = async (optionId: string) => {
-    if (!loginState) return;
-    setError(null);
-    try {
-      await orpc.provider.submitOAuthInput({
-        loginId: loginState.loginId,
-        value: optionId,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "提交选项失败");
-    }
-  };
-
-  const handleCancelOAuth = async () => {
-    if (!loginState) return;
-    await orpc.provider.cancelOAuth({ loginId: loginState.loginId }).catch(() => {});
-    setLoginState(null);
-    setPromptInput("");
-  };
-
   const handleSaveApiKey = async (e: FormEvent) => {
     e.preventDefault();
     if (!apiKeyProvider || !apiKeyValue.trim()) return;
     setSavingKey(true);
-    setError(null);
     try {
-      const next = await orpc.provider.setApiKey({
-        providerId: apiKeyProvider,
-        apiKey: apiKeyValue.trim(),
-      });
-      setProviders(next);
-      setApiKeyValue("");
-      setApiKeyProvider(null);
-      await onChanged();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "保存 API Key 失败");
+      const next = await run(
+        () => orpc.provider.setApiKey({ providerId: apiKeyProvider, apiKey: apiKeyValue.trim() }),
+        "保存 API Key 失败",
+      );
+      if (next) {
+        setProviders(next);
+        setApiKeyValue("");
+        setApiKeyProvider(null);
+        await onChanged();
+      }
     } finally {
       setSavingKey(false);
     }
   };
-
-  const handleLogout = async (providerId: string) => {
-    setError(null);
-    try {
-      const next = await orpc.provider.logout({ providerId });
-      setProviders(next);
-      await onChanged();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "断开连接失败");
-    }
-  };
-
-  const handleCopyCode = async (code: string) => {
-    await navigator.clipboard?.writeText(code);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 1500);
-  };
-
-  const safeAuthUrl =
-    loginState?.authUrl && isSafeHttpUrl(loginState.authUrl) ? loginState.authUrl : null;
-  const safeDeviceUri =
-    loginState?.deviceCode?.verificationUriComplete &&
-    isSafeHttpUrl(loginState.deviceCode.verificationUriComplete)
-      ? loginState.deviceCode.verificationUriComplete
-      : loginState?.deviceCode?.verificationUri &&
-          isSafeHttpUrl(loginState.deviceCode.verificationUri)
-        ? loginState.deviceCode.verificationUri
-        : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -208,124 +126,30 @@ export function ProvidersModal({
           )}
 
           {loginState && (
-            <Card className="space-y-2.5 border-sky-500/40 bg-sky-500/5 p-3.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-medium">
-                  {loginState.status === "pending" && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  )}
-                  <span>
-                    {loginState.providerId} 登录：
-                    {loginState.status === "pending"
-                      ? "等待完成..."
-                      : loginState.status === "completed"
-                        ? "已连接"
-                        : loginState.status === "cancelled"
-                          ? "已取消"
-                          : "失败"}
-                  </span>
-                </div>
-                {loginState.status === "pending" ? (
-                  <Button size="sm" variant="outline" onClick={() => void handleCancelOAuth()}>
-                    取消
-                  </Button>
-                ) : (
-                  <Button size="sm" variant="ghost" onClick={() => setLoginState(null)}>
-                    关闭
-                  </Button>
-                )}
-              </div>
-
-              {loginState.error && (
-                <div className="text-red-600 dark:text-red-400">{loginState.error}</div>
-              )}
-
-              {safeAuthUrl && loginState.status === "pending" && (
-                <div className="space-y-1.5">
-                  {loginState.instructions && (
-                    <p className="text-muted-foreground">{loginState.instructions}</p>
-                  )}
-                  <a
-                    href={safeAuthUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 font-medium hover:bg-accent"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    打开授权页面
-                  </a>
-                </div>
-              )}
-
-              {loginState.deviceCode && loginState.status === "pending" && (
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-muted-foreground">设备码：</span>
-                    <code className="rounded bg-background px-2 py-0.5 text-sm font-semibold tracking-wider">
-                      {loginState.deviceCode.userCode}
-                    </code>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void handleCopyCode(loginState.deviceCode?.userCode ?? "")}
-                    >
-                      {copiedCode ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                    </Button>
-                  </div>
-                  {safeDeviceUri && (
-                    <a
-                      href={safeDeviceUri}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 font-medium hover:bg-accent"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      打开验证页
-                    </a>
-                  )}
-                </div>
-              )}
-
-              {loginState.messages.length > 0 && (
-                <div className="space-y-0.5 text-muted-foreground">
-                  {loginState.messages.map((m) => (
-                    <div key={`${loginState.loginId}-msg-${m}`}>{m}</div>
-                  ))}
-                </div>
-              )}
-
-              {loginState.prompt && loginState.status === "pending" && (
-                <div className="space-y-2 border-t border-border/60 pt-2">
-                  <p className="font-medium">{loginState.prompt.message}</p>
-                  {loginState.prompt.type === "select" && loginState.prompt.options ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {loginState.prompt.options.map((opt) => (
-                        <Button
-                          key={opt.id}
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void handleSelectOption(opt.id)}
-                        >
-                          {opt.label}
-                        </Button>
-                      ))}
-                    </div>
-                  ) : (
-                    <form onSubmit={(e) => void handleSubmitPrompt(e)} className="flex gap-2">
-                      <Input
-                        type={loginState.prompt.type === "secret" ? "password" : "text"}
-                        placeholder={loginState.prompt.placeholder ?? "粘贴跳转 URL 或授权码"}
-                        value={promptInput}
-                        onChange={(e) => setPromptInput(e.target.value)}
-                      />
-                      <Button type="submit" size="sm" disabled={!promptInput.trim()}>
-                        提交
-                      </Button>
-                    </form>
-                  )}
-                </div>
-              )}
-            </Card>
+            <OAuthLoginPanel
+              loginState={loginState}
+              onSubmitInput={async (value) => {
+                await run(
+                  () => orpc.provider.submitOAuthInput({ loginId: loginState.loginId, value }),
+                  "提交授权信息失败",
+                );
+              }}
+              onSelectOption={async (optionId) => {
+                await run(
+                  () =>
+                    orpc.provider.submitOAuthInput({
+                      loginId: loginState.loginId,
+                      value: optionId,
+                    }),
+                  "提交选项失败",
+                );
+              }}
+              onCancel={async () => {
+                await orpc.provider.cancelOAuth({ loginId: loginState.loginId }).catch(() => {});
+                setLoginState(null);
+              }}
+              onDismiss={() => setLoginState(null)}
+            />
           )}
 
           {loading ? (
@@ -362,7 +186,14 @@ export function ProvidersModal({
                         <Button
                           size="sm"
                           variant={p.configured ? "outline" : "primary"}
-                          onClick={() => void handleStartOAuth(p.providerId)}
+                          onClick={async () => {
+                            setApiKeyProvider(null);
+                            const started = await run(
+                              () => orpc.provider.startOAuth({ providerId: p.providerId }),
+                              "启动 OAuth 登录失败",
+                            );
+                            if (started) setLoginState(started);
+                          }}
                         >
                           {p.configured ? "重新登录" : "订阅登录"}
                         </Button>
@@ -387,7 +218,16 @@ export function ProvidersModal({
                           size="sm"
                           variant="ghost"
                           title="断开连接"
-                          onClick={() => void handleLogout(p.providerId)}
+                          onClick={async () => {
+                            const next = await run(
+                              () => orpc.provider.logout({ providerId: p.providerId }),
+                              "断开连接失败",
+                            );
+                            if (next) {
+                              setProviders(next);
+                              await onChanged();
+                            }
+                          }}
                         >
                           <LogOut className="h-3 w-3" />
                         </Button>

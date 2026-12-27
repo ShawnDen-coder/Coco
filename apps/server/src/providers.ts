@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { AppError, toErrorMessage } from "./errors.js";
 import type { OAuthLoginState, OAuthPromptView, ProviderInfo } from "./rpc/types.js";
 
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
@@ -84,7 +85,7 @@ export function createProviderController(options: {
   const setApiKey = async (providerId: string, apiKey: string): Promise<ProviderInfo[]> => {
     const provider = modelRuntime.getProvider(providerId);
     if (!provider) {
-      throw new Error(`Unknown provider: ${providerId}`);
+      throw new AppError("NOT_FOUND", `Unknown provider: ${providerId}`);
     }
     await modelRuntime.setRuntimeApiKey(providerId, apiKey.trim());
     await options.onProviderChanged?.(providerId);
@@ -115,7 +116,7 @@ export function createProviderController(options: {
     const provider = modelRuntime.getProvider(providerId);
     const auth = provider?.auth as { oauth?: unknown } | undefined;
     if (!provider || !auth?.oauth) {
-      throw new Error(`Provider does not support OAuth login: ${providerId}`);
+      throw new AppError("BAD_REQUEST", `Provider does not support OAuth login: ${providerId}`);
     }
 
     const loginId = randomUUID();
@@ -227,7 +228,7 @@ export function createProviderController(options: {
         if (state.status === "pending") {
           state.status = "failed";
           state.prompt = undefined;
-          state.error = err instanceof Error ? err.message : String(err);
+          state.error = toErrorMessage(err);
         }
         cleanupLater(loginId);
       });

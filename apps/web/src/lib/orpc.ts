@@ -15,6 +15,7 @@ export const orpc: AppRouterClient = createORPCClient(link);
 
 export type {
   ActionInput,
+  ActionResult,
   ActiveModel,
   ApprovalRecord,
   AttachmentRef,
@@ -26,6 +27,9 @@ export type {
   OAuthLoginState,
   OAuthPromptView,
   ProviderInfo,
+  SendDispatch,
+  SendResult,
   SessionStatus,
   ToolCallView,
+  UiActionPayload,
 } from "../../../server/src/rpc/router";
