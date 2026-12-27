@@ -105,30 +105,8 @@ export const appRouter = {
       .input(SetApiKeyInputSchema)
       .handler(({ input, context }) => context.providers.setApiKey(input.providerId, input.apiKey)),
     logout: authed
-      .input(z.object({ providerId: z.string().min(1) }))
+      .input(z.object({ providerId: z.literal("deepseek") }))
       .handler(({ input, context }) => context.providers.logout(input.providerId)),
-    startOAuth: authed
-      .input(z.object({ providerId: z.string().min(1) }))
-      .handler(({ input, context }) => context.providers.startOAuth(input.providerId)),
-    getOAuthStatus: authed
-      .input(z.object({ loginId: z.string().min(1) }))
-      .handler(({ input, context }) => {
-        const status = context.providers.getOAuthStatus(input.loginId);
-        if (!status) {
-          throw new AppError("NOT_FOUND", "OAuth login session not found");
-        }
-        return status;
-      }),
-    submitOAuthInput: authed
-      .input(z.object({ loginId: z.string().min(1), value: z.string() }))
-      .handler(({ input, context }) => ({
-        ok: context.providers.submitOAuthInput(input.loginId, input.value),
-      })),
-    cancelOAuth: authed
-      .input(z.object({ loginId: z.string().min(1) }))
-      .handler(({ input, context }) => ({
-        ok: context.providers.cancelOAuth(input.loginId),
-      })),
   },
 };
 
@@ -145,8 +123,6 @@ export type {
   CocoEvent,
   CocoSnapshot,
   ModelInfo,
-  OAuthLoginState,
-  OAuthPromptView,
   ProviderInfo,
   SelectModelInput,
   SendDispatch,

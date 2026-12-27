@@ -215,7 +215,7 @@ export function useCoco() {
   }, [runAction, loadSnapshotAndModels]);
 
   const selectModel = useCallback(
-    async (provider: string, modelId: string) => {
+    async (provider: "deepseek", modelId: string) => {
       await runAction(() => orpc.model.select({ provider, modelId }), "切换模型失败");
     },
     [runAction],

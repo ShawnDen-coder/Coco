@@ -13,7 +13,7 @@ Single-container personal AI agent built on **`@earendil-works/pi-coding-agent`*
 
 ```bash
 cp .env.example apps/server/.env
-# Set COCO_ACCESS_TOKEN and at least one LLM provider API key (e.g. ANTHROPIC_API_KEY)
+# Set COCO_ACCESS_TOKEN (required in production) and DEEPSEEK_API_KEY
 pnpm install
 pnpm build
 pnpm --filter @coco/server start

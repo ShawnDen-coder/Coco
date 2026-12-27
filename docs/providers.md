@@ -1,22 +1,14 @@
-# 多 Provider 与订阅
+# 模型提供方（DeepSeek）
 
-Coco 直接复用 `@earendil-works/pi-coding-agent` 的 `ModelRuntime` 来管理多模型与订阅登录。
+Coco 目前收紧为仅通过 **DeepSeek API Key** 接入，并继续复用 `@earendil-works/pi-coding-agent` 的 `ModelRuntime` 管理模型列表与推理调用。
 
-## 支持的订阅与方式
+## 配置方式
 
-点击右上角钥匙图标（或未配置时的 **配置模型账号** 徽标）打开管理弹窗：
-
-| Provider                  | ID                | 接入方式                      |
-| :------------------------ | :---------------- | :---------------------------- |
-| OpenAI Codex              | `openai-codex`    | OAuth 订阅登录                |
-| Google AI Ultra（Gemini） | `google-ai-ultra` | OAuth 订阅登录（7 天需重登）  |
-| OpenAI                    | `openai`          | ChatGPT 订阅 OAuth 或 API Key |
-| Google（Gemini API）      | `google`          | API Key                       |
-| Anthropic                 | `anthropic`       | OAuth 或 API Key              |
-| GitHub Copilot            | `github-copilot`  | 设备码登录                    |
+1. **环境变量（推荐）**：在 `apps/server/.env` 中设置 `DEEPSEEK_API_KEY=sk-...`。
+2. **网页端临时配置**：点击右上角钥匙图标（或未配置时的 **配置 DeepSeek Key** 徽标），填入 `DEEPSEEK_API_KEY`。
 
 ## 凭证隔离策略
 
-- **OAuth 凭证**：保存在 `DATA_DIR/secrets/auth.json`（目录权限 `0700`），**独立于 `brain/`**，避免备份记忆库时泄露 token。
-- **API Key**：无论是 `apps/server/.env` 还是网页端临时填写，均通过 `modelRuntime.setRuntimeApiKey()` **仅驻留内存**，并从 `process.env` 中剥离。
-- `apps/server/src/approval.ts` 会将针对 `secrets/` 与 `auth.json` 的读写和 shell 访问标记为高风险审批。
+- **仅驻留内存**：无论是 `apps/server/.env` 还是网页端填写的 `DEEPSEEK_API_KEY`，均通过 `modelRuntime.setRuntimeApiKey("deepseek", key)` 注册到内存，不写入磁盘。
+- **剥离环境变量**：启动时 `apps/server/src/config.ts` 会从 `process.env` 删除 `COCO_ACCESS_TOKEN`、`DEEPSEEK_API_KEY` 以及其他常见 LLM API Key，避免 `bash` 子进程继承敏感信息。
+- **审批保护**：`apps/server/src/approval.ts` 仍会对 `secrets/` 与 `auth.json` 的读写及 shell 访问触发高风险审批。

@@ -21,6 +21,7 @@ import {
   stripUiActionMarker,
   summarizeToolArgs,
 } from "./messages.js";
+import { ALLOWED_PROVIDER_ID } from "./providers.js";
 import type {
   ActionInput,
   ActionResult,
@@ -401,7 +402,11 @@ export class CocoBridge {
     await this.mountSession(nextManager);
     oldSession.dispose();
 
-    if (prevModel && this.options.modelRuntime.hasConfiguredAuth(prevModel.provider)) {
+    if (
+      prevModel &&
+      prevModel.provider === ALLOWED_PROVIDER_ID &&
+      this.options.modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID)
+    ) {
       await this.session.setModel(prevModel);
       this.session.setThinkingLevel(prevThinking);
     }
@@ -415,14 +420,15 @@ export class CocoBridge {
   }
 
   async syncModelAfterAuthChange(providerId: string): Promise<void> {
+    if (providerId !== ALLOWED_PROVIDER_ID) return;
     const current = this.session.model;
     const currentConfigured =
       current &&
-      current.provider !== "unknown" &&
-      this.options.modelRuntime.hasConfiguredAuth(current.provider);
+      current.provider === ALLOWED_PROVIDER_ID &&
+      this.options.modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID);
 
-    if (!currentConfigured && this.options.modelRuntime.hasConfiguredAuth(providerId)) {
-      const candidate = this.options.modelRuntime.getModels(providerId)[0];
+    if (!currentConfigured && this.options.modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID)) {
+      const candidate = this.options.modelRuntime.getModels(ALLOWED_PROVIDER_ID)[0];
       if (candidate) {
         await this.session.setModel(candidate);
         this.emit({
@@ -436,24 +442,25 @@ export class CocoBridge {
   }
 
   listModels(): ModelInfo[] {
+    const configured = this.options.modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID);
     return this.options.modelRuntime
-      .getModels()
+      .getModels(ALLOWED_PROVIDER_ID)
       .map((model) => ({
         provider: model.provider,
         modelId: model.id,
         label: model.name || `${model.provider}/${model.id}`,
-        configured: this.options.modelRuntime.hasConfiguredAuth(model.provider),
+        configured,
         supportsThinking: Boolean(model.reasoning),
       }))
-      .sort((a, b) => {
-        if (a.configured !== b.configured) return a.configured ? -1 : 1;
-        return a.label.localeCompare(b.label);
-      });
+      .sort((a, b) => a.label.localeCompare(b.label));
   }
 
   async selectModel(input: SelectModelInput): Promise<ActiveModel> {
+    if (input.provider !== ALLOWED_PROVIDER_ID) {
+      throw new AppError("BAD_REQUEST", `Only the ${ALLOWED_PROVIDER_ID} provider is supported`);
+    }
     const model = this.options.modelRuntime
-      .getModels(input.provider)
+      .getModels(ALLOWED_PROVIDER_ID)
       .find((m) => m.id === input.modelId);
     if (!model) {
       throw new AppError("NOT_FOUND", `Model not found: ${input.provider}/${input.modelId}`);

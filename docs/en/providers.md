@@ -1,22 +1,14 @@
-# Providers & Subscriptions
+# Model Provider (DeepSeek)
 
-Coco reuses `@earendil-works/pi-coding-agent`'s `ModelRuntime` for multi-provider models and subscription sign-in.
+Coco is currently restricted to **DeepSeek API Key** only, while continuing to reuse `@earendil-works/pi-coding-agent`'s `ModelRuntime` for model metadata and inference calls.
 
-## Supported Subscriptions
+## Configuration
 
-Click the key icon in the top bar (or the **配置模型账号** badge when unconfigured) to open the Providers modal:
-
-| Provider                 | ID                | Method                               |
-| :----------------------- | :---------------- | :----------------------------------- |
-| OpenAI Codex             | `openai-codex`    | OAuth sign-in                        |
-| Google AI Ultra (Gemini) | `google-ai-ultra` | OAuth sign-in (re-auth every 7 days) |
-| OpenAI                   | `openai`          | ChatGPT OAuth or API key             |
-| Google (Gemini API)      | `google`          | API key                              |
-| Anthropic                | `anthropic`       | OAuth or API key                     |
-| GitHub Copilot           | `github-copilot`  | Device-code sign-in                  |
+1. **Environment variable (recommended)**: set `DEEPSEEK_API_KEY=sk-...` in `apps/server/.env`.
+2. **Web UI (in-memory)**: click the key icon in the top bar (or the **配置 DeepSeek Key** badge when unconfigured) and enter `DEEPSEEK_API_KEY`.
 
 ## Credential Isolation
 
-- **OAuth credentials** are stored in `DATA_DIR/secrets/auth.json` (directory mode `0700`), outside `brain/` so backups never include tokens.
-- **API keys** from `apps/server/.env` or entered in the Web UI are registered with `modelRuntime.setRuntimeApiKey()` in memory only and stripped from `process.env`.
-- `apps/server/src/approval.ts` flags `read`/`write`/`edit`/`bash`/`powershell` access to `secrets/` or `auth.json` as high risk.
+- **In-memory only**: whether provided via `apps/server/.env` or entered in the Web UI, `DEEPSEEK_API_KEY` is registered with `modelRuntime.setRuntimeApiKey("deepseek", key)` and never written to disk.
+- **Env stripping**: at startup, `apps/server/src/config.ts` deletes `COCO_ACCESS_TOKEN`, `DEEPSEEK_API_KEY`, and other common LLM API keys from `process.env` so `bash` child processes never inherit secrets.
+- **Approval protection**: `apps/server/src/approval.ts` continues to flag access to `secrets/` and `auth.json` as high risk.

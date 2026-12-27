@@ -61,7 +61,7 @@ export function ChatView({
   ) => Promise<void>;
   onStop: () => Promise<void>;
   onReset: () => Promise<void>;
-  onSelectModel: (provider: string, modelId: string) => Promise<void>;
+  onSelectModel: (provider: "deepseek", modelId: string) => Promise<void>;
   onResolveApproval: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
   onSubmitUiAction: (payload: UiActionPayload) => Promise<void>;
   onUploadFile: (file: File) => Promise<AttachmentRef>;
@@ -197,7 +197,7 @@ export function ChatView({
                   onClick={() => setProvidersOpen(true)}
                   className="cursor-pointer"
                 >
-                  <Badge tone="warning">配置模型账号</Badge>
+                  <Badge tone="warning">配置 DeepSeek Key</Badge>
                 </button>
               );
             }
@@ -206,7 +206,7 @@ export function ChatView({
                 value={activeModelValue}
                 onChange={(e) => {
                   const [provider, modelId] = e.target.value.split("::");
-                  if (provider && modelId) {
+                  if (provider === "deepseek" && modelId) {
                     void onSelectModel(provider, modelId);
                   }
                 }}
@@ -225,7 +225,7 @@ export function ChatView({
           <Button
             variant="ghost"
             size="icon"
-            title="管理订阅与 API Key"
+            title="配置 DeepSeek API Key"
             onClick={() => setProvidersOpen(true)}
           >
             <KeyRound className="h-4 w-4" />

@@ -56,7 +56,7 @@ async function main() {
   const port = await findFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const token = "coco-smoke-token-123";
-  const fakeKey = "sk-ant-smoke-only-do-not-leak";
+  const fakeKey = "sk-deepseek-smoke-only-do-not-leak";
 
   const child = spawn(process.execPath, [serverEntry], {
     cwd: join(rootDir, "apps/server"),
@@ -67,7 +67,7 @@ async function main() {
       DATA_DIR: dataDir,
       WEB_DIST_DIR: webDistDir,
       COCO_ACCESS_TOKEN: token,
-      ANTHROPIC_API_KEY: fakeKey,
+      DEEPSEEK_API_KEY: fakeKey,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -103,13 +103,17 @@ async function main() {
     assert.equal(snapRes.status, 200);
     const snap = (await snapRes.json()).json;
     assert(snap.sessionId, "Expected sessionId in snapshot");
-    assert.equal(snap.activeModel?.provider, "anthropic");
+    assert.equal(snap.activeModel?.provider, "deepseek");
 
     const modelsRes = await rpc(baseUrl, "model/list", {}, { cookie: cookiePair });
     assert.equal(modelsRes.status, 200);
     const models = (await modelsRes.json()).json;
     const configured = models.filter((m) => m.configured);
-    assert(configured.length > 0, "Expected configured Anthropic models");
+    assert(configured.length > 0, "Expected configured DeepSeek models");
+    assert(
+      models.every((m) => m.provider === "deepseek"),
+      "Expected only DeepSeek models",
+    );
     assert(!JSON.stringify(models).includes(fakeKey), "API key must never appear in model/list");
 
     const target = configured[0];
@@ -121,17 +125,20 @@ async function main() {
     );
     assert.equal(selectRes.status, 200);
 
+    const badSelectRes = await rpc(
+      baseUrl,
+      "model/select",
+      { provider: "openai", modelId: "gpt-4o" },
+      { cookie: cookiePair },
+    );
+    assert.equal(badSelectRes.status, 400);
+
     const providersRes = await rpc(baseUrl, "provider/list", {}, { cookie: cookiePair });
     assert.equal(providersRes.status, 200);
     const providers = (await providersRes.json()).json;
-    assert(
-      providers.some((p) => p.providerId === "openai-codex" && p.supportsOAuth),
-      "Expected openai-codex OAuth provider",
-    );
-    assert(
-      providers.some((p) => p.providerId === "google-ai-ultra" && p.supportsOAuth),
-      "Expected google-ai-ultra OAuth provider",
-    );
+    assert.equal(providers.length, 1, "Expected only deepseek provider");
+    assert.equal(providers[0].providerId, "deepseek");
+    assert.equal(providers[0].configured, true);
     assert(
       !JSON.stringify(providers).includes(fakeKey),
       "API key must never appear in provider/list",
