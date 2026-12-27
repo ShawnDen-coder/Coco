@@ -1,0 +1,141 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { CocoBridge } from "../src/bridge.js";
+import { createHttpApp } from "../src/server.js";
+
+function createFakeBridge(): CocoBridge {
+  return {
+    getStatus: () => "idle",
+    getSnapshot: () => ({
+      sessionId: "sess-1",
+      status: "idle",
+      messages: [],
+      activeTurnText: "",
+      activeTurnThinking: "",
+      activeTools: [],
+      pendingApprovals: [],
+      activeModel: { provider: "anthropic", modelId: "claude-test" },
+      lastSeq: 0,
+    }),
+    send: async () => ({ accepted: true, dispatch: "started" as const }),
+    submitAction: async () => ({ ok: true, dispatch: "resolved" as const }),
+    stop: async () => {},
+    reset: async () => ({ sessionId: "sess-2" }),
+    listModels: () => [
+      {
+        provider: "anthropic",
+        modelId: "claude-test",
+        label: "Claude Test",
+        configured: true,
+        supportsThinking: true,
+      },
+    ],
+    selectModel: async ({ provider, modelId }) => ({ provider, modelId }),
+    async *subscribe() {},
+    dispose: async () => {},
+  } as unknown as CocoBridge;
+}
+
+describe("createHttpApp", () => {
+  it("enforces Bearer and Cookie auth and sets HttpOnly cookie on login", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coco-http-"));
+    try {
+      const app = createHttpApp({
+        bridge: createFakeBridge(),
+        accessToken: "secret-token",
+        inboxDir: dir,
+        webDistDir: join(dir, "missing-dist"),
+      });
+
+      const health = await app.request("/healthz");
+      expect(health.status).toBe(200);
+      expect(await health.json()).toEqual({ ok: true, status: "idle" });
+
+      const unauth = await app.request("/api/rpc/chat/getSnapshot", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: {} }),
+      });
+      expect(unauth.status).toBe(401);
+
+      const bearer = await app.request("/api/rpc/chat/getSnapshot", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer secret-token",
+        },
+        body: JSON.stringify({ json: {} }),
+      });
+      expect(bearer.status).toBe(200);
+
+      const login = await app.request("/api/rpc/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: { token: "secret-token" } }),
+      });
+      expect(login.status).toBe(200);
+      const setCookie = login.headers.getSetCookie();
+      expect(setCookie.some((c) => c.startsWith("coco_token=") && c.includes("HttpOnly"))).toBe(
+        true,
+      );
+
+      const cookiePair = setCookie[0]?.split(";")[0] ?? "";
+      const withCookie = await app.request("/api/rpc/model/list", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: cookiePair,
+        },
+        body: JSON.stringify({ json: {} }),
+      });
+      expect(withCookie.status).toBe(200);
+
+      const logout = await app.request("/api/rpc/auth/logout", {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: cookiePair },
+        body: JSON.stringify({ json: {} }),
+      });
+      expect(logout.status).toBe(200);
+      expect(logout.headers.getSetCookie().join(";")).toMatch(/Max-Age=0/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("blocks sibling-prefix path traversal and rejects oversized upload content-length", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coco-sec-"));
+    try {
+      const distDir = join(dir, "dist");
+      const siblingDir = join(dir, "dist-secret");
+      mkdirSync(distDir, { recursive: true });
+      mkdirSync(siblingDir, { recursive: true });
+      writeFileSync(join(distDir, "index.html"), "<html>ok</html>", "utf8");
+      writeFileSync(join(siblingDir, "leak.txt"), "TOP-SECRET", "utf8");
+
+      const app = createHttpApp({
+        bridge: createFakeBridge(),
+        accessToken: "secret-token",
+        inboxDir: dir,
+        webDistDir: distDir,
+      });
+
+      const traversal = await app.request("/..%2fdist-secret%2fleak.txt");
+      const body = await traversal.text();
+      expect(body).not.toContain("TOP-SECRET");
+
+      const bigUpload = await app.request("/api/upload", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer secret-token",
+          "content-length": String(30 * 1024 * 1024),
+        },
+        body: "",
+      });
+      expect(bigUpload.status).toBe(413);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

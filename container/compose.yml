@@ -1,0 +1,30 @@
+name: coco
+
+services:
+  coco:
+    build:
+      context: ..
+      dockerfile: container/Dockerfile
+    init: true
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file:
+      - path: ../apps/server/.env
+        required: false
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+      WEB_DIST_DIR: /app/apps/web/dist
+    volumes:
+      - coco-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    stop_grace_period: 20s
+    restart: unless-stopped
+
+volumes:
+  coco-data:

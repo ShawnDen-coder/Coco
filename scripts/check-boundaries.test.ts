@@ -1,0 +1,73 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { checkBoundaries } from "./check-boundaries.mjs";
+
+function withTempRepo(files: Record<string, string>, fn: (root: string) => void) {
+  const root = mkdtempSync(join(tmpdir(), "coco-boundaries-"));
+  try {
+    for (const [relPath, content] of Object.entries(files)) {
+      const fullPath = join(root, relPath);
+      mkdirSync(join(fullPath, ".."), { recursive: true });
+      writeFileSync(fullPath, content, "utf8");
+    }
+    fn(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+describe("checkBoundaries", () => {
+  it("allows type-only import of apps/server/src/rpc/router from web", () => {
+    withTempRepo(
+      {
+        "apps/web/src/orpc.ts":
+          'import type { AppRouterClient } from "../../server/src/rpc/router";\nexport type C = AppRouterClient;\n',
+        "apps/server/src/rpc/router.ts": "export type AppRouterClient = unknown;\n",
+      },
+      (root) => {
+        expect(checkBoundaries(root)).toEqual([]);
+      },
+    );
+  });
+
+  it("blocks runtime import of server from web", () => {
+    withTempRepo(
+      {
+        "apps/web/src/orpc.ts": 'import { appRouter } from "../../server/src/rpc/router";\n',
+        "apps/server/src/rpc/router.ts": "export const appRouter = {};\n",
+      },
+      (root) => {
+        const result = checkBoundaries(root);
+        expect(result.length).toBe(1);
+        expect(result[0]).toContain("import type");
+      },
+    );
+  });
+
+  it("blocks node built-in and server packages in web", () => {
+    withTempRepo(
+      {
+        "apps/web/src/bad.ts":
+          'import { readFileSync } from "node:fs";\nimport { Hono } from "hono";\n',
+      },
+      (root) => {
+        expect(checkBoundaries(root).length).toBe(2);
+      },
+    );
+  });
+
+  it("blocks server importing from web", () => {
+    withTempRepo(
+      {
+        "apps/server/src/bad.ts": 'import { App } from "../../web/src/App";\n',
+      },
+      (root) => {
+        const result = checkBoundaries(root);
+        expect(result.length).toBe(1);
+        expect(result[0]).toContain("server must not import from web");
+      },
+    );
+  });
+});

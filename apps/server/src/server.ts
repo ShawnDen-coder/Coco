@@ -1,0 +1,198 @@
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { existsSync, statSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import { extname, join, resolve, sep } from "node:path";
+import { RPCHandler } from "@orpc/server/fetch";
+import { Hono } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { type CocoBridge, sanitizeAttachmentName } from "./bridge.js";
+import { appRouter, type RpcContext } from "./rpc/router.js";
+
+const COOKIE_NAME = "coco_token";
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+
+const MIME_BY_EXT: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function isRequestAuthenticated(
+  authHeader: string | undefined,
+  cookieToken: string | undefined,
+  expectedToken: string,
+): boolean {
+  if (authHeader?.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token && safeEqual(token, expectedToken)) return true;
+  }
+  if (cookieToken && safeEqual(cookieToken, expectedToken)) return true;
+  return false;
+}
+
+export function createHttpApp(options: {
+  bridge: CocoBridge;
+  accessToken: string;
+  inboxDir: string;
+  webDistDir: string;
+}): Hono {
+  const app = new Hono();
+  const rpcHandler = new RPCHandler(appRouter);
+  const resolvedDist = resolve(options.webDistDir);
+
+  app.get("/healthz", (c) =>
+    c.json({
+      ok: true,
+      status: options.bridge.getStatus(),
+    }),
+  );
+
+  app.all("/api/rpc/*", async (c) => {
+    const authenticated = isRequestAuthenticated(
+      c.req.header("authorization"),
+      getCookie(c, COOKIE_NAME),
+      options.accessToken,
+    );
+
+    const context: RpcContext = {
+      authenticated,
+      accessToken: options.accessToken,
+      bridge: options.bridge,
+      setAuthCookie: (token) => {
+        const isHttps =
+          c.req.header("x-forwarded-proto") === "https" || c.req.url.startsWith("https://");
+        setCookie(c, COOKIE_NAME, token, {
+          httpOnly: true,
+          sameSite: "Lax",
+          secure: isHttps,
+          path: "/",
+          maxAge: 60 * 60 * 24 * 30,
+        });
+      },
+      clearAuthCookie: () => {
+        deleteCookie(c, COOKIE_NAME, { path: "/" });
+      },
+    };
+
+    const { matched, response } = await rpcHandler.handle(c.req.raw, {
+      prefix: "/api/rpc",
+      context,
+    });
+
+    if (matched) {
+      const setCookies = c.res.headers.getSetCookie?.() ?? [];
+      if (setCookies.length === 0) {
+        return response;
+      }
+      const headers = new Headers(response.headers);
+      for (const cookie of setCookies) {
+        headers.append("set-cookie", cookie);
+      }
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    }
+    return c.json({ error: "RPC endpoint not found" }, 404);
+  });
+
+  app.post("/api/upload", async (c) => {
+    const authenticated = isRequestAuthenticated(
+      c.req.header("authorization"),
+      getCookie(c, COOKIE_NAME),
+      options.accessToken,
+    );
+    if (!authenticated) {
+      return c.json({ error: "Unauthorized" }, 401);
+    }
+
+    const contentLength = Number(c.req.header("content-length") ?? 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_UPLOAD_BYTES + 64 * 1024) {
+      return c.json({ error: `Request exceeds ${MAX_UPLOAD_BYTES} bytes` }, 413);
+    }
+
+    const body = await c.req.parseBody();
+    const file = body.file;
+    if (!(file instanceof File)) {
+      return c.json({ error: "Missing file field" }, 400);
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return c.json({ error: `File exceeds ${MAX_UPLOAD_BYTES} bytes` }, 413);
+    }
+
+    const rawExt = extname(file.name)
+      .toLowerCase()
+      .replace(/[^a-z0-9.]/g, "");
+    const safeExt = rawExt.length <= 12 ? rawExt : "";
+    const attachmentId = randomUUID();
+    const targetPath = join(options.inboxDir, `${attachmentId}${safeExt}`);
+    const buffer = Buffer.from(await file.arrayBuffer());
+    await writeFile(targetPath, buffer);
+    const safeName = sanitizeAttachmentName(file.name);
+
+    return c.json({
+      attachmentId,
+      name: safeName || attachmentId,
+      path: targetPath,
+      mimeType: file.type || "application/octet-stream",
+      size: file.size,
+    });
+  });
+
+  // Static hosting for apps/web/dist with SPA fallback (excluding /api/*)
+  app.get("*", async (c) => {
+    const reqPath = c.req.path;
+    if (reqPath.startsWith("/api/")) {
+      return c.json({ error: "Not found" }, 404);
+    }
+
+    if (!existsSync(resolvedDist)) {
+      return c.text("Coco server is running. Build apps/web to serve the Web UI.", 200);
+    }
+
+    const safeRel = reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, "");
+    const candidate = resolve(resolvedDist, safeRel);
+    const insideDist = candidate === resolvedDist || candidate.startsWith(resolvedDist + sep);
+    const isRegularFile =
+      insideDist &&
+      Boolean(extname(candidate)) &&
+      existsSync(candidate) &&
+      statSync(candidate).isFile();
+    const filePath = isRegularFile ? candidate : join(resolvedDist, "index.html");
+
+    if (!existsSync(filePath)) {
+      return c.text("index.html not found", 404);
+    }
+
+    const content = await readFile(filePath);
+    const contentType = MIME_BY_EXT[extname(filePath).toLowerCase()] ?? "application/octet-stream";
+    return new Response(content, {
+      status: 200,
+      headers: {
+        "content-type": contentType,
+        ...(filePath.endsWith("index.html")
+          ? { "cache-control": "no-cache" }
+          : { "cache-control": "public, max-age=31536000, immutable" }),
+      },
+    });
+  });
+
+  return app;
+}

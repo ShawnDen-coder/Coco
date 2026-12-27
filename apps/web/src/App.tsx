@@ -1,0 +1,91 @@
+import { type FormEvent, useState } from "react";
+import { ChatView } from "@/components/ChatView";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { useCoco } from "@/hooks/useCoco";
+
+function LoginScreen({
+  onLogin,
+  initialError,
+}: {
+  onLogin: (token: string) => Promise<void>;
+  initialError: string | null;
+}) {
+  const [token, setToken] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(initialError);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token.trim() || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onLogin(token.trim());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "口令错误或连接失败");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-background p-4">
+      <Card className="w-full max-w-sm p-6">
+        <div className="mb-5 flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
+            C
+          </div>
+          <div>
+            <h1 className="text-base font-semibold leading-none">Coco</h1>
+            <p className="mt-1 text-xs text-muted-foreground">输入访问口令进入个人助理</p>
+          </div>
+        </div>
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+          <Input
+            type="password"
+            placeholder="COCO_ACCESS_TOKEN"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            autoFocus
+          />
+          {error && <p className="text-xs text-destructive">{error}</p>}
+          <Button type="submit" className="w-full" disabled={!token.trim() || submitting}>
+            {submitting ? "验证中..." : "进入"}
+          </Button>
+        </form>
+      </Card>
+    </div>
+  );
+}
+
+export function App() {
+  const coco = useCoco();
+
+  if (!coco.state.authChecked) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background text-sm text-muted-foreground">
+        正在连接 Coco...
+      </div>
+    );
+  }
+
+  if (!coco.state.authenticated) {
+    return <LoginScreen onLogin={coco.login} initialError={coco.state.error} />;
+  }
+
+  return (
+    <ChatView
+      state={coco.state}
+      onSend={coco.send}
+      onStop={coco.stop}
+      onReset={coco.reset}
+      onSelectModel={coco.selectModel}
+      onResolveApproval={coco.resolveApproval}
+      onSubmitUiAction={coco.submitUiAction}
+      onUploadFile={coco.uploadFile}
+      onLogout={coco.logout}
+    />
+  );
+}
