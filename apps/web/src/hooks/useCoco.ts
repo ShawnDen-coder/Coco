@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type CocoState, initialCocoState, reduceCocoEvent } from "@/hooks/coco-state";
+import {
+  type CocoState,
+  initialCocoState,
+  reduceCocoEvent,
+  sortSessions,
+  upsertSession,
+} from "@/hooks/coco-state";
 import { getErrorMessage, isUnauthorizedError } from "@/lib/errors";
 import {
   type AttachmentRef,
   type ClientCapabilities,
   type CocoEvent,
+  type CocoSnapshot,
   orpc,
   type UiActionPayload,
 } from "@/lib/orpc";
@@ -14,30 +21,54 @@ export type { CocoState } from "@/hooks/coco-state";
 // Flip to "openui" once @openuidev/react-lang and openui/SKILL.md are added.
 export const DEFAULT_CAPABILITIES: ClientCapabilities = { genui: "none" };
 
+function applySnapshotToState(prev: CocoState, snapshot: CocoSnapshot): CocoState {
+  return {
+    ...prev,
+    authChecked: true,
+    authenticated: true,
+    sessionId: snapshot.sessionId,
+    sessionTitle: snapshot.title,
+    status: snapshot.status,
+    messages: snapshot.messages,
+    activeTurnId: snapshot.activeTurnId ?? "",
+    activeTurnText: snapshot.activeTurnText,
+    activeTurnThinking: snapshot.activeTurnThinking,
+    activeTools: snapshot.activeTools,
+    pendingApprovals: snapshot.pendingApprovals,
+    activeModel: snapshot.activeModel,
+    error: null,
+  };
+}
+
 export function useCoco() {
   const [state, setState] = useState<CocoState>(initialCocoState);
   const lastSeqRef = useRef<number>(0);
+  const activeSessionIdRef = useRef<string>("");
   const streamAbortRef = useRef<AbortController | null>(null);
 
-  const loadSnapshotAndModels = useCallback(async () => {
-    const [snapshot, models] = await Promise.all([orpc.chat.getSnapshot(), orpc.model.list()]);
+  useEffect(() => {
+    activeSessionIdRef.current = state.sessionId;
+  }, [state.sessionId]);
+
+  const loadSnapshotAndModels = useCallback(async (targetSessionId?: string) => {
+    const requestedSessionId = targetSessionId ?? (activeSessionIdRef.current || undefined);
+    const [snapshot, models, sessions] = await Promise.all([
+      orpc.chat.getSnapshot(requestedSessionId ? { sessionId: requestedSessionId } : undefined),
+      orpc.model.list(),
+      orpc.session.list(),
+    ]);
     lastSeqRef.current = snapshot.lastSeq;
+    activeSessionIdRef.current = snapshot.sessionId;
     setState((prev) => ({
-      ...prev,
-      authChecked: true,
-      authenticated: true,
-      sessionId: snapshot.sessionId,
-      status: snapshot.status,
-      messages: snapshot.messages,
-      activeTurnId: snapshot.activeTurnId ?? "",
-      activeTurnText: snapshot.activeTurnText,
-      activeTurnThinking: snapshot.activeTurnThinking,
-      activeTools: snapshot.activeTools,
-      pendingApprovals: snapshot.pendingApprovals,
-      activeModel: snapshot.activeModel,
+      ...applySnapshotToState(prev, snapshot),
       models,
-      error: null,
+      sessions: sortSessions(sessions),
     }));
+  }, []);
+
+  const refreshSessions = useCallback(async () => {
+    const sessions = await orpc.session.list();
+    setState((prev) => ({ ...prev, sessions: sortSessions(sessions) }));
   }, []);
 
   const applyEvent = useCallback(
@@ -52,9 +83,16 @@ export function useCoco() {
       }
       lastSeqRef.current = event.seq;
 
+      if (event.type === "session_reset") {
+        activeSessionIdRef.current = event.sessionId;
+        setState((prev) => reduceCocoEvent(prev, event));
+        void refreshSessions();
+        return;
+      }
+
       setState((prev) => reduceCocoEvent(prev, event));
     },
-    [loadSnapshotAndModels],
+    [loadSnapshotAndModels, refreshSessions],
   );
 
   // Initial auth check
@@ -89,7 +127,7 @@ export function useCoco() {
     };
   }, [loadSnapshotAndModels]);
 
-  // SSE stream with automatic reconnect + visibilitychange resync
+  // Multiplexed SSE stream across all concurrent sessions with automatic reconnect
   useEffect(() => {
     if (!state.authenticated) return;
 
@@ -161,6 +199,7 @@ export function useCoco() {
     if (res.authenticated) return;
     streamAbortRef.current?.abort();
     lastSeqRef.current = 0;
+    activeSessionIdRef.current = "";
     setState({ ...initialCocoState, authChecked: true, authenticated: false, authRequired: true });
   }, []);
 
@@ -183,6 +222,104 @@ export function useCoco() {
     [],
   );
 
+  const createSession = useCallback(async () => {
+    const res = await runAction(() => orpc.session.create({}), "创建新对话失败");
+    if (!res) return;
+    activeSessionIdRef.current = res.sessionId;
+    const snapshot = await runAction(
+      () => orpc.chat.getSnapshot({ sessionId: res.sessionId }),
+      "加载新对话失败",
+    );
+    if (snapshot) {
+      setState((prev) => ({
+        ...applySnapshotToState(prev, snapshot),
+        sessions: upsertSession(prev.sessions, res.session),
+      }));
+    }
+  }, [runAction]);
+
+  const selectSession = useCallback(
+    async (sessionId: string) => {
+      if (sessionId === activeSessionIdRef.current) return;
+      const snapshot = await runAction(() => orpc.session.select({ sessionId }), "切换对话失败");
+      if (!snapshot) return;
+      activeSessionIdRef.current = snapshot.sessionId;
+      setState((prev) => ({
+        ...applySnapshotToState(prev, snapshot),
+        sessions: prev.sessions.map((s) =>
+          s.sessionId === snapshot.sessionId ? { ...s, unread: false } : s,
+        ),
+      }));
+    },
+    [runAction],
+  );
+
+  const renameSession = useCallback(
+    async (sessionId: string, title: string) => {
+      const updated = await runAction(
+        () => orpc.session.rename({ sessionId, title }),
+        "重命名失败",
+      );
+      if (updated) {
+        setState((prev) => ({
+          ...prev,
+          sessions: upsertSession(prev.sessions, updated),
+          ...(prev.sessionId === updated.sessionId ? { sessionTitle: updated.title } : {}),
+        }));
+      }
+    },
+    [runAction],
+  );
+
+  const archiveSession = useCallback(
+    async (sessionId: string, archived: boolean) => {
+      const updated = await runAction(
+        () => orpc.session.archive({ sessionId, archived }),
+        archived ? "归档失败" : "恢复失败",
+      );
+      if (updated) {
+        setState((prev) => ({
+          ...prev,
+          sessions: upsertSession(prev.sessions, updated),
+        }));
+      }
+    },
+    [runAction],
+  );
+
+  const pinSession = useCallback(
+    async (sessionId: string, pinned: boolean) => {
+      const updated = await runAction(
+        () => orpc.session.pin({ sessionId, pinned }),
+        pinned ? "置顶失败" : "取消置顶失败",
+      );
+      if (updated) {
+        setState((prev) => ({
+          ...prev,
+          sessions: upsertSession(prev.sessions, updated),
+        }));
+      }
+    },
+    [runAction],
+  );
+
+  const deleteSession = useCallback(
+    async (sessionId: string) => {
+      const res = await runAction(() => orpc.session.delete({ sessionId }), "删除对话失败");
+      if (!res) return;
+      if (sessionId === activeSessionIdRef.current) {
+        activeSessionIdRef.current = res.nextSessionId;
+        await runAction(() => loadSnapshotAndModels(res.nextSessionId), "刷新对话失败");
+      } else {
+        setState((prev) => ({
+          ...prev,
+          sessions: prev.sessions.filter((s) => s.sessionId !== sessionId),
+        }));
+      }
+    },
+    [runAction, loadSnapshotAndModels],
+  );
+
   const send = useCallback(
     async (
       text: string,
@@ -191,6 +328,7 @@ export function useCoco() {
       await runAction(
         () =>
           orpc.chat.send({
+            sessionId: activeSessionIdRef.current || undefined,
             text,
             attachments: options?.attachments,
             mode: options?.mode ?? "auto",
@@ -204,19 +342,27 @@ export function useCoco() {
   );
 
   const stop = useCallback(async () => {
-    await runAction(() => orpc.chat.stop(), "停止失败");
+    await runAction(
+      () => orpc.chat.stop({ sessionId: activeSessionIdRef.current || undefined }),
+      "停止失败",
+    );
   }, [runAction]);
 
   const reset = useCallback(async () => {
-    const res = await runAction(() => orpc.chat.reset(), "重置会话失败");
-    if (res) {
-      await runAction(() => loadSnapshotAndModels(), "刷新会话失败");
-    }
-  }, [runAction, loadSnapshotAndModels]);
+    await createSession();
+  }, [createSession]);
 
   const selectModel = useCallback(
     async (provider: "deepseek", modelId: string) => {
-      await runAction(() => orpc.model.select({ provider, modelId }), "切换模型失败");
+      await runAction(
+        () =>
+          orpc.model.select({
+            sessionId: activeSessionIdRef.current || undefined,
+            provider,
+            modelId,
+          }),
+        "切换模型失败",
+      );
     },
     [runAction],
   );
@@ -227,6 +373,7 @@ export function useCoco() {
         () =>
           orpc.action.submit({
             kind: "approval",
+            sessionId: activeSessionIdRef.current || undefined,
             id: approvalId,
             payload: { decision },
           }),
@@ -242,6 +389,7 @@ export function useCoco() {
         () =>
           orpc.action.submit({
             kind: "ui_action",
+            sessionId: activeSessionIdRef.current || undefined,
             id: payload.id,
             capabilities: DEFAULT_CAPABILITIES,
             payload: {
@@ -276,6 +424,12 @@ export function useCoco() {
     state,
     login,
     logout,
+    createSession,
+    selectSession,
+    renameSession,
+    archiveSession,
+    pinSession,
+    deleteSession,
     send,
     stop,
     reset,
@@ -283,6 +437,6 @@ export function useCoco() {
     resolveApproval,
     submitUiAction,
     uploadFile,
-    refresh: loadSnapshotAndModels,
+    refresh: () => loadSnapshotAndModels(),
   };
 }

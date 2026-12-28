@@ -32,11 +32,11 @@ export function ToolCard({ tool }: { tool: ToolCallView }) {
     tool.status === "running" ? "执行中" : tool.status === "error" ? "失败" : "完成";
 
   return (
-    <div className="my-1.5 overflow-hidden rounded-lg border border-border bg-card text-xs">
+    <div className="coco-surface-card my-2 overflow-hidden rounded-xl text-[13px]">
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted/60 cursor-pointer"
+        className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/60 cursor-pointer"
       >
         {expanded ? (
           <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -55,7 +55,10 @@ export function ToolCard({ tool }: { tool: ToolCallView }) {
       </button>
 
       {expanded && (
-        <div className="space-y-2 border-t border-border bg-muted/30 p-3 font-mono text-[12px]">
+        <div
+          data-text-selectable
+          className="space-y-2 border-t border-border/70 bg-muted/25 p-3 font-mono text-[12px]"
+        >
           {tool.argsSummary && (
             <div>
               <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -101,7 +104,7 @@ export function ApprovalCard({
   };
 
   return (
-    <Card className="my-2 border-amber-500/40 bg-amber-500/5 p-3.5">
+    <Card className="my-2.5 border-amber-500/35 bg-amber-500/10 p-4">
       <div className="mb-2 flex items-center gap-2">
         <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400" />
         <span className="text-sm font-medium">需要人工审批：{approval.toolName}</span>
@@ -109,7 +112,10 @@ export function ApprovalCard({
           {approval.riskLevel === "high" ? "高风险" : "敏感操作"}
         </Badge>
       </div>
-      <pre className="mb-3 max-h-40 overflow-auto rounded-md border border-border bg-background p-2.5 font-mono text-xs whitespace-pre-wrap break-all">
+      <pre
+        data-text-selectable
+        className="mb-3 max-h-40 overflow-auto rounded-lg border border-border bg-background/70 p-2.5 font-mono text-xs whitespace-pre-wrap break-all"
+      >
         {approval.preview}
       </pre>
       <div className="flex flex-wrap items-center justify-between gap-2">

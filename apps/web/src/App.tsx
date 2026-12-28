@@ -32,14 +32,14 @@ function LoginScreen({
   };
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background p-4">
-      <Card className="w-full max-w-sm p-6">
-        <div className="mb-5 flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
+    <div className="coco-ambient-canvas flex min-h-dvh items-center justify-center p-4">
+      <Card className="coco-glass-sheet w-full max-w-sm rounded-3xl p-6">
+        <div className="mb-5 flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]">
             C
           </div>
           <div>
-            <h1 className="text-base font-semibold leading-none">Coco</h1>
+            <h1 className="text-base font-semibold leading-none tracking-[-0.015em]">Coco</h1>
             <p className="mt-1 text-xs text-muted-foreground">输入访问口令进入个人助理</p>
           </div>
         </div>
@@ -66,7 +66,7 @@ export function App() {
 
   if (!coco.state.authChecked) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-background text-sm text-muted-foreground">
+      <div className="coco-ambient-canvas flex min-h-dvh items-center justify-center text-sm text-muted-foreground">
         正在连接 Coco...
       </div>
     );
@@ -81,13 +81,18 @@ export function App() {
       state={coco.state}
       onSend={coco.send}
       onStop={coco.stop}
-      onReset={coco.reset}
       onSelectModel={coco.selectModel}
       onResolveApproval={coco.resolveApproval}
       onSubmitUiAction={coco.submitUiAction}
       onUploadFile={coco.uploadFile}
       onRefresh={coco.refresh}
       onLogout={coco.logout}
+      onCreateSession={coco.createSession}
+      onSelectSession={coco.selectSession}
+      onRenameSession={coco.renameSession}
+      onArchiveSession={coco.archiveSession}
+      onPinSession={coco.pinSession}
+      onDeleteSession={coco.deleteSession}
     />
   );
 }
