@@ -1,4 +1,5 @@
 import {
+  ArrowDown,
   ArrowUp,
   ChevronDown,
   ChevronRight,
@@ -6,8 +7,11 @@ import {
   PanelLeftOpen,
   PanelRightOpen,
   Paperclip,
+  Play,
+  RotateCcw,
   Square,
   SquarePen,
+  Undo2,
   Upload,
   X,
 } from "lucide-react";
@@ -25,7 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import type { CocoState } from "@/hooks/useCoco";
 import { createActionDispatcher } from "@/lib/actions";
 import { getErrorMessage } from "@/lib/errors";
-import type { AttachmentRef, ToolCallView, UiActionPayload } from "@/lib/orpc";
+import type { AttachmentRef, QueuedMessage, ToolCallView, UiActionPayload } from "@/lib/orpc";
 import { type AppPreferences, loadAppPreferences, saveAppPreferences } from "@/lib/preferences";
 import { applyThemePreference, readThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -132,6 +136,8 @@ function TurnProcessSummary({
 export function ChatView({
   state,
   onSend,
+  onWithdrawQueued,
+  onDispatchQueued,
   onStop,
   onSelectModel,
   onResolveApproval,
@@ -149,8 +155,13 @@ export function ChatView({
   state: CocoState;
   onSend: (
     text: string,
-    options?: { mode?: "auto" | "steer" | "follow_up"; attachments?: AttachmentRef[] },
-  ) => Promise<void>;
+    options?: {
+      mode?: "auto" | "steer" | "follow_up" | "interrupt";
+      attachments?: AttachmentRef[];
+    },
+  ) => Promise<boolean>;
+  onWithdrawQueued: (itemId: string) => Promise<QueuedMessage | undefined>;
+  onDispatchQueued: (itemId: string, mode?: "auto" | "interrupt") => Promise<boolean>;
   onStop: () => Promise<void>;
   onSelectModel: (provider: "deepseek", modelId: string) => Promise<void>;
   onResolveApproval: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
@@ -166,7 +177,14 @@ export function ChatView({
   onDeleteSession: (sessionId: string) => Promise<void>;
 }) {
   const [draftsBySession, setDraftsBySession] = useState<Record<string, string>>({});
-  const [attachments, setAttachments] = useState<AttachmentRef[]>([]);
+  const [attachmentsBySession, setAttachmentsBySession] = useState<Record<string, AttachmentRef[]>>(
+    {},
+  );
+  const [sendModeBySession, setSendModeBySession] = useState<
+    Record<string, "steer" | "follow_up" | "interrupt">
+  >({});
+  const [queueExpanded, setQueueExpanded] = useState(true);
+  const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -180,9 +198,6 @@ export function ChatView({
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [sendMode, setSendMode] = useState<"steer" | "follow_up">(
-    () => loadAppPreferences().defaultSendMode,
-  );
   const [dragActive, setDragActive] = useState(false);
   const [theme, setTheme] = useState<ThemePreference>(() => readThemePreference());
   const [editingTitle, setEditingTitle] = useState(false);
@@ -195,12 +210,28 @@ export function ChatView({
   const dragCounterRef = useRef(0);
   const scrollContainerRef = useRef<HTMLElement>(null);
   const pinnedToBottomRef = useRef(true);
+  const scrollBySessionRef = useRef<Record<string, { top: number; pinned: boolean }>>({});
   const endRef = useRef<HTMLDivElement>(null);
 
   const input = draftsBySession[state.sessionId] ?? "";
   const setInput = (next: string) => {
     const key = state.sessionId;
     setDraftsBySession((prev) => (prev[key] === next ? prev : { ...prev, [key]: next }));
+  };
+  const attachments = attachmentsBySession[state.sessionId] ?? [];
+  const setSessionAttachments = (
+    sessionId: string,
+    updater: (prev: AttachmentRef[]) => AttachmentRef[],
+  ) => {
+    setAttachmentsBySession((prev) => ({
+      ...prev,
+      [sessionId]: updater(prev[sessionId] ?? []),
+    }));
+  };
+  const sendMode = sendModeBySession[state.sessionId] ?? appPrefs.defaultSendMode;
+  const setSendMode = (mode: "steer" | "follow_up" | "interrupt") => {
+    const key = state.sessionId;
+    setSendModeBySession((prev) => ({ ...prev, [key]: mode }));
   };
 
   const isRunning = state.status === "running" || state.status === "waiting_approval";
@@ -226,7 +257,6 @@ export function ChatView({
   const handleChangeAppPrefs = (next: AppPreferences) => {
     setAppPrefs(next);
     saveAppPreferences(next);
-    setSendMode(next.defaultSendMode);
   };
 
   const openSettings = (tab: SettingsTabId = "preferences") => {
@@ -336,15 +366,35 @@ export function ChatView({
     [onSubmitUiAction, state.sessionId],
   );
 
-  // Reset scroll pin & clear transient attachments when switching sessions.
+  // Preserve per-session scroll position when switching sessions.
   const prevSessionIdRef = useRef(state.sessionId);
   useEffect(() => {
     if (prevSessionIdRef.current !== state.sessionId) {
+      const prevId = prevSessionIdRef.current;
+      const el = scrollContainerRef.current;
+      if (prevId && el) {
+        scrollBySessionRef.current[prevId] = {
+          top: el.scrollTop,
+          pinned: pinnedToBottomRef.current,
+        };
+      }
       prevSessionIdRef.current = state.sessionId;
-      pinnedToBottomRef.current = true;
-      setAttachments([]);
       setEditingTitle(false);
-      endRef.current?.scrollIntoView({ behavior: "auto" });
+
+      const saved = scrollBySessionRef.current[state.sessionId];
+      if (saved && !saved.pinned && el) {
+        pinnedToBottomRef.current = false;
+        setShowScrollToLatest(true);
+        requestAnimationFrame(() => {
+          if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = saved.top;
+          }
+        });
+      } else {
+        pinnedToBottomRef.current = true;
+        setShowScrollToLatest(false);
+        endRef.current?.scrollIntoView({ behavior: "auto" });
+      }
     }
   }, [state.sessionId]);
 
@@ -358,21 +408,49 @@ export function ChatView({
   const handleScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    const pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    pinnedToBottomRef.current = pinned;
+    setShowScrollToLatest(!pinned);
+    if (state.sessionId) {
+      scrollBySessionRef.current[state.sessionId] = { top: el.scrollTop, pinned };
+    }
+  };
+
+  const scrollToLatest = () => {
+    pinnedToBottomRef.current = true;
+    setShowScrollToLatest(false);
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
   };
 
   const handleSubmit = async (e?: FormEvent) => {
     e?.preventDefault();
     const trimmed = input.trim();
     if (!trimmed || sending) return;
+    const targetSessionId = state.sessionId;
+    const submittedText = input;
+    const submittedAttachments = attachments;
+    const submittedIds = new Set(submittedAttachments.map((a) => a.attachmentId));
     setSending(true);
     try {
-      await onSend(trimmed, {
+      const ok = await onSend(trimmed, {
         mode: isRunning ? sendMode : "auto",
-        attachments: attachments.length > 0 ? attachments : undefined,
+        attachments: submittedAttachments.length > 0 ? submittedAttachments : undefined,
       });
-      setInput("");
-      setAttachments([]);
+      if (!ok) return;
+      // Only consume the draft and attachments that were actually submitted;
+      // preserve any newer edits or failed sends.
+      setDraftsBySession((prev) =>
+        prev[targetSessionId] === submittedText ? { ...prev, [targetSessionId]: "" } : prev,
+      );
+      if (submittedIds.size > 0) {
+        setSessionAttachments(targetSessionId, (prev) =>
+          prev.filter((a) => !submittedIds.has(a.attachmentId)),
+        );
+      }
+      if (!isRunning) {
+        pinnedToBottomRef.current = true;
+        setShowScrollToLatest(false);
+      }
     } finally {
       setSending(false);
     }
@@ -387,6 +465,7 @@ export function ChatView({
 
   const uploadFiles = async (files: File[]) => {
     if (files.length === 0) return;
+    const targetSessionId = state.sessionId;
     setUploadError(null);
     setUploading(true);
     try {
@@ -394,13 +473,27 @@ export function ChatView({
       for (const file of files) {
         uploaded.push(await onUploadFile(file));
       }
-      setAttachments((prev) => [...prev, ...uploaded]);
+      setSessionAttachments(targetSessionId, (prev) => [...prev, ...uploaded]);
     } catch (err) {
       setUploadError(getErrorMessage(err, "上传失败"));
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
+  };
+
+  const handleWithdrawToDraft = async (item: QueuedMessage) => {
+    const targetSessionId = state.sessionId;
+    const withdrawn = await onWithdrawQueued(item.id);
+    if (!withdrawn) return;
+    setDraftsBySession((prev) => {
+      const existing = prev[targetSessionId] ?? "";
+      return {
+        ...prev,
+        [targetSessionId]: existing.trim() ? `${withdrawn.text}\n${existing}` : withdrawn.text,
+      };
+    });
+    textareaRef.current?.focus();
   };
 
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
@@ -695,8 +788,25 @@ export function ChatView({
                 {state.status === "running" && !state.activeTurnText && (
                   <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
                     <span className="h-1.5 w-1.5 rounded-full bg-indicator animate-pulse" />
-                    正在思考...
+                    {state.startingSince ? "正在启动..." : "正在思考..."}
                   </div>
+                )}
+              </div>
+            )}
+
+            {/* Persistent turn-failure notice (never silently replays across restarts) */}
+            {state.lastTurnFailure && !isRunning && (
+              <div className="coco-surface-card flex items-center justify-between gap-3 rounded-xl border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
+                <span className="min-w-0 flex-1">{state.lastTurnFailure.message}</span>
+                {state.lastTurnFailure.reason === "interrupted_by_restart" && (
+                  <button
+                    type="button"
+                    onClick={() => void onSend("继续", { mode: "auto" })}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-800 transition-colors hover:bg-amber-500/30 dark:text-amber-200 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    继续
+                  </button>
                 )}
               </div>
             )}
@@ -704,6 +814,23 @@ export function ChatView({
             <div ref={endRef} />
           </div>
         </main>
+
+        {/* Scroll-to-latest control with active-output ring */}
+        {showScrollToLatest && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-28 z-20 flex justify-center sm:bottom-24">
+            <button
+              type="button"
+              onClick={scrollToLatest}
+              aria-label="回到底部"
+              className={cn(
+                "pointer-events-auto coco-glass-popover inline-flex h-8 w-8 items-center justify-center rounded-full text-foreground/85 transition-transform hover:scale-105 cursor-pointer",
+                state.status === "running" && "ring-2 ring-indicator/50 animate-pulse",
+              )}
+            >
+              <ArrowDown className="h-4 w-4" />
+            </button>
+          </div>
+        )}
 
         {/* PopAgent-style integrated frosted control composer */}
         <footer className="coco-composer-fade pointer-events-none absolute inset-x-0 bottom-0 z-20 px-4 pt-8 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
@@ -714,6 +841,81 @@ export function ChatView({
               appPrefs.fullWidth ? "coco-measure-wide" : "coco-measure",
             )}
           >
+            {/* Collapsible pending & paused queue strip (Lody Material Contract: one card, inset hairlines) */}
+            {state.queuedMessages.length > 0 && (
+              <div className="coco-surface-card mb-2 overflow-hidden rounded-2xl text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => setQueueExpanded((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
+                    {queueExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    )}
+                    队列 {state.queuedMessages.length}
+                    {state.queuedMessages.some((m) => m.paused) && (
+                      <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">
+                        已暂停 {state.queuedMessages.filter((m) => m.paused).length}
+                      </span>
+                    )}
+                  </span>
+                </button>
+                {queueExpanded && (
+                  <div className="border-t border-border/60">
+                    {state.queuedMessages.map((item, idx) => (
+                      <div key={item.id}>
+                        {idx > 0 && <div className="mx-3 border-t border-border/50" />}
+                        <div className="flex items-center gap-2 px-3 py-2">
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                              item.paused
+                                ? "bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                                : item.mode === "steer"
+                                  ? "bg-muted text-foreground"
+                                  : "bg-muted/70 text-muted-foreground",
+                            )}
+                          >
+                            {item.paused ? "已暂停" : item.mode === "steer" ? "纠偏" : "排队"}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-foreground/90">
+                            {item.text}
+                          </span>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {(item.paused || !isRunning) && (
+                              <button
+                                type="button"
+                                title="发送"
+                                aria-label="发送排队消息"
+                                onClick={() =>
+                                  void onDispatchQueued(item.id, isRunning ? "interrupt" : "auto")
+                                }
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+                              >
+                                <Play className="h-3 w-3" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              title="撤回至输入框"
+                              aria-label="撤回至输入框"
+                              onClick={() => void handleWithdrawToDraft(item)}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+                            >
+                              <Undo2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {attachments.length > 0 && (
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {attachments.map((att) => (
@@ -725,7 +927,7 @@ export function ChatView({
                     <button
                       type="button"
                       onClick={() =>
-                        setAttachments((prev) =>
+                        setSessionAttachments(state.sessionId, (prev) =>
                           prev.filter((item) => item.attachmentId !== att.attachmentId),
                         )
                       }
@@ -749,7 +951,9 @@ export function ChatView({
                   isRunning
                     ? sendMode === "steer"
                       ? "输入以中途纠偏 (steer)..."
-                      : "输入以加入下一轮排队 (follow up)..."
+                      : sendMode === "interrupt"
+                        ? "输入以打断当前轮并保留队列..."
+                        : "输入以加入下一轮排队 (follow up)..."
                     : "给 Coco 发消息，或拖入文件..."
                 }
                 className="max-h-44 min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground sm:text-[14px]"
@@ -849,7 +1053,7 @@ export function ChatView({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                  {/* Steer vs Follow-up segmented toggle while running */}
+                  {/* Steer vs Follow-up vs Interrupt segmented toggle while running */}
                   {isRunning && (
                     <div className="hidden items-center rounded-full border border-border bg-muted/60 p-0.5 text-[11px] sm:inline-flex">
                       <button
@@ -876,6 +1080,18 @@ export function ChatView({
                       >
                         排队
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setSendMode("interrupt")}
+                        className={cn(
+                          "rounded-full px-2 py-0.5 transition-colors cursor-pointer",
+                          sendMode === "interrupt"
+                            ? "coco-glass-active-pill text-foreground font-medium"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        打断
+                      </button>
                     </div>
                   )}
 
@@ -883,7 +1099,7 @@ export function ChatView({
                     <button
                       type="button"
                       onClick={() => void onStop()}
-                      title="停止"
+                      title="停止并保留队列"
                       aria-label="停止生成"
                       className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-accent cursor-pointer"
                     >
@@ -894,7 +1110,15 @@ export function ChatView({
                   <button
                     type="submit"
                     disabled={!input.trim() || sending}
-                    title={isRunning ? (sendMode === "steer" ? "中途纠偏" : "加入队列") : "发送"}
+                    title={
+                      isRunning
+                        ? sendMode === "steer"
+                          ? "中途纠偏"
+                          : sendMode === "interrupt"
+                            ? "打断并发送"
+                            : "加入队列"
+                        : "发送"
+                    }
                     aria-label="发送消息"
                     className={cn(
                       "inline-flex h-10 w-10 items-center justify-center rounded-full transition-all duration-150 active:scale-[0.95] md:h-8 md:w-8 cursor-pointer",

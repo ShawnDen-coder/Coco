@@ -13,6 +13,7 @@ import {
   type CocoEvent,
   type CocoSnapshot,
   orpc,
+  type QueuedMessage,
   type UiActionPayload,
 } from "@/lib/orpc";
 
@@ -35,6 +36,9 @@ function applySnapshotToState(prev: CocoState, snapshot: CocoSnapshot): CocoStat
     activeTurnThinking: snapshot.activeTurnThinking,
     activeTools: snapshot.activeTools,
     pendingApprovals: snapshot.pendingApprovals,
+    queuedMessages: snapshot.queuedMessages ?? [],
+    startingSince: snapshot.startingSince ?? null,
+    lastTurnFailure: snapshot.lastTurnFailure ?? null,
     activeModel: snapshot.activeModel,
     error: null,
   };
@@ -90,6 +94,18 @@ export function useCoco() {
         return;
       }
 
+      if (
+        event.type === "turn_end" &&
+        (!event.sessionId || event.sessionId === activeSessionIdRef.current) &&
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible"
+      ) {
+        const sid = activeSessionIdRef.current;
+        if (sid) {
+          void orpc.session.markRead({ sessionId: sid }).catch(() => {});
+        }
+      }
+
       setState((prev) => reduceCocoEvent(prev, event));
     },
     [loadSnapshotAndModels, refreshSessions],
@@ -140,7 +156,10 @@ export function useCoco() {
         streamAbortRef.current = controller;
         try {
           const iterator = await orpc.chat.subscribe(
-            { afterSeq: lastSeqRef.current },
+            {
+              afterSeq: lastSeqRef.current,
+              focusSessionId: activeSessionIdRef.current || undefined,
+            },
             { signal: controller.signal },
           );
           attempt = 0;
@@ -174,6 +193,10 @@ export function useCoco() {
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
         void loadSnapshotAndModels();
+        const sid = activeSessionIdRef.current;
+        if (sid) {
+          void orpc.session.markRead({ sessionId: sid }).catch(() => {});
+        }
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -243,6 +266,7 @@ export function useCoco() {
       if (sessionId === activeSessionIdRef.current) return;
       const snapshot = await runAction(() => orpc.session.select({ sessionId }), "切换对话失败");
       if (!snapshot) return;
+      lastSeqRef.current = Math.max(lastSeqRef.current, snapshot.lastSeq);
       activeSessionIdRef.current = snapshot.sessionId;
       setState((prev) => ({
         ...applySnapshotToState(prev, snapshot),
@@ -323,9 +347,12 @@ export function useCoco() {
   const send = useCallback(
     async (
       text: string,
-      options?: { mode?: "auto" | "steer" | "follow_up"; attachments?: AttachmentRef[] },
-    ) => {
-      await runAction(
+      options?: {
+        mode?: "auto" | "steer" | "follow_up" | "interrupt";
+        attachments?: AttachmentRef[];
+      },
+    ): Promise<boolean> => {
+      const res = await runAction(
         () =>
           orpc.chat.send({
             sessionId: activeSessionIdRef.current || undefined,
@@ -337,6 +364,45 @@ export function useCoco() {
           }),
         "发送消息失败",
       );
+      return Boolean(res?.accepted);
+    },
+    [runAction],
+  );
+
+  const withdrawQueued = useCallback(
+    async (itemId: string): Promise<QueuedMessage | undefined> => {
+      const res = await runAction(
+        () =>
+          orpc.chat.withdrawQueued({
+            sessionId: activeSessionIdRef.current || undefined,
+            itemId,
+          }),
+        "撤回排队消息失败",
+      );
+      if (!res?.ok) {
+        if (res?.outcome === "already_started") {
+          setState((prev) => ({ ...prev, error: "该消息已开始执行，无法撤回" }));
+        }
+        return undefined;
+      }
+      return res.item;
+    },
+    [runAction],
+  );
+
+  const dispatchQueued = useCallback(
+    async (itemId: string, mode: "auto" | "interrupt" = "auto"): Promise<boolean> => {
+      const res = await runAction(
+        () =>
+          orpc.chat.dispatchQueued({
+            sessionId: activeSessionIdRef.current || undefined,
+            itemId,
+            mode,
+            capabilities: DEFAULT_CAPABILITIES,
+          }),
+        "发送排队消息失败",
+      );
+      return Boolean(res?.accepted);
     },
     [runAction],
   );
@@ -431,6 +497,8 @@ export function useCoco() {
     pinSession,
     deleteSession,
     send,
+    withdrawQueued,
+    dispatchQueued,
     stop,
     reset,
     selectModel,

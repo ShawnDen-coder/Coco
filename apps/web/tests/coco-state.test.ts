@@ -213,4 +213,91 @@ describe("reduceCocoEvent", () => {
     });
     expect(state.sessions.map((s) => s.sessionId)).toEqual(["s-1"]);
   });
+
+  it("handles queue_updated, turn_failure, and startingSince transitions", () => {
+    let state = {
+      ...initialCocoState,
+      authenticated: true,
+      sessionId: "s-1",
+      status: "running" as const,
+      startingSince: ts,
+      sessions: [
+        {
+          sessionId: "s-1",
+          title: "主对话",
+          status: "running" as const,
+          archived: false,
+          pinned: false,
+          unread: false,
+          messageCount: 1,
+          createdAt: ts,
+          updatedAt: ts,
+          model: null,
+          pendingApprovalCount: 0,
+          queuedCount: 0,
+        },
+      ],
+    };
+
+    state = reduceCocoEvent(state, {
+      seq: 1,
+      ts,
+      sessionId: "s-1",
+      type: "queue_updated",
+      items: [
+        {
+          id: "q-1",
+          text: "下一步补充测试",
+          mode: "follow_up",
+          paused: false,
+          createdAt: ts,
+        },
+      ],
+    });
+    expect(state.queuedMessages).toHaveLength(1);
+    expect(state.sessions[0]?.queuedCount).toBe(1);
+
+    // Background queue_updated must not leak into active queue.
+    state = reduceCocoEvent(state, {
+      seq: 2,
+      ts,
+      sessionId: "s-other",
+      type: "queue_updated",
+      items: [],
+    });
+    expect(state.queuedMessages).toHaveLength(1);
+
+    state = reduceCocoEvent(state, {
+      seq: 3,
+      ts,
+      sessionId: "s-1",
+      type: "turn_failure",
+      failure: {
+        reason: "start_timeout",
+        message: "启动超时",
+        at: ts,
+      },
+    });
+    expect(state.status).toBe("idle");
+    expect(state.startingSince).toBeNull();
+    expect(state.lastTurnFailure?.reason).toBe("start_timeout");
+
+    // turn_start clears lastTurnFailure and startingSince.
+    state = reduceCocoEvent(state, {
+      seq: 4,
+      ts,
+      sessionId: "s-1",
+      type: "turn_start",
+      turnId: "t-2",
+    });
+    expect(state.lastTurnFailure).toBeNull();
+    expect(state.startingSince).toBeNull();
+    expect(state.status).toBe("running");
+
+    // session_reset clears queue and failure state.
+    state = reduceCocoEvent(state, { seq: 5, ts, type: "session_reset", sessionId: "s-2" });
+    expect(state.queuedMessages).toEqual([]);
+    expect(state.lastTurnFailure).toBeNull();
+    expect(state.startingSince).toBeNull();
+  });
 });
