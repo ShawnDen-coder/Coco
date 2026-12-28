@@ -5,6 +5,7 @@ import type {
   CocoEvent,
   ModelInfo,
   SessionStatus,
+  SessionSummary,
   ToolCallView,
 } from "@/lib/orpc";
 
@@ -14,6 +15,8 @@ export interface CocoState {
   authRequired: boolean;
   connected: boolean;
   sessionId: string;
+  sessionTitle: string;
+  sessions: SessionSummary[];
   status: SessionStatus;
   messages: ChatMessage[];
   activeTurnId: string;
@@ -32,6 +35,8 @@ export const initialCocoState: CocoState = {
   authRequired: true,
   connected: false,
   sessionId: "",
+  sessionTitle: "新对话",
+  sessions: [],
   status: "idle",
   messages: [],
   activeTurnId: "",
@@ -44,26 +49,92 @@ export const initialCocoState: CocoState = {
   error: null,
 };
 
-/** Pure reducer applying a single CocoEvent to client state with ID-level deduplication. */
+export function sortSessions(sessions: SessionSummary[]): SessionSummary[] {
+  return [...sessions].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
+}
+
+export function upsertSession(
+  sessions: SessionSummary[],
+  incoming: SessionSummary,
+): SessionSummary[] {
+  const idx = sessions.findIndex((s) => s.sessionId === incoming.sessionId);
+  if (idx === -1) {
+    return sortSessions([incoming, ...sessions]);
+  }
+  const next = [...sessions];
+  next[idx] = incoming;
+  return sortSessions(next);
+}
+
+/**
+ * Pure reducer applying a single CocoEvent to client state with ID-level deduplication.
+ * Session-scoped streaming events targeting a non-active background session never
+ * pollute the active chat transcript; they only update sidebar session summaries.
+ */
 export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
+  if (event.type === "session_updated") {
+    const isActive = event.session.sessionId === prev.sessionId;
+    return {
+      ...prev,
+      sessions: upsertSession(prev.sessions, event.session),
+      ...(isActive
+        ? {
+            sessionTitle: event.session.title,
+            status: event.session.status,
+          }
+        : {}),
+    };
+  }
+
+  if (event.type === "session_deleted") {
+    return {
+      ...prev,
+      sessions: prev.sessions.filter((s) => s.sessionId !== event.sessionId),
+    };
+  }
+
+  if (event.type === "session_reset") {
+    return {
+      ...prev,
+      sessionId: event.sessionId,
+      sessionTitle: "新对话",
+      status: "idle",
+      messages: [],
+      activeTurnId: "",
+      activeTurnText: "",
+      activeTurnThinking: "",
+      activeTools: [],
+      pendingApprovals: [],
+      error: null,
+    };
+  }
+
+  const isBackground = Boolean(
+    event.sessionId && prev.sessionId && event.sessionId !== prev.sessionId,
+  );
+
+  if (event.type === "session_status") {
+    const nextSessions = event.sessionId
+      ? prev.sessions.map((s) =>
+          s.sessionId === event.sessionId ? { ...s, status: event.status } : s,
+        )
+      : prev.sessions;
+    return {
+      ...prev,
+      sessions: nextSessions,
+      ...(isBackground ? {} : { status: event.status }),
+    };
+  }
+
+  // Ignore non-status streaming deltas belonging to background sessions.
+  if (isBackground) {
+    return prev;
+  }
+
   switch (event.type) {
-    case "session_status":
-      return { ...prev, status: event.status };
-
-    case "session_reset":
-      return {
-        ...prev,
-        sessionId: event.sessionId,
-        status: "idle",
-        messages: [],
-        activeTurnId: "",
-        activeTurnText: "",
-        activeTurnThinking: "",
-        activeTools: [],
-        pendingApprovals: [],
-        error: null,
-      };
-
     case "model_changed":
       return {
         ...prev,

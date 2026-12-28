@@ -1,8 +1,22 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme inline {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono:
+    "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-muted: var(--muted);
@@ -15,67 +29,349 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-ring: var(--ring);
-  --radius-sm: 0.375rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
-  --radius-xl: 1rem;
+  --color-indicator: var(--indicator);
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.125rem;
+  --radius-2xl: 1.375rem;
 }
 
-:root {
+/* Light theme — Lody/Linear neutral frame + lifted white workspace sheet */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
   --background: #ffffff;
-  --foreground: #0f172a;
-  --card: #f8fafc;
-  --card-foreground: #0f172a;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  --accent: #f1f5f9;
-  --accent-foreground: #0f172a;
-  --primary: #0f172a;
-  --primary-foreground: #f8fafc;
+  --foreground: rgba(24, 24, 27, 0.94);
+  --sidebar: #ececef;
+  --sidebar-hover: rgba(24, 24, 27, 0.055);
+  --sidebar-active: rgba(255, 255, 255, 0.92);
+  --sidebar-border: rgba(24, 24, 27, 0.08);
+  --sidebar-foreground: rgba(24, 24, 27, 0.9);
+  --sidebar-muted: rgba(63, 63, 70, 0.62);
+  --card: #f8f8fa;
+  --card-foreground: rgba(24, 24, 27, 0.94);
+  --muted: rgba(24, 24, 27, 0.05);
+  --muted-foreground: rgba(82, 82, 91, 0.74);
+  --accent: rgba(24, 24, 27, 0.075);
+  --accent-foreground: rgba(24, 24, 27, 0.96);
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
   --destructive: #dc2626;
-  --destructive-foreground: #ffffff;
-  --border: #e2e8f0;
-  --ring: #0f172a;
+  --destructive-foreground: #fafafa;
+  --border: rgba(24, 24, 27, 0.085);
+  --ring: rgba(24, 24, 27, 0.22);
+  --indicator: #3f3f46;
+
+  --glass-bg-sidebar: #ececef;
+  --glass-bg-inspector: rgba(248, 248, 250, 0.94);
+  --glass-bg-bar: rgba(255, 255, 255, 0.8);
+  --glass-bg-card: #f8f8fa;
+  --glass-bg-composer: rgba(255, 255, 255, 0.88);
+  --glass-bg-sheet: rgba(252, 252, 253, 0.9);
+  --glass-bg-popover: rgba(252, 252, 253, 0.94);
+  --glass-bg-bubble: rgba(24, 24, 27, 0.055);
+  --glass-fg-bubble: rgba(24, 24, 27, 0.94);
+  --glass-border: rgba(24, 24, 27, 0.085);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --glass-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --glass-shadow-floating: 0 10px 30px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
+  --glass-shadow-active-pill:
+    0 1px 2px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --canvas-gradient: linear-gradient(180deg, #ececef 0%, #e7e7eb 100%);
+  --header-fade: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.96) 26%,
+    rgba(255, 255, 255, 0.72) 66%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  --composer-fade: linear-gradient(
+    to top,
+    rgba(255, 255, 255, 0.96) 22%,
+    rgba(255, 255, 255, 0.68) 62%,
+    rgba(255, 255, 255, 0) 100%
+  );
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0b0f17;
-    --foreground: #e5e7eb;
-    --card: #111827;
-    --card-foreground: #e5e7eb;
-    --muted: #1e293b;
-    --muted-foreground: #94a3b8;
-    --accent: #1e293b;
-    --accent-foreground: #f8fafc;
-    --primary: #e2e8f0;
-    --primary-foreground: #0b0f17;
-    --destructive: #ef4444;
-    --destructive-foreground: #ffffff;
-    --border: #1f2937;
-    --ring: #94a3b8;
-  }
+/* Dark theme — Lody/Linear deep graphite frame + lifted rounded workspace sheet */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #18181a;
+  --foreground: rgba(242, 242, 244, 0.93);
+  --sidebar: #111113;
+  --sidebar-hover: rgba(255, 255, 255, 0.055);
+  --sidebar-active: rgba(255, 255, 255, 0.1);
+  --sidebar-border: rgba(255, 255, 255, 0.075);
+  --sidebar-foreground: rgba(240, 240, 242, 0.9);
+  --sidebar-muted: rgba(161, 161, 170, 0.72);
+  --card: #1e1e21;
+  --card-foreground: rgba(242, 242, 244, 0.93);
+  --muted: rgba(255, 255, 255, 0.06);
+  --muted-foreground: rgba(161, 161, 170, 0.76);
+  --accent: rgba(255, 255, 255, 0.09);
+  --accent-foreground: rgba(250, 250, 250, 0.96);
+  --primary: #ededef;
+  --primary-foreground: #141416;
+  --destructive: #e5484d;
+  --destructive-foreground: #ffffff;
+  --border: rgba(255, 255, 255, 0.08);
+  --ring: rgba(255, 255, 255, 0.22);
+  --indicator: #d4d4d8;
+
+  --glass-bg-sidebar: #111113;
+  --glass-bg-inspector: #18181a;
+  --glass-bg-bar: rgba(24, 24, 26, 0.8);
+  --glass-bg-card: #1f1f22;
+  --glass-bg-composer: rgba(28, 28, 31, 0.82);
+  --glass-bg-sheet: rgba(24, 24, 27, 0.9);
+  --glass-bg-popover: rgba(30, 30, 33, 0.94);
+  --glass-bg-bubble: rgba(255, 255, 255, 0.075);
+  --glass-fg-bubble: rgba(244, 244, 245, 0.94);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --glass-shadow-card: 0 2px 8px rgba(0, 0, 0, 0.18);
+  --glass-shadow-floating: 0 14px 40px rgba(0, 0, 0, 0.44), 0 1px 2px rgba(0, 0, 0, 0.28);
+  --glass-shadow-active-pill:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 1px 2px rgba(0, 0, 0, 0.22);
+  --canvas-gradient: linear-gradient(180deg, #111113 0%, #0e0e10 100%);
+  --header-fade: linear-gradient(
+    to bottom,
+    rgba(24, 24, 26, 0.96) 26%,
+    rgba(24, 24, 26, 0.72) 66%,
+    rgba(24, 24, 26, 0) 100%
+  );
+  --composer-fade: linear-gradient(
+    to top,
+    rgba(24, 24, 26, 0.96) 22%,
+    rgba(24, 24, 26, 0.68) 62%,
+    rgba(24, 24, 26, 0) 100%
+  );
 }
 
 html,
 body,
 #root {
   height: 100%;
+  font-family: var(--font-sans);
+  background: var(--background);
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-/* Basic prose styling for Markdown segments */
+/* Subtle Apple-style scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 24%, transparent) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--muted-foreground) 22%, transparent);
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--muted-foreground) 42%, transparent);
+}
+
+/* Native desktop feel: only reading surfaces & form inputs are selectable (Lody pattern) */
+[data-text-selectable],
+[data-text-selectable] *,
+input,
+textarea,
+[contenteditable="true"] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* CJK-aware reading measure (~40 Chinese characters; scales automatically with font-size) */
+.coco-measure {
+  width: 100%;
+  max-width: 44rem;
+}
+.coco-measure-wide {
+  width: 100%;
+  max-width: 62rem;
+}
+@supports (width: 1ic) {
+  .coco-measure {
+    max-width: min(40ic, 100%);
+  }
+  .coco-measure-wide {
+    max-width: min(56ic, 100%);
+  }
+}
+
+/* Soft ambient backdrop so frosted glass surfaces stay luminous yet calm */
+.coco-ambient-canvas {
+  background-color: var(--background);
+  background-image: var(--canvas-gradient);
+  background-attachment: fixed;
+}
+
+/* Quiet lifted in-flow card (no nested backdrop blur — Lody material contract) */
+.coco-surface-card {
+  background: var(--card);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow-card);
+}
+
+/* Unified recessed field well (focus ring lives on the well, inner input stays bare) */
+.coco-field-well {
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
+  border: 1px solid var(--glass-border);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+.coco-field-well:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 45%, transparent);
+}
+
+/* Edge-to-edge macOS frosted vibrancy sidebar */
+.coco-glass-sidebar {
+  background: var(--glass-bg-sidebar);
+  backdrop-filter: blur(36px) saturate(180%);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+}
+
+/* Optional right inspector vibrancy rail */
+.coco-glass-inspector {
+  background: var(--glass-bg-inspector);
+  backdrop-filter: blur(36px) saturate(180%);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+}
+
+/* Soft feathered top titlebar — no hard horizontal cut line (Lody scroll fade) */
+.coco-glass-bar {
+  background: var(--header-fade);
+}
+
+/* Progressive top blur scrim used beneath translucent overlay headers */
+.coco-header-blur {
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  mask-image: linear-gradient(to bottom, black 50%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black 50%, transparent 100%);
+}
+
+/* Soft top/bottom mask fade for inner scroll panes (e.g. Settings dialog) */
+.coco-scroll-fade-top {
+  mask-image: linear-gradient(to bottom, transparent 0px, black 28px, black 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, black 28px, black 100%);
+}
+
+/* Subtle glass card (tool calls, thinking, code blocks, approval) */
+.coco-glass-card {
+  background: var(--glass-bg-card);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow-card);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+}
+
+/* PopAgent-style integrated frosted composer */
+.coco-glass-composer {
+  background: var(--glass-bg-composer);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow-floating);
+  backdrop-filter: blur(34px) saturate(190%);
+  -webkit-backdrop-filter: blur(34px) saturate(190%);
+}
+
+.coco-glass-sheet {
+  background: var(--glass-bg-sheet);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow-floating);
+  backdrop-filter: blur(40px) saturate(190%);
+  -webkit-backdrop-filter: blur(40px) saturate(190%);
+}
+
+.coco-glass-popover {
+  background: var(--glass-bg-popover);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow-floating);
+  backdrop-filter: blur(32px) saturate(190%);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+}
+
+.coco-glass-active-pill {
+  background: var(--sidebar-active);
+  box-shadow: var(--glass-shadow-active-pill);
+}
+
+/* Subtle calm user bubble (matches Apple/PopAgent editorial restraint) */
+.coco-user-bubble {
+  background: var(--glass-bg-bubble);
+  color: var(--glass-fg-bubble);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.coco-composer-fade {
+  background: var(--composer-fade);
+}
+
+/* Accessibility: respect reduced transparency & motion preferences (Apple HIG) */
+@media (prefers-reduced-transparency: reduce) {
+  .coco-glass-sidebar,
+  .coco-glass-inspector,
+  .coco-header-blur,
+  .coco-glass-card,
+  .coco-glass-composer,
+  .coco-glass-sheet,
+  .coco-glass-popover,
+  .coco-user-bubble {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--background);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms;
+    animation-duration: 0.01ms;
+  }
+}
+
+/* Subtle Apple-style scrollbars — declared above [data-text-selectable] * */
+
+/* Basic prose styling for Markdown segments (Cuvii typography scale) */
 .coco-prose {
   font-size: 0.9375rem;
-  line-height: 1.65;
+  line-height: 1.72;
+  letter-spacing: -0.006em;
   word-break: break-word;
 }
+[data-font-size="compact"] .coco-prose {
+  font-size: 0.875rem;
+  line-height: 1.62;
+}
+[data-font-size="large"] .coco-prose {
+  font-size: 1rem;
+  line-height: 1.76;
+}
 .coco-prose p + p {
-  margin-top: 0.65rem;
+  margin-top: 0.72em;
 }
 .coco-prose ul,
 .coco-prose ol {
-  margin: 0.5rem 0;
-  padding-left: 1.35rem;
+  margin: 0.55em 0;
+  padding-left: 1.35em;
 }
 .coco-prose ul {
   list-style: disc;
@@ -88,56 +384,67 @@ body,
 .coco-prose h3,
 .coco-prose h4 {
   font-weight: 600;
-  margin: 0.9rem 0 0.4rem;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  margin: 1.25em 0 0.4em;
 }
 .coco-prose h1 {
-  font-size: 1.25rem;
+  font-size: 1.35em;
 }
 .coco-prose h2 {
-  font-size: 1.125rem;
+  font-size: 1.18em;
 }
 .coco-prose h3 {
-  font-size: 1rem;
+  font-size: 1.05em;
+}
+.coco-prose h1:first-child,
+.coco-prose h2:first-child,
+.coco-prose h3:first-child,
+.coco-prose h4:first-child {
+  margin-top: 0;
 }
 .coco-prose code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.85em;
   background: var(--muted);
-  border-radius: 0.25rem;
-  padding: 0.1rem 0.3rem;
+  border-radius: 0.32rem;
+  padding: 0.1rem 0.35rem;
 }
 .coco-prose pre {
   background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight);
+  border-radius: 0.75rem;
+  padding: 0.85rem 1rem;
   overflow-x: auto;
-  margin: 0.5rem 0;
+  margin: 0.7em 0;
 }
 .coco-prose pre code {
   background: transparent;
   padding: 0;
 }
 .coco-prose a {
+  color: var(--indicator);
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--indicator) 45%, transparent);
   text-underline-offset: 2px;
 }
 .coco-prose blockquote {
-  border-left: 3px solid var(--border);
-  padding-left: 0.75rem;
+  border-left: 3px solid var(--indicator);
+  padding-left: 0.85rem;
   color: var(--muted-foreground);
-  margin: 0.5rem 0;
+  margin: 0.6rem 0;
 }
 .coco-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 0.6rem 0;
+  margin: 0.65rem 0;
   font-size: 0.875rem;
 }
 .coco-prose th,
 .coco-prose td {
   border: 1px solid var(--border);
-  padding: 0.4rem 0.6rem;
+  padding: 0.45rem 0.65rem;
   text-align: left;
 }
 .coco-prose th {

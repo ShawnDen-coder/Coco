@@ -1,0 +1,69 @@
+import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import type { SessionSummary } from "@/lib/orpc";
+
+/**
+ * Shared context passed to extensible sidebar nav items and sections.
+ * Future data sources (e.g. Memory / Daily Notes, Schedules, Workspaces, Artifacts)
+ * can plug into the sidebar without modifying `Sidebar.tsx`.
+ */
+export interface SidebarContextValue {
+  sessions: SessionSummary[];
+  activeSessionId: string;
+  searchQuery: string;
+  isSearchOpen: boolean;
+  setSearchOpen: (open: boolean) => void;
+  setSearchQuery: (query: string) => void;
+  onCreateSession: () => Promise<void>;
+  onSelectSession: (sessionId: string) => Promise<void>;
+  onRenameSession: (sessionId: string, title: string) => Promise<void>;
+  onArchiveSession: (sessionId: string, archived: boolean) => Promise<void>;
+  onPinSession: (sessionId: string, pinned: boolean) => Promise<void>;
+  onDeleteSession: (sessionId: string) => Promise<void>;
+  closeMobileDrawer: () => void;
+}
+
+export interface SidebarNavItemDefinition {
+  id: string;
+  label: string;
+  description?: string;
+  icon: LucideIcon;
+  shortcut?: string;
+  defaultVisible: boolean;
+  order: number;
+  /** Optional custom handler; receives the sidebar context. */
+  onSelect: (ctx: SidebarContextValue) => void;
+  /** Optional predicate to highlight the item as currently active. */
+  isActive?: (ctx: SidebarContextValue) => boolean;
+}
+
+export interface SidebarSectionRenderProps {
+  ctx: SidebarContextValue;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+}
+
+export interface SidebarSectionDefinition {
+  id: string;
+  label: string;
+  description?: string;
+  icon?: LucideIcon;
+  defaultVisible: boolean;
+  defaultCollapsed: boolean;
+  order: number;
+  /** Optional dynamic count badge displayed in the section header. */
+  getCount?: (ctx: SidebarContextValue) => number;
+  /** Optional header style variant: "label" (like "对话") or "disclosure" (like "已完成 5 >"). */
+  headerVariant?: "label" | "disclosure";
+  render: (props: SidebarSectionRenderProps) => ReactNode;
+}
+
+export interface SidebarPreferences {
+  version: 1;
+  collapsed: boolean;
+  navOrder: string[];
+  hiddenNavIds: string[];
+  sectionOrder: string[];
+  hiddenSectionIds: string[];
+  collapsedSectionIds: string[];
+}

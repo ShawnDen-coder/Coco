@@ -114,8 +114,8 @@ function DefaultCodeBlock({
   };
 
   return (
-    <div className="my-2 overflow-hidden rounded-lg border border-border bg-card">
-      <div className="flex items-center justify-between border-b border-border bg-muted/50 px-3 py-1.5 text-[11px] text-muted-foreground">
+    <div className="coco-surface-card my-2.5 overflow-hidden rounded-xl">
+      <div className="flex items-center justify-between border-b border-border/70 bg-muted/35 px-3.5 py-1.5 text-[11px] text-muted-foreground">
         <span className="font-mono">
           {lang || "text"}
           {!closed ? " · streaming..." : ""}
@@ -129,7 +129,10 @@ function DefaultCodeBlock({
           {copied ? "已复制" : "复制"}
         </button>
       </div>
-      <pre className="overflow-x-auto p-3 font-mono text-[13px] leading-relaxed">
+      <pre
+        data-text-selectable
+        className="overflow-x-auto p-3.5 font-mono text-[13px] leading-relaxed"
+      >
         <code>{code}</code>
       </pre>
     </div>

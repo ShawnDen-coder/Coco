@@ -141,4 +141,76 @@ describe("reduceCocoEvent", () => {
     expect(state.error).toBeNull();
     expect(state.activeModel?.provider).toBe("openai-codex");
   });
+
+  it("isolates background concurrent session events while updating sidebar summaries", () => {
+    const baseSession = {
+      sessionId: "s-1",
+      title: "主对话",
+      status: "idle" as const,
+      archived: false,
+      pinned: false,
+      unread: false,
+      messageCount: 1,
+      createdAt: ts,
+      updatedAt: ts,
+      model: null,
+      pendingApprovalCount: 0,
+    };
+    const bgSession = {
+      ...baseSession,
+      sessionId: "s-2",
+      title: "后台任务",
+      updatedAt: "2026-12-27T15:01:00.000Z",
+    };
+
+    let state = {
+      ...initialCocoState,
+      authenticated: true,
+      sessionId: "s-1",
+      sessionTitle: "主对话",
+      sessions: [bgSession, baseSession],
+    };
+
+    // Background streaming delta must not pollute active transcript.
+    state = reduceCocoEvent(state, {
+      seq: 1,
+      ts,
+      sessionId: "s-2",
+      type: "text_delta",
+      turnId: "bg-turn",
+      delta: "secret background text",
+    });
+    expect(state.activeTurnText).toBe("");
+
+    // Background status update updates only the sidebar summary.
+    state = reduceCocoEvent(state, {
+      seq: 2,
+      ts,
+      sessionId: "s-2",
+      type: "session_status",
+      status: "running",
+    });
+    expect(state.status).toBe("idle");
+    expect(state.sessions.find((s) => s.sessionId === "s-2")?.status).toBe("running");
+
+    // session_updated updates active title & pins sort ahead.
+    state = reduceCocoEvent(state, {
+      seq: 3,
+      ts,
+      sessionId: "s-1",
+      type: "session_updated",
+      session: { ...baseSession, title: "重命名主对话", pinned: true },
+    });
+    expect(state.sessionTitle).toBe("重命名主对话");
+    expect(state.sessions[0]?.sessionId).toBe("s-1");
+
+    // session_deleted removes entry from sidebar list.
+    state = reduceCocoEvent(state, {
+      seq: 4,
+      ts,
+      type: "session_deleted",
+      sessionId: "s-2",
+    });
+    expect(state.sessions.map((s) => s.sessionId)).toEqual(["s-1"]);
+  });
 });

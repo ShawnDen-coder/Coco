@@ -1,0 +1,188 @@
+import { MessageSquare, Pin, Search, SquarePen } from "lucide-react";
+import { useState } from "react";
+import type { SessionSummary } from "@/lib/orpc";
+import { registerSidebarNavItem, registerSidebarSection } from "./registry";
+import { SessionRow } from "./SessionRow";
+import type { SidebarContextValue } from "./types";
+
+const DEFAULT_VISIBLE_LIMIT = 8;
+
+function filterSessions(sessions: SessionSummary[], query: string): SessionSummary[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return sessions;
+  return sessions.filter((s) => s.title.toLowerCase().includes(q));
+}
+
+function SessionListBlock({
+  sessions,
+  ctx,
+  emptyLabel,
+  collapsibleLimit,
+}: {
+  sessions: SessionSummary[];
+  ctx: SidebarContextValue;
+  emptyLabel?: string;
+  collapsibleLimit?: number;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  if (sessions.length === 0) {
+    return emptyLabel ? (
+      <div className="px-2.5 py-2 text-xs text-sidebar-muted">{emptyLabel}</div>
+    ) : null;
+  }
+
+  const limit = collapsibleLimit ?? sessions.length;
+  const shouldTruncate = !ctx.searchQuery.trim() && !expanded && sessions.length > limit;
+  const visible = shouldTruncate ? sessions.slice(0, limit) : sessions;
+
+  return (
+    <div className="space-y-0.5">
+      {visible.map((session) => (
+        <SessionRow
+          key={session.sessionId}
+          session={session}
+          active={session.sessionId === ctx.activeSessionId}
+          onSelect={() => {
+            void ctx.onSelectSession(session.sessionId);
+            ctx.closeMobileDrawer();
+          }}
+          onRename={(title) => ctx.onRenameSession(session.sessionId, title)}
+          onArchive={(archived) => ctx.onArchiveSession(session.sessionId, archived)}
+          onPin={(pinned) => ctx.onPinSession(session.sessionId, pinned)}
+          onDelete={() => ctx.onDeleteSession(session.sessionId)}
+        />
+      ))}
+      {!ctx.searchQuery.trim() && collapsibleLimit && sessions.length > collapsibleLimit && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="px-2.5 py-1.5 text-xs text-sidebar-muted hover:text-sidebar-foreground cursor-pointer"
+        >
+          {expanded ? "收起" : `展开更多 (${sessions.length - collapsibleLimit})`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+let initialized = false;
+
+/**
+ * Registers the default Coco sidebar modules using the same public registry API
+ * that future extensions (e.g. Memory, Daily Notes, Schedules, Workspaces, Artifacts)
+ * will use.
+ */
+export function ensureBuiltInSidebarModules(): void {
+  if (initialized) return;
+  initialized = true;
+
+  registerSidebarNavItem({
+    id: "new_chat",
+    label: "新对话",
+    description: "开启一个独立的并发对话会话",
+    icon: SquarePen,
+    defaultVisible: true,
+    order: 10,
+    onSelect: (ctx) => {
+      void ctx.onCreateSession();
+      ctx.closeMobileDrawer();
+    },
+  });
+
+  registerSidebarNavItem({
+    id: "search",
+    label: "搜索",
+    description: "按标题快速检索本地会话",
+    icon: Search,
+    shortcut: "⌘K",
+    defaultVisible: true,
+    order: 20,
+    isActive: (ctx) => ctx.isSearchOpen,
+    onSelect: (ctx) => {
+      ctx.setSearchOpen(!ctx.isSearchOpen);
+      if (ctx.isSearchOpen) ctx.setSearchQuery("");
+    },
+  });
+
+  registerSidebarSection({
+    id: "pinned_sessions",
+    label: "已置顶",
+    description: "置顶的重要对话，始终排在顶部",
+    icon: Pin,
+    defaultVisible: true,
+    defaultCollapsed: false,
+    order: 10,
+    headerVariant: "label",
+    getCount: (ctx) =>
+      filterSessions(
+        ctx.sessions.filter((s) => !s.archived && s.pinned),
+        ctx.searchQuery,
+      ).length,
+    render: ({ ctx }) => {
+      const items = filterSessions(
+        ctx.sessions.filter((s) => !s.archived && s.pinned),
+        ctx.searchQuery,
+      );
+      return <SessionListBlock sessions={items} ctx={ctx} />;
+    },
+  });
+
+  registerSidebarSection({
+    id: "active_sessions",
+    label: "对话",
+    description: "进行中的全部并发会话列表",
+    icon: MessageSquare,
+    defaultVisible: true,
+    defaultCollapsed: false,
+    order: 20,
+    headerVariant: "label",
+    getCount: (ctx) =>
+      filterSessions(
+        ctx.sessions.filter((s) => !s.archived && !s.pinned),
+        ctx.searchQuery,
+      ).length,
+    render: ({ ctx }) => {
+      const items = filterSessions(
+        ctx.sessions.filter((s) => !s.archived && !s.pinned),
+        ctx.searchQuery,
+      );
+      return (
+        <SessionListBlock
+          sessions={items}
+          ctx={ctx}
+          emptyLabel={ctx.searchQuery.trim() ? "没有匹配的对话" : "暂无对话"}
+          collapsibleLimit={DEFAULT_VISIBLE_LIMIT}
+        />
+      );
+    },
+  });
+
+  registerSidebarSection({
+    id: "archived_sessions",
+    label: "已完成",
+    description: "归档后的历史对话，默认折叠",
+    defaultVisible: true,
+    defaultCollapsed: true,
+    order: 90,
+    headerVariant: "disclosure",
+    getCount: (ctx) =>
+      filterSessions(
+        ctx.sessions.filter((s) => s.archived),
+        ctx.searchQuery,
+      ).length,
+    render: ({ ctx }) => {
+      const items = filterSessions(
+        ctx.sessions.filter((s) => s.archived),
+        ctx.searchQuery,
+      );
+      return (
+        <SessionListBlock
+          sessions={items}
+          ctx={ctx}
+          emptyLabel={ctx.searchQuery.trim() ? "没有匹配的归档" : "暂无已归档对话"}
+        />
+      );
+    },
+  });
+}

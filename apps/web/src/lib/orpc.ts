@@ -28,6 +28,7 @@ export type {
   SendDispatch,
   SendResult,
   SessionStatus,
+  SessionSummary,
   ToolCallView,
   UiActionPayload,
 } from "../../../server/src/rpc/router";
