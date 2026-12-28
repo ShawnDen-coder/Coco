@@ -121,3 +121,60 @@ describe("CocoBridge monotonic seq across reset", () => {
     }
   });
 });
+
+describe("CocoBridge multi-session management", () => {
+  it("supports creating, switching, renaming, pinning, archiving, and deleting sessions", async () => {
+    const root = mkdtempSync(join(tmpdir(), "coco-multisession-"));
+    const runtime = await ModelRuntime.create({
+      credentials: {
+        read: async () => undefined,
+        list: async () => [],
+        modify: async (_id, fn) => fn(undefined),
+        delete: async () => {},
+      },
+      modelsPath: null,
+      refreshOnCreate: false,
+    });
+    const bridge = await CocoBridge.create({
+      workspaceDir: root,
+      agentDir: join(root, ".pi"),
+      sessionsDir: join(root, ".pi", "sessions"),
+      modelRuntime: runtime,
+      approvalTimeoutMs: 5_000,
+    });
+
+    try {
+      const firstId = bridge.getSnapshot().sessionId;
+      const created = await bridge.createSession({ title: "工作规划" });
+      expect(created.sessionId).not.toBe(firstId);
+      expect(created.session.title).toBe("工作规划");
+
+      const listAfterCreate = await bridge.listSessions();
+      expect(listAfterCreate).toHaveLength(2);
+
+      // Pin first session -> sorts ahead of second session.
+      const pinned = await bridge.pinSession(firstId, true);
+      expect(pinned.pinned).toBe(true);
+      const listAfterPin = await bridge.listSessions();
+      expect(listAfterPin[0]?.sessionId).toBe(firstId);
+
+      // Rename & switch without losing either session.
+      const renamed = await bridge.renameSession(created.sessionId, "产品设计");
+      expect(renamed.title).toBe("产品设计");
+      const snap = await bridge.selectSession(firstId);
+      expect(snap.sessionId).toBe(firstId);
+
+      // Archive second session.
+      const archived = await bridge.archiveSession(created.sessionId, true);
+      expect(archived.archived).toBe(true);
+
+      // Delete active session -> switches cleanly to remaining session (or creates one).
+      const del = await bridge.deleteSession(firstId);
+      expect(del.ok).toBe(true);
+      expect(del.nextSessionId).not.toBe(firstId);
+    } finally {
+      await bridge.dispose();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

@@ -6,7 +6,11 @@ import { AppError } from "../errors.js";
 import type { ProviderController } from "../providers.js";
 import {
   ActionInputSchema,
+  ArchiveSessionInputSchema,
   CocoEventSchema,
+  CreateSessionInputSchema,
+  PinSessionInputSchema,
+  RenameSessionInputSchema,
   SelectModelInputSchema,
   SendInputSchema,
   SetApiKeyInputSchema,
@@ -70,13 +74,41 @@ export const appRouter = {
     }),
   },
 
+  session: {
+    list: authed.handler(({ context }) => context.bridge.listSessions()),
+    create: authed
+      .input(CreateSessionInputSchema.optional())
+      .handler(({ input, context }) => context.bridge.createSession(input)),
+    select: authed
+      .input(z.object({ sessionId: z.string().min(1) }))
+      .handler(({ input, context }) => context.bridge.selectSession(input.sessionId)),
+    rename: authed
+      .input(RenameSessionInputSchema)
+      .handler(({ input, context }) => context.bridge.renameSession(input.sessionId, input.title)),
+    archive: authed
+      .input(ArchiveSessionInputSchema)
+      .handler(({ input, context }) =>
+        context.bridge.archiveSession(input.sessionId, input.archived),
+      ),
+    pin: authed
+      .input(PinSessionInputSchema)
+      .handler(({ input, context }) => context.bridge.pinSession(input.sessionId, input.pinned)),
+    delete: authed
+      .input(z.object({ sessionId: z.string().min(1) }))
+      .handler(({ input, context }) => context.bridge.deleteSession(input.sessionId)),
+  },
+
   chat: {
-    getSnapshot: authed.handler(({ context }) => context.bridge.getSnapshot()),
+    getSnapshot: authed
+      .input(z.object({ sessionId: z.string().min(1).optional() }).optional())
+      .handler(({ input, context }) => context.bridge.getSnapshot(input?.sessionId)),
     send: authed.input(SendInputSchema).handler(({ input, context }) => context.bridge.send(input)),
-    stop: authed.handler(async ({ context }) => {
-      await context.bridge.stop();
-      return { ok: true };
-    }),
+    stop: authed
+      .input(z.object({ sessionId: z.string().min(1).optional() }).optional())
+      .handler(async ({ input, context }) => {
+        await context.bridge.stop(input?.sessionId);
+        return { ok: true };
+      }),
     reset: authed.handler(({ context }) => context.bridge.reset()),
     subscribe: authed
       .input(z.object({ afterSeq: z.number().int().nonnegative().optional() }))
@@ -117,18 +149,23 @@ export type {
   ActionResult,
   ActiveModel,
   ApprovalRecord,
+  ArchiveSessionInput,
   AttachmentRef,
   ChatMessage,
   ClientCapabilities,
   CocoEvent,
   CocoSnapshot,
+  CreateSessionInput,
   ModelInfo,
+  PinSessionInput,
   ProviderInfo,
+  RenameSessionInput,
   SelectModelInput,
   SendDispatch,
   SendInput,
   SendResult,
   SessionStatus,
+  SessionSummary,
   SetApiKeyInput,
   ThinkingLevel,
   ToolCallView,
