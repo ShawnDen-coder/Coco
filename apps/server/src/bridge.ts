@@ -34,23 +34,32 @@ import type {
   CocoSnapshot,
   CreateSessionInput,
   ModelInfo,
+  QueuedMessage,
   SelectModelInput,
   SendInput,
   SendResult,
   SessionStatus,
   SessionSummary,
   ToolCallView,
+  TurnFailure,
   UiActionMeta,
+  WithdrawQueuedResult,
 } from "./rpc/types.js";
 import { SessionMetaStore } from "./session-meta.js";
 
-const EVENT_BUFFER_LIMIT = 1000;
+const EVENT_BUFFER_LIMIT = 4000;
+const CONTROL_BUFFER_LIMIT = 1000;
 const REQUEST_ID_LIMIT = 200;
+const DEFAULT_START_TIMEOUT_MS = 30_000;
 const DEFAULT_SESSION_TITLE = "新对话";
 
 type RawEventPayload = {
   [K in CocoEvent["type"]]: Omit<Extract<CocoEvent, { type: K }>, "seq" | "ts">;
 }[CocoEvent["type"]];
+
+interface TrackedQueuedMessage extends QueuedMessage {
+  promptText: string;
+}
 
 interface SessionSlot {
   sessionId: string;
@@ -64,13 +73,18 @@ interface SessionSlot {
   activeTurnThinking: string;
   activeTools: Map<string, ToolCallView>;
   activeCapabilities: ClientCapabilities;
-  seenRequestIds: Set<string>;
+  seenRequests: Map<string, SendResult>;
+  queuedMessages: TrackedQueuedMessage[];
+  isMutatingQueue: boolean;
+  startingSince?: string;
+  startTimer?: NodeJS.Timeout;
   createdAt: string;
   updatedAt: string;
   customTitle?: string;
   firstMessage: string;
   messageCount: number;
   lastError?: string;
+  lastTurnFailure?: TurnFailure;
   diskPath?: string;
 }
 
@@ -80,6 +94,22 @@ export interface CocoBridgeOptions {
   sessionsDir: string;
   modelRuntime: ModelRuntime;
   approvalTimeoutMs: number;
+  startTimeoutMs?: number;
+}
+
+function isDeltaEventType(type: CocoEvent["type"]): boolean {
+  return type === "text_delta" || type === "thinking_delta" || type === "tool_update";
+}
+
+function toQueuedDto(item: TrackedQueuedMessage): QueuedMessage {
+  return {
+    id: item.id,
+    text: item.text,
+    mode: item.mode,
+    paused: item.paused,
+    createdAt: item.createdAt,
+    uiAction: item.uiAction,
+  };
 }
 
 function deriveSessionTitle(customTitle?: string, firstMessage?: string): string {
@@ -114,6 +144,12 @@ export class CocoBridge {
     createResync: (seq, ts) => ({ seq, ts, type: "resync_required" }),
   });
   private readonly slots = new Map<string, SessionSlot>();
+  private readonly loadingSlots = new Map<string, Promise<SessionSlot>>();
+  private readonly deletingSessionIds = new Set<string>();
+  private readonly controlEvents: CocoEvent[] = [];
+  private readonly eventRingMeta: Array<{ seq: number; sessionId?: string; isDelta: boolean }> = [];
+  private readonly evictedLastDeltaSeqBySession = new Map<string, number>();
+  private disposed = false;
   private activeSessionId = "";
 
   private constructor(options: CocoBridgeOptions) {
@@ -124,6 +160,22 @@ export class CocoBridge {
   static async create(options: CocoBridgeOptions): Promise<CocoBridge> {
     const bridge = new CocoBridge(options);
     await bridge.meta.load();
+
+    // Mark any turn left in-flight by a previous process crash/restart as interrupted.
+    // Never automatically replay side-effecting turns across restarts.
+    const nowIso = new Date().toISOString();
+    for (const [sessionId, entry] of bridge.meta.entries()) {
+      if (entry.inFlightTurn) {
+        bridge.meta.set(sessionId, {
+          inFlightTurn: undefined,
+          lastTurnFailure: {
+            reason: "interrupted_by_restart",
+            message: "上一轮因服务重启中断，未自动重放，请确认后继续。",
+            at: nowIso,
+          },
+        });
+      }
+    }
 
     const diskSessions = await bridge.listDiskSessions();
     const sorted = [...diskSessions].sort((a, b) => b.modified.getTime() - a.modified.getTime());
@@ -247,12 +299,15 @@ export class CocoBridge {
       activeTurnThinking: "",
       activeTools: new Map(),
       activeCapabilities: { genui: "none" },
-      seenRequestIds: new Set(),
+      seenRequests: new Map(),
+      queuedMessages: [],
+      isMutatingQueue: false,
       createdAt: seed?.createdAt ?? nowIso,
       updatedAt: seed?.updatedAt ?? nowIso,
       customTitle: seed?.customTitle ?? sessionManager.getSessionName(),
       firstMessage: seed?.firstMessage ?? "",
       messageCount: seed?.messageCount ?? session.messages.length,
+      lastTurnFailure: this.meta.get(session.sessionId).lastTurnFailure,
       diskPath: seed?.diskPath ?? sessionManager.getSessionFile() ?? undefined,
     };
     slotRef = slot;
@@ -262,7 +317,72 @@ export class CocoBridge {
   }
 
   private emit(payload: RawEventPayload): CocoEvent {
-    return this.events.emit((seq, ts) => ({ ...payload, seq, ts }) as CocoEvent);
+    const event = this.events.emit((seq, ts) => ({ ...payload, seq, ts }) as CocoEvent);
+    const isDelta = isDeltaEventType(event.type);
+    if (!isDelta) {
+      this.controlEvents.push(event);
+      if (this.controlEvents.length > CONTROL_BUFFER_LIMIT) {
+        this.controlEvents.shift();
+      }
+    }
+    this.eventRingMeta.push({ seq: event.seq, sessionId: event.sessionId, isDelta });
+    if (this.eventRingMeta.length > EVENT_BUFFER_LIMIT) {
+      const evicted = this.eventRingMeta.shift();
+      if (evicted?.isDelta && evicted.sessionId) {
+        this.evictedLastDeltaSeqBySession.set(evicted.sessionId, evicted.seq);
+      }
+    }
+    return event;
+  }
+
+  private emitQueueUpdated(slot: SessionSlot): void {
+    this.emit({
+      type: "queue_updated",
+      sessionId: slot.sessionId,
+      items: slot.queuedMessages.map(toQueuedDto),
+    });
+  }
+
+  private clearStartTimer(slot: SessionSlot): void {
+    if (slot.startTimer) {
+      clearTimeout(slot.startTimer);
+      slot.startTimer = undefined;
+    }
+    slot.startingSince = undefined;
+  }
+
+  private startPreStartWatchdog(slot: SessionSlot): void {
+    this.clearStartTimer(slot);
+    const timeoutMs = this.options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS;
+    const startedAt = new Date().toISOString();
+    slot.startingSince = startedAt;
+    const timer = setTimeout(() => {
+      if (this.disposed || !slot.startingSince || slot.startingSince !== startedAt) return;
+      slot.startTimer = undefined;
+      slot.startingSince = undefined;
+      const failure: TurnFailure = {
+        reason: "start_timeout",
+        message: `启动超时（${Math.round(timeoutMs / 1000)}s 内未收到响应），已自动停止。`,
+        at: new Date().toISOString(),
+      };
+      this.resetSlotTurn(slot);
+      slot.approval.denyAll("deny");
+      slot.lastError = failure.message;
+      slot.lastTurnFailure = failure;
+      this.meta.set(slot.sessionId, { inFlightTurn: undefined, lastTurnFailure: failure });
+      void slot.session.abort().catch(() => {});
+      this.setSlotStatus(slot, "idle");
+      this.emit({ type: "turn_failure", sessionId: slot.sessionId, failure });
+      this.emit({
+        type: "error",
+        sessionId: slot.sessionId,
+        code: "start_timeout",
+        message: failure.message,
+      });
+      this.emitSessionUpdated(slot);
+    }, timeoutMs);
+    timer.unref?.();
+    slot.startTimer = timer;
   }
 
   private buildSummaryFromSlot(slot: SessionSlot): SessionSummary {
@@ -281,7 +401,9 @@ export class CocoBridge {
       updatedAt: slot.updatedAt,
       model: getSlotActiveModel(slot),
       pendingApprovalCount: slot.approval.getPending().length,
+      queuedCount: slot.queuedMessages.length,
       lastError: slot.lastError,
+      lastTurnFailure: slot.lastTurnFailure ?? meta.lastTurnFailure,
     };
   }
 
@@ -301,6 +423,8 @@ export class CocoBridge {
       updatedAt: info.modified.toISOString(),
       model: null,
       pendingApprovalCount: 0,
+      queuedCount: 0,
+      lastTurnFailure: meta.lastTurnFailure,
     };
   }
 
@@ -329,17 +453,52 @@ export class CocoBridge {
     const sessionId = slot.sessionId;
     switch (event.type) {
       case "agent_start": {
+        this.clearStartTimer(slot);
         this.resetSlotTurn(slot);
         slot.activeTurnId = randomUUID();
         slot.lastError = undefined;
+        slot.lastTurnFailure = undefined;
         slot.updatedAt = new Date().toISOString();
+        this.meta.set(sessionId, {
+          inFlightTurn: { startedAt: slot.updatedAt },
+          lastTurnFailure: undefined,
+        });
         this.setSlotStatus(slot, "running");
         this.emit({ type: "turn_start", sessionId, turnId: slot.activeTurnId });
+        this.emit({ type: "turn_failure", sessionId, failure: null });
         this.emitSessionUpdated(slot);
         break;
       }
 
+      case "message_start": {
+        const msg = event.message as { role?: string; content?: unknown } | undefined;
+        if (msg?.role !== "user") break;
+        const deliveredText = extractTextContent(msg.content);
+        const matchIdx = slot.queuedMessages.findIndex(
+          (item) => !item.paused && item.promptText === deliveredText,
+        );
+        if (matchIdx !== -1) {
+          const [delivered] = slot.queuedMessages.splice(matchIdx, 1);
+          if (delivered) {
+            const userMessage: ChatMessage = {
+              id: delivered.id,
+              role: "user",
+              text: delivered.text,
+              uiAction: delivered.uiAction,
+              timestamp: new Date().toISOString(),
+            };
+            slot.updatedAt = userMessage.timestamp;
+            slot.messageCount += 1;
+            this.emit({ type: "user_message", sessionId, message: userMessage });
+            this.emitQueueUpdated(slot);
+            this.emitSessionUpdated(slot);
+          }
+        }
+        break;
+      }
+
       case "message_update": {
+        this.clearStartTimer(slot);
         const sub = event.assistantMessageEvent;
         if (sub.type === "text_delta") {
           slot.activeTurnText += sub.delta;
@@ -412,15 +571,25 @@ export class CocoBridge {
       }
 
       case "agent_settled": {
+        this.clearStartTimer(slot);
         const finishedTurnId = slot.activeTurnId;
         this.resetSlotTurn(slot);
         slot.approval.denyAll("deny");
         slot.updatedAt = new Date().toISOString();
         slot.messageCount = slot.session.messages.length;
         slot.diskPath = slot.sessionManager.getSessionFile() ?? slot.diskPath;
-        if (sessionId !== this.activeSessionId) {
-          this.meta.set(sessionId, { unread: true });
+        // Always mark unread on completion; viewing clients explicitly call markRead
+        // so server state stays accurate across multiple tabs and devices.
+        this.meta.set(sessionId, { unread: true, inFlightTurn: undefined });
+
+        // Preserve any undelivered queued messages as paused drafts when a turn ends aborted.
+        if (event.aborted && slot.queuedMessages.some((item) => !item.paused)) {
+          for (const item of slot.queuedMessages) {
+            item.paused = true;
+          }
+          this.emitQueueUpdated(slot);
         }
+
         this.setSlotStatus(slot, "idle");
         this.emit({
           type: "turn_end",
@@ -465,20 +634,42 @@ export class CocoBridge {
     const existing = this.slots.get(sessionId);
     if (existing) return existing;
 
-    const diskSessions = await this.listDiskSessions();
-    const found = diskSessions.find((s) => s.id === sessionId);
-    if (!found) {
-      throw new AppError("NOT_FOUND", `Session not found: ${sessionId}`);
+    const inFlight = this.loadingSlots.get(sessionId);
+    if (inFlight) return inFlight;
+
+    const loadPromise = (async () => {
+      const diskSessions = await this.listDiskSessions();
+      const found = diskSessions.find((s) => s.id === sessionId);
+      if (!found) {
+        throw new AppError("NOT_FOUND", `Session not found: ${sessionId}`);
+      }
+      const manager = SessionManager.open(found.path, this.options.sessionsDir);
+      const slot = await this.mountSlot(manager, {
+        createdAt: found.created.toISOString(),
+        updatedAt: found.modified.toISOString(),
+        firstMessage: found.firstMessage,
+        customTitle: manager.getSessionName() ?? found.name,
+        messageCount: found.messageCount,
+        diskPath: found.path,
+      });
+      if (this.deletingSessionIds.has(sessionId)) {
+        slot.approval.denyAll("deny");
+        slot.unsubscribe();
+        slot.session.dispose();
+        this.slots.delete(slot.sessionId);
+        throw new AppError("NOT_FOUND", `Session deleted: ${sessionId}`);
+      }
+      return slot;
+    })();
+
+    this.loadingSlots.set(sessionId, loadPromise);
+    try {
+      return await loadPromise;
+    } finally {
+      if (this.loadingSlots.get(sessionId) === loadPromise) {
+        this.loadingSlots.delete(sessionId);
+      }
     }
-    const manager = SessionManager.open(found.path, this.options.sessionsDir);
-    return this.mountSlot(manager, {
-      createdAt: found.created.toISOString(),
-      updatedAt: found.modified.toISOString(),
-      firstMessage: found.firstMessage,
-      customTitle: manager.getSessionName() ?? found.name,
-      messageCount: found.messageCount,
-      diskPath: found.path,
-    });
   }
 
   getStatus(): SessionStatus {
@@ -505,6 +696,9 @@ export class CocoBridge {
       activeTurnThinking: slot.activeTurnThinking,
       activeTools: [...slot.activeTools.values()],
       pendingApprovals: slot.approval.getPending(),
+      queuedMessages: slot.queuedMessages.map(toQueuedDto),
+      startingSince: slot.startingSince,
+      lastTurnFailure: slot.lastTurnFailure ?? this.meta.get(slot.sessionId).lastTurnFailure,
       activeModel: getSlotActiveModel(slot),
       lastSeq: this.events.lastSeq,
     };
@@ -580,6 +774,17 @@ export class CocoBridge {
     return this.getSnapshot(slot.sessionId);
   }
 
+  async markSessionRead(sessionId: string): Promise<{ ok: true }> {
+    const slot = this.slots.get(sessionId);
+    if (this.meta.get(sessionId).unread) {
+      this.meta.set(sessionId, { unread: false });
+      if (slot) {
+        this.emitSessionUpdated(slot);
+      }
+    }
+    return { ok: true };
+  }
+
   async renameSession(sessionId: string, title: string): Promise<SessionSummary> {
     const trimmed = title.trim();
     if (!trimmed) {
@@ -611,61 +816,160 @@ export class CocoBridge {
   }
 
   async deleteSession(sessionId: string): Promise<{ ok: true; nextSessionId: string }> {
-    const slot = this.slots.get(sessionId);
-    const diskSessions = await this.listDiskSessions();
-    const diskInfo = diskSessions.find((s) => s.id === sessionId);
-
-    if (!slot && !diskInfo) {
-      throw new AppError("NOT_FOUND", `Session not found: ${sessionId}`);
-    }
-
-    const filePath = diskInfo?.path ?? slot?.diskPath;
-    if (slot) {
-      slot.approval.denyAll("deny");
-      if (slot.session.isStreaming) {
-        await slot.session.abort();
+    this.deletingSessionIds.add(sessionId);
+    try {
+      const loading = this.loadingSlots.get(sessionId);
+      if (loading) {
+        await loading.catch(() => {});
       }
-      slot.unsubscribe();
-      slot.session.dispose();
-      this.slots.delete(sessionId);
-    }
 
-    if (filePath && existsSync(filePath)) {
-      await unlink(filePath).catch(() => {});
-    }
-    this.meta.delete(sessionId);
+      const slot = this.slots.get(sessionId);
+      const diskSessions = await this.listDiskSessions();
+      const diskInfo = diskSessions.find((s) => s.id === sessionId);
 
-    this.emit({ type: "session_deleted", sessionId });
-
-    if (this.activeSessionId === sessionId) {
-      const remaining = (await this.listSessions()).filter((s) => !s.archived);
-      if (remaining[0]) {
-        const nextSlot = await this.ensureSlot(remaining[0].sessionId);
-        this.activeSessionId = nextSlot.sessionId;
-      } else {
-        const created = await this.createSession();
-        this.activeSessionId = created.sessionId;
+      if (!slot && !diskInfo) {
+        throw new AppError("NOT_FOUND", `Session not found: ${sessionId}`);
       }
-    }
 
-    return { ok: true, nextSessionId: this.activeSessionId };
+      const filePath = diskInfo?.path ?? slot?.diskPath;
+      if (slot) {
+        this.clearStartTimer(slot);
+        slot.approval.denyAll("deny");
+        if (slot.session.isStreaming) {
+          await slot.session.abort();
+        }
+        slot.unsubscribe();
+        slot.session.dispose();
+        this.slots.delete(sessionId);
+      }
+
+      if (filePath && existsSync(filePath)) {
+        await unlink(filePath).catch(() => {});
+      }
+      this.meta.delete(sessionId);
+
+      this.emit({ type: "session_deleted", sessionId });
+
+      if (this.activeSessionId === sessionId) {
+        const remaining = (await this.listSessions()).filter((s) => !s.archived);
+        if (remaining[0]) {
+          const nextSlot = await this.ensureSlot(remaining[0].sessionId);
+          this.activeSessionId = nextSlot.sessionId;
+        } else {
+          const created = await this.createSession();
+          this.activeSessionId = created.sessionId;
+        }
+      }
+
+      return { ok: true, nextSessionId: this.activeSessionId };
+    } finally {
+      this.deletingSessionIds.delete(sessionId);
+    }
   }
 
-  private isDuplicateRequest(slot: SessionSlot, id?: string): boolean {
-    if (!id) return false;
-    if (slot.seenRequestIds.has(id)) return true;
-    slot.seenRequestIds.add(id);
-    if (slot.seenRequestIds.size > REQUEST_ID_LIMIT) {
-      const oldest = slot.seenRequestIds.values().next().value;
-      if (oldest) slot.seenRequestIds.delete(oldest);
+  private getCachedRequest(slot: SessionSlot, id?: string): SendResult | undefined {
+    if (!id) return undefined;
+    return slot.seenRequests.get(id);
+  }
+
+  private cacheRequest(slot: SessionSlot, id: string | undefined, result: SendResult): void {
+    if (!id) return;
+    slot.seenRequests.set(id, result);
+    if (slot.seenRequests.size > REQUEST_ID_LIMIT) {
+      const oldest = slot.seenRequests.keys().next().value;
+      if (oldest) slot.seenRequests.delete(oldest);
     }
-    return false;
+  }
+
+  private pauseSessionQueue(slot: SessionSlot): void {
+    slot.isMutatingQueue = true;
+    let cleared: { steering: string[]; followUp: string[] } = { steering: [], followUp: [] };
+    try {
+      cleared = slot.session.clearQueue();
+    } finally {
+      slot.isMutatingQueue = false;
+    }
+
+    const trackedPrompts = new Set(slot.queuedMessages.map((item) => item.promptText));
+    for (const item of slot.queuedMessages) {
+      item.paused = true;
+    }
+
+    const nowIso = new Date().toISOString();
+    for (const promptText of cleared.steering) {
+      if (trackedPrompts.has(promptText)) continue;
+      slot.queuedMessages.push({
+        id: randomUUID(),
+        text: stripUiActionMarker(promptText),
+        promptText,
+        mode: "steer",
+        paused: true,
+        createdAt: nowIso,
+      });
+      trackedPrompts.add(promptText);
+    }
+    for (const promptText of cleared.followUp) {
+      if (trackedPrompts.has(promptText)) continue;
+      slot.queuedMessages.push({
+        id: randomUUID(),
+        text: stripUiActionMarker(promptText),
+        promptText,
+        mode: "follow_up",
+        paused: true,
+        createdAt: nowIso,
+      });
+      trackedPrompts.add(promptText);
+    }
+
+    if (
+      slot.queuedMessages.length > 0 ||
+      cleared.steering.length > 0 ||
+      cleared.followUp.length > 0
+    ) {
+      this.emitQueueUpdated(slot);
+      this.emitSessionUpdated(slot);
+    }
+  }
+
+  private startIdlePrompt(slot: SessionSlot, promptText: string, userMessage: ChatMessage): void {
+    slot.lastError = undefined;
+    slot.lastTurnFailure = undefined;
+    this.meta.set(slot.sessionId, {
+      inFlightTurn: { startedAt: userMessage.timestamp },
+      lastTurnFailure: undefined,
+    });
+    this.emit({ type: "user_message", sessionId: slot.sessionId, message: userMessage });
+    this.emit({ type: "turn_failure", sessionId: slot.sessionId, failure: null });
+    this.setSlotStatus(slot, "running");
+    this.startPreStartWatchdog(slot);
+    this.emitSessionUpdated(slot);
+
+    void slot.session.prompt(promptText).catch((err: unknown) => {
+      this.clearStartTimer(slot);
+      if (this.disposed) return;
+      const message = toErrorMessage(err);
+      const failure: TurnFailure = {
+        reason: "prompt_failed",
+        message,
+        at: new Date().toISOString(),
+      };
+      this.resetSlotTurn(slot);
+      slot.approval.denyAll("deny");
+      slot.lastError = message;
+      slot.lastTurnFailure = failure;
+      this.meta.set(slot.sessionId, { inFlightTurn: undefined, lastTurnFailure: failure });
+      this.emit({ type: "turn_failure", sessionId: slot.sessionId, failure });
+      this.emit({ type: "error", sessionId: slot.sessionId, code: "prompt_failed", message });
+      this.setSlotStatus(slot, "idle");
+      this.emitSessionUpdated(slot);
+    });
   }
 
   async send(input: SendInput, uiAction?: UiActionMeta): Promise<SendResult> {
     const slot = await this.ensureSlot(input.sessionId);
-    if (this.isDuplicateRequest(slot, input.clientRequestId)) {
-      return { accepted: false, dispatch: "duplicate" };
+    const cached = this.getCachedRequest(slot, input.clientRequestId);
+    if (cached) {
+      return cached;
     }
 
     slot.activeCapabilities = input.capabilities;
@@ -677,49 +981,163 @@ export class CocoBridge {
         : "";
     const marker = uiAction ? encodeUiActionMarker(uiAction) : "";
     const promptText = `${marker}${cleanText}${attachmentNote}`;
+    const nowIso = new Date().toISOString();
 
     const userMessage: ChatMessage = {
       id: randomUUID(),
       role: "user",
       text: `${cleanText}${attachmentNote}`,
       uiAction,
-      timestamp: new Date().toISOString(),
+      timestamp: nowIso,
     };
 
     if (!slot.firstMessage && !uiAction) {
       slot.firstMessage = cleanText;
     }
-    slot.updatedAt = userMessage.timestamp;
-    slot.messageCount += 1;
+    slot.updatedAt = nowIso;
     slot.lastError = undefined;
     if (this.meta.get(slot.sessionId).archived) {
       this.meta.set(slot.sessionId, { archived: false });
     }
 
     if (slot.session.isStreaming) {
-      if (input.mode === "follow_up") {
-        await slot.session.followUp(promptText);
-        this.emit({ type: "user_message", sessionId: slot.sessionId, message: userMessage });
-        this.emitSessionUpdated(slot);
-        return { accepted: true, dispatch: "queued" };
+      if (input.mode === "interrupt") {
+        // Pause earlier queued items first so nothing is lost if abort fails, then run this prompt.
+        this.pauseSessionQueue(slot);
+        slot.approval.denyAll("deny");
+        await slot.session.abort();
+        slot.messageCount += 1;
+        this.startIdlePrompt(slot, promptText, userMessage);
+        const result: SendResult = { accepted: true, dispatch: "interrupt_requested" };
+        this.cacheRequest(slot, input.clientRequestId, result);
+        return result;
       }
-      await slot.session.steer(promptText);
-      this.emit({ type: "user_message", sessionId: slot.sessionId, message: userMessage });
+
+      const mode = input.mode === "follow_up" ? "follow_up" : "steer";
+      const queuedItem: TrackedQueuedMessage = {
+        id: userMessage.id,
+        text: userMessage.text,
+        promptText,
+        mode,
+        paused: false,
+        createdAt: nowIso,
+        uiAction,
+      };
+      slot.queuedMessages.push(queuedItem);
+
+      slot.isMutatingQueue = true;
+      try {
+        if (mode === "follow_up") {
+          await slot.session.followUp(promptText);
+        } else {
+          await slot.session.steer(promptText);
+        }
+      } catch (err) {
+        slot.queuedMessages = slot.queuedMessages.filter((item) => item.id !== queuedItem.id);
+        throw err;
+      } finally {
+        slot.isMutatingQueue = false;
+      }
+
+      this.emitQueueUpdated(slot);
       this.emitSessionUpdated(slot);
-      return { accepted: true, dispatch: "steered" };
+      const result: SendResult = {
+        accepted: true,
+        dispatch: mode === "follow_up" ? "queued" : "steered",
+        queuedItemId: queuedItem.id,
+      };
+      this.cacheRequest(slot, input.clientRequestId, result);
+      return result;
     }
 
-    this.emit({ type: "user_message", sessionId: slot.sessionId, message: userMessage });
-    this.emitSessionUpdated(slot);
-    void slot.session.prompt(promptText).catch((err: unknown) => {
-      const message = toErrorMessage(err);
-      slot.lastError = message;
-      this.emit({ type: "error", sessionId: slot.sessionId, code: "prompt_failed", message });
-      this.setSlotStatus(slot, "idle");
-      this.emitSessionUpdated(slot);
-    });
+    slot.messageCount += 1;
+    this.startIdlePrompt(slot, promptText, userMessage);
+    const result: SendResult = { accepted: true, dispatch: "started" };
+    this.cacheRequest(slot, input.clientRequestId, result);
+    return result;
+  }
 
-    return { accepted: true, dispatch: "started" };
+  async withdrawQueued(
+    sessionId: string | undefined,
+    itemId: string,
+  ): Promise<WithdrawQueuedResult> {
+    const slot = await this.ensureSlot(sessionId);
+    const idx = slot.queuedMessages.findIndex((item) => item.id === itemId);
+    if (idx === -1) {
+      return { ok: false, outcome: "not_found" };
+    }
+    const target = slot.queuedMessages[idx];
+    if (!target) {
+      return { ok: false, outcome: "not_found" };
+    }
+
+    if (target.paused || !slot.session.isStreaming) {
+      slot.queuedMessages.splice(idx, 1);
+      this.emitQueueUpdated(slot);
+      this.emitSessionUpdated(slot);
+      return { ok: true, outcome: "withdrawn", item: toQueuedDto(target) };
+    }
+
+    // Withdraw from Pi's live queue while preserving FIFO order for all remaining items.
+    slot.isMutatingQueue = true;
+    try {
+      const cleared = slot.session.clearQueue();
+      const bucket = target.mode === "steer" ? cleared.steering : cleared.followUp;
+      const bucketIdx = bucket.indexOf(target.promptText);
+      const removed = bucketIdx !== -1;
+      if (removed) {
+        bucket.splice(bucketIdx, 1);
+        slot.queuedMessages.splice(idx, 1);
+      }
+
+      for (const p of cleared.steering) {
+        await slot.session.steer(p);
+      }
+      for (const p of cleared.followUp) {
+        await slot.session.followUp(p);
+      }
+
+      if (!removed) {
+        return { ok: false, outcome: "already_started" };
+      }
+
+      this.emitQueueUpdated(slot);
+      this.emitSessionUpdated(slot);
+      return { ok: true, outcome: "withdrawn", item: toQueuedDto(target) };
+    } finally {
+      slot.isMutatingQueue = false;
+    }
+  }
+
+  async dispatchQueued(
+    sessionId: string | undefined,
+    itemId: string,
+    mode: "auto" | "interrupt",
+    capabilities: ClientCapabilities,
+  ): Promise<SendResult> {
+    const withdrawn = await this.withdrawQueued(sessionId, itemId);
+    if (!withdrawn.ok || !withdrawn.item) {
+      throw new AppError(
+        "CONFLICT",
+        withdrawn.outcome === "already_started" ? "该消息已开始执行" : "队列中未找到该消息",
+      );
+    }
+    const targetMode =
+      mode === "interrupt"
+        ? "interrupt"
+        : withdrawn.item.mode === "follow_up"
+          ? "follow_up"
+          : "auto";
+    return this.send(
+      {
+        sessionId,
+        text: withdrawn.item.text,
+        mode: targetMode,
+        capabilities,
+        clientRequestId: `queued:${itemId}:${randomUUID()}`,
+      },
+      withdrawn.item.uiAction,
+    );
   }
 
   async submitAction(input: ActionInput): Promise<ActionResult> {
@@ -775,8 +1193,16 @@ export class CocoBridge {
   async stop(sessionId?: string): Promise<void> {
     const slot = sessionId ? this.slots.get(sessionId) : this.getActiveSlot();
     if (!slot) return;
+    const wasStreaming = slot.session.isStreaming;
+    this.clearStartTimer(slot);
+    this.pauseSessionQueue(slot);
     slot.approval.denyAll("deny");
     await slot.session.abort();
+    if (!wasStreaming) {
+      this.meta.set(slot.sessionId, { inFlightTurn: undefined });
+      this.setSlotStatus(slot, "idle");
+      this.emitSessionUpdated(slot);
+    }
   }
 
   async reset(): Promise<{ sessionId: string }> {
@@ -853,12 +1279,39 @@ export class CocoBridge {
     return active;
   }
 
-  subscribe(afterSeq: number | undefined, signal?: AbortSignal): AsyncGenerator<CocoEvent> {
-    return this.events.subscribe(afterSeq, signal);
+  async *subscribe(
+    afterSeq: number | undefined,
+    signal?: AbortSignal,
+    focusSessionId?: string,
+  ): AsyncGenerator<CocoEvent> {
+    if (afterSeq !== undefined && focusSessionId) {
+      const oldestEventSeq = this.eventRingMeta[0]?.seq ?? this.events.lastSeq + 1;
+      const oldestControlSeq = this.controlEvents[0]?.seq ?? this.events.lastSeq + 1;
+      const evictedFocusDelta = this.evictedLastDeltaSeqBySession.get(focusSessionId) ?? 0;
+
+      if (
+        afterSeq < oldestEventSeq - 1 &&
+        afterSeq >= evictedFocusDelta &&
+        afterSeq >= oldestControlSeq - 1
+      ) {
+        // Only background-session streaming deltas were evicted from the main ring buffer.
+        // Replay missed control events, then attach cleanly at the surviving tail.
+        for (const ev of this.controlEvents) {
+          if (ev.seq > afterSeq && ev.seq < oldestEventSeq) {
+            yield ev;
+          }
+        }
+        yield* this.events.subscribe(oldestEventSeq - 1, signal);
+        return;
+      }
+    }
+    yield* this.events.subscribe(afterSeq, signal);
   }
 
   async dispose(): Promise<void> {
+    this.disposed = true;
     for (const slot of this.slots.values()) {
+      this.clearStartTimer(slot);
       slot.approval.denyAll("deny");
       slot.unsubscribe();
       slot.session.dispose();

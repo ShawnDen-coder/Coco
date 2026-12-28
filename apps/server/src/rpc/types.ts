@@ -68,6 +68,30 @@ export const ChatMessageSchema = z.object({
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 
+export const TurnFailureReasonSchema = z.enum([
+  "interrupted_by_restart",
+  "start_timeout",
+  "prompt_failed",
+]);
+export type TurnFailureReason = z.infer<typeof TurnFailureReasonSchema>;
+
+export const TurnFailureSchema = z.object({
+  reason: TurnFailureReasonSchema,
+  message: z.string(),
+  at: z.string(),
+});
+export type TurnFailure = z.infer<typeof TurnFailureSchema>;
+
+export const QueuedMessageSchema = z.object({
+  id: z.string(),
+  text: z.string(),
+  mode: z.enum(["steer", "follow_up"]),
+  paused: z.boolean(),
+  createdAt: z.string(),
+  uiAction: UiActionMetaSchema.optional(),
+});
+export type QueuedMessage = z.infer<typeof QueuedMessageSchema>;
+
 export const SessionSummarySchema = z.object({
   sessionId: z.string(),
   title: z.string(),
@@ -82,7 +106,9 @@ export const SessionSummarySchema = z.object({
   updatedAt: z.string(),
   model: ActiveModelSchema.nullable(),
   pendingApprovalCount: z.number(),
+  queuedCount: z.number().default(0),
   lastError: z.string().optional(),
+  lastTurnFailure: TurnFailureSchema.optional(),
 });
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;
 
@@ -96,6 +122,9 @@ export const CocoSnapshotSchema = z.object({
   activeTurnThinking: z.string(),
   activeTools: z.array(ToolCallViewSchema),
   pendingApprovals: z.array(ApprovalRecordSchema),
+  queuedMessages: z.array(QueuedMessageSchema).default([]),
+  startingSince: z.string().optional(),
+  lastTurnFailure: TurnFailureSchema.optional(),
   activeModel: ActiveModelSchema.nullable(),
   lastSeq: z.number(),
 });
@@ -185,6 +214,16 @@ export const CocoEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     ...EventBase,
+    type: z.literal("queue_updated"),
+    items: z.array(QueuedMessageSchema),
+  }),
+  z.object({
+    ...EventBase,
+    type: z.literal("turn_failure"),
+    failure: TurnFailureSchema.nullable(),
+  }),
+  z.object({
+    ...EventBase,
     type: z.literal("error"),
     code: z.string(),
     message: z.string(),
@@ -205,11 +244,25 @@ export const SendInputSchema = z.object({
   sessionId: z.string().min(1).optional(),
   text: z.string().trim().min(1),
   attachments: z.array(AttachmentRefSchema).optional(),
-  mode: z.enum(["auto", "steer", "follow_up"]).default("auto"),
+  mode: z.enum(["auto", "steer", "follow_up", "interrupt"]).default("auto"),
   capabilities: ClientCapabilitiesSchema.default({ genui: "none" }),
   clientRequestId: z.string().max(128).optional(),
 });
 export type SendInput = z.infer<typeof SendInputSchema>;
+
+export const WithdrawQueuedInputSchema = z.object({
+  sessionId: z.string().min(1).optional(),
+  itemId: z.string().min(1),
+});
+export type WithdrawQueuedInput = z.infer<typeof WithdrawQueuedInputSchema>;
+
+export const DispatchQueuedInputSchema = z.object({
+  sessionId: z.string().min(1).optional(),
+  itemId: z.string().min(1),
+  mode: z.enum(["auto", "interrupt"]).default("auto"),
+  capabilities: ClientCapabilitiesSchema.default({ genui: "none" }),
+});
+export type DispatchQueuedInput = z.infer<typeof DispatchQueuedInputSchema>;
 
 export const ActionInputSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -281,11 +334,20 @@ export const SetApiKeyInputSchema = z.object({
 });
 export type SetApiKeyInput = z.infer<typeof SetApiKeyInputSchema>;
 
-export type SendDispatch = "started" | "steered" | "queued" | "duplicate";
+export type SendDispatch = "started" | "steered" | "queued" | "interrupt_requested" | "duplicate";
 
 export interface SendResult {
   accepted: boolean;
   dispatch: SendDispatch;
+  queuedItemId?: string;
+}
+
+export type WithdrawQueuedOutcome = "withdrawn" | "already_started" | "not_found";
+
+export interface WithdrawQueuedResult {
+  ok: boolean;
+  outcome: WithdrawQueuedOutcome;
+  item?: QueuedMessage;
 }
 
 export interface ActionResult {
