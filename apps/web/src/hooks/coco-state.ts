@@ -4,9 +4,11 @@ import type {
   ChatMessage,
   CocoEvent,
   ModelInfo,
+  QueuedMessage,
   SessionStatus,
   SessionSummary,
   ToolCallView,
+  TurnFailure,
 } from "@/lib/orpc";
 
 export interface CocoState {
@@ -24,6 +26,9 @@ export interface CocoState {
   activeTurnThinking: string;
   activeTools: ToolCallView[];
   pendingApprovals: ApprovalRecord[];
+  queuedMessages: QueuedMessage[];
+  startingSince: string | null;
+  lastTurnFailure: TurnFailure | null;
   activeModel: ActiveModel | null;
   models: ModelInfo[];
   error: string | null;
@@ -44,6 +49,9 @@ export const initialCocoState: CocoState = {
   activeTurnThinking: "",
   activeTools: [],
   pendingApprovals: [],
+  queuedMessages: [],
+  startingSince: null,
+  lastTurnFailure: null,
   activeModel: null,
   models: [],
   error: null,
@@ -84,6 +92,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
         ? {
             sessionTitle: event.session.title,
             status: event.session.status,
+            lastTurnFailure: event.session.lastTurnFailure ?? prev.lastTurnFailure,
           }
         : {}),
     };
@@ -108,6 +117,9 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       activeTurnThinking: "",
       activeTools: [],
       pendingApprovals: [],
+      queuedMessages: [],
+      startingSince: null,
+      lastTurnFailure: null,
       error: null,
     };
   }
@@ -160,12 +172,15 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
         activeTurnText: "",
         activeTurnThinking: "",
         activeTools: [],
+        startingSince: null,
+        lastTurnFailure: null,
         error: null,
       };
 
     case "text_delta":
       return {
         ...prev,
+        startingSince: null,
         activeTurnText: prev.activeTurnText + event.delta,
       };
 
@@ -254,8 +269,28 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
         activeTurnThinking: "",
         activeTools: [],
         pendingApprovals: [],
+        startingSince: null,
       };
     }
+
+    case "queue_updated":
+      return {
+        ...prev,
+        queuedMessages: event.items,
+        sessions: prev.sessions.map((s) =>
+          s.sessionId === (event.sessionId || prev.sessionId)
+            ? { ...s, queuedCount: event.items.length }
+            : s,
+        ),
+      };
+
+    case "turn_failure":
+      return {
+        ...prev,
+        lastTurnFailure: event.failure,
+        startingSince: event.failure ? null : prev.startingSince,
+        ...(event.failure ? { status: "idle" as const, activeTurnId: "" } : {}),
+      };
 
     case "error":
       return { ...prev, error: event.message };

@@ -80,6 +80,8 @@ export function App() {
     <ChatView
       state={coco.state}
       onSend={coco.send}
+      onWithdrawQueued={coco.withdrawQueued}
+      onDispatchQueued={coco.dispatchQueued}
       onStop={coco.stop}
       onSelectModel={coco.selectModel}
       onResolveApproval={coco.resolveApproval}
