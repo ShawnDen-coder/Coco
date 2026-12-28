@@ -68,8 +68,27 @@ export const ChatMessageSchema = z.object({
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 
+export const SessionSummarySchema = z.object({
+  sessionId: z.string(),
+  title: z.string(),
+  customTitle: z.string().optional(),
+  groupId: z.string().optional(),
+  status: SessionStatusSchema,
+  archived: z.boolean(),
+  pinned: z.boolean().default(false),
+  unread: z.boolean().default(false),
+  messageCount: z.number(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  model: ActiveModelSchema.nullable(),
+  pendingApprovalCount: z.number(),
+  lastError: z.string().optional(),
+});
+export type SessionSummary = z.infer<typeof SessionSummarySchema>;
+
 export const CocoSnapshotSchema = z.object({
   sessionId: z.string(),
+  title: z.string(),
   status: SessionStatusSchema,
   messages: z.array(ChatMessageSchema),
   activeTurnId: z.string().optional(),
@@ -85,12 +104,15 @@ export type CocoSnapshot = z.infer<typeof CocoSnapshotSchema>;
 const EventBase = {
   seq: z.number(),
   ts: z.string(),
+  sessionId: z.string().optional(),
 };
 
 export const CocoEventSchema = z.discriminatedUnion("type", [
   z.object({ ...EventBase, type: z.literal("resync_required") }),
   z.object({ ...EventBase, type: z.literal("session_status"), status: SessionStatusSchema }),
   z.object({ ...EventBase, type: z.literal("session_reset"), sessionId: z.string() }),
+  z.object({ ...EventBase, type: z.literal("session_updated"), session: SessionSummarySchema }),
+  z.object({ ...EventBase, type: z.literal("session_deleted"), sessionId: z.string() }),
   z.object({
     ...EventBase,
     type: z.literal("model_changed"),
@@ -180,6 +202,7 @@ export const AttachmentRefSchema = z.object({
 export type AttachmentRef = z.infer<typeof AttachmentRefSchema>;
 
 export const SendInputSchema = z.object({
+  sessionId: z.string().min(1).optional(),
   text: z.string().trim().min(1),
   attachments: z.array(AttachmentRefSchema).optional(),
   mode: z.enum(["auto", "steer", "follow_up"]).default("auto"),
@@ -191,6 +214,7 @@ export type SendInput = z.infer<typeof SendInputSchema>;
 export const ActionInputSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("approval"),
+    sessionId: z.string().min(1).optional(),
     id: z.string().min(1),
     payload: z.object({
       decision: z.enum(["approve", "deny"]),
@@ -198,6 +222,7 @@ export const ActionInputSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("ui_action"),
+    sessionId: z.string().min(1).optional(),
     id: z.string().min(1),
     capabilities: ClientCapabilitiesSchema.default({ genui: "none" }),
     payload: z.object({
@@ -211,11 +236,36 @@ export const ActionInputSchema = z.discriminatedUnion("kind", [
 export type ActionInput = z.infer<typeof ActionInputSchema>;
 
 export const SelectModelInputSchema = z.object({
+  sessionId: z.string().min(1).optional(),
   provider: z.literal("deepseek"),
   modelId: z.string().min(1),
   thinkingLevel: ThinkingLevelSchema.optional(),
 });
 export type SelectModelInput = z.infer<typeof SelectModelInputSchema>;
+
+export const CreateSessionInputSchema = z.object({
+  title: z.string().trim().max(120).optional(),
+  groupId: z.string().trim().max(64).optional(),
+});
+export type CreateSessionInput = z.infer<typeof CreateSessionInputSchema>;
+
+export const RenameSessionInputSchema = z.object({
+  sessionId: z.string().min(1),
+  title: z.string().trim().min(1).max(120),
+});
+export type RenameSessionInput = z.infer<typeof RenameSessionInputSchema>;
+
+export const ArchiveSessionInputSchema = z.object({
+  sessionId: z.string().min(1),
+  archived: z.boolean(),
+});
+export type ArchiveSessionInput = z.infer<typeof ArchiveSessionInputSchema>;
+
+export const PinSessionInputSchema = z.object({
+  sessionId: z.string().min(1),
+  pinned: z.boolean(),
+});
+export type PinSessionInput = z.infer<typeof PinSessionInputSchema>;
 
 export const ProviderInfoSchema = z.object({
   providerId: z.literal("deepseek"),
