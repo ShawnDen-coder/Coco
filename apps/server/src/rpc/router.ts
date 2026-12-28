@@ -9,11 +9,13 @@ import {
   ArchiveSessionInputSchema,
   CocoEventSchema,
   CreateSessionInputSchema,
+  DispatchQueuedInputSchema,
   PinSessionInputSchema,
   RenameSessionInputSchema,
   SelectModelInputSchema,
   SendInputSchema,
   SetApiKeyInputSchema,
+  WithdrawQueuedInputSchema,
 } from "./types.js";
 
 export interface RpcContext {
@@ -96,6 +98,9 @@ export const appRouter = {
     delete: authed
       .input(z.object({ sessionId: z.string().min(1) }))
       .handler(({ input, context }) => context.bridge.deleteSession(input.sessionId)),
+    markRead: authed
+      .input(z.object({ sessionId: z.string().min(1) }))
+      .handler(({ input, context }) => context.bridge.markSessionRead(input.sessionId)),
   },
 
   chat: {
@@ -103,6 +108,21 @@ export const appRouter = {
       .input(z.object({ sessionId: z.string().min(1).optional() }).optional())
       .handler(({ input, context }) => context.bridge.getSnapshot(input?.sessionId)),
     send: authed.input(SendInputSchema).handler(({ input, context }) => context.bridge.send(input)),
+    withdrawQueued: authed
+      .input(WithdrawQueuedInputSchema)
+      .handler(({ input, context }) =>
+        context.bridge.withdrawQueued(input.sessionId, input.itemId),
+      ),
+    dispatchQueued: authed
+      .input(DispatchQueuedInputSchema)
+      .handler(({ input, context }) =>
+        context.bridge.dispatchQueued(
+          input.sessionId,
+          input.itemId,
+          input.mode,
+          input.capabilities,
+        ),
+      ),
     stop: authed
       .input(z.object({ sessionId: z.string().min(1).optional() }).optional())
       .handler(async ({ input, context }) => {
@@ -111,10 +131,15 @@ export const appRouter = {
       }),
     reset: authed.handler(({ context }) => context.bridge.reset()),
     subscribe: authed
-      .input(z.object({ afterSeq: z.number().int().nonnegative().optional() }))
+      .input(
+        z.object({
+          afterSeq: z.number().int().nonnegative().optional(),
+          focusSessionId: z.string().min(1).optional(),
+        }),
+      )
       .output(eventIterator(CocoEventSchema))
       .handler(async function* ({ input, context, signal }) {
-        yield* context.bridge.subscribe(input.afterSeq, signal);
+        yield* context.bridge.subscribe(input.afterSeq, signal, input.focusSessionId);
       }),
   },
 
@@ -156,9 +181,11 @@ export type {
   CocoEvent,
   CocoSnapshot,
   CreateSessionInput,
+  DispatchQueuedInput,
   ModelInfo,
   PinSessionInput,
   ProviderInfo,
+  QueuedMessage,
   RenameSessionInput,
   SelectModelInput,
   SendDispatch,
@@ -169,6 +196,11 @@ export type {
   SetApiKeyInput,
   ThinkingLevel,
   ToolCallView,
+  TurnFailure,
+  TurnFailureReason,
   UiActionMeta,
   UiActionPayload,
+  WithdrawQueuedInput,
+  WithdrawQueuedOutcome,
+  WithdrawQueuedResult,
 } from "./types.js";

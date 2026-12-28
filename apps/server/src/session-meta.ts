@@ -2,11 +2,19 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import type { TurnFailure } from "./rpc/types.js";
+
+export interface InFlightTurnMeta {
+  startedAt: string;
+}
+
 export interface SessionMetaEntry {
   archived?: boolean;
   pinned?: boolean;
   unread?: boolean;
   groupId?: string;
+  inFlightTurn?: InFlightTurnMeta;
+  lastTurnFailure?: TurnFailure;
 }
 
 export type SessionMetaMap = Record<string, SessionMetaEntry>;
@@ -44,6 +52,10 @@ export class SessionMetaStore {
     return this.data[sessionId] ?? {};
   }
 
+  entries(): Array<[string, SessionMetaEntry]> {
+    return Object.entries(this.data);
+  }
+
   set(sessionId: string, patch: Partial<SessionMetaEntry>): SessionMetaEntry {
     const prev = this.data[sessionId] ?? {};
     const next: SessionMetaEntry = { ...prev, ...patch };
@@ -51,6 +63,8 @@ export class SessionMetaStore {
     if (!next.pinned) delete next.pinned;
     if (!next.unread) delete next.unread;
     if (!next.groupId) delete next.groupId;
+    if (!next.inFlightTurn) delete next.inFlightTurn;
+    if (!next.lastTurnFailure) delete next.lastTurnFailure;
 
     if (Object.keys(next).length === 0) {
       delete this.data[sessionId];
@@ -79,8 +93,9 @@ export class SessionMetaStore {
       await writeFile(tmpPath, snapshot, "utf8");
       await rename(tmpPath, this.filePath);
     });
-    this.writeQueue = task.catch(() => {
+    this.writeQueue = task.catch((err: unknown) => {
       // Keep future writes running even if a transient filesystem error occurs.
+      console.warn("[coco] failed to persist session metadata:", err);
     });
     return task;
   }
