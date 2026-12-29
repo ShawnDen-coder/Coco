@@ -35,16 +35,52 @@ export const OPENUI_CORE_COMPONENTS: Readonly<Record<string, readonly string[]>>
 
 export const OPENUI_CORE_ACTIONS: readonly string[] = ["coco_rpc", "coco_agent"];
 
+const OPENUI_CORE_SIGNATURES: Readonly<Record<string, string>> = {
+  Card: "Card(title*: string, subtitle: string, entityUris: array<string>, sourceDataRef: string, expectedPreimageHash: string, children: array)",
+  KvList: "KvList(items: array<{label,value}>, dataRef: string)",
+  DataTable:
+    "DataTable(columns*: array<{key,label}>, rows: array<object>, dataRef: string, pageSize: number)",
+  SummaryChart:
+    "SummaryChart(title: string, items: array<{label,value}>, dataRef: string, labelField: string, valueField: string, unit: string)",
+  DiffCard:
+    "DiffCard(title: string, targetUri: string, preimageHash: string, changes: array<object>, dataRef: string)",
+  RecoveryCard:
+    "RecoveryCard(title: string, message*: string, recoveryCommand: array<string>, operationId: string, targetUri: string)",
+  SchemaForm:
+    "SchemaForm(operationId*: string, targetScope: string, entityUri: string, fields*: array<object>, previewLabel: string, submitLabel: string)",
+  Form: "Form(name*: string, children: array)",
+  TextField: "TextField(name*: string, label*: string, placeholder: string, defaultValue: string)",
+  SelectField:
+    "SelectField(name*: string, label*: string, options*: array<{label,value}>, defaultValue: string)",
+  ActionBar: "ActionBar(children: array)",
+  ActionButton:
+    'ActionButton(label*: string, actionType*: string, actionId: string, operationId: string, targetScope: string, layer: "rpc"|"agent"|"local", variant: "default"|"primary"|"danger", isWrite: boolean, entityUris: array<string>, expectedPreimageHash: string, params: object)',
+  Callout: 'Callout(tone: "info"|"warning"|"error"|"success", title: string, body*: string)',
+};
+
+export const OPENUI_CORE_PROMPT_EXAMPLES: readonly string[] = [
+  [
+    'root = Card("标题", "副标题", [], "ref_123", null, [chart])',
+    'chart = SummaryChart("对比", null, "ref_123", "label", "value", "%")',
+  ].join("\n"),
+  ['root = Card("详情", null, [], "ref_456", null, [kv])', 'kv = KvList(null, "ref_456")'].join(
+    "\n",
+  ),
+];
+
 export function formatCoreOpenUIPrompt(skillNote = ""): string {
-  const componentLines = Object.entries(OPENUI_CORE_COMPONENTS).map(
-    ([name, props]) => `${name}(${props.join(", ")})`,
+  const signatureLines = Object.keys(OPENUI_CORE_COMPONENTS).map(
+    (name) =>
+      OPENUI_CORE_SIGNATURES[name] ?? `${name}(${OPENUI_CORE_COMPONENTS[name]?.join(", ")})`,
   );
   return [
     "[Client Capability] This client renders OpenUI Lang inside ```openui fenced blocks.",
     "Use Markdown for prose and ```openui only when structured cards, tables, charts, diffs, schemas, forms, or recovery cards add clear value. Note: tool outputs with `uiHint.pinned=true` already render automatically from `dataRef` — avoid re-typing raw row arrays.",
-    `Available components: ${componentLines.join(", ")}.`,
+    "CRITICAL SYNTAX: OpenUI Lang arguments are STRICTLY POSITIONAL (never use `name=value` named arguments and never wrap args in `{...}`). Use `null` to skip optional slots; `*` marks required fields that cannot be `null`; array fields like `entityUris` and `children` must be `[...]` or `null` (never a string).",
+    `Signatures: ${signatureLines.join("; ")}.`,
     `Available custom actions: ${OPENUI_CORE_ACTIONS.join(", ")}.`,
-    `Rules: root statement must assign \`root = ${OPENUI_CORE_ROOT}(...)\`; never copy large row arrays or fabricate \`expectedPreimageHash\` / \`sourceDataRef\` — pass authoritative \`dataRef\` / \`operationId\` from tool outputs; use \`SummaryChart(dataRef=...)\` for grouped stats, \`KvList(dataRef=...)\` for single records, \`DiffCard\` for dry-run diffs, \`SchemaForm\` for two-step write forms, and \`RecoveryCard\` for exit-7 unknown outcomes (never auto-retry writes); write actions are always previewed and verified server-side.`,
+    `Valid positional examples:\n${OPENUI_CORE_PROMPT_EXAMPLES.join("\n---\n")}`,
+    `Rules: root statement must assign \`root = ${OPENUI_CORE_ROOT}(...)\`; never copy large row arrays or fabricate \`expectedPreimageHash\` / \`sourceDataRef\` — pass authoritative \`dataRef\` / \`operationId\` from tool outputs; use \`SummaryChart\` for grouped stats, \`KvList\` for single records, \`DiffCard\` for dry-run diffs, \`SchemaForm\` for two-step write forms, and \`RecoveryCard\` for exit-7 unknown outcomes (never auto-retry writes); write actions are always previewed and verified server-side.`,
     skillNote,
   ]
     .filter(Boolean)
