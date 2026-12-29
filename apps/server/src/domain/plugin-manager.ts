@@ -1,5 +1,5 @@
 import { type Dirent, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import {
   checkPluginDirectory,
   copyPluginDirAtomically,
@@ -87,6 +87,18 @@ export interface PluginManager {
   resolvePluginAsset(name: string, relPath: string): ResolvedPluginAsset | null;
   isRestartRequired(): boolean;
 }
+
+const ALLOWED_WEB_SUBDIR_EXTS = new Set([
+  ".js",
+  ".mjs",
+  ".css",
+  ".svg",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".woff2",
+]);
 
 function normalizeAssetUrl(pluginName: string, relPath: string): string {
   const cleaned = relPath.replace(/^\.\//, "").replaceAll("\\", "/");
@@ -462,9 +474,18 @@ export function createPluginManager(options: {
         ? resolve(verified.pluginDir, verified.manifest.capabilities.contract)
         : null;
       const webParent = dirname(absWebEntry);
+      const companionWebDir = join(webParent, basename(absWebEntry, extname(absWebEntry)));
       const inWebSubdir =
         webParent !== resolve(verified.pluginDir) && isInsideRoot(webParent, absPath);
-      if (absPath !== absWebEntry && absPath !== absContractEntry && !inWebSubdir) {
+      const inCompanionWebDir =
+        isInsideRoot(companionWebDir, absPath) &&
+        ALLOWED_WEB_SUBDIR_EXTS.has(extname(absPath).toLowerCase());
+      if (
+        absPath !== absWebEntry &&
+        absPath !== absContractEntry &&
+        !inWebSubdir &&
+        !inCompanionWebDir
+      ) {
         return null;
       }
 

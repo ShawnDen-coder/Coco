@@ -46,6 +46,9 @@ function writeSamplePlugin(dir: string) {
     join(dir, "web.js"),
     "export default { name: 'acme.demo', version: '0.1.0', declare() {} };\n",
   );
+  mkdirSync(join(dir, "web"), { recursive: true });
+  writeFileSync(join(dir, "web", "theme.js"), "export const THEME = 'sky';\n");
+  writeFileSync(join(dir, "web", "secret.json"), '{"nope":true}\n');
   writeFileSync(join(dir, "skills", "demo", "SKILL.md"), "# Demo skill\n");
 }
 
@@ -101,6 +104,9 @@ describe("PluginManager & skillPaths discovery", () => {
       },
     ]);
     expect(manager.resolvePluginAsset("acme.demo", "web.js")?.pluginName).toBe("acme.demo");
+    expect(manager.resolvePluginAsset("acme.demo", "web/theme.js")?.pluginName).toBe("acme.demo");
+    expect(manager.resolvePluginAsset("acme.demo", "web/secret.json")).toBeNull();
+    expect(manager.resolvePluginAsset("acme.demo", "skills/demo/SKILL.md")).toBeNull();
     expect(manager.resolvePluginAsset("acme.demo", "server.js")).toBeNull();
     expect(manager.resolvePluginAsset("acme.demo", "plugin.json")).toBeNull();
     expect(manager.resolvePluginAsset("acme.demo", "../plugins.lock.json")).toBeNull();
