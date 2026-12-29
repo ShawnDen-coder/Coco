@@ -6,9 +6,11 @@ import type { ContextReceiptStore } from "../domain/context-receipts.js";
 import type { DataSnapshotStore } from "../domain/data-snapshots.js";
 import type { ExtensionRegistry } from "../domain/extensions.js";
 import type { OperationRegistry } from "../domain/operations.js";
+import type { HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
 import type { PluginHost } from "../domain/plugin-loader.js";
 import type { DomainDb } from "../domain/storage/db.js";
 import type {
+  ApprovalRecord,
   ClientCapabilities,
   CocoEvent,
   QueuedMessage,
@@ -31,6 +33,11 @@ export interface SessionSlot {
   session: AgentSession;
   sessionManager: SessionManager;
   approval: ApprovalController;
+  uiBridge?: HeadlessUiBridge;
+  pendingUiApprovals: Map<
+    string,
+    { record: ApprovalRecord; targetScope: string; canonicalArgsHash: string }
+  >;
   unsubscribe: () => void;
   status: SessionStatus;
   activeTurnId: string;

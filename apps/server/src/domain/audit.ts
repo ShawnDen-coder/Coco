@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { desc, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { DEFAULT_RUN_LIST_LIMIT } from "../constants.js";
 import { clampLimit, nowIso } from "../utils.js";
 import type { DomainDb } from "./storage/db.js";
@@ -52,9 +52,18 @@ export interface AuditLogRow {
   dataRef: string | null;
 }
 
+export interface AuditListFilter {
+  cliName?: string;
+  sessionId?: string;
+  outcome?: AuditOutcome;
+  search?: string;
+  limit?: number;
+}
+
 export interface AuditLogger {
   record(entry: AuditEntryInput): string;
   listRecent(limit?: number): AuditLogRow[];
+  listFiltered(filter?: AuditListFilter): AuditLogRow[];
 }
 
 const REDACTED_KEYS = new Set([
@@ -207,6 +216,62 @@ export function createAuditLogger(domainDb: DomainDb): AuditLogger {
         durationMs: row.durationMs,
         dataRef: row.dataRef,
       }));
+    },
+    listFiltered: (filter) => {
+      const bounded = clampLimit(filter?.limit, DEFAULT_RUN_LIST_LIMIT);
+      const clauses = [];
+      if (filter?.cliName?.trim()) {
+        clauses.push(eq(auditLogs.cliName, filter.cliName.trim()));
+      }
+      if (filter?.sessionId?.trim()) {
+        clauses.push(eq(auditLogs.sessionId, filter.sessionId.trim()));
+      }
+      if (filter?.outcome) {
+        clauses.push(eq(auditLogs.outcome, filter.outcome));
+      }
+      const query = domainDb.orm
+        .select()
+        .from(auditLogs)
+        .where(clauses.length > 0 ? and(...clauses) : undefined)
+        .orderBy(desc(auditLogs.ts), desc(sql`rowid`))
+        .limit(bounded);
+      const needle = filter?.search?.trim().toLowerCase() ?? "";
+      return query
+        .all()
+        .map((row) => ({
+          auditId: row.auditId,
+          ts: row.ts,
+          actorId: row.actorId,
+          ownerActorId: row.ownerActorId,
+          grantId: row.grantId,
+          action: row.action,
+          targetUri: row.targetUri,
+          outcome: row.outcome,
+          detail: row.detailJson ? (JSON.parse(row.detailJson) as Record<string, unknown>) : null,
+          sessionId: row.sessionId,
+          toolCallId: row.toolCallId,
+          changesetId: row.changesetId,
+          approvalId: row.approvalId,
+          cliName: row.cliName,
+          cliVersion: row.cliVersion,
+          commandPath: row.commandPath,
+          mode: row.mode,
+          exitCode: row.exitCode,
+          durationMs: row.durationMs,
+          dataRef: row.dataRef,
+        }))
+        .filter((row) => {
+          if (!needle) return true;
+          return [
+            row.action,
+            row.actorId,
+            row.cliName ?? "",
+            row.commandPath ?? "",
+            row.targetUri ?? "",
+            row.sessionId ?? "",
+            row.dataRef ?? "",
+          ].some((part) => part.toLowerCase().includes(needle));
+        });
     },
   };
 }

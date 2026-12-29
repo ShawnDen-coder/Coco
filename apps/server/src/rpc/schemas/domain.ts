@@ -272,6 +272,32 @@ export const PluginListDtoSchema = z.object({
   restartRequired: z.boolean().default(false),
 });
 
+export const AuditOutcomeSchema = z.enum(["ok", "denied", "error", "unknown"]);
+
+export const AuditLogDtoSchema = z.object({
+  auditId: z.string(),
+  ts: z.string(),
+  actorId: z.string(),
+  ownerActorId: z.string().nullable(),
+  grantId: z.string().nullable(),
+  action: z.string(),
+  targetUri: z.string().nullable(),
+  outcome: AuditOutcomeSchema,
+  detail: z.record(z.string(), z.unknown()).nullable(),
+  sessionId: z.string().nullable(),
+  toolCallId: z.string().nullable(),
+  changesetId: z.string().nullable(),
+  approvalId: z.string().nullable(),
+  cliName: z.string().nullable(),
+  cliVersion: z.string().nullable(),
+  commandPath: z.string().nullable(),
+  mode: z.string().nullable(),
+  exitCode: z.number().nullable(),
+  durationMs: z.number().nullable(),
+  dataRef: z.string().nullable(),
+});
+
+export type AuditLogDto = z.infer<typeof AuditLogDtoSchema>;
 export type ConnectorHealthDto = z.infer<typeof ConnectorHealthSchema>;
 export type DatasetSummaryDto = z.infer<typeof DatasetSummarySchema>;
 export type DatasetRowsPageDto = z.infer<typeof DatasetRowsPageSchema>;

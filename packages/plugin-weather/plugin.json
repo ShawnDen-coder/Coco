@@ -1,0 +1,16 @@
+{
+  "name": "studio.weather",
+  "version": "0.1.0",
+  "title": "Weather (GenUI Demo)",
+  "description": "离线演示天气插件：用于验证表格分页、单条详情、对比图表、Diff 预览、审批写入与退出码 7 恢复卡片等全链路生成式 UI 交互。",
+  "capabilities": {
+    "contract": "./contract.js",
+    "server": "./server.js",
+    "web": "./web.js",
+    "skills": "./skills"
+  },
+  "permissions": {
+    "commands": [],
+    "toolsets": ["weather"]
+  }
+}
