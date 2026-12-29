@@ -42,7 +42,10 @@ export interface WebPluginDeclarationBuilder {
   sidebarSection(section: Omit<SidebarSectionDefinition, "ownerId">): void;
   blockRenderer(lang: string, renderer: BlockRendererComponent): void;
   toolCardRenderer(toolName: string, renderer: ToolCardRenderer): void;
-  openuiComponent(component: DefinedComponent, options?: { slots?: string[] }): void;
+  openuiComponent(
+    component: DefinedComponent,
+    options?: { slots?: string[]; selfFramed?: boolean },
+  ): void;
   openuiAction(action: OpenUIExtensionAction): void;
   settingsCard(renderer: PluginSettingsCardRenderer): void;
 }
@@ -105,7 +108,11 @@ export function activateWebPlugin(
   const sections: Array<Omit<SidebarSectionDefinition, "ownerId">> = [];
   const blocks: Array<{ lang: string; renderer: BlockRendererComponent }> = [];
   const toolCards: Array<{ toolName: string; renderer: ToolCardRenderer }> = [];
-  const openuiComponents: Array<{ component: DefinedComponent; slots?: string[] }> = [];
+  const openuiComponents: Array<{
+    component: DefinedComponent;
+    slots?: string[];
+    selfFramed?: boolean;
+  }> = [];
   const openuiActions: OpenUIExtensionAction[] = [];
   const settingsCards: PluginSettingsCardRenderer[] = [];
 
@@ -129,7 +136,11 @@ export function activateWebPlugin(
       blockRenderer: (lang, renderer) => blocks.push({ lang, renderer }),
       toolCardRenderer: (toolName, renderer) => toolCards.push({ toolName, renderer }),
       openuiComponent: (component, opts) =>
-        openuiComponents.push({ component, slots: opts?.slots }),
+        openuiComponents.push({
+          component,
+          slots: opts?.slots,
+          selfFramed: opts?.selfFramed,
+        }),
       openuiAction: (action) => openuiActions.push(action),
       settingsCard: (renderer) => settingsCards.push(renderer),
     },
@@ -150,7 +161,11 @@ export function activateWebPlugin(
       registerToolCardRenderer(card.toolName, card.renderer, { ownerId: facet.name });
     }
     for (const comp of openuiComponents) {
-      registerOpenUIComponent(comp.component, { ownerId: facet.name, slots: comp.slots });
+      registerOpenUIComponent(comp.component, {
+        ownerId: facet.name,
+        slots: comp.slots,
+        selfFramed: comp.selfFramed,
+      });
     }
     for (const action of openuiActions) {
       registerOpenUIAction(action, { ownerId: facet.name });
