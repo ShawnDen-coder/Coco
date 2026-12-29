@@ -101,7 +101,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
   const configured = Boolean(provider?.configured);
 
   return (
-    <div className="max-w-[540px] space-y-6">
+    <div className="mx-auto w-full max-w-[min(100%,860px)] space-y-6">
       <div className="flex items-center gap-2">
         <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.02em]">AI 提供方</h2>
         <span

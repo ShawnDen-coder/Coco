@@ -774,7 +774,7 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
 
   if (embedded) {
     return (
-      <div className="max-w-[540px] space-y-5">
+      <div className="mx-auto w-full max-w-[min(100%,860px)] space-y-5">
         <div className="flex items-center justify-between gap-4">
           <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.02em]">扩展</h2>
           <button

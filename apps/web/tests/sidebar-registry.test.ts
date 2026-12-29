@@ -6,6 +6,12 @@ import {
   registerSidebarNavItem,
   registerSidebarSection,
 } from "../src/sidebar/registry";
+import {
+  clampSidebarWidth,
+  SIDEBAR_DEFAULT_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+} from "../src/sidebar/types";
 
 const dummyIcon = (() => null) as never;
 
@@ -68,5 +74,35 @@ describe("sidebar extensible registry", () => {
     expect(
       orderByIds([{ id: "c" }, { id: "a" }, { id: "b" }], ["b", "a"]).map((x) => x.id),
     ).toEqual(["b", "a", "c"]);
+  });
+
+  it("clamps and persists sidebar width safely across reconciliation", () => {
+    expect(clampSidebarWidth(undefined)).toBe(SIDEBAR_DEFAULT_WIDTH);
+    expect(clampSidebarWidth(Number.NaN)).toBe(SIDEBAR_DEFAULT_WIDTH);
+    expect(clampSidebarWidth(80)).toBe(SIDEBAR_MIN_WIDTH);
+    expect(clampSidebarWidth(900)).toBe(SIDEBAR_MAX_WIDTH);
+    expect(clampSidebarWidth(340.6)).toBe(341);
+
+    const prefs = reconcileSidebarPreferences({
+      version: 1,
+      width: 360,
+      navOrder: [],
+      hiddenNavIds: [],
+      sectionOrder: [],
+      hiddenSectionIds: [],
+      collapsedSectionIds: [],
+    });
+    expect(prefs.width).toBe(360);
+
+    const clamped = reconcileSidebarPreferences({
+      version: 1,
+      width: 999,
+      navOrder: [],
+      hiddenNavIds: [],
+      sectionOrder: [],
+      hiddenSectionIds: [],
+      collapsedSectionIds: [],
+    });
+    expect(clamped.width).toBe(SIDEBAR_MAX_WIDTH);
   });
 });

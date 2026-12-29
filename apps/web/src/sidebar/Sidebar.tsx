@@ -1,5 +1,12 @@
 import { ChevronDown, ChevronRight, LogOut, Settings, SquarePaddingLeft } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { CocoLogo } from "@/components/CocoLogo";
 import type { SessionSummary } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
@@ -12,7 +19,15 @@ import {
   orderByIds,
   subscribeSidebarRegistry,
 } from "./registry";
-import type { SidebarContextValue, SidebarPreferences, WorkspaceView } from "./types";
+import {
+  clampSidebarWidth,
+  SIDEBAR_DEFAULT_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  type SidebarContextValue,
+  type SidebarPreferences,
+  type WorkspaceView,
+} from "./types";
 
 ensureBuiltInSidebarModules();
 
@@ -60,7 +75,62 @@ export function Sidebar({
   onDeleteSession: (sessionId: string) => Promise<void>;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const latestPrefsRef = useRef(prefs);
+  latestPrefsRef.current = prefs;
   useSyncExternalStore(subscribeSidebarRegistry, getSidebarRegistryVersion);
+
+  const activeWidth = dragWidth ?? clampSidebarWidth(prefs.width);
+
+  useEffect(() => () => dragCleanupRef.current?.(), []);
+
+  const handleResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = clampSidebarWidth(latestPrefsRef.current.width);
+    let lastWidth = startWidth;
+    setDragWidth(startWidth);
+
+    const onMove = (moveEvent: PointerEvent) => {
+      lastWidth = clampSidebarWidth(startWidth + (moveEvent.clientX - startX));
+      setDragWidth(lastWidth);
+    };
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      dragCleanupRef.current = null;
+    };
+    const onUp = () => {
+      cleanup();
+      setDragWidth(null);
+      onChangePrefs({ ...latestPrefsRef.current, width: lastWidth });
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    dragCleanupRef.current = cleanup;
+  };
+
+  const handleResizeKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 32 : 16;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      onChangePrefs({ ...prefs, width: clampSidebarWidth(activeWidth - step) });
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      onChangePrefs({ ...prefs, width: clampSidebarWidth(activeWidth + step) });
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      onChangePrefs({ ...prefs, width: SIDEBAR_MIN_WIDTH });
+    } else if (e.key === "End") {
+      e.preventDefault();
+      onChangePrefs({ ...prefs, width: SIDEBAR_MAX_WIDTH });
+    }
+  };
 
   const ctx: SidebarContextValue = {
     sessions,
@@ -94,8 +164,14 @@ export function Sidebar({
     onChangePrefs({ ...prefs, collapsedSectionIds: next });
   };
 
-  const sidebarBody = (
-    <aside className="coco-glass-sidebar flex h-full w-[280px] shrink-0 flex-col border-r border-sidebar-border text-sidebar-foreground select-none">
+  const renderSidebarBody = (isMobile: boolean) => (
+    <aside
+      style={isMobile ? undefined : { width: activeWidth }}
+      className={cn(
+        "coco-glass-sidebar flex h-full shrink-0 flex-col border-r border-sidebar-border text-sidebar-foreground select-none",
+        isMobile && "w-[280px] max-w-[85vw]",
+      )}
+    >
       {/* Lody-style single-row sidebar header: compact 40px top datum */}
       <div className="coco-sidebar-topbar coco-drag-region flex h-10 shrink-0 items-center justify-between px-3">
         <span className="coco-sidebar-brand text-[13px] font-semibold tracking-[-0.02em] text-sidebar-foreground">
@@ -258,15 +334,42 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop edge-to-edge collapsible sidebar */}
+      {/* Desktop edge-to-edge collapsible & resizable sidebar */}
       <div
+        style={{ width: prefs.collapsed ? 0 : activeWidth }}
         className={cn(
-          "hidden h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out md:block",
-          prefs.collapsed ? "w-0" : "w-[280px]",
+          "relative hidden h-full shrink-0 md:block",
+          dragWidth === null && "transition-[width] duration-200 ease-out",
+          prefs.collapsed && "overflow-hidden",
         )}
         aria-hidden={prefs.collapsed}
       >
-        {!prefs.collapsed && sidebarBody}
+        {!prefs.collapsed && (
+          <>
+            {renderSidebarBody(false)}
+            {/* biome-ignore lint/a11y/useSemanticElements: vertical splitter resize handle */}
+            <div
+              role="separator"
+              tabIndex={0}
+              aria-orientation="vertical"
+              aria-label="调整侧边栏宽度"
+              aria-valuemin={SIDEBAR_MIN_WIDTH}
+              aria-valuemax={SIDEBAR_MAX_WIDTH}
+              aria-valuenow={activeWidth}
+              title="拖拽调整宽度（双击重置）"
+              onPointerDown={handleResizePointerDown}
+              onDoubleClick={() => onChangePrefs({ ...prefs, width: SIDEBAR_DEFAULT_WIDTH })}
+              onKeyDown={handleResizeKeyDown}
+              className={cn(
+                "coco-no-drag absolute -right-[3px] top-0 z-20 h-full w-[6px] cursor-col-resize outline-none",
+                "after:absolute after:inset-y-0 after:left-[2px] after:w-[2px] after:transition-colors",
+                dragWidth !== null
+                  ? "after:bg-ring"
+                  : "hover:after:bg-ring/55 focus-visible:after:bg-ring",
+              )}
+            />
+          </>
+        )}
       </div>
 
       {/* Mobile drawer overlay */}
@@ -277,7 +380,7 @@ export function Sidebar({
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <div className="relative z-10 h-full">{sidebarBody}</div>
+          <div className="relative z-10 h-full">{renderSidebarBody(true)}</div>
         </div>
       )}
     </>
