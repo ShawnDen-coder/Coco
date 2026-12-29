@@ -1,7 +1,8 @@
 import { eventIterator, ORPCError, os, type RouterClient } from "@orpc/server";
 import { z } from "zod";
-import { safeEqual } from "../auth.js";
 import type { CocoBridge } from "../bridge.js";
+import type { AuditLogger } from "../domain/audit.js";
+import type { AuthPort, UserPrincipal } from "../domain/auth.js";
 import { AppError } from "../errors.js";
 import type { ProviderController } from "../providers.js";
 import {
@@ -19,8 +20,10 @@ import {
 } from "./types.js";
 
 export interface RpcContext {
-  authenticated: boolean;
+  principal: UserPrincipal | null;
+  authPort: AuthPort;
   accessToken: string | null;
+  audit?: AuditLogger;
   bridge: CocoBridge;
   providers: ProviderController;
   setAuthCookie: (token: string) => void;
@@ -48,31 +51,62 @@ const base = os.$context<RpcContext>().use(async ({ next }) => {
 });
 
 const authed = base.use(({ context, next }) => {
-  if (!context.authenticated) {
+  if (!context.principal) {
     throw new ORPCError("UNAUTHORIZED", { message: "Authentication required" });
   }
-  return next({ context });
+  return next({ context: { ...context, principal: context.principal } });
 });
 
 export const appRouter = {
   auth: {
     status: base.handler(({ context }) => ({
-      authenticated: context.authenticated,
-      authRequired: Boolean(context.accessToken),
+      authenticated: Boolean(context.principal),
+      authRequired: context.authPort.authRequired,
+      authMode: context.authPort.mode,
+      principal: context.principal
+        ? {
+            actorId: context.principal.actorId,
+            displayName: context.principal.displayName,
+            roles: context.principal.roles,
+            authMode: context.principal.authMode,
+          }
+        : null,
     })),
     login: base.input(z.object({ token: z.string().min(1) })).handler(({ input, context }) => {
-      if (!context.accessToken) {
+      if (context.authPort.mode === "team") {
+        throw new AppError("BAD_REQUEST", "Token login is disabled in team SSO mode");
+      }
+      if (!context.authPort.authRequired) {
         return { authenticated: true };
       }
-      if (!safeEqual(input.token, context.accessToken)) {
+      const verified = context.authPort.verifyLoginToken(input.token);
+      if (!verified) {
+        context.audit?.record({
+          actorId: "anonymous",
+          action: "auth.login",
+          outcome: "denied",
+          detail: { reason: "invalid_token" },
+        });
         throw new AppError("UNAUTHORIZED", "Invalid access token");
       }
-      context.setAuthCookie(context.accessToken);
+      context.setAuthCookie(input.token);
+      context.audit?.record({
+        actorId: verified.actorId,
+        action: "auth.login",
+        outcome: "ok",
+      });
       return { authenticated: true };
     }),
     logout: base.handler(({ context }) => {
       context.clearAuthCookie();
-      return { authenticated: !context.accessToken };
+      if (context.principal) {
+        context.audit?.record({
+          actorId: context.principal.actorId,
+          action: "auth.logout",
+          outcome: "ok",
+        });
+      }
+      return { authenticated: !context.authPort.authRequired };
     }),
   },
 
@@ -80,7 +114,16 @@ export const appRouter = {
     list: authed.handler(({ context }) => context.bridge.listSessions()),
     create: authed
       .input(CreateSessionInputSchema.optional())
-      .handler(({ input, context }) => context.bridge.createSession(input)),
+      .handler(async ({ input, context }) => {
+        const res = await context.bridge.createSession(input, context.principal);
+        context.audit?.record({
+          actorId: context.principal.actorId,
+          action: "session.create",
+          targetUri: `coco:session:${res.sessionId}`,
+          outcome: "ok",
+        });
+        return res;
+      }),
     select: authed
       .input(z.object({ sessionId: z.string().min(1) }))
       .handler(({ input, context }) => context.bridge.selectSession(input.sessionId)),
@@ -97,7 +140,16 @@ export const appRouter = {
       .handler(({ input, context }) => context.bridge.pinSession(input.sessionId, input.pinned)),
     delete: authed
       .input(z.object({ sessionId: z.string().min(1) }))
-      .handler(({ input, context }) => context.bridge.deleteSession(input.sessionId)),
+      .handler(async ({ input, context }) => {
+        const res = await context.bridge.deleteSession(input.sessionId);
+        context.audit?.record({
+          actorId: context.principal.actorId,
+          action: "session.delete",
+          targetUri: `coco:session:${input.sessionId}`,
+          outcome: "ok",
+        });
+        return res;
+      }),
     markRead: authed
       .input(z.object({ sessionId: z.string().min(1) }))
       .handler(({ input, context }) => context.bridge.markSessionRead(input.sessionId)),
@@ -129,7 +181,16 @@ export const appRouter = {
         await context.bridge.stop(input?.sessionId);
         return { ok: true };
       }),
-    reset: authed.handler(({ context }) => context.bridge.reset()),
+    reset: authed.handler(async ({ context }) => {
+      const res = await context.bridge.reset(context.principal);
+      context.audit?.record({
+        actorId: context.principal.actorId,
+        action: "chat.reset",
+        targetUri: `coco:session:${res.sessionId}`,
+        outcome: "ok",
+      });
+      return res;
+    }),
     subscribe: authed
       .input(
         z.object({
@@ -144,26 +205,60 @@ export const appRouter = {
   },
 
   action: {
-    submit: authed
-      .input(ActionInputSchema)
-      .handler(({ input, context }) => context.bridge.submitAction(input)),
+    submit: authed.input(ActionInputSchema).handler(async ({ input, context }) => {
+      const res = await context.bridge.submitAction(input, context.principal);
+      if (input.kind === "approval") {
+        context.audit?.record({
+          actorId: context.principal.actorId,
+          action: "approval.resolve",
+          targetUri: input.sessionId ? `coco:session:${input.sessionId}` : undefined,
+          outcome: res.ok ? "ok" : "denied",
+          detail: { approvalId: input.id, decision: input.payload.decision },
+        });
+      }
+      return res;
+    }),
   },
 
   model: {
     list: authed.handler(({ context }) => context.bridge.listModels()),
-    select: authed
-      .input(SelectModelInputSchema)
-      .handler(({ input, context }) => context.bridge.selectModel(input)),
+    select: authed.input(SelectModelInputSchema).handler(async ({ input, context }) => {
+      const res = await context.bridge.selectModel(input);
+      context.audit?.record({
+        actorId: context.principal.actorId,
+        action: "model.select",
+        targetUri: input.sessionId ? `coco:session:${input.sessionId}` : undefined,
+        outcome: "ok",
+        detail: { provider: res.provider, modelId: res.modelId },
+      });
+      return res;
+    }),
   },
 
   provider: {
     list: authed.handler(({ context }) => context.providers.list()),
-    setApiKey: authed
-      .input(SetApiKeyInputSchema)
-      .handler(({ input, context }) => context.providers.setApiKey(input.providerId, input.apiKey)),
+    setApiKey: authed.input(SetApiKeyInputSchema).handler(async ({ input, context }) => {
+      const res = await context.providers.setApiKey(input.providerId, input.apiKey);
+      context.audit?.record({
+        actorId: context.principal.actorId,
+        action: "provider.setApiKey",
+        targetUri: `coco:provider:${input.providerId}`,
+        outcome: "ok",
+      });
+      return res;
+    }),
     logout: authed
       .input(z.object({ providerId: z.literal("deepseek") }))
-      .handler(({ input, context }) => context.providers.logout(input.providerId)),
+      .handler(async ({ input, context }) => {
+        const res = await context.providers.logout(input.providerId);
+        context.audit?.record({
+          actorId: context.principal.actorId,
+          action: "provider.logout",
+          targetUri: `coco:provider:${input.providerId}`,
+          outcome: "ok",
+        });
+        return res;
+      }),
   },
 };
 
@@ -184,6 +279,7 @@ export type {
   DispatchQueuedInput,
   ModelInfo,
   PinSessionInput,
+  PrincipalSummary,
   ProviderInfo,
   QueuedMessage,
   RenameSessionInput,

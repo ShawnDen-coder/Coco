@@ -5,6 +5,10 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { serve } from "@hono/node-server";
 import { CocoBridge } from "./bridge.js";
 import { loadAndStripEnv } from "./config.js";
+import { createAuditLogger } from "./domain/audit.js";
+import { createAuthPortFromConfig } from "./domain/auth.js";
+import { openDomainDb } from "./domain/storage/db.js";
+import { acquireInstanceLock } from "./domain/storage/lock.js";
 import { ENV } from "./env.server.js";
 import { ALLOWED_PROVIDER_ID, createProviderController } from "./providers.js";
 import { createHttpApp } from "./server.js";
@@ -19,6 +23,7 @@ async function ensureDataLayout(dataDir: string) {
   const artifactsDir = join(workspacesDir, "artifacts");
   const reposDir = join(workspacesDir, "repos");
   const toolsBinDir = join(dataDir, "tools", "bin");
+  const backupsDir = join(dataDir, "backups");
   // Keep OAuth auth.json outside brain/ so backups of brain/ never include tokens.
   const secretsDir = join(dataDir, "secrets");
 
@@ -29,6 +34,7 @@ async function ensureDataLayout(dataDir: string) {
     mkdir(artifactsDir, { recursive: true }),
     mkdir(reposDir, { recursive: true }),
     mkdir(toolsBinDir, { recursive: true }),
+    mkdir(backupsDir, { recursive: true }),
     mkdir(secretsDir, { recursive: true, mode: 0o700 }),
   ]);
   await chmod(secretsDir, 0o700).catch(() => {});
@@ -55,80 +61,127 @@ async function ensureDataLayout(dataDir: string) {
     await writeFile(memoryFile, "# Memory\n\n_No saved memories yet._\n", "utf8");
   }
 
-  return { brainDir, agentDir, sessionsDir, workspacesDir, inboxDir, secretsDir };
+  return { brainDir, agentDir, sessionsDir, workspacesDir, inboxDir, backupsDir, secretsDir };
 }
 
 async function main() {
   const config = loadAndStripEnv(ENV, process.env);
   const dirs = await ensureDataLayout(config.dataDir);
+  const instanceLock = acquireInstanceLock(config.dataDir);
 
-  process.env.PI_CODING_AGENT_DIR = dirs.agentDir;
+  let domainDb: Awaited<ReturnType<typeof openDomainDb>> | undefined;
+  let bridge: CocoBridge | undefined;
+  let providers: ReturnType<typeof createProviderController> | undefined;
+  let server: ReturnType<typeof serve> | undefined;
+  let draining = false;
 
-  const modelsPath = join(dirs.agentDir, "models.json");
-  const authPath = join(dirs.secretsDir, "auth.json");
-  const modelRuntime = await ModelRuntime.create({
-    authPath,
-    modelsPath: existsSync(modelsPath) ? modelsPath : null,
-    refreshOnCreate: false,
-  });
+  try {
+    domainDb = await openDomainDb({
+      dbPath: join(config.dataDir, "coco.sqlite"),
+      backupDir: dirs.backupsDir,
+    });
+    const audit = createAuditLogger(domainDb);
+    const authPort = createAuthPortFromConfig({
+      mode: config.authMode,
+      accessToken: config.accessToken,
+      trustedUserHeader: config.authUserHeader,
+      trustedNameHeader: config.authNameHeader,
+      trustedRolesHeader: config.authRolesHeader,
+    });
 
-  // Register stripped env keys via setRuntimeApiKey so they stay in memory only.
-  for (const [providerId, apiKey] of config.providerApiKeys.entries()) {
-    await modelRuntime.setRuntimeApiKey(providerId, apiKey);
-  }
+    process.env.PI_CODING_AGENT_DIR = dirs.agentDir;
 
-  const bridge = await CocoBridge.create({
-    workspaceDir: dirs.brainDir,
-    agentDir: dirs.agentDir,
-    sessionsDir: dirs.sessionsDir,
-    modelRuntime,
-    approvalTimeoutMs: config.approvalTimeoutMs,
-  });
+    const modelsPath = join(dirs.agentDir, "models.json");
+    const authPath = join(dirs.secretsDir, "auth.json");
+    const modelRuntime = await ModelRuntime.create({
+      authPath,
+      modelsPath: existsSync(modelsPath) ? modelsPath : null,
+      refreshOnCreate: false,
+    });
 
-  const providers = createProviderController({
-    modelRuntime,
-    onProviderChanged: async (providerId) => {
-      await bridge.syncModelAfterAuthChange(providerId);
-    },
-  });
-
-  const app = createHttpApp({
-    bridge,
-    providers,
-    accessToken: config.accessToken,
-    inboxDir: dirs.inboxDir,
-    webDistDir: config.webDistDir,
-  });
-
-  // Without COCO_ACCESS_TOKEN (allowed only outside production), bind to loopback only.
-  const hostname = config.accessToken ? undefined : "127.0.0.1";
-  const server = serve({ fetch: app.fetch, port: config.port, hostname }, (info) => {
-    const displayHost = hostname ?? "localhost";
-    console.log(`[coco] server listening on http://${displayHost}:${info.port}`);
-    if (!config.accessToken) {
-      console.log(
-        `[coco] auth disabled (${config.nodeEnv} mode, bound to 127.0.0.1; set COCO_ACCESS_TOKEN to enable)`,
-      );
+    // Register stripped env keys via setRuntimeApiKey so they stay in memory only.
+    for (const [providerId, apiKey] of config.providerApiKeys.entries()) {
+      await modelRuntime.setRuntimeApiKey(providerId, apiKey);
     }
-    console.log(`[coco] data dir: ${config.dataDir}`);
-    const configured = modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID);
-    console.log(`[coco] configured providers: ${configured ? ALLOWED_PROVIDER_ID : "none"}`);
-  });
+
+    bridge = await CocoBridge.create({
+      workspaceDir: dirs.brainDir,
+      agentDir: dirs.agentDir,
+      sessionsDir: dirs.sessionsDir,
+      modelRuntime,
+      approvalTimeoutMs: config.approvalTimeoutMs,
+      domainDb,
+    });
+
+    providers = createProviderController({
+      modelRuntime,
+      onProviderChanged: async (providerId) => {
+        await bridge?.syncModelAfterAuthChange(providerId);
+      },
+    });
+
+    const app = createHttpApp({
+      bridge,
+      providers,
+      accessToken: config.accessToken,
+      authPort,
+      audit,
+      isDraining: () => draining,
+      inboxDir: dirs.inboxDir,
+      webDistDir: config.webDistDir,
+    });
+
+    // Without auth credentials in local mode (allowed only outside production), bind to loopback only.
+    const hostname = config.authMode === "local" && !config.accessToken ? "127.0.0.1" : undefined;
+    server = serve({ fetch: app.fetch, port: config.port, hostname }, (info) => {
+      const displayHost = hostname ?? "localhost";
+      console.log(`[coco] server listening on http://${displayHost}:${info.port}`);
+      console.log(`[coco] auth mode: ${authPort.mode}`);
+      if (config.authMode === "local" && !config.accessToken) {
+        console.log(
+          `[coco] auth disabled (${config.nodeEnv} mode, bound to 127.0.0.1; set COCO_ACCESS_TOKEN to enable)`,
+        );
+      }
+      console.log(`[coco] data dir: ${config.dataDir}`);
+      const configured = modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID);
+      console.log(`[coco] configured providers: ${configured ? ALLOWED_PROVIDER_ID : "none"}`);
+    });
+  } catch (err) {
+    providers?.dispose();
+    await bridge?.dispose().catch(() => {});
+    domainDb?.close();
+    instanceLock.release();
+    throw err;
+  }
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(`[coco] received ${signal}, shutting down...`);
+    draining = true;
+    console.log(`[coco] received ${signal}, draining and shutting down...`);
     const forceTimer = setTimeout(() => {
       console.error("[coco] shutdown timed out, forcing exit");
+      domainDb?.close();
+      instanceLock.release();
       process.exit(1);
     }, config.shutdownTimeoutMs);
     forceTimer.unref?.();
 
-    server.close();
-    providers.dispose();
-    await bridge.dispose();
+    // Stage 1: stop accepting new connections while /healthz and mutating routes return 503.
+    await new Promise<void>((resolveClose) => {
+      if (!server) {
+        resolveClose();
+        return;
+      }
+      server.close(() => resolveClose());
+    });
+    // Stage 2: dispose controllers and session runtime.
+    providers?.dispose();
+    await bridge?.dispose();
+    // Stage 3: checkpoint WAL, close SQLite, and release exclusive instance lock.
+    domainDb?.close();
+    instanceLock.release();
     clearTimeout(forceTimer);
     process.exit(0);
   };

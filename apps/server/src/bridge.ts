@@ -13,6 +13,8 @@ import {
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { type ApprovalController, createApprovalController } from "./approval.js";
+import type { Principal } from "./domain/auth.js";
+import { type DomainDb, nextServerEpoch, openDomainDb } from "./domain/storage/db.js";
 import { AppError, toErrorMessage } from "./errors.js";
 import { EventStream } from "./event-stream.js";
 import {
@@ -95,6 +97,7 @@ export interface CocoBridgeOptions {
   modelRuntime: ModelRuntime;
   approvalTimeoutMs: number;
   startTimeoutMs?: number;
+  domainDb?: DomainDb;
 }
 
 function isDeltaEventType(type: CocoEvent["type"]): boolean {
@@ -138,6 +141,9 @@ function getSlotActiveModel(slot: SessionSlot): ActiveModel | null {
  */
 export class CocoBridge {
   private readonly options: CocoBridgeOptions;
+  private readonly domainDb: DomainDb;
+  private readonly ownsDomainDb: boolean;
+  private readonly serverEpoch: number;
   private readonly meta: SessionMetaStore;
   private readonly events = new EventStream<CocoEvent>({
     limit: EVENT_BUFFER_LIMIT,
@@ -152,14 +158,23 @@ export class CocoBridge {
   private disposed = false;
   private activeSessionId = "";
 
-  private constructor(options: CocoBridgeOptions) {
+  private constructor(options: CocoBridgeOptions, domainDb: DomainDb, ownsDomainDb: boolean) {
     this.options = options;
-    this.meta = new SessionMetaStore(options.sessionsDir);
+    this.domainDb = domainDb;
+    this.ownsDomainDb = ownsDomainDb;
+    this.serverEpoch = nextServerEpoch(domainDb);
+    this.meta = new SessionMetaStore(domainDb, options.sessionsDir);
   }
 
   static async create(options: CocoBridgeOptions): Promise<CocoBridge> {
-    const bridge = new CocoBridge(options);
-    await bridge.meta.load();
+    const ownsDomainDb = !options.domainDb;
+    const domainDb =
+      options.domainDb ??
+      (await openDomainDb({
+        dbPath: join(options.sessionsDir, "coco-state.sqlite"),
+      }));
+    const bridge = new CocoBridge(options, domainDb, ownsDomainDb);
+    bridge.meta.importLegacyIfEmpty();
 
     // Mark any turn left in-flight by a previous process crash/restart as interrupted.
     // Never automatically replay side-effecting turns across restarts.
@@ -700,6 +715,7 @@ export class CocoBridge {
       startingSince: slot.startingSince,
       lastTurnFailure: slot.lastTurnFailure ?? this.meta.get(slot.sessionId).lastTurnFailure,
       activeModel: getSlotActiveModel(slot),
+      serverEpoch: this.serverEpoch,
       lastSeq: this.events.lastSeq,
     };
   }
@@ -721,7 +737,10 @@ export class CocoBridge {
     });
   }
 
-  private async createSessionSlot(input?: CreateSessionInput): Promise<{
+  private async createSessionSlot(
+    input?: CreateSessionInput,
+    ownerActorId?: string,
+  ): Promise<{
     slot: SessionSlot;
     summary: SessionSummary;
   }> {
@@ -736,8 +755,11 @@ export class CocoBridge {
     }
 
     const slot = await this.mountSlot(manager, { customTitle });
-    if (input?.groupId) {
-      this.meta.set(slot.sessionId, { groupId: input.groupId });
+    if (input?.groupId || ownerActorId) {
+      this.meta.set(slot.sessionId, {
+        ...(input?.groupId ? { groupId: input.groupId } : {}),
+        ...(ownerActorId ? { ownerActorId } : {}),
+      });
     }
 
     if (
@@ -755,11 +777,14 @@ export class CocoBridge {
     return { slot, summary: this.buildSummaryFromSlot(slot) };
   }
 
-  async createSession(input?: CreateSessionInput): Promise<{
+  async createSession(
+    input?: CreateSessionInput,
+    actor?: Principal,
+  ): Promise<{
     sessionId: string;
     session: SessionSummary;
   }> {
-    const { slot, summary } = await this.createSessionSlot(input);
+    const { slot, summary } = await this.createSessionSlot(input, actor?.actorId);
     this.emit({ type: "session_updated", sessionId: slot.sessionId, session: summary });
     return { sessionId: slot.sessionId, session: summary };
   }
@@ -1140,26 +1165,15 @@ export class CocoBridge {
     );
   }
 
-  async submitAction(input: ActionInput): Promise<ActionResult> {
+  async submitAction(input: ActionInput, _actor?: Principal): Promise<ActionResult> {
     if (input.kind === "approval") {
-      if (input.sessionId) {
-        const slot = this.slots.get(input.sessionId);
-        if (!slot) return { ok: false };
-        const ok = slot.approval.resolve(input.id, input.payload.decision);
-        return { ok, dispatch: ok ? "resolved" : undefined };
+      if (!input.sessionId) {
+        throw new AppError("BAD_REQUEST", "sessionId is required for approval actions");
       }
-      // Search active session first, then any warm background session.
-      const active = this.slots.get(this.activeSessionId);
-      if (active?.approval.resolve(input.id, input.payload.decision)) {
-        return { ok: true, dispatch: "resolved" };
-      }
-      for (const slot of this.slots.values()) {
-        if (slot.sessionId === this.activeSessionId) continue;
-        if (slot.approval.resolve(input.id, input.payload.decision)) {
-          return { ok: true, dispatch: "resolved" };
-        }
-      }
-      return { ok: false };
+      const slot = this.slots.get(input.sessionId);
+      if (!slot) return { ok: false };
+      const ok = slot.approval.resolve(input.id, input.payload.decision);
+      return { ok, dispatch: ok ? "resolved" : undefined };
     }
 
     const uiAction: UiActionMeta = {
@@ -1205,8 +1219,8 @@ export class CocoBridge {
     }
   }
 
-  async reset(): Promise<{ sessionId: string }> {
-    const { slot } = await this.createSessionSlot();
+  async reset(actor?: Principal): Promise<{ sessionId: string }> {
+    const { slot } = await this.createSessionSlot(undefined, actor?.actorId);
     this.emit({ type: "session_reset", sessionId: slot.sessionId });
     return { sessionId: slot.sessionId };
   }
@@ -1318,6 +1332,9 @@ export class CocoBridge {
     }
     this.slots.clear();
     await this.meta.flush();
+    if (this.ownsDomainDb) {
+      this.domainDb.close();
+    }
     await this.options.modelRuntime.dispose();
   }
 }

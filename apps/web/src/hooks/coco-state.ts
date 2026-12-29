@@ -31,6 +31,7 @@ export interface CocoState {
   lastTurnFailure: TurnFailure | null;
   activeModel: ActiveModel | null;
   models: ModelInfo[];
+  serverEpoch: number;
   error: string | null;
 }
 
@@ -54,6 +55,7 @@ export const initialCocoState: CocoState = {
   lastTurnFailure: null,
   activeModel: null,
   models: [],
+  serverEpoch: 0,
   error: null,
 };
 

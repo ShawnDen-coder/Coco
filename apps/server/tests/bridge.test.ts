@@ -226,12 +226,74 @@ describe("CocoBridge P0/P1 session resilience", () => {
         modelsPath: null,
         refreshOnCreate: false,
       });
+      const { openDomainDb } = await import("../src/domain/storage/db.js");
       const { SessionMetaStore } = await import("../src/session-meta.js");
-      const meta = new SessionMetaStore(sessionsDir);
-      await meta.load();
+      const verifyDb = await openDomainDb({
+        dbPath: join(sessionsDir, "coco-state.sqlite"),
+      });
+      const meta = new SessionMetaStore(verifyDb);
       expect(meta.get("crashed-session").inFlightTurn).toBeUndefined();
       expect(meta.get("crashed-session").lastTurnFailure?.reason).toBe("interrupted_by_restart");
+      verifyDb.close();
       await runtime2.dispose();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("increments serverEpoch across restarts and requires sessionId for approval actions", async () => {
+    const root = mkdtempSync(join(tmpdir(), "coco-epoch-approval-"));
+    const runtime1 = await ModelRuntime.create({
+      credentials: {
+        read: async () => undefined,
+        list: async () => [],
+        modify: async (_id, fn) => fn(undefined),
+        delete: async () => {},
+      },
+      modelsPath: null,
+      refreshOnCreate: false,
+    });
+    const bridge1 = await CocoBridge.create({
+      workspaceDir: root,
+      agentDir: join(root, ".pi"),
+      sessionsDir: join(root, ".pi", "sessions"),
+      modelRuntime: runtime1,
+      approvalTimeoutMs: 5_000,
+    });
+
+    try {
+      const epoch1 = bridge1.getSnapshot().serverEpoch;
+      await expect(
+        bridge1.submitAction({
+          kind: "approval",
+          id: "ap-missing-session",
+          payload: { decision: "approve" },
+        }),
+      ).rejects.toThrow(/sessionId is required/i);
+      await bridge1.dispose();
+
+      const runtime2 = await ModelRuntime.create({
+        credentials: {
+          read: async () => undefined,
+          list: async () => [],
+          modify: async (_id, fn) => fn(undefined),
+          delete: async () => {},
+        },
+        modelsPath: null,
+        refreshOnCreate: false,
+      });
+      const bridge2 = await CocoBridge.create({
+        workspaceDir: root,
+        agentDir: join(root, ".pi"),
+        sessionsDir: join(root, ".pi", "sessions"),
+        modelRuntime: runtime2,
+        approvalTimeoutMs: 5_000,
+      });
+      try {
+        expect(bridge2.getSnapshot().serverEpoch).toBe(epoch1 + 1);
+      } finally {
+        await bridge2.dispose();
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

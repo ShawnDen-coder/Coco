@@ -240,7 +240,17 @@ describe("createHttpApp", () => {
         body: JSON.stringify({ json: {} }),
       });
       expect(status.status).toBe(200);
-      expect((await status.json()).json).toEqual({ authenticated: true, authRequired: false });
+      expect((await status.json()).json).toEqual({
+        authenticated: true,
+        authRequired: false,
+        authMode: "local",
+        principal: {
+          actorId: "local-user",
+          displayName: "Local Operator",
+          roles: ["admin"],
+          authMode: "local",
+        },
+      });
 
       const snap = await app.request("/api/rpc/chat/getSnapshot", {
         method: "POST",
@@ -256,6 +266,81 @@ describe("createHttpApp", () => {
       });
       expect(logout.status).toBe(200);
       expect((await logout.json()).json).toEqual({ authenticated: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("supports team_trusted_header auth mode and rejects mutations while draining", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coco-team-drain-"));
+    try {
+      const { createTrustedHeaderAuthPort } = await import("../src/domain/auth.js");
+      let draining = false;
+      const app = createHttpApp({
+        bridge: createFakeBridge(),
+        providers: createFakeProviders(),
+        accessToken: null,
+        authPort: createTrustedHeaderAuthPort({
+          userHeader: "x-auth-user",
+          nameHeader: "x-auth-name",
+          rolesHeader: "x-auth-roles",
+        }),
+        isDraining: () => draining,
+        inboxDir: dir,
+        webDistDir: join(dir, "missing-dist"),
+      });
+
+      const unauth = await app.request("/api/rpc/chat/getSnapshot", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: {} }),
+      });
+      expect(unauth.status).toBe(401);
+
+      const okStatus = await app.request("/api/rpc/auth/status", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-auth-user": "alice",
+          "x-auth-roles": "operator",
+        },
+        body: JSON.stringify({ json: {} }),
+      });
+      expect(okStatus.status).toBe(200);
+      expect((await okStatus.json()).json).toMatchObject({
+        authenticated: true,
+        authMode: "team",
+        principal: { actorId: "alice", roles: ["operator"], authMode: "team" },
+      });
+
+      const tokenLogin = await app.request("/api/rpc/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: { token: "anything" } }),
+      });
+      expect(tokenLogin.status).toBe(400);
+
+      draining = true;
+      const health = await app.request("/healthz");
+      expect(health.status).toBe(503);
+      const sendDrain = await app.request("/api/rpc/chat/send", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-auth-user": "alice" },
+        body: JSON.stringify({ json: { text: "hi" } }),
+      });
+      expect(sendDrain.status).toBe(503);
+      const uploadDrain = await app.request("/api/upload", {
+        method: "POST",
+        headers: { "x-auth-user": "alice" },
+      });
+      expect(uploadDrain.status).toBe(503);
+      // Read-only snapshot remains readable during drain.
+      const readDrain = await app.request("/api/rpc/chat/getSnapshot", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-auth-user": "alice" },
+        body: JSON.stringify({ json: {} }),
+      });
+      expect(readDrain.status).toBe(200);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

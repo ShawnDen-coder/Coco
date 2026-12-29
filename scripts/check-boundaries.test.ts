@@ -70,4 +70,32 @@ describe("checkBoundaries", () => {
       },
     );
   });
+
+  it("allows domain importing shared connector contract types only", () => {
+    withTempRepo(
+      {
+        "apps/server/src/domain/registry.ts":
+          'import type { ConnectorDescriptor } from "../connectors/types.js";\nexport type D = ConnectorDescriptor;\n',
+        "apps/server/src/connectors/types.ts": "export interface ConnectorDescriptor {}\n",
+      },
+      (root) => {
+        expect(checkBoundaries(root)).toEqual([]);
+      },
+    );
+  });
+
+  it("blocks domain importing concrete connector implementations", () => {
+    withTempRepo(
+      {
+        "apps/server/src/domain/registry.ts":
+          'import { sgClient } from "../connectors/shotgrid/client.js";\nexport const c = sgClient;\n',
+        "apps/server/src/connectors/shotgrid/client.ts": "export const sgClient = {};\n",
+      },
+      (root) => {
+        const result = checkBoundaries(root);
+        expect(result.length).toBe(1);
+        expect(result[0]).toContain("domain kernel must not import concrete connector");
+      },
+    );
+  });
 });

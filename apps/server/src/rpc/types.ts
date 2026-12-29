@@ -112,6 +112,14 @@ export const SessionSummarySchema = z.object({
 });
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;
 
+export const PrincipalSummarySchema = z.object({
+  actorId: z.string(),
+  displayName: z.string(),
+  roles: z.array(z.enum(["viewer", "operator", "approver", "admin"])),
+  authMode: z.enum(["local", "team"]),
+});
+export type PrincipalSummary = z.infer<typeof PrincipalSummarySchema>;
+
 export const CocoSnapshotSchema = z.object({
   sessionId: z.string(),
   title: z.string(),
@@ -126,6 +134,7 @@ export const CocoSnapshotSchema = z.object({
   startingSince: z.string().optional(),
   lastTurnFailure: TurnFailureSchema.optional(),
   activeModel: ActiveModelSchema.nullable(),
+  serverEpoch: z.number().int().nonnegative().default(0),
   lastSeq: z.number(),
 });
 export type CocoSnapshot = z.infer<typeof CocoSnapshotSchema>;
