@@ -17,4 +17,4 @@ description: 基于 Open-Meteo 的实时天气插件（无需 API Key），支�
    - 删除规则调用 `studio.weather.delete_alert`；
    - 若网络请求失败会如实返回 `outcome: "rejected"` 与错误原因，**不要编造天气数据**。
 
-组件选型由宿主 OpenUI 目录自动注入（不依赖本 skill）；若未组合 OpenUI 部件，宿主也会自动渲染实时天气卡片。
+组件选型由宿主 OpenUI 目录自动注入（不依赖本 skill）；若未组合 OpenUI 部件，宿主仅降级渲染精简的实时天气主卡片（不含多日预报/指标/预警面板）。

@@ -225,6 +225,7 @@ describe("buildReadOnlyPluginTools", () => {
         statusField: "sg_status_list",
       });
       expect(receipt.meta.rowCount).toBe(12);
+      expect(receipt.availableWidgets).toBeUndefined();
       const page = dataSnapshots.readPage(receipt.dataRef, { offset: 0, limit: 5 });
       expect(page.totalRows).toBe(12);
       expect(page.hasMore).toBe(true);
@@ -381,6 +382,99 @@ describe("buildReadOnlyPluginTools", () => {
         targetUri: "coco:studio.weather-test:alert/Shanghai",
         recoveryCommand: ["weather", "alerts", "--city", "Shanghai", "--json"],
       });
+    } finally {
+      db.close();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("surfaces owner OpenUI widgets as availableWidgets in direct and cli_call receipts", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "coco-plugin-widgets-"));
+    const db = await openDomainDb({ dbPath: ":memory:" });
+    try {
+      const operations = createOperationRegistry();
+      const dataSnapshots = createDataSnapshotStore(db, { snapshotsDir: tmp });
+      const host = createPluginHost({ operations });
+
+      host.activate(
+        {
+          name: "studio.parts",
+          version: "0.1.0",
+          title: "Parts",
+          description: "Parts demo plugin",
+          capabilities: { server: "./server.js" },
+          permissions: { commands: [], toolsets: [] },
+        },
+        {
+          name: "studio.parts",
+          version: "0.1.0",
+          declare: (b) => {
+            b.openuiComponent?.({
+              name: "PartsHero",
+              description: "Hero widget",
+              args: [{ name: "city", type: "string", required: true }],
+            });
+            b.openuiComponent?.({
+              name: "PartsWind",
+              description: "Wind widget",
+              args: [{ name: "city", type: "string", required: true }],
+            });
+            b.operation({
+              operationId: "studio.parts.current",
+              description: "Read current",
+              system: "studio.parts",
+              declaredRiskLevel: "read",
+              hasWrites: false,
+              inputSchema: z.object({ city: z.string() }),
+              preview: async () => ({
+                targetUris: ["coco:studio.parts:City/SZ"],
+                preimageHash: "read",
+                diffs: [],
+                affectedRows: 0,
+              }),
+              execute: async (input) => ({
+                outcome: "confirmed",
+                data: { city: input.city, tempC: 20 },
+              }),
+            });
+          },
+        },
+      );
+
+      const tools = buildReadOnlyPluginTools(operations, host, {
+        dataSnapshots,
+        sessionId: "sess-w",
+      });
+      const directTool = tools[0];
+      if (!directTool) throw new Error("Expected direct tool");
+      const directOut = await directTool.execute(
+        "tc-direct",
+        { city: "深圳" },
+        undefined,
+        undefined,
+        {} as never,
+      );
+      const directReceipt = JSON.parse(
+        (directOut.content[0] as { type: "text"; text: string }).text,
+      );
+      expect(directReceipt.availableWidgets).toEqual(["PartsHero", "PartsWind"]);
+      expect(directReceipt.summary).toContain("PartsHero, PartsWind");
+
+      const metaTools = buildCliMetaTools(operations, host, {
+        dataSnapshots,
+        sessionId: "sess-w",
+      });
+      const callTool = metaTools.find((t) => t.name === "cli_call");
+      if (!callTool) throw new Error("Expected cli_call meta-tool");
+      const cliOut = await callTool.execute(
+        "tc-cli",
+        { operationId: "studio.parts.current", params: { city: "深圳" } },
+        undefined,
+        undefined,
+        {} as never,
+      );
+      const cliReceipt = JSON.parse((cliOut.content[0] as { type: "text"; text: string }).text);
+      expect(cliReceipt.availableWidgets).toEqual(["PartsHero", "PartsWind"]);
     } finally {
       db.close();
       rmSync(tmp, { recursive: true, force: true });

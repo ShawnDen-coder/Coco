@@ -111,27 +111,30 @@ export function formatCoreOpenUIPrompt(
     (name) =>
       OPENUI_CORE_SIGNATURES[name] ?? `${name}(${OPENUI_CORE_COMPONENTS[name]?.join(", ")})`,
   );
-  const pluginLines =
-    extensionComponents.length > 0
-      ? [
-          "[Plugin OpenUI Components] Active plugins contribute these strictly positional composable widgets. Place them inside `Card(..., [...])` alongside built-in components, choosing ONLY the part(s) matching the user's question:",
-          ...extensionComponents.map((entry) => {
-            const ownerTag = entry.ownerId ? ` [${entry.ownerId}]` : "";
-            return `- ${formatOpenUIComponentSignature(entry)}${ownerTag} — ${entry.description}`;
-          }),
-          ...(() => {
-            const examples = extensionComponents
-              .map((entry) => entry.example)
-              .filter((ex): ex is string => Boolean(ex));
-            return examples.length > 0
-              ? [`Plugin positional examples:\n${examples.join("\n---\n")}`]
-              : [];
-          })(),
-        ]
-      : [];
+  const hasPluginWidgets = extensionComponents.length > 0;
+  const pluginLines = hasPluginWidgets
+    ? [
+        "[Plugin OpenUI Components] Active plugins contribute these strictly positional composable widgets. When answering a question served by one of these plugins (also listed as `availableWidgets` in tool receipts), DO emit a focused ```openui block placing ONLY the minimal part(s) matching the user's question inside `Card(..., [...])` — e.g. pick 1–2 targeted widgets instead of dumping every panel, and keep accompanying Markdown brief without duplicating raw bullets:",
+        ...extensionComponents.map((entry) => {
+          const ownerTag = entry.ownerId ? ` [${entry.ownerId}]` : "";
+          return `- ${formatOpenUIComponentSignature(entry)}${ownerTag} — ${entry.description}`;
+        }),
+        ...(() => {
+          const examples = extensionComponents
+            .map((entry) => entry.example)
+            .filter((ex): ex is string => Boolean(ex));
+          return examples.length > 0
+            ? [`Plugin positional examples:\n${examples.join("\n---\n")}`]
+            : [];
+        })(),
+      ]
+    : [];
+  const pinnedPolicyNote = hasPluginWidgets
+    ? "Tool outputs with `availableWidgets` expect you to compose ONLY the relevant plugin OpenUI component(s) inside ```openui (the host suppresses the fallback widget once you do). For `uiHint.pinned=true` outputs with NO matching plugin OpenUI components, do NOT wrap the same `dataRef` in a redundant generic `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a cross-tool synthesis or write form."
+    : "Note: tool outputs with `uiHint.pinned=true` already render automatically in the conversation — do NOT wrap the same `dataRef` in a redundant `openui` `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a new cross-tool synthesis or presenting a write form.";
   return [
     "[Client Capability] This client renders OpenUI Lang inside ```openui fenced blocks.",
-    "Use Markdown for prose and ```openui only when structured cards, tables, charts, diffs, schemas, forms, or recovery cards add clear value. Note: tool outputs with `uiHint.pinned=true` already render automatically in the conversation (including any plugin-registered rich widget) — do NOT wrap the same `dataRef` in a redundant `openui` `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a new cross-tool synthesis, selecting specific plugin OpenUI component(s) below, or presenting a write form.",
+    `Use Markdown for prose and \`\`\`openui when structured cards, tables, charts, diffs, schemas, forms, recovery cards, or plugin composable widgets add clear value. ${pinnedPolicyNote}`,
     "CRITICAL SYNTAX: OpenUI Lang arguments are STRICTLY POSITIONAL (never use `name=value` named arguments and never wrap args in `{...}`). Use `null` to skip optional slots; `*` marks required fields that cannot be `null`; array fields like `entityUris` and `children` must be `[...]` or `null` (never a string).",
     `Signatures: ${signatureLines.join("; ")}.`,
     `Available custom actions: ${OPENUI_CORE_ACTIONS.join(", ")}.`,

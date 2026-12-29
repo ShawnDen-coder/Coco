@@ -19,39 +19,86 @@ export const WEATHER_OPENUI_COMPONENTS = [
   {
     name: "WeatherHero",
     description:
-      "iOS 风格实时天气主视觉卡片（大字温度、昼夜天空渐变、天气图标、最高/最低温与体感）。当用户询问某城市当前天气、气温或冷暖时使用。",
+      "iOS 风格实时天气主视觉卡片（大字温度、昼夜天空渐变、天气图标、最高/最低温与体感）。当用户询问某城市当前天气、气温或冷暖时优先单独使用。",
     args: [
       { name: "city", type: "string", required: true, description: "城市名，如 深圳 / Tokyo" },
       { name: "compact", type: "boolean", description: "是否紧凑高度（可选）" },
     ],
     example: [
-      'root = Card("深圳 · 实时天气", null, [], null, null, [hero, hourly])',
+      'root = Card("深圳 · 实时天气", null, [], null, null, [hero])',
       'hero = WeatherHero("深圳", false)',
-      'hourly = WeatherHourly("深圳", 12)',
     ].join("\n"),
   },
   {
     name: "WeatherHourly",
     description:
-      "未来 12–24 小时横向滚动预报条（时间、图标、降水概率、温度）。当用户询问逐时变化或接下来几点下雨时使用。",
+      "未来 12–24 小时横向滚动预报条（时间、图标、降水概率、温度）。仅当用户询问逐时变化或接下来几点下雨时使用。",
     args: [
       { name: "city", type: "string", required: true, description: "城市名" },
       { name: "hours", type: "number", description: "显示小时数，默认 12，最大 24" },
     ],
+    example: [
+      'root = Card("深圳 · 逐时预报", null, [], null, null, [hourly])',
+      'hourly = WeatherHourly("深圳", 12)',
+    ].join("\n"),
   },
   {
     name: "WeatherDaily",
     description:
-      "多日天气预报列表，带整周对齐的渐变温度范围条与当前温度白点。当用户询问未来几天或本周天气时使用。",
+      "多日天气预报列表，带整周对齐的渐变温度范围条与当前温度白点。仅当用户询问未来几天或本周天气时使用。",
     args: [
       { name: "city", type: "string", required: true, description: "城市名" },
       { name: "days", type: "number", description: "显示天数，默认 7，范围 1–7" },
     ],
+    example: [
+      'root = Card("深圳 · 未来 7 日", null, [], null, null, [daily])',
+      'daily = WeatherDaily("深圳", 7)',
+    ].join("\n"),
+  },
+  {
+    name: "WeatherWind",
+    description:
+      "独立风速与风向罗盘卡片（风速、箭头角度、方位标签）。当用户只问风力、风速或风向时优先使用。",
+    args: [{ name: "city", type: "string", required: true, description: "城市名" }],
+    example: [
+      'root = Card("深圳 · 风力", null, [], null, null, [wind])',
+      'wind = WeatherWind("深圳")',
+    ].join("\n"),
+  },
+  {
+    name: "WeatherUv",
+    description:
+      "独立紫外线 UV 指数卡片（数值、等级与渐变刻度条）。当用户只问紫外线、防晒指数时优先使用。",
+    args: [{ name: "city", type: "string", required: true, description: "城市名" }],
+    example: [
+      'root = Card("深圳 · 紫外线", null, [], null, null, [uv])',
+      'uv = WeatherUv("深圳")',
+    ].join("\n"),
+  },
+  {
+    name: "WeatherSun",
+    description:
+      "独立日出日落卡片（日出/日落时间与太阳弧线进度）。当用户询问日出、日落或日照时段时优先使用。",
+    args: [{ name: "city", type: "string", required: true, description: "城市名" }],
+    example: [
+      'root = Card("深圳 · 日出日落", null, [], null, null, [sun])',
+      'sun = WeatherSun("深圳")',
+    ].join("\n"),
+  },
+  {
+    name: "WeatherAtmosphere",
+    description:
+      "独立湿度、降水概率与气压/降水量双栏卡片。当用户询问湿度、闷热程度、降水量或气压时优先使用。",
+    args: [{ name: "city", type: "string", required: true, description: "城市名" }],
+    example: [
+      'root = Card("深圳 · 湿度与气压", null, [], null, null, [atmo])',
+      'atmo = WeatherAtmosphere("深圳")',
+    ].join("\n"),
   },
   {
     name: "WeatherMetrics",
     description:
-      "毛玻璃 Bento 天气指标磁贴（体感、湿度、风速风向、紫外线 UV 刻度、气压/降水、日出日落太阳弧线）。当用户询问风力、湿度、紫外线或日出日落时使用。",
+      "完整 6 宫格毛玻璃天气指标总览（体感、湿度、风速、日出日落、紫外线、气压降水）。仅在用户明确要看全部详细指标时使用；单项指标请改用 WeatherWind / WeatherUv / WeatherSun / WeatherAtmosphere。",
     args: [
       { name: "city", type: "string", required: true, description: "城市名" },
       { name: "compact", type: "boolean", description: "true 为 2 列，false 为 3 列" },

@@ -173,6 +173,10 @@ describe("PluginHost server facet lifecycle", () => {
       expect(prompt).toContain("AcmeBadge(itemId*: string, compact: boolean) [acme.demo]");
       expect(prompt).toContain("Compact status badge for Acme items.");
       expect(prompt).toContain('AcmeBadge("123", true)');
+      expect(prompt).toContain("availableWidgets");
+      expect(prompt).toContain("ONLY the minimal part(s)");
+      // When no plugin widgets exist, fallback policy avoids redundant generic wrappers.
+      expect(formatCoreOpenUIPrompt("", [])).toContain("already render automatically");
 
       // Plugins cannot override built-in OpenUI components.
       expect(() =>

@@ -29,7 +29,15 @@ export const DEFAULT_GENUI_EVAL_CASES = [
     prompt: "深圳这周天气和紫外线怎么样？",
     expectedTools: ["studio_weather_current"],
     forbiddenTools: ["bash"],
-    expectedComponents: ["WeatherDaily", "WeatherMetrics"],
+    expectedComponents: ["WeatherDaily", "WeatherUv"],
+    forbidDuplicatePinnedKv: true,
+  },
+  {
+    id: "weather-wind-only",
+    prompt: "深圳今天风大吗？",
+    expectedTools: ["studio_weather_current"],
+    forbiddenTools: ["bash"],
+    expectedComponents: ["WeatherWind"],
     forbidDuplicatePinnedKv: true,
   },
   {
