@@ -1,5 +1,6 @@
 import { Clock, MessageSquare, Pin, Search, SquarePen } from "lucide-react";
 import { lazy, useState } from "react";
+import { hasStartedSession } from "@/hooks/coco-state";
 import { DEFAULT_VISIBLE_SESSIONS_LIMIT } from "@/lib/constants";
 import type { SessionSummary } from "@/lib/orpc";
 import { registerSidebarNavItem, registerSidebarSection } from "./registry";
@@ -11,9 +12,10 @@ const SchedulesPanel = lazy(() =>
 );
 
 function filterSessions(sessions: SessionSummary[], query: string): SessionSummary[] {
+  const started = sessions.filter(hasStartedSession);
   const q = query.trim().toLowerCase();
-  if (!q) return sessions;
-  return sessions.filter((s) => s.title.toLowerCase().includes(q));
+  if (!q) return started;
+  return started.filter((s) => s.title.toLowerCase().includes(q));
 }
 
 function SessionListBlock({
