@@ -28,7 +28,7 @@ describe("discoverAndActivatePlugins", () => {
     try {
       const host = createPluginHost({ operations: createOperationRegistry() });
       const res = await discoverAndActivatePlugins({ dataDir, host });
-      expect(res).toEqual({ loaded: [], issues: [] });
+      expect(res).toEqual({ loaded: [], issues: [], skillPaths: [] });
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }

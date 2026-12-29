@@ -62,10 +62,14 @@ export interface PluginHost {
   ): ActivatedPluginRecord;
   deactivate(pluginName: string): boolean;
   listActivated(): ActivatedPluginRecord[];
+  ownsOperation(pluginName: string, operationId: string): boolean;
 }
 
 export function createPluginHost(options: PluginHostOptions): PluginHost {
-  const active = new Map<string, { record: ActivatedPluginRecord; disposers: Array<() => void> }>();
+  const active = new Map<
+    string,
+    { record: ActivatedPluginRecord; operationIds: Set<string>; disposers: Array<() => void> }
+  >();
 
   const cleanupOwned = (pluginName: string, disposers: Array<() => void>) => {
     options.uiActions?.unregisterByOwner(pluginName);
@@ -185,7 +189,11 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
         runTargets,
         activatedAt: nowIso(),
       };
-      active.set(manifest.name, { record, disposers });
+      active.set(manifest.name, {
+        record,
+        operationIds: new Set(operations.map((op) => op.operationId)),
+        disposers,
+      });
       options.audit?.record({
         actorId: "system",
         action: "plugin.activate",
@@ -216,5 +224,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     },
 
     listActivated: () => [...active.values()].map((entry) => entry.record),
+    ownsOperation: (pluginName, operationId) =>
+      active.get(pluginName)?.operationIds.has(operationId) ?? false,
   };
 }

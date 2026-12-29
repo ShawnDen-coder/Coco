@@ -27,6 +27,7 @@ import {
   type PluginDiscoveryIssue,
 } from "./domain/plugin-discovery.js";
 import { createPluginHost, type PluginHost } from "./domain/plugin-loader.js";
+import { createPluginManager, type PluginManager } from "./domain/plugin-manager.js";
 import { createScheduler } from "./domain/scheduler.js";
 import { openDomainDb } from "./domain/storage/db.js";
 import { acquireInstanceLock } from "./domain/storage/lock.js";
@@ -108,6 +109,7 @@ async function main() {
 
   let domainDb: Awaited<ReturnType<typeof openDomainDb>> | undefined;
   let pluginHost: PluginHost | undefined;
+  let pluginManager: PluginManager | undefined;
   let pluginIssues: PluginDiscoveryIssue[] = [];
   let scheduler: ReturnType<typeof createScheduler> | undefined;
   let maintenance: ReturnType<typeof createMaintenanceWorker> | undefined;
@@ -153,14 +155,26 @@ async function main() {
     // Keep entity link store instantiated as part of the L2 kernel foundation.
     createEntityLinkStore(domainDb);
     pluginHost = createPluginHost({ operations, connectors, uiActions, audit });
+    pluginManager = createPluginManager({
+      dataDir: config.dataDir,
+      pluginsRootDir: dirs.pluginsDir,
+      host: pluginHost,
+      audit,
+    });
     const discovered = await discoverAndActivatePlugins({
       dataDir: config.dataDir,
       pluginsRootDir: dirs.pluginsDir,
       host: pluginHost,
     });
     pluginIssues = discovered.issues;
-    if (discovered.loaded.length > 0 || discovered.issues.length > 0) {
-      logInfo(`plugins loaded=${discovered.loaded.length}, issues=${discovered.issues.length}`);
+    if (
+      discovered.loaded.length > 0 ||
+      discovered.issues.length > 0 ||
+      discovered.skillPaths.length > 0
+    ) {
+      logInfo(
+        `plugins loaded=${discovered.loaded.length}, skills=${discovered.skillPaths.length}, issues=${discovered.issues.length}`,
+      );
     }
     scheduler = createScheduler({ domainDb, audit });
     maintenance = createMaintenanceWorker({ domainDb, approvals, dataSnapshots });
@@ -209,6 +223,7 @@ async function main() {
       dataSnapshots,
       contextReceipts,
       extensions,
+      additionalSkillPaths: discovered.skillPaths,
     });
 
     providers = createProviderController({
@@ -233,7 +248,9 @@ async function main() {
       findings,
       extensions,
       pluginHost,
+      pluginManager,
       pluginIssues,
+      operations,
       dataSnapshots,
       uiActions,
       isDraining: () => draining,

@@ -241,6 +241,22 @@ ipcMain.handle("coco:window-is-maximized", (event) => {
   return Boolean(mainWindow?.isMaximized());
 });
 
+ipcMain.handle("coco:pick-directory", async (event) => {
+  if (!isFromMainWindow(event.sender) || !mainWindow) return null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "选择插件文件夹",
+    properties: ["openDirectory"],
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  return result.filePaths[0] ?? null;
+});
+
+ipcMain.on("coco:app-relaunch", (event) => {
+  if (!isFromMainWindow(event.sender)) return;
+  app.relaunch();
+  app.quit();
+});
+
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
   app.quit();

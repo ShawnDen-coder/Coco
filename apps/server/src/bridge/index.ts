@@ -267,6 +267,9 @@ export class CocoBridge {
       cwd: this.options.workspaceDir,
       agentDir: this.options.agentDir,
       extensionFactories: [approval.extension, this.createClientContextExtension(() => slotRef)],
+      ...(this.options.additionalSkillPaths && this.options.additionalSkillPaths.length > 0
+        ? { additionalSkillPaths: this.options.additionalSkillPaths }
+        : {}),
     });
     await resourceLoader.reload();
 

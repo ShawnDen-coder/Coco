@@ -61,4 +61,5 @@ export interface CocoBridgeOptions {
   dataSnapshots?: DataSnapshotStore;
   contextReceipts?: ContextReceiptStore;
   extensions?: ExtensionRegistry;
+  additionalSkillPaths?: string[];
 }

@@ -7,7 +7,7 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "dev": "pnpm --filter @coco/web dev:electron",
     "dev:server": "pnpm --filter @coco/server dev",
     "dev:web": "pnpm --filter @coco/web dev",
     "dev:electron": "pnpm --filter @coco/web dev:electron",
@@ -21,6 +21,7 @@
     "format": "biome check --write .",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "plugin:check": "node scripts/check-plugin.mjs",
+    "plugin:lock": "node scripts/plugin-lock.mjs",
     "check:commits": "cog check --ignore-merge-commits",
     "docs:dev": "rspress dev docs -c docs/rspress.config.ts --host 127.0.0.1",
     "docs:build": "rspress build docs -c docs/rspress.config.ts && node docs/check-build.mjs",
@@ -30,7 +31,8 @@
     "formal:persistent-approval": "node verification/check.mjs PersistentApproval",
     "formal:changeset": "node verification/check.mjs ChangeSet",
     "formal:scheduler-lease": "node verification/check.mjs SchedulerLease",
-    "formal": "pnpm formal:stream && pnpm formal:approval && pnpm formal:persistent-approval && pnpm formal:changeset && pnpm formal:scheduler-lease",
+    "formal:plugin-lifecycle": "node verification/check.mjs PluginLifecycle",
+    "formal": "pnpm formal:stream && pnpm formal:approval && pnpm formal:persistent-approval && pnpm formal:changeset && pnpm formal:scheduler-lease && pnpm formal:plugin-lifecycle",
     "env:generate": "varlock codegen --path ./apps/server/",
     "postinstall": "varlock codegen --path ./apps/server/",
     "podman:build": "podman compose -f container/compose.yml build",

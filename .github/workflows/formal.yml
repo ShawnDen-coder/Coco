@@ -32,5 +32,5 @@ jobs:
           echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
           curl -fsSL --retry 3 https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$RUNNER_TEMP/tla2tools.jar"
           echo "TLC_JAR=$RUNNER_TEMP/tla2tools.jar" >> "$GITHUB_ENV"
-      - name: Check EventStream and Approval models
+      - name: Check formal verification models
         run: pnpm formal

@@ -1,0 +1,15 @@
+{
+  "name": "acme.hello-notes",
+  "version": "0.1.0",
+  "title": "便签",
+  "description": "极简样例插件：演示侧边栏视图、受控后台操作与技能说明的完整接线。",
+  "capabilities": {
+    "contract": "./contract.js",
+    "server": "./server.js",
+    "web": "./web.js",
+    "skills": "./skills"
+  },
+  "permissions": {
+    "toolsets": ["hello-notes"]
+  }
+}

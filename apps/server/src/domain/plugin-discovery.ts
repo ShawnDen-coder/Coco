@@ -50,6 +50,7 @@ export interface PluginDiscoveryIssue {
 export interface PluginDiscoveryResult {
   loaded: ActivatedPluginRecord[];
   issues: PluginDiscoveryIssue[];
+  skillPaths: string[];
 }
 
 function isInsideRoot(rootDir: string, candidate: string): boolean {
@@ -141,11 +142,12 @@ export async function discoverAndActivatePlugins(options: {
 
   const lock = loadPluginLock(lockPath);
   if (!lock) {
-    return { loaded: [], issues: [] };
+    return { loaded: [], issues: [], skillPaths: [] };
   }
 
   const loaded: ActivatedPluginRecord[] = [];
   const issues: PluginDiscoveryIssue[] = [];
+  const skillPaths: string[] = [];
 
   for (const entry of lock.plugins) {
     if (!entry.enabled) {
@@ -228,7 +230,16 @@ export async function discoverAndActivatePlugins(options: {
     }
 
     const serverEntry = manifest.capabilities?.server;
+    const skillsEntry = manifest.capabilities?.skills;
+    const registerSkills = () => {
+      if (!skillsEntry) return;
+      const absSkillsDir = resolve(pluginDir, skillsEntry);
+      if (!isInsideRoot(pluginDir, absSkillsDir) || !existsSync(absSkillsDir)) return;
+      skillPaths.push(absSkillsDir);
+    };
+
     if (!serverEntry) {
+      registerSkills();
       continue;
     }
 
@@ -256,6 +267,7 @@ export async function discoverAndActivatePlugins(options: {
         continue;
       }
       loaded.push(options.host.activate(manifest, facet, { allowReserved: options.allowReserved }));
+      registerSkills();
     } catch (err) {
       issues.push({
         name: entry.name,
@@ -266,5 +278,5 @@ export async function discoverAndActivatePlugins(options: {
     }
   }
 
-  return { loaded, issues };
+  return { loaded, issues, skillPaths };
 }
