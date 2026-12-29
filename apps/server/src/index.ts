@@ -5,18 +5,26 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { serve } from "@hono/node-server";
 import { CocoBridge } from "./bridge.js";
 import { loadAndStripEnv } from "./config.js";
+import { createPersistentApprovalStore, createStandingGrantStore } from "./domain/approvals.js";
 import { createAuditLogger } from "./domain/audit.js";
 import { createAuthPortFromConfig } from "./domain/auth.js";
+import { createChangeSetEngine } from "./domain/changesets.js";
 import { createConnectorRegistry } from "./domain/connector-registry.js";
 import {
   createCompositeCredentialPort,
   createServerSecretCredentialPort,
 } from "./domain/credentials.js";
+import { createDataSnapshotStore } from "./domain/data-snapshots.js";
 import { createDatasetStore } from "./domain/datasets.js";
 import { createEntityLinkStore } from "./domain/entity.js";
+import { createExtensionRegistry } from "./domain/extensions.js";
+import { createFindingStore } from "./domain/findings.js";
+import { createMaintenanceWorker } from "./domain/maintenance.js";
+import { createOperationRegistry } from "./domain/operations.js";
 import { createScheduler } from "./domain/scheduler.js";
 import { openDomainDb } from "./domain/storage/db.js";
 import { acquireInstanceLock } from "./domain/storage/lock.js";
+import { createUiActionRegistry } from "./domain/ui-actions.js";
 import { ENV } from "./env.server.js";
 import { ALLOWED_PROVIDER_ID, createProviderController } from "./providers.js";
 import { createHttpApp } from "./server.js";
@@ -32,6 +40,7 @@ async function ensureDataLayout(dataDir: string) {
   const reposDir = join(workspacesDir, "repos");
   const toolsBinDir = join(dataDir, "tools", "bin");
   const backupsDir = join(dataDir, "backups");
+  const snapshotsDir = join(dataDir, "snapshots");
   // Keep OAuth auth.json outside brain/ so backups of brain/ never include tokens.
   const secretsDir = join(dataDir, "secrets");
 
@@ -43,6 +52,7 @@ async function ensureDataLayout(dataDir: string) {
     mkdir(reposDir, { recursive: true }),
     mkdir(toolsBinDir, { recursive: true }),
     mkdir(backupsDir, { recursive: true }),
+    mkdir(snapshotsDir, { recursive: true }),
     mkdir(secretsDir, { recursive: true, mode: 0o700 }),
   ]);
   await chmod(secretsDir, 0o700).catch(() => {});
@@ -69,7 +79,16 @@ async function ensureDataLayout(dataDir: string) {
     await writeFile(memoryFile, "# Memory\n\n_No saved memories yet._\n", "utf8");
   }
 
-  return { brainDir, agentDir, sessionsDir, workspacesDir, inboxDir, backupsDir, secretsDir };
+  return {
+    brainDir,
+    agentDir,
+    sessionsDir,
+    workspacesDir,
+    inboxDir,
+    backupsDir,
+    snapshotsDir,
+    secretsDir,
+  };
 }
 
 async function main() {
@@ -79,6 +98,7 @@ async function main() {
 
   let domainDb: Awaited<ReturnType<typeof openDomainDb>> | undefined;
   let scheduler: ReturnType<typeof createScheduler> | undefined;
+  let maintenance: ReturnType<typeof createMaintenanceWorker> | undefined;
   let bridge: CocoBridge | undefined;
   let providers: ReturnType<typeof createProviderController> | undefined;
   let server: ReturnType<typeof serve> | undefined;
@@ -102,19 +122,33 @@ async function main() {
     ]);
     const connectors = createConnectorRegistry({ credentialPort });
     const datasets = createDatasetStore(domainDb);
+    const operations = createOperationRegistry();
+    const approvals = createPersistentApprovalStore(domainDb, { audit });
+    const grants = createStandingGrantStore(domainDb, { audit });
+    const changesets = createChangeSetEngine(domainDb, { approvals, audit });
+    const findings = createFindingStore(domainDb, { audit });
+    const extensions = createExtensionRegistry(domainDb, { datasets, operations, audit });
+    const dataSnapshots = createDataSnapshotStore(domainDb, { snapshotsDir: dirs.snapshotsDir });
+    const uiActions = createUiActionRegistry(domainDb);
     // Keep entity link store instantiated as part of the L2 kernel foundation.
     createEntityLinkStore(domainDb);
     scheduler = createScheduler({ domainDb, audit });
+    maintenance = createMaintenanceWorker({ domainDb, approvals, dataSnapshots });
 
     const abortedStaging = datasets.recoverStaleStaging();
     const recoveredRuns = scheduler.recoverOnStartup();
+    const recoveredChangeSets = changesets.recoverOnStartup();
+    const swept = maintenance.runOnce();
     if (
       abortedStaging > 0 ||
       recoveredRuns.abortedReadOnly > 0 ||
-      recoveredRuns.interruptedUnknown > 0
+      recoveredRuns.interruptedUnknown > 0 ||
+      recoveredChangeSets.unknownSteps > 0 ||
+      swept.expiredApprovals > 0 ||
+      swept.cleanedSnapshots > 0
     ) {
       console.log(
-        `[coco] recovered staging=${abortedStaging}, abortedReadOnly=${recoveredRuns.abortedReadOnly}, interruptedUnknown=${recoveredRuns.interruptedUnknown}`,
+        `[coco] recovered staging=${abortedStaging}, abortedReadOnly=${recoveredRuns.abortedReadOnly}, interruptedUnknown=${recoveredRuns.interruptedUnknown}, unknownSteps=${recoveredChangeSets.unknownSteps}, expiredApprovals=${swept.expiredApprovals}, cleanedSnapshots=${swept.cleanedSnapshots}`,
       );
     }
 
@@ -140,6 +174,7 @@ async function main() {
       modelRuntime,
       approvalTimeoutMs: config.approvalTimeoutMs,
       domainDb,
+      dataSnapshots,
     });
 
     providers = createProviderController({
@@ -158,6 +193,13 @@ async function main() {
       connectors,
       datasets,
       scheduler,
+      approvals,
+      grants,
+      changesets,
+      findings,
+      extensions,
+      dataSnapshots,
+      uiActions,
       isDraining: () => draining,
       inboxDir: dirs.inboxDir,
       webDistDir: config.webDistDir,
@@ -179,7 +221,9 @@ async function main() {
       console.log(`[coco] configured providers: ${configured ? ALLOWED_PROVIDER_ID : "none"}`);
     });
     scheduler.start();
+    maintenance.start();
   } catch (err) {
+    maintenance?.stop();
     await scheduler?.stop().catch(() => {});
     providers?.dispose();
     await bridge?.dispose().catch(() => {});
@@ -202,7 +246,8 @@ async function main() {
     }, config.shutdownTimeoutMs);
     forceTimer.unref?.();
 
-    // Stage 1: stop scheduler dispatch (aborts read-only runs, waits for writes).
+    // Stage 1: stop background maintenance and scheduler dispatch.
+    maintenance?.stop();
     await scheduler?.stop();
     // Stage 2: stop accepting new HTTP connections while /healthz and mutating routes return 503.
     await new Promise<void>((resolveClose) => {
