@@ -30,6 +30,7 @@ import { InspectorPanel } from "@/components/InspectorPanel";
 import { Badge } from "@/components/ui/badge";
 import type { CocoState } from "@/hooks/useCoco";
 import { createActionDispatcher } from "@/lib/actions";
+import { DEFAULT_PROVIDER_ID } from "@/lib/constants";
 import { getErrorMessage } from "@/lib/errors";
 import {
   type AttachmentRef,
@@ -171,7 +172,7 @@ export function ChatView({
   onWithdrawQueued: (itemId: string) => Promise<QueuedMessage | undefined>;
   onDispatchQueued: (itemId: string, mode?: "auto" | "interrupt") => Promise<boolean>;
   onStop: () => Promise<void>;
-  onSelectModel: (provider: "deepseek", modelId: string) => Promise<void>;
+  onSelectModel: (provider: typeof DEFAULT_PROVIDER_ID, modelId: string) => Promise<void>;
   onResolveApproval: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
   onSubmitUiAction: (payload: UiActionPayload) => Promise<void>;
   onUploadFile: (file: File) => Promise<AttachmentRef>;
@@ -1124,7 +1125,7 @@ export function ChatView({
                           value={activeModelValue}
                           onChange={(e) => {
                             const [provider, modelId] = e.target.value.split("::");
-                            if (provider === "deepseek" && modelId) {
+                            if (provider === DEFAULT_PROVIDER_ID && modelId) {
                               void onSelectModel(provider, modelId);
                             }
                           }}

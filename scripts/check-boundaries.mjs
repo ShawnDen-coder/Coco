@@ -130,8 +130,32 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
   for (const filePath of listSourceFiles(resolve(serverRoot, "src"))) {
     const relFile = normalizePosix(relative(rootDir, filePath));
     const isDomainFile = relFile.startsWith("apps/server/src/domain/");
+    const isBaseTypesFile = relFile.startsWith("apps/server/src/types/");
     const content = readFileSync(filePath, "utf8");
     for (const imp of collectImports(filePath, content)) {
+      if (isBaseTypesFile) {
+        if (
+          imp.specifier.startsWith("node:") ||
+          FORBIDDEN_DOMAIN_PACKAGES.has(imp.specifier) ||
+          FORBIDDEN_DOMAIN_PREFIXES.some((prefix) => imp.specifier.startsWith(prefix)) ||
+          imp.specifier.startsWith("@earendil-works/")
+        ) {
+          violations.push(
+            `${relFile}:${imp.line} base types must stay pure (forbidden "${imp.specifier}")`,
+          );
+          continue;
+        }
+        if (imp.specifier.startsWith(".")) {
+          const target = resolve(dirname(filePath), imp.specifier);
+          const relTarget = normalizePosix(relative(rootDir, target));
+          if (!relTarget.startsWith("apps/server/src/types/")) {
+            violations.push(
+              `${relFile}:${imp.line} base types must not import upper layers ("${imp.specifier}" -> "${relTarget}")`,
+            );
+          }
+        }
+        continue;
+      }
       if (
         isDomainFile &&
         (FORBIDDEN_DOMAIN_PACKAGES.has(imp.specifier) ||

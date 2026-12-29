@@ -1,10 +1,16 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
+import { eq, max } from "drizzle-orm";
+import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
+import { DEFAULT_BUSY_TIMEOUT_MS } from "../../constants.js";
+import { nowIso } from "../../utils.js";
 import { MIGRATIONS } from "./migrations.js";
+import { schemaMigrations, serverState } from "./schema.js";
 
-const DEFAULT_BUSY_TIMEOUT_MS = 5000;
 const SERVER_EPOCH_KEY = "server_epoch";
+
+export type DomainOrm = NodeSQLiteDatabase & { $client: DatabaseSync };
 
 export interface DomainDbOptions {
   dbPath: string;
@@ -15,20 +21,22 @@ export interface DomainDbOptions {
 export interface DomainDb {
   readonly dbPath: string;
   readonly db: DatabaseSync;
+  readonly orm: DomainOrm;
   runTransaction<T>(fn: () => T): T;
   getSchemaVersion(): number;
   checkpoint(): void;
   close(): void;
 }
 
-function readCurrentSchemaVersion(db: DatabaseSync): number {
+function readCurrentSchemaVersion(db: DatabaseSync, orm: DomainOrm): number {
   const tableRow = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'")
     .get() as { name?: string } | undefined;
   if (!tableRow?.name) return 0;
-  const row = db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as
-    | { version?: number | null }
-    | undefined;
+  const row = orm
+    .select({ version: max(schemaMigrations.version) })
+    .from(schemaMigrations)
+    .get();
   return Number(row?.version ?? 0);
 }
 
@@ -49,8 +57,9 @@ function runImmediateTransaction<T>(db: DatabaseSync, fn: () => T): T {
 }
 
 /**
- * Opens the SQLite (WAL) database for Coco's L2 domain kernel, creates a pre-migration
- * backup when upgrading an existing database, and applies pending schema migrations.
+ * Opens the SQLite (WAL) database for Coco's L2 domain kernel wrapped in Drizzle ORM,
+ * creates a pre-migration backup when upgrading an existing database, and applies
+ * pending schema migrations.
  *
  * `runTransaction` is intentionally synchronous so callers cannot `await` external
  * HTTP requests or CLI subprocesses while holding a SQLite write lock.
@@ -75,13 +84,15 @@ export async function openDomainDb(options: DomainDbOptions): Promise<DomainDb> 
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA synchronous = NORMAL");
 
-  const currentVersion = readCurrentSchemaVersion(db);
+  const orm: DomainOrm = drizzle({ client: db });
+
+  const currentVersion = readCurrentSchemaVersion(db, orm);
   const pending = MIGRATIONS.filter((migration) => migration.version > currentVersion);
 
   if (hadExistingFile && currentVersion > 0 && pending.length > 0) {
     const backupDir = options.backupDir ?? join(dirname(options.dbPath), "backups");
     mkdirSync(backupDir, { recursive: true });
-    const stamp = new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-");
+    const stamp = nowIso().replaceAll(":", "-").replaceAll(".", "-");
     const backupPath = join(backupDir, `coco-v${currentVersion}-${stamp}.sqlite`);
     await backup(db, backupPath);
   }
@@ -95,12 +106,16 @@ export async function openDomainDb(options: DomainDbOptions): Promise<DomainDb> 
           applied_at TEXT NOT NULL
         );
       `);
-      const insertMigration = db.prepare(
-        "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
-      );
       for (const migration of pending) {
         db.exec(migration.sql);
-        insertMigration.run(migration.version, migration.name, new Date().toISOString());
+        orm
+          .insert(schemaMigrations)
+          .values({
+            version: migration.version,
+            name: migration.name,
+            appliedAt: nowIso(),
+          })
+          .run();
       }
     });
   }
@@ -119,8 +134,9 @@ export async function openDomainDb(options: DomainDbOptions): Promise<DomainDb> 
   return {
     dbPath: options.dbPath,
     db,
+    orm,
     runTransaction: <T>(fn: () => T): T => runImmediateTransaction(db, fn),
-    getSchemaVersion: () => readCurrentSchemaVersion(db),
+    getSchemaVersion: () => readCurrentSchemaVersion(db, orm),
     checkpoint,
     close: () => {
       if (closed) return;
@@ -137,18 +153,22 @@ export async function openDomainDb(options: DomainDbOptions): Promise<DomainDb> 
  */
 export function nextServerEpoch(domainDb: DomainDb): number {
   return domainDb.runTransaction(() => {
-    const row = domainDb.db
-      .prepare("SELECT value FROM server_state WHERE key = ?")
-      .get(SERVER_EPOCH_KEY) as { value?: string } | undefined;
+    const row = domainDb.orm
+      .select({ value: serverState.value })
+      .from(serverState)
+      .where(eq(serverState.key, SERVER_EPOCH_KEY))
+      .get();
     const prev = row?.value ? Number.parseInt(row.value, 10) : 0;
     const next = Number.isFinite(prev) && prev >= 0 ? prev + 1 : 1;
-    domainDb.db
-      .prepare(
-        `INSERT INTO server_state (key, value, updated_at)
-         VALUES (?, ?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      )
-      .run(SERVER_EPOCH_KEY, String(next), new Date().toISOString());
+    const updatedAt = nowIso();
+    domainDb.orm
+      .insert(serverState)
+      .values({ key: SERVER_EPOCH_KEY, value: String(next), updatedAt })
+      .onConflictDoUpdate({
+        target: serverState.key,
+        set: { value: String(next), updatedAt },
+      })
+      .run();
     return next;
   });
 }

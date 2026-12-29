@@ -1,13 +1,9 @@
+import { and, asc, eq, or } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import type { CanonicalUri } from "../types/primitives.js";
+import { nowIso } from "../utils.js";
 import type { DomainDb } from "./storage/db.js";
-
-/**
- * Canonical cross-platform resource locator: `<system>:<scope>:<Type>/<ID>`.
- * Examples:
- *   - physical locator: `platform-a:proj-1:Task/123`
- *   - aggregate anchor: `entity:workspace:Item/8801`
- */
-export type CanonicalUri = `${string}:${string}:${string}/${string}`;
+import { entityLinks } from "./storage/schema.js";
 
 export interface EntityRef {
   uri: CanonicalUri;
@@ -79,41 +75,19 @@ export interface EntityLinkStore {
   listForEntity(uri: string): EntityLinkRecord[];
 }
 
-interface EntityLinkRow {
-  left_uri: string;
-  right_uri: string;
-  relation: string;
-  extension_id: string | null;
-  created_at: string;
-}
+type EntityLinkRow = typeof entityLinks.$inferSelect;
 
 function rowToLink(row: EntityLinkRow): EntityLinkRecord {
   return {
-    leftUri: row.left_uri as CanonicalUri,
-    rightUri: row.right_uri as CanonicalUri,
+    leftUri: row.leftUri as CanonicalUri,
+    rightUri: row.rightUri as CanonicalUri,
     relation: row.relation,
-    extensionId: row.extension_id,
-    createdAt: row.created_at,
+    extensionId: row.extensionId,
+    createdAt: row.createdAt,
   };
 }
 
 export function createEntityLinkStore(domainDb: DomainDb): EntityLinkStore {
-  const upsertStmt = domainDb.db.prepare(`
-    INSERT INTO entity_links (left_uri, right_uri, relation, extension_id, created_at)
-    VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(left_uri, right_uri, relation) DO UPDATE SET
-      extension_id = excluded.extension_id
-  `);
-  const deleteStmt = domainDb.db.prepare(
-    "DELETE FROM entity_links WHERE left_uri = ? AND right_uri = ? AND relation = ?",
-  );
-  const listStmt = domainDb.db.prepare(
-    `SELECT left_uri, right_uri, relation, extension_id, created_at
-     FROM entity_links
-     WHERE left_uri = ? OR right_uri = ?
-     ORDER BY created_at ASC`,
-  );
-
   return {
     link: (input) => {
       const left = parseCanonicalUri(input.leftUri);
@@ -122,25 +96,47 @@ export function createEntityLinkStore(domainDb: DomainDb): EntityLinkStore {
       if (!relation) {
         throw new AppError("BAD_REQUEST", "Entity link relation is required");
       }
-      const createdAt = new Date().toISOString();
-      upsertStmt.run(left.uri, right.uri, relation, input.extensionId ?? null, createdAt);
+      const createdAt = nowIso();
+      const extensionId = input.extensionId ?? null;
+      domainDb.orm
+        .insert(entityLinks)
+        .values({ leftUri: left.uri, rightUri: right.uri, relation, extensionId, createdAt })
+        .onConflictDoUpdate({
+          target: [entityLinks.leftUri, entityLinks.rightUri, entityLinks.relation],
+          set: { extensionId },
+        })
+        .run();
       return {
         leftUri: left.uri,
         rightUri: right.uri,
         relation,
-        extensionId: input.extensionId ?? null,
+        extensionId,
         createdAt,
       };
     },
     unlink: (input) => {
       const left = parseCanonicalUri(input.leftUri);
       const right = parseCanonicalUri(input.rightUri);
-      const result = deleteStmt.run(left.uri, right.uri, input.relation.trim());
+      const result = domainDb.orm
+        .delete(entityLinks)
+        .where(
+          and(
+            eq(entityLinks.leftUri, left.uri),
+            eq(entityLinks.rightUri, right.uri),
+            eq(entityLinks.relation, input.relation.trim()),
+          ),
+        )
+        .run();
       return Number(result.changes) > 0;
     },
     listForEntity: (uri) => {
       const parsed = parseCanonicalUri(uri);
-      const rows = listStmt.all(parsed.uri, parsed.uri) as unknown as EntityLinkRow[];
+      const rows = domainDb.orm
+        .select()
+        .from(entityLinks)
+        .where(or(eq(entityLinks.leftUri, parsed.uri), eq(entityLinks.rightUri, parsed.uri)))
+        .orderBy(asc(entityLinks.createdAt))
+        .all();
       return rows.map(rowToLink);
     },
   };

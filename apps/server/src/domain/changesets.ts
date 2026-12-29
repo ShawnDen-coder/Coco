@@ -1,24 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { AppError } from "../errors.js";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { DEFAULT_RUN_LIST_LIMIT, MAX_RUN_LIST_LIMIT } from "../constants.js";
+import { AppError, toErrorMessage } from "../errors.js";
+import type { CanonicalUri, ChangeSetStatus, ChangeSetStepOutcome } from "../types/primitives.js";
+import { clampLimit, nowIso } from "../utils.js";
 import type { PersistentApprovalStore } from "./approvals.js";
 import type { AuditLogger } from "./audit.js";
 import type { Principal } from "./auth.js";
 import { computeCanonicalArgsHash } from "./canonical.js";
-import type { CanonicalUri } from "./entity.js";
 import type { StepExecutionResult } from "./operations.js";
 import type { DomainDb } from "./storage/db.js";
-
-export type ChangeSetStatus =
-  | "draft"
-  | "waiting_approval"
-  | "running"
-  | "completed"
-  | "partial_failed"
-  | "blocked_unknown"
-  | "cancelled";
-
-export type ChangeSetStepOutcome =
-  "not_attempted" | "in_flight" | "confirmed" | "rejected" | "unknown";
+import { changesetSteps, changesets } from "./storage/schema.js";
 
 export interface ChangeSetStepInput {
   stepId: string;
@@ -90,56 +82,29 @@ export interface ChangeSetEngine {
   recoverOnStartup(): { blockedChangeSets: number; unknownSteps: number };
 }
 
-interface ChangeSetRow {
-  changeset_id: string;
-  operation_id: string;
-  requester_actor_id: string;
-  owner_actor_id: string | null;
-  target_scope: string;
-  status: ChangeSetStatus;
-  preimage_hash: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-interface ChangeSetStepRow {
-  changeset_id: string;
-  step_id: string;
-  depends_on_json: string;
-  operation_id: string;
-  target_uri: string;
-  idempotency_key: string;
-  canonical_args_hash: string;
-  expected_preimage_hash: string | null;
-  before_json: string | null;
-  after_json: string | null;
-  outcome: ChangeSetStepOutcome;
-  recovery_hint: string | null;
-  error_message: string | null;
-  updated_at: string;
-}
+type ChangeSetStepRow = typeof changesetSteps.$inferSelect;
 
 function rowToStep(row: ChangeSetStepRow): ChangeSetStepRecord {
   return {
-    changesetId: row.changeset_id,
-    stepId: row.step_id,
-    dependsOn: JSON.parse(row.depends_on_json) as string[],
-    operationId: row.operation_id,
-    targetUri: row.target_uri as CanonicalUri,
-    idempotencyKey: row.idempotency_key,
-    canonicalArgsHash: row.canonical_args_hash,
-    expectedPreimageHash: row.expected_preimage_hash,
-    before: row.before_json ? JSON.parse(row.before_json) : null,
-    after: row.after_json ? JSON.parse(row.after_json) : null,
+    changesetId: row.changesetId,
+    stepId: row.stepId,
+    dependsOn: JSON.parse(row.dependsOnJson) as string[],
+    operationId: row.operationId,
+    targetUri: row.targetUri as CanonicalUri,
+    idempotencyKey: row.idempotencyKey,
+    canonicalArgsHash: row.canonicalArgsHash,
+    expectedPreimageHash: row.expectedPreimageHash,
+    before: row.beforeJson ? JSON.parse(row.beforeJson) : null,
+    after: row.afterJson ? JSON.parse(row.afterJson) : null,
     outcome: row.outcome,
-    recoveryHint: row.recovery_hint,
-    errorMessage: row.error_message,
-    updatedAt: row.updated_at,
+    recoveryHint: row.recoveryHint,
+    errorMessage: row.errorMessage,
+    updatedAt: row.updatedAt,
   };
 }
 
 /**
- * Durable Outbox and multi-step execution engine for write operations.
+ * Durable Outbox and multi-step execution engine for write operations via Drizzle ORM.
  * Guarantees:
  * - Persists `in_flight` BEFORE dispatching any step so crashes become `unknown`.
  * - Verifies `expectedPreimageHash` (CAS) before execution and marks approval `superseded` on drift.
@@ -152,31 +117,38 @@ export function createChangeSetEngine(
   const now = options.now ?? (() => Date.now());
 
   const loadRecord = (changesetId: string): ChangeSetRecord | null => {
-    const row = domainDb.db
-      .prepare("SELECT * FROM changesets WHERE changeset_id = ?")
-      .get(changesetId) as unknown as ChangeSetRow | undefined;
+    const row = domainDb.orm
+      .select()
+      .from(changesets)
+      .where(eq(changesets.changesetId, changesetId))
+      .get();
     if (!row) return null;
-    const stepRows = domainDb.db
-      .prepare("SELECT * FROM changeset_steps WHERE changeset_id = ? ORDER BY rowid ASC")
-      .all(changesetId) as unknown as ChangeSetStepRow[];
+    const stepRows = domainDb.orm
+      .select()
+      .from(changesetSteps)
+      .where(eq(changesetSteps.changesetId, changesetId))
+      .orderBy(asc(sql`rowid`))
+      .all();
     return {
-      changesetId: row.changeset_id,
-      operationId: row.operation_id,
-      requesterActorId: row.requester_actor_id,
-      ownerActorId: row.owner_actor_id,
-      targetScope: row.target_scope,
+      changesetId: row.changesetId,
+      operationId: row.operationId,
+      requesterActorId: row.requesterActorId,
+      ownerActorId: row.ownerActorId,
+      targetScope: row.targetScope,
       status: row.status,
-      preimageHash: row.preimage_hash,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
+      preimageHash: row.preimageHash,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
       steps: stepRows.map(rowToStep),
     };
   };
 
   const setStatus = (changesetId: string, status: ChangeSetStatus) => {
-    domainDb.db
-      .prepare("UPDATE changesets SET status = ?, updated_at = ? WHERE changeset_id = ?")
-      .run(status, new Date(now()).toISOString(), changesetId);
+    domainDb.orm
+      .update(changesets)
+      .set({ status, updatedAt: nowIso(now) })
+      .where(eq(changesets.changesetId, changesetId))
+      .run();
   };
 
   const deriveStatusFromSteps = (steps: ChangeSetStepRecord[]): ChangeSetStatus => {
@@ -201,20 +173,16 @@ export function createChangeSetEngine(
       errorMessage?: string | null;
     },
   ) => {
-    domainDb.db
-      .prepare(
-        `UPDATE changeset_steps
-         SET outcome = ?, recovery_hint = ?, error_message = ?, updated_at = ?
-         WHERE changeset_id = ? AND step_id = ?`,
-      )
-      .run(
-        patch.outcome,
-        patch.recoveryHint ?? null,
-        patch.errorMessage ?? null,
-        new Date(now()).toISOString(),
-        changesetId,
-        stepId,
-      );
+    domainDb.orm
+      .update(changesetSteps)
+      .set({
+        outcome: patch.outcome,
+        recoveryHint: patch.recoveryHint ?? null,
+        errorMessage: patch.errorMessage ?? null,
+        updatedAt: nowIso(now),
+      })
+      .where(and(eq(changesetSteps.changesetId, changesetId), eq(changesetSteps.stepId, stepId)))
+      .run();
   };
 
   return {
@@ -241,50 +209,43 @@ export function createChangeSetEngine(
       }
 
       const changesetId = randomUUID();
-      const nowIso = new Date(now()).toISOString();
+      const createdIso = nowIso(now);
 
       domainDb.runTransaction(() => {
-        domainDb.db
-          .prepare(
-            `INSERT INTO changesets (
-              changeset_id, operation_id, requester_actor_id, owner_actor_id,
-              target_scope, status, preimage_hash, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
+        domainDb.orm
+          .insert(changesets)
+          .values({
+            changesetId,
+            operationId: input.operationId,
+            requesterActorId: input.requesterActorId,
+            ownerActorId: input.ownerActorId ?? null,
+            targetScope: input.targetScope,
+            status: "draft",
+            preimageHash: input.preimageHash ?? null,
+            createdAt: createdIso,
+            updatedAt: createdIso,
+          })
+          .run();
+
+        domainDb.orm
+          .insert(changesetSteps)
+          .values(
+            input.steps.map((step) => ({
+              changesetId,
+              stepId: step.stepId,
+              dependsOnJson: JSON.stringify(step.dependsOn ?? []),
+              operationId: step.operationId,
+              targetUri: step.targetUri,
+              idempotencyKey: step.idempotencyKey ?? `${changesetId}:${step.stepId}`,
+              canonicalArgsHash: computeCanonicalArgsHash(step.args),
+              expectedPreimageHash: step.expectedPreimageHash ?? null,
+              beforeJson: step.before !== undefined ? JSON.stringify(step.before) : null,
+              afterJson: step.after !== undefined ? JSON.stringify(step.after) : null,
+              outcome: "not_attempted" as const,
+              updatedAt: createdIso,
+            })),
           )
-          .run(
-            changesetId,
-            input.operationId,
-            input.requesterActorId,
-            input.ownerActorId ?? null,
-            input.targetScope,
-            input.preimageHash ?? null,
-            nowIso,
-            nowIso,
-          );
-
-        const insertStep = domainDb.db.prepare(
-          `INSERT INTO changeset_steps (
-            changeset_id, step_id, depends_on_json, operation_id, target_uri,
-            idempotency_key, canonical_args_hash, expected_preimage_hash,
-            before_json, after_json, outcome, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_attempted', ?)`,
-        );
-
-        for (const step of input.steps) {
-          insertStep.run(
-            changesetId,
-            step.stepId,
-            JSON.stringify(step.dependsOn ?? []),
-            step.operationId,
-            step.targetUri,
-            step.idempotencyKey ?? `${changesetId}:${step.stepId}`,
-            computeCanonicalArgsHash(step.args),
-            step.expectedPreimageHash ?? null,
-            step.before !== undefined ? JSON.stringify(step.before) : null,
-            step.after !== undefined ? JSON.stringify(step.after) : null,
-            nowIso,
-          );
-        }
+          .run();
       });
 
       const created = loadRecord(changesetId);
@@ -294,13 +255,16 @@ export function createChangeSetEngine(
 
     get: loadRecord,
 
-    list: (limit = 50) => {
-      const bounded = Math.max(1, Math.min(Math.trunc(limit), 200));
-      const rows = domainDb.db
-        .prepare("SELECT changeset_id FROM changesets ORDER BY updated_at DESC LIMIT ?")
-        .all(bounded) as Array<{ changeset_id: string }>;
+    list: (limit = DEFAULT_RUN_LIST_LIMIT) => {
+      const bounded = clampLimit(limit, DEFAULT_RUN_LIST_LIMIT, MAX_RUN_LIST_LIMIT);
+      const rows = domainDb.orm
+        .select({ changesetId: changesets.changesetId })
+        .from(changesets)
+        .orderBy(desc(changesets.updatedAt))
+        .limit(bounded)
+        .all();
       return rows
-        .map((r) => loadRecord(r.changeset_id))
+        .map((r) => loadRecord(r.changesetId))
         .filter((r): r is ChangeSetRecord => r !== null);
     },
 
@@ -342,7 +306,6 @@ export function createChangeSetEngine(
         }
         if (step.outcome === "rejected") continue;
 
-        // Check dependencies before dispatch.
         const depsSatisfied = step.dependsOn.every(
           (depId) => currentSteps.get(depId)?.outcome === "confirmed",
         );
@@ -357,7 +320,6 @@ export function createChangeSetEngine(
           continue;
         }
 
-        // CAS preimage drift check before executing any write!
         if (readPreimage && step.expectedPreimageHash) {
           const liveHash = await readPreimage(step);
           if (liveHash !== step.expectedPreimageHash) {
@@ -383,7 +345,6 @@ export function createChangeSetEngine(
           }
         }
 
-        // Persist `in_flight` BEFORE calling external side effect (Durable Outbox).
         updateStep(changesetId, step.stepId, { outcome: "in_flight" });
 
         let res: StepExecutionResult;
@@ -392,7 +353,7 @@ export function createChangeSetEngine(
         } catch (err) {
           res = {
             outcome: "unknown",
-            errorMessage: err instanceof Error ? err.message : String(err),
+            errorMessage: toErrorMessage(err, String(err)),
             recoveryHint: `Verify remote state of ${step.targetUri} read-only before retrying`,
           };
         }
@@ -469,36 +430,46 @@ export function createChangeSetEngine(
     recoverOnStartup: () => {
       let unknownSteps = 0;
       const impactedChangeSets = new Set<string>();
-      const nowIso = new Date(now()).toISOString();
+      const currentIso = nowIso(now);
 
       domainDb.runTransaction(() => {
-        const inFlight = domainDb.db
-          .prepare(
-            "SELECT changeset_id, step_id, target_uri FROM changeset_steps WHERE outcome = 'in_flight'",
-          )
-          .all() as Array<{ changeset_id: string; step_id: string; target_uri: string }>;
+        const inFlight = domainDb.orm
+          .select({
+            changesetId: changesetSteps.changesetId,
+            stepId: changesetSteps.stepId,
+            targetUri: changesetSteps.targetUri,
+          })
+          .from(changesetSteps)
+          .where(eq(changesetSteps.outcome, "in_flight"))
+          .all();
 
         for (const row of inFlight) {
-          domainDb.db
-            .prepare(
-              `UPDATE changeset_steps
-               SET outcome = 'unknown',
-                   error_message = 'Interrupted during server restart; manual read-only verification required',
-                   recovery_hint = ?,
-                   updated_at = ?
-               WHERE changeset_id = ? AND step_id = ?`,
+          domainDb.orm
+            .update(changesetSteps)
+            .set({
+              outcome: "unknown",
+              errorMessage:
+                "Interrupted during server restart; manual read-only verification required",
+              recoveryHint: `Verify remote state of ${row.targetUri}`,
+              updatedAt: currentIso,
+            })
+            .where(
+              and(
+                eq(changesetSteps.changesetId, row.changesetId),
+                eq(changesetSteps.stepId, row.stepId),
+              ),
             )
-            .run(`Verify remote state of ${row.target_uri}`, nowIso, row.changeset_id, row.step_id);
+            .run();
           unknownSteps += 1;
-          impactedChangeSets.add(row.changeset_id);
+          impactedChangeSets.add(row.changesetId);
         }
 
         for (const changesetId of impactedChangeSets) {
-          domainDb.db
-            .prepare(
-              "UPDATE changesets SET status = 'blocked_unknown', updated_at = ? WHERE changeset_id = ?",
-            )
-            .run(nowIso, changesetId);
+          domainDb.orm
+            .update(changesets)
+            .set({ status: "blocked_unknown", updatedAt: currentIso })
+            .where(eq(changesets.changesetId, changesetId))
+            .run();
           options.audit?.record({
             actorId: "system",
             action: "changeset.recover",

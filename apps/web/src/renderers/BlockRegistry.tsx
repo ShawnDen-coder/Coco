@@ -10,6 +10,7 @@ import {
 } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { COPY_FEEDBACK_MS } from "@/lib/constants";
 import type { MessageSegment } from "./splitter";
 
 const REMARK_PLUGINS = [remarkGfm];
@@ -110,7 +111,7 @@ function DefaultCodeBlock({
     onAction({ layer: "local", type: "copy", text: code });
     setCopied(true);
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setCopied(false), 1500);
+    timerRef.current = setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
   };
 
   return (

@@ -9,12 +9,11 @@ import {
   SquarePen,
 } from "lucide-react";
 import { useState } from "react";
+import { DEFAULT_VISIBLE_SESSIONS_LIMIT } from "@/lib/constants";
 import type { SessionSummary } from "@/lib/orpc";
 import { registerSidebarNavItem, registerSidebarSection } from "./registry";
 import { SessionRow } from "./SessionRow";
 import type { SidebarContextValue } from "./types";
-
-const DEFAULT_VISIBLE_LIMIT = 8;
 
 function filterSessions(sessions: SessionSummary[], query: string): SessionSummary[] {
   const q = query.trim().toLowerCase();
@@ -219,7 +218,7 @@ export function ensureBuiltInSidebarModules(): void {
           sessions={items}
           ctx={ctx}
           emptyLabel={ctx.searchQuery.trim() ? "没有匹配的对话" : "暂无对话"}
-          collapsibleLimit={DEFAULT_VISIBLE_LIMIT}
+          collapsibleLimit={DEFAULT_VISIBLE_SESSIONS_LIMIT}
         />
       );
     },

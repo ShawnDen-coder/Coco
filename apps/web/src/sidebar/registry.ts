@@ -1,10 +1,10 @@
+import { STORAGE_KEYS } from "@/lib/constants";
+import { readStorageJson, writeStorageJson } from "@/lib/storage";
 import type {
   SidebarNavItemDefinition,
   SidebarPreferences,
   SidebarSectionDefinition,
 } from "./types";
-
-const PREFS_STORAGE_KEY = "coco:sidebar:prefs:v1";
 
 const navRegistry = new Map<string, SidebarNavItemDefinition>();
 const sectionRegistry = new Map<string, SidebarSectionDefinition>();
@@ -98,21 +98,13 @@ export function reconcileSidebarPreferences(
 }
 
 export function loadSidebarPreferences(): SidebarPreferences {
-  try {
-    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
-    if (!raw) return createDefaultSidebarPreferences();
-    return reconcileSidebarPreferences(JSON.parse(raw) as Partial<SidebarPreferences>);
-  } catch {
-    return createDefaultSidebarPreferences();
-  }
+  const parsed = readStorageJson<SidebarPreferences>(STORAGE_KEYS.sidebarPrefs);
+  if (!parsed) return createDefaultSidebarPreferences();
+  return reconcileSidebarPreferences(parsed);
 }
 
 export function saveSidebarPreferences(prefs: SidebarPreferences): void {
-  try {
-    window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
-  } catch {
-    // Ignore storage access errors.
-  }
+  writeStorageJson(STORAGE_KEYS.sidebarPrefs, prefs);
 }
 
 export function orderByIds<T extends { id: string }>(items: T[], order: string[]): T[] {

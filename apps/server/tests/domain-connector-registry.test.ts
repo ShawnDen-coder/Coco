@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ConnectorError } from "../src/connectors/types.js";
 import { createConnectorRegistry } from "../src/domain/connector-registry.js";
 import { createServerSecretCredentialPort } from "../src/domain/credentials.js";
+import { ConnectorError } from "../src/errors.js";
 
 describe("ConnectorRegistry bulkhead", () => {
   it("isolates unavailable credential modes without blocking healthy connectors", async () => {

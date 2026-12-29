@@ -1,16 +1,8 @@
 import type { z } from "zod";
-import type { RiskLevel } from "../connectors/types.js";
 import { AppError } from "../errors.js";
+import type { CanonicalUri, DiffEntry, RiskLevel, StepOutcome } from "../types/primitives.js";
 import type { Principal } from "./auth.js";
 import { computeCanonicalArgsHash, maxRiskLevel } from "./canonical.js";
-import type { CanonicalUri } from "./entity.js";
-
-export interface DiffEntry {
-  targetUri: CanonicalUri;
-  field: string;
-  before: unknown;
-  after: unknown;
-}
 
 export interface OperationPreview {
   targetUris: CanonicalUri[];
@@ -22,7 +14,7 @@ export interface OperationPreview {
 }
 
 export interface StepExecutionResult<TData = unknown> {
-  outcome: "confirmed" | "rejected" | "unknown";
+  outcome: StepOutcome;
   data?: TData;
   details?: Record<string, unknown>;
   recoveryHint?: string;
@@ -48,10 +40,7 @@ export interface OperationDefinition<TInput = unknown, TOutput = unknown> {
     ctx: OperationCallContext,
   ): Promise<Omit<OperationPreview, "effectiveRiskLevel" | "canonicalArgsHash">>;
   execute(input: TInput, ctx: OperationCallContext): Promise<StepExecutionResult<TOutput>>;
-  verify?(
-    targetUri: CanonicalUri,
-    ctx: OperationCallContext,
-  ): Promise<"confirmed" | "rejected" | "unknown">;
+  verify?(targetUri: CanonicalUri, ctx: OperationCallContext): Promise<StepOutcome>;
 }
 
 export interface OperationMetadata {

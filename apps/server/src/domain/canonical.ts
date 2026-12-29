@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import type { RiskLevel } from "../connectors/types.js";
+import { DEFAULT_INLINE_TEXT_LEN } from "../constants.js";
+import type { RiskLevel } from "../types/primitives.js";
+import { stripControlChars } from "../utils.js";
 
 export const RISK_ORDER: Readonly<Record<RiskLevel, number>> = {
   read: 0,
@@ -62,26 +64,10 @@ export function computePreimageHash(preimage: unknown): string {
  * Strips ASCII control characters and Unicode bidi overrides from untrusted
  * external text before forwarding summaries into LLM prompts or logs.
  */
-export function sanitizeInline(raw: string, maxLength = 500): string {
-  let out = "";
-  let prevSpace = false;
-  for (const ch of raw) {
-    const code = ch.charCodeAt(0);
-    // Drop control chars (0x00-0x1f, 0x7f) and bidi formatting controls (U+202A-U+202E, U+2066-U+2069).
-    if (
-      code <= 0x1f ||
-      code === 0x7f ||
-      (code >= 0x202a && code <= 0x202e) ||
-      (code >= 0x2066 && code <= 0x2069)
-    ) {
-      if (!prevSpace) {
-        out += " ";
-        prevSpace = true;
-      }
-      continue;
-    }
-    out += ch;
-    prevSpace = ch === " ";
-  }
-  return out.trim().slice(0, maxLength);
+export function sanitizeInline(raw: string, maxLength = DEFAULT_INLINE_TEXT_LEN): string {
+  return stripControlChars(raw, {
+    maxLength,
+    dropBidi: true,
+    replaceWithSpace: true,
+  });
 }

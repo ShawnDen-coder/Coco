@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { desc, sql } from "drizzle-orm";
+import { DEFAULT_RUN_LIST_LIMIT } from "../constants.js";
+import { clampLimit, nowIso } from "../utils.js";
 import type { DomainDb } from "./storage/db.js";
+import { auditLogs } from "./storage/schema.js";
 
 export type AuditOutcome = "ok" | "denied" | "error" | "unknown";
 
@@ -52,77 +56,44 @@ function sanitizeDetail(
  * Sensitive keys are redacted defensively even if a caller passes raw input metadata.
  */
 export function createAuditLogger(domainDb: DomainDb): AuditLogger {
-  const insertStmt = domainDb.db.prepare(`
-    INSERT INTO audit_logs (
-      audit_id,
-      ts,
-      actor_id,
-      owner_actor_id,
-      grant_id,
-      action,
-      target_uri,
-      outcome,
-      detail_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const listStmt = domainDb.db.prepare(`
-    SELECT
-      audit_id,
-      ts,
-      actor_id,
-      owner_actor_id,
-      grant_id,
-      action,
-      target_uri,
-      outcome,
-      detail_json
-    FROM audit_logs
-    ORDER BY ts DESC, rowid DESC
-    LIMIT ?
-  `);
-
   return {
     record: (entry) => {
       const auditId = randomUUID();
-      const ts = new Date().toISOString();
       const safeDetail = sanitizeDetail(entry.detail);
-      insertStmt.run(
-        auditId,
-        ts,
-        entry.actorId,
-        entry.ownerActorId ?? null,
-        entry.grantId ?? null,
-        entry.action,
-        entry.targetUri ?? null,
-        entry.outcome,
-        safeDetail ? JSON.stringify(safeDetail) : null,
-      );
+      domainDb.orm
+        .insert(auditLogs)
+        .values({
+          auditId,
+          ts: nowIso(),
+          actorId: entry.actorId,
+          ownerActorId: entry.ownerActorId ?? null,
+          grantId: entry.grantId ?? null,
+          action: entry.action,
+          targetUri: entry.targetUri ?? null,
+          outcome: entry.outcome,
+          detailJson: safeDetail ? JSON.stringify(safeDetail) : null,
+        })
+        .run();
       return auditId;
     },
-    listRecent: (limit = 50) => {
-      const bounded = Math.max(1, Math.min(Math.trunc(limit), 500));
-      const rows = listStmt.all(bounded) as Array<{
-        audit_id: string;
-        ts: string;
-        actor_id: string;
-        owner_actor_id: string | null;
-        grant_id: string | null;
-        action: string;
-        target_uri: string | null;
-        outcome: AuditOutcome;
-        detail_json: string | null;
-      }>;
+    listRecent: (limit = DEFAULT_RUN_LIST_LIMIT) => {
+      const bounded = clampLimit(limit, DEFAULT_RUN_LIST_LIMIT);
+      const rows = domainDb.orm
+        .select()
+        .from(auditLogs)
+        .orderBy(desc(auditLogs.ts), desc(sql`rowid`))
+        .limit(bounded)
+        .all();
       return rows.map((row) => ({
-        auditId: row.audit_id,
+        auditId: row.auditId,
         ts: row.ts,
-        actorId: row.actor_id,
-        ownerActorId: row.owner_actor_id,
-        grantId: row.grant_id,
+        actorId: row.actorId,
+        ownerActorId: row.ownerActorId,
+        grantId: row.grantId,
         action: row.action,
-        targetUri: row.target_uri,
+        targetUri: row.targetUri,
         outcome: row.outcome,
-        detail: row.detail_json ? (JSON.parse(row.detail_json) as Record<string, unknown>) : null,
+        detail: row.detailJson ? (JSON.parse(row.detailJson) as Record<string, unknown>) : null,
       }));
     },
   };

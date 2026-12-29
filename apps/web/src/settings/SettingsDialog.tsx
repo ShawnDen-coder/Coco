@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
+import { DEFAULT_PROVIDER_ID } from "@/lib/constants";
 import { getErrorMessage } from "@/lib/errors";
 import { orpc, type ProviderInfo } from "@/lib/orpc";
 import type { AppPreferences, FontSizePreference } from "@/lib/preferences";
@@ -140,7 +141,7 @@ function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<void> }
     setSavingKey(true);
     try {
       const next = await run(
-        () => orpc.provider.setApiKey({ providerId: "deepseek", apiKey: trimmed }),
+        () => orpc.provider.setApiKey({ providerId: DEFAULT_PROVIDER_ID, apiKey: trimmed }),
         "保存 DeepSeek API Key 失败",
       );
       if (next) {
@@ -156,7 +157,7 @@ function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<void> }
 
   const handleDisconnect = async () => {
     const next = await run(
-      () => orpc.provider.logout({ providerId: "deepseek" }),
+      () => orpc.provider.logout({ providerId: DEFAULT_PROVIDER_ID }),
       "断开 DeepSeek 连接失败",
     );
     if (next) {
