@@ -1,19 +1,20 @@
 ---
 
 name: weather
-description: 离线演示天气插件，用于在对话里检验 table/record/chart/diff/SchemaForm/RecoveryCard 全链路生成式 UI 交互性。
+description: 基于 Open-Meteo 的实时天气插件（无需 API Key），支持全球任意城市实时天气、7 日预报分页、多城市对比图与持久化预警阈值管理。
 ---
 
-# Weather (GenUI Demo)
+# Weather (Open-Meteo Live)
 
-当用户询问天气、温度对比、天气预警，或希望演练生成式 UI 交互时，优先调用 `studio.weather.*`：
+当用户询问天气、温度对比、降雨概率或天气预警时，优先调用 `studio.weather.*`：
 
-1. **多日预报表格（支持 `dataRef` 分页）**：调用 `studio.weather.forecast`（返回 `uiHint.view = "table"`）。
-2. **单城市实时详情**：调用 `studio.weather.current`（传入 `city`，返回 `uiHint.view = "record"`）。
-3. **跨城市对比图表**：调用 `studio.weather.compare`（`metric`: `tempC | rainPct | humidity | windKmh`，返回 `uiHint.view = "chart"`）。
-4. **预警规则变更（两段式 + 可选演练 exit 7）**：
-   - 先调用 `studio.weather.preview_alert` 获取服务端 Diff 与 `previewToken`；
-   - 再通过 `cli_call` 调用 `studio.weather.set_alert`（会弹出持久化审批确认卡片）；
-   - 若用户要求测试未知结果恢复卡片，可传入 `simulateUnknown: true`，收到 `outcome: "unknown"` 后只引导用户做只读核验（`studio.weather.alerts`），**绝不自动重试写入**。
+1. **单城市实时天气**：调用 `studio.weather.current`（支持中英文城市名或 `纬度,经度`，返回 `uiHint.view = "record"`）。
+2. **多日预报表格（支持 `dataRef` 分页）**：调用 `studio.weather.forecast`（传入 `city` 默认 7 日，省略则查 5 个主要城市未来 5 日，返回 `uiHint.view = "table"`）。
+3. **跨城市实时对比图**：调用 `studio.weather.compare`（支持 `cities` 数组与 `metric`: `tempC | apparentTempC | rainPct | humidity | windKmh`，返回 `uiHint.view = "chart"`）。
+4. **预警规则管理（持久化 + 实时评估）**：
+   - 调用 `studio.weather.alerts` 列出全部规则并实时判定是否触发告警；
+   - 新增/更新规则必须先调用 `studio.weather.preview_alert` 获取 Diff 与 `previewToken`，再通过 `cli_call` 调用 `studio.weather.set_alert`；
+   - 删除规则调用 `studio.weather.delete_alert`；
+   - 若网络请求失败会如实返回 `outcome: "rejected"` 与错误原因，**不要编造天气数据**。
 
-若需组合多组件交互卡片，仅引用工具返回的 `dataRef` 与 `operationId`，不要重复手打整表行数据。
+若需在聊天中直接展示 iOS 风格天气小组件，可输出 ` ```weather-card ` JSON 块（例如 `{"city":"上海","tab":"current"}`）；组合其他交互卡片时，仅引用工具返回的 `dataRef` 与 `operationId`，不要重复手打整表行数据。
