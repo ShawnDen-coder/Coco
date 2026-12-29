@@ -2,13 +2,11 @@ import {
   Archive,
   Clock,
   CornerDownLeft,
-  Database,
   type LucideIcon,
   MessageSquare,
   Pin,
   Search,
   Settings,
-  ShieldCheck,
   SquarePen,
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -80,20 +78,6 @@ export function CommandSearchDialog({
         label: "定时任务",
         icon: Clock,
         onSelect: () => onSelectView("schedules"),
-      },
-      {
-        id: "action:datasets",
-        group: "actions",
-        label: "数据集",
-        icon: Database,
-        onSelect: () => onSelectView("datasets"),
-      },
-      {
-        id: "action:governance",
-        group: "actions",
-        label: "治理",
-        icon: ShieldCheck,
-        onSelect: () => onOpenSettings("governance"),
       },
       {
         id: "action:settings",

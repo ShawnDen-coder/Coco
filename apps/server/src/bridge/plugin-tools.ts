@@ -556,7 +556,7 @@ export function buildCliMetaTools(
       },
       additionalProperties: false,
     } as unknown as ToolDefinition["parameters"],
-    execute: async (_toolCallId, rawParams, signal) => {
+    execute: async (toolCallId, rawParams, signal) => {
       const p = isPlainRecord(rawParams) ? rawParams : {};
       const operationId = typeof p.operationId === "string" ? p.operationId.trim() : "";
       const inputParams = isPlainRecord(p.params) ? p.params : {};
@@ -575,6 +575,23 @@ export function buildCliMetaTools(
         scope,
         signal,
       });
+      let dataRef: string | undefined;
+      let hasMore = false;
+      let diffPreview: unknown = preview.diffs;
+      if (options?.dataSnapshots) {
+        try {
+          const snap = options.dataSnapshots.put({
+            sessionId: options.sessionId,
+            toolCallId,
+            data: preview.diffs,
+          });
+          dataRef = snap.dataRef;
+          hasMore = snap.hasMore;
+          diffPreview = snap.preview;
+        } catch {
+          diffPreview = preview.diffs.slice(0, COMPACT_PREVIEW_ROWS);
+        }
+      }
       const uiHint: ToolUiHint = {
         view: "diff",
         pinned: true,
@@ -588,6 +605,8 @@ export function buildCliMetaTools(
         ok: true,
         operationId,
         ...preview,
+        ...(dataRef ? { dataRef, hasMore } : {}),
+        preview: diffPreview,
         uiHint,
       };
       return {
@@ -678,18 +697,17 @@ export function buildCliMetaTools(
         signal,
       });
 
-      const uiHint: ToolUiHint | undefined =
-        guarded.outcome === "unknown"
-          ? {
-              view: "recovery",
-              pinned: true,
-              title: operationId,
-              system: op.system,
-              operationId,
-            }
-          : undefined;
+      const uiHint = inferToolUiHint({
+        operationId,
+        system: op.system,
+        result: {
+          outcome: guarded.outcome,
+          details: guarded.details,
+        },
+      });
 
       const details: Record<string, unknown> = {
+        ...(guarded.details ?? {}),
         outcome: guarded.outcome,
         ...(guarded.dataRef ? { dataRef: guarded.dataRef, hasMore: guarded.hasMore } : {}),
         ...(guarded.recoveryHint ? { recoveryHint: guarded.recoveryHint } : {}),
