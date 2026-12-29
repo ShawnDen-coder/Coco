@@ -212,11 +212,11 @@ export function GenUIGalleryPane() {
   };
 
   return (
-    <div className="w-full max-w-[780px] space-y-5 pr-8">
-      <div className="space-y-1">
+    <div className="w-full space-y-5">
+      <div className="space-y-1 pr-10">
         <div className="flex items-center gap-2">
           <LayoutGrid className="h-4.5 w-4.5 text-muted-foreground" />
-          <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.02em]">生成式 UI</h2>
+          <h2 className="text-[18px] font-semibold leading-6 tracking-[-0.02em]">生成式 UI</h2>
           <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10.5px] text-muted-foreground tabular-nums">
             {pluginWidgetCount} 个插件部件
           </span>
@@ -325,15 +325,21 @@ export function GenUIGalleryPane() {
                 </button>
 
                 {!collapsed && (
-                  <div className="grid grid-cols-1 gap-2.5 border-t border-border/50 p-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2.5 border-t border-border/50 p-3 sm:grid-cols-2 lg:grid-cols-3">
                     {section.entries.map((entry) => (
-                      <button
+                      <div
                         key={`${entry.ownerId}:${entry.name}`}
-                        type="button"
-                        onClick={() => setSelected(entry)}
-                        className="group flex flex-col gap-2 rounded-xl border border-border/60 bg-background/75 p-2.5 text-left transition-colors hover:border-border hover:bg-background cursor-pointer"
+                        className="group relative flex flex-col gap-2 rounded-xl border border-border/60 bg-background/75 p-2.5 text-left transition-colors hover:border-border hover:bg-background"
                       >
-                        <WidgetLivePreview entry={entry} library={activeLibrary} compact />
+                        <button
+                          type="button"
+                          onClick={() => setSelected(entry)}
+                          aria-label={`查看 ${entry.name} 详情`}
+                          className="absolute inset-0 z-10 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        />
+                        <div className="pointer-events-none">
+                          <WidgetLivePreview entry={entry} library={activeLibrary} compact />
+                        </div>
                         <div className="space-y-1 px-0.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="truncate font-mono text-[12px] font-semibold text-foreground">
@@ -347,7 +353,7 @@ export function GenUIGalleryPane() {
                             {entry.description}
                           </p>
                         </div>
-                      </button>
+                      </div>
                     ))}
                   </div>
                 )}

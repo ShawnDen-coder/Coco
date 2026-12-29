@@ -89,9 +89,7 @@ export function PanelShell({
   children: ReactNode;
 }) {
   const body = (
-    <div
-      className={embedded ? "w-full max-w-[760px] space-y-5 pr-8" : "mx-auto max-w-4xl space-y-5"}
-    >
+    <div className={embedded ? "w-full space-y-5" : "mx-auto max-w-4xl space-y-5"}>
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-foreground">{title}</h1>

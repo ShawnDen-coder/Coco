@@ -134,10 +134,10 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
   const configured = Boolean(provider?.configured);
 
   return (
-    <div className="w-full max-w-[720px] space-y-5 pr-8">
-      <div className="space-y-1">
+    <div className="w-full space-y-5">
+      <div className="space-y-1 pr-10">
         <div className="flex items-center gap-2">
-          <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.02em]">AI 提供方</h2>
+          <h2 className="text-[18px] font-semibold leading-6 tracking-[-0.02em]">AI 提供方</h2>
           <span
             role="img"
             className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-muted/70 text-muted-foreground"

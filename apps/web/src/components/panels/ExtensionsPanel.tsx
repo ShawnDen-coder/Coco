@@ -774,9 +774,9 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
 
   if (embedded) {
     return (
-      <div className="w-full max-w-[760px] space-y-5 pr-8">
-        <div className="flex items-center justify-between gap-4">
-          <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.02em]">扩展</h2>
+      <div className="w-full space-y-5">
+        <div className="flex items-center justify-between gap-4 pr-10">
+          <h2 className="text-[18px] font-semibold leading-6 tracking-[-0.02em]">扩展</h2>
           <button
             type="button"
             onClick={() => void load()}

@@ -188,12 +188,12 @@ export function SettingsDialog({
             type="button"
             onClick={onClose}
             aria-label="关闭设置"
-            className="absolute right-3 top-3 z-20 inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+            className="absolute right-5 top-4 z-20 inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
 
-          <div className="coco-scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5 sm:px-8 sm:pb-8 sm:pt-6">
+          <div className="coco-scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5 sm:px-7 sm:pb-7 sm:pt-5">
             {activeTab === "preferences" && (
               <PreferencesPane
                 theme={theme}
