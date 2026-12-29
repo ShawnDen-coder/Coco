@@ -892,6 +892,14 @@ export function unregisterOpenUIByOwner(ownerId: string): number {
   return count;
 }
 
+export function listOpenUIComponentNamesByOwner(ownerId: string): string[] {
+  const names: string[] = [];
+  for (const [name, entry] of extraComponents.entries()) {
+    if (entry.ownerId === ownerId) names.push(name);
+  }
+  return names;
+}
+
 export function getActiveOpenUILibrary(): Library {
   return activeLibrary;
 }

@@ -1,8 +1,32 @@
+import { z } from "zod";
+
 /**
  * Trusted server-side OpenUI core catalog mirroring `apps/web/src/genui/library.tsx`.
  * Keeping the catalog on the server prevents untrusted clients from injecting arbitrary
  * system prompt text; `scripts/check-openui-catalog.test.ts` fails CI on any drift.
  */
+export const OPENUI_COMPONENT_NAME_RE = /^[A-Z][A-Za-z0-9]{1,63}$/;
+
+export const OpenUIComponentArgSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,47}$/),
+  type: z.string().trim().min(1).max(80),
+  required: z.boolean().optional(),
+  description: z.string().trim().max(160).optional(),
+});
+export type OpenUIComponentArgSpec = z.infer<typeof OpenUIComponentArgSchema>;
+
+export const OpenUIComponentSpecSchema = z.object({
+  name: z.string().trim().regex(OPENUI_COMPONENT_NAME_RE, "Component name must be PascalCase"),
+  description: z.string().trim().min(1).max(280),
+  args: z.array(OpenUIComponentArgSchema).max(16),
+  example: z.string().trim().min(1).max(400).optional(),
+  ownerId: z.string().trim().min(1).max(120).optional(),
+});
+export type OpenUIComponentCatalogEntry = z.infer<typeof OpenUIComponentSpecSchema>;
+
 export const OPENUI_CORE_ROOT = "Card";
 
 export const OPENUI_CORE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {
@@ -72,19 +96,48 @@ export const OPENUI_CORE_PROMPT_EXAMPLES: readonly string[] = [
   ),
 ];
 
-export function formatCoreOpenUIPrompt(skillNote = ""): string {
+export function formatOpenUIComponentSignature(entry: OpenUIComponentCatalogEntry): string {
+  const args = entry.args
+    .map((arg) => `${arg.name}${arg.required ? "*" : ""}: ${arg.type}`)
+    .join(", ");
+  return `${entry.name}(${args})`;
+}
+
+export function formatCoreOpenUIPrompt(
+  skillNote = "",
+  extensionComponents: readonly OpenUIComponentCatalogEntry[] = [],
+): string {
   const signatureLines = Object.keys(OPENUI_CORE_COMPONENTS).map(
     (name) =>
       OPENUI_CORE_SIGNATURES[name] ?? `${name}(${OPENUI_CORE_COMPONENTS[name]?.join(", ")})`,
   );
+  const pluginLines =
+    extensionComponents.length > 0
+      ? [
+          "[Plugin OpenUI Components] Active plugins contribute these strictly positional composable widgets. Place them inside `Card(..., [...])` alongside built-in components, choosing ONLY the part(s) matching the user's question:",
+          ...extensionComponents.map((entry) => {
+            const ownerTag = entry.ownerId ? ` [${entry.ownerId}]` : "";
+            return `- ${formatOpenUIComponentSignature(entry)}${ownerTag} — ${entry.description}`;
+          }),
+          ...(() => {
+            const examples = extensionComponents
+              .map((entry) => entry.example)
+              .filter((ex): ex is string => Boolean(ex));
+            return examples.length > 0
+              ? [`Plugin positional examples:\n${examples.join("\n---\n")}`]
+              : [];
+          })(),
+        ]
+      : [];
   return [
     "[Client Capability] This client renders OpenUI Lang inside ```openui fenced blocks.",
-    "Use Markdown for prose and ```openui only when structured cards, tables, charts, diffs, schemas, forms, or recovery cards add clear value. Note: tool outputs with `uiHint.pinned=true` already render automatically in the conversation (including any plugin-registered rich widget) — do NOT wrap the same `dataRef` in a redundant `openui` `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a new cross-tool synthesis or write form.",
+    "Use Markdown for prose and ```openui only when structured cards, tables, charts, diffs, schemas, forms, or recovery cards add clear value. Note: tool outputs with `uiHint.pinned=true` already render automatically in the conversation (including any plugin-registered rich widget) — do NOT wrap the same `dataRef` in a redundant `openui` `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a new cross-tool synthesis, selecting specific plugin OpenUI component(s) below, or presenting a write form.",
     "CRITICAL SYNTAX: OpenUI Lang arguments are STRICTLY POSITIONAL (never use `name=value` named arguments and never wrap args in `{...}`). Use `null` to skip optional slots; `*` marks required fields that cannot be `null`; array fields like `entityUris` and `children` must be `[...]` or `null` (never a string).",
     `Signatures: ${signatureLines.join("; ")}.`,
     `Available custom actions: ${OPENUI_CORE_ACTIONS.join(", ")}.`,
     `Valid positional examples:\n${OPENUI_CORE_PROMPT_EXAMPLES.join("\n---\n")}`,
     `Rules: root statement must assign \`root = ${OPENUI_CORE_ROOT}(...)\`; never copy large row arrays or fabricate \`expectedPreimageHash\` / \`sourceDataRef\` — pass authoritative \`dataRef\` / \`operationId\` from tool outputs; in \`SummaryChart\`, never pass \`null, null\` for both \`items\` and \`dataRef\` (pass inline \`[{ label, value }, ...]\` when no \`dataRef\` exists); use \`KvList\` for single records, \`DiffCard\` for dry-run diffs, \`SchemaForm\` for two-step write forms, and \`RecoveryCard\` for exit-7 unknown outcomes (never auto-retry writes); write actions are always previewed and verified server-side.`,
+    ...pluginLines,
     skillNote,
   ]
     .filter(Boolean)

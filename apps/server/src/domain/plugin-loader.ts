@@ -2,6 +2,11 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { ConnectorDescriptor } from "../connectors/types.js";
 import { AppError } from "../errors.js";
+import {
+  OPENUI_CORE_COMPONENTS,
+  type OpenUIComponentCatalogEntry,
+  OpenUIComponentSpecSchema,
+} from "../genui/catalog.js";
 import { nowIso } from "../utils.js";
 import type { AuditLogger } from "./audit.js";
 import type { ConnectorRegistry } from "./connector-registry.js";
@@ -26,6 +31,7 @@ export interface ServerPluginDeclarationBuilder {
   operation<TInput, TOutput>(def: OperationDefinition<TInput, TOutput>): void;
   connector(descriptor: ConnectorDescriptor): void;
   uiAction<TParams>(def: UiActionHandlerDef<TParams>): void;
+  openuiComponent?(spec: OpenUIComponentCatalogEntry): void;
   runsOf(target: RunTarget): void;
   onDispose(fn: () => void): void;
 }
@@ -74,6 +80,7 @@ export interface PluginHost {
   deactivate(pluginName: string): boolean;
   isLoaded(pluginName: string): boolean;
   listActivated(): ActivatedPluginRecord[];
+  listOpenUIComponents(): OpenUIComponentCatalogEntry[];
   ownsOperation(pluginName: string, operationId: string): boolean;
 }
 
@@ -87,6 +94,7 @@ interface DeclaredFacetItems {
   operations: OperationDefinition[];
   connectors: ConnectorDescriptor[];
   uiActions: UiActionHandlerDef[];
+  openuiComponents: OpenUIComponentCatalogEntry[];
   runTargets: RunTarget[];
   disposers: Array<() => void>;
 }
@@ -95,7 +103,12 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
   const loaded = new Map<string, LoadedPluginEntry>();
   const active = new Map<
     string,
-    { record: ActivatedPluginRecord; operationIds: Set<string>; disposers: Array<() => void> }
+    {
+      record: ActivatedPluginRecord;
+      operationIds: Set<string>;
+      openuiComponents: OpenUIComponentCatalogEntry[];
+      disposers: Array<() => void>;
+    }
   >();
 
   const cleanupOwned = (pluginName: string, disposers: Array<() => void>) => {
@@ -135,6 +148,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       operations: [],
       connectors: [],
       uiActions: [],
+      openuiComponents: [],
       runTargets: [],
       disposers: [],
     };
@@ -159,6 +173,22 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       operation: (def) => declared.operations.push(def as OperationDefinition),
       connector: (descriptor) => declared.connectors.push(descriptor),
       uiAction: (def) => declared.uiActions.push(def as UiActionHandlerDef),
+      openuiComponent: (spec) => {
+        const parsedSpec = OpenUIComponentSpecSchema.safeParse(spec);
+        if (!parsedSpec.success) {
+          throw new AppError(
+            "BAD_REQUEST",
+            `Invalid OpenUI component spec from plugin "${manifest.name}": ${parsedSpec.error.message}`,
+          );
+        }
+        if (parsedSpec.data.name in OPENUI_CORE_COMPONENTS) {
+          throw new AppError(
+            "CONFLICT",
+            `Plugin "${manifest.name}" cannot override built-in OpenUI component "${parsedSpec.data.name}"`,
+          );
+        }
+        declared.openuiComponents.push({ ...parsedSpec.data, ownerId: manifest.name });
+      },
       runsOf: (target) => declared.runTargets.push(target),
       onDispose: (fn) => declared.disposers.push(fn),
     });
@@ -184,6 +214,19 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     manifest: PluginManifest,
     declared: DeclaredFacetItems,
   ): ActivatedPluginRecord => {
+    const existingNames = new Set(
+      [...active.values()].flatMap((entry) => entry.openuiComponents).map((comp) => comp.name),
+    );
+    const seenInPlugin = new Set<string>();
+    for (const comp of declared.openuiComponents) {
+      if (existingNames.has(comp.name) || seenInPlugin.has(comp.name)) {
+        throw new AppError(
+          "CONFLICT",
+          `OpenUI component "${comp.name}" declared by "${manifest.name}" collides with an existing component`,
+        );
+      }
+      seenInPlugin.add(comp.name);
+    }
     try {
       for (const descriptor of declared.connectors) {
         options.connectors?.register(descriptor, { ownerId: manifest.name });
@@ -212,6 +255,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     active.set(manifest.name, {
       record,
       operationIds: new Set(declared.operations.map((op) => op.operationId)),
+      openuiComponents: declared.openuiComponents,
       disposers: declared.disposers,
     });
     options.audit?.record({
@@ -324,6 +368,10 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
 
     isLoaded: (pluginName) => loaded.has(pluginName) || active.has(pluginName),
     listActivated: () => [...active.values()].map((entry) => entry.record),
+    listOpenUIComponents: () =>
+      [...active.values()]
+        .flatMap((entry) => entry.openuiComponents)
+        .sort((a, b) => a.name.localeCompare(b.name)),
     ownsOperation: (pluginName, operationId) =>
       active.get(pluginName)?.operationIds.has(operationId) ?? false,
   };

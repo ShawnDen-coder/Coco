@@ -1,5 +1,7 @@
-import type { DefinedComponent } from "@openuidev/react-lang";
+import { type DefinedComponent, defineComponent } from "@openuidev/react-lang";
 import * as React from "react";
+import { z } from "zod/v4";
+import { useOpenUICardContext } from "@/genui/card-context";
 import {
   registerOpenUIAction,
   registerOpenUIComponent,
@@ -10,6 +12,7 @@ import {
   registerBlockRenderer,
   unregisterBlockRenderersByOwner,
 } from "@/renderers/BlockRegistry";
+import { useDataSnapshot } from "@/renderers/data-views";
 import {
   registerToolCardRenderer,
   type ToolCardRenderer,
@@ -52,6 +55,12 @@ export interface WebPluginHostApi {
     opts?: { offset?: number; limit?: number },
   ) => Promise<unknown>;
   copyText?: (text: string) => Promise<void>;
+  readonly openui?: {
+    defineComponent: typeof defineComponent;
+    z: typeof z;
+    useOpenUICardContext: typeof useOpenUICardContext;
+    useDataSnapshot: typeof useDataSnapshot;
+  };
 }
 
 export interface WebPluginFacet {
@@ -104,6 +113,12 @@ export function activateWebPlugin(
     React,
     invokeOperation: async () => {
       throw new Error("Plugin host invokeOperation is unavailable in this environment");
+    },
+    openui: {
+      defineComponent,
+      z,
+      useOpenUICardContext,
+      useDataSnapshot,
     },
   };
 

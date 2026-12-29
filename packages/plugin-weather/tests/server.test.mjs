@@ -16,21 +16,24 @@ import {
   OPEN_METEO_GEOCODING_URL,
   PLUGIN_NAME,
   PLUGIN_VERSION,
+  WEATHER_OPENUI_COMPONENTS,
 } from "../contract.js";
 import { createWeatherServerFacet } from "../server.js";
 
 function collectFacet(facet, stateDir) {
   const ops = new Map();
   const runTargets = [];
+  const openuiComponents = [];
   facet.declare({
     stateDir,
     operation: (def) => ops.set(def.operationId, def),
     connector: () => {},
     uiAction: () => {},
+    openuiComponent: (spec) => openuiComponents.push(spec),
     runsOf: (target) => runTargets.push(target),
     onDispose: () => {},
   });
-  return { ops, runTargets };
+  return { ops, runTargets, openuiComponents };
 }
 
 function makeWeatherPayload(overrides = {}) {
@@ -131,11 +134,15 @@ describe("studio.weather serverFacet metadata and policy", () => {
     assert.equal(facet.name, PLUGIN_NAME);
     assert.equal(facet.version, PLUGIN_VERSION);
 
-    const { ops, runTargets } = collectFacet(facet);
+    const { ops, runTargets, openuiComponents } = collectFacet(facet);
     assert.deepEqual(runTargets, [
       { kind: "url", url: OPEN_METEO_FORECAST_URL },
       { kind: "url", url: OPEN_METEO_GEOCODING_URL },
     ]);
+    assert.deepEqual(
+      openuiComponents.map((c) => c.name),
+      WEATHER_OPENUI_COMPONENTS.map((c) => c.name),
+    );
 
     const validRisks = new Set(["read", "draft_write", "prod_write", "destructive"]);
     assert.equal(ops.size, 7);

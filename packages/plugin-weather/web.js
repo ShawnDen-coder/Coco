@@ -9,6 +9,7 @@ import {
   PLUGIN_NAME,
   PLUGIN_VERSION,
   WEATHER_BLOCK_LANG,
+  WEATHER_OPENUI_COMPONENTS,
 } from "./contract.js";
 
 /**
@@ -165,6 +166,35 @@ export function parseWidgetFromResult(res) {
     daily: [],
     source: typeof d.数据源 === "string" ? d.数据源 : "Open-Meteo",
   };
+}
+
+/**
+ * Extract the queried city from a direct `studio_weather_current` or `cli_call` tool result.
+ */
+export function extractCityFromTool(tool) {
+  const retryCity = tool?.uiHint?.retryReadParams?.city;
+  if (typeof retryCity === "string" && retryCity.trim()) return retryCity.trim();
+  if (typeof tool?.argsSummary === "string" && tool.argsSummary.trim()) {
+    try {
+      const parsed = JSON.parse(tool.argsSummary);
+      const argCity = parsed?.city ?? parsed?.params?.city;
+      if (typeof argCity === "string" && argCity.trim()) return argCity.trim();
+    } catch {
+      // Ignore non-JSON argsSummary
+    }
+  }
+  if (typeof tool?.output === "string" && tool.output.trim()) {
+    try {
+      const parsed = JSON.parse(tool.output);
+      const previewCity = parsed?.preview?.id ?? parsed?.preview?.城市;
+      if (typeof previewCity === "string" && previewCity.trim()) {
+        return previewCity.replace(/\s*\(.*\)$/, "").trim();
+      }
+    } catch {
+      // Ignore non-JSON output
+    }
+  }
+  return undefined;
 }
 
 function inferCodeFromLabel(label) {
@@ -392,7 +422,461 @@ const GLASS_INPUT_STYLE = {
   color: "#FFFFFF",
 };
 
-function createWeatherWorkbench(React, invokeOperation) {
+const SHARED_CACHE_TTL_MS = 60_000;
+
+/**
+ * Shared in-flight + short-TTL cache so multiple composable weather OpenUI parts
+ * rendered inside the same `Card` share a single `OP_CURRENT` request per city.
+ */
+function createSharedWidgetLoader(invokeOperation, ttlMs = SHARED_CACHE_TTL_MS) {
+  const entries = new Map();
+  const inFlight = new Map();
+
+  return async (cityName) => {
+    const key = String(cityName ?? "")
+      .trim()
+      .toLowerCase();
+    const cached = entries.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.widget;
+    }
+    const existing = inFlight.get(key);
+    if (existing) return existing;
+
+    const promise = (async () => {
+      try {
+        const res = await invokeOperation(OP_CURRENT, { city: cityName });
+        if (res?.outcome === "confirmed") {
+          const widget = parseWidgetFromResult(res);
+          if (widget) {
+            entries.set(key, { widget, expiresAt: Date.now() + ttlMs });
+            return widget;
+          }
+          return null;
+        }
+        return { ok: false, error: res?.errorMessage || "获取实时天气失败" };
+      } catch (err) {
+        return { ok: false, error: err?.message || "获取实时天气失败" };
+      } finally {
+        inFlight.delete(key);
+      }
+    })();
+
+    inFlight.set(key, promise);
+    return promise;
+  };
+}
+
+function renderRangeBar(h, lowC, highC, minBound, maxBound, curTemp = null) {
+  const { leftPct, widthPct, dotPct } = computeTempRangeBar(
+    lowC,
+    highC,
+    minBound,
+    maxBound,
+    curTemp,
+  );
+  return h(
+    "div",
+    {
+      className: "relative h-1.5 flex-1 rounded-full",
+      style: { background: "rgba(0,0,0,0.18)" },
+    },
+    h("div", {
+      className: "absolute inset-y-0 rounded-full",
+      style: {
+        left: `${leftPct}%`,
+        width: `${widthPct}%`,
+        background: "linear-gradient(90deg, #60a5fa 0%, #fbbf24 62%, #fb923c 100%)",
+      },
+    }),
+    dotPct !== null
+      ? h("div", {
+          className: "absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full",
+          style: {
+            left: `${dotPct}%`,
+            background: "#FFFFFF",
+            boxShadow: "0 0 0 1.5px rgba(0,0,0,0.22)",
+          },
+        })
+      : null,
+  );
+}
+
+function renderMetricTile(h, key, title, mainVal, subText, visual = null) {
+  return h(
+    "div",
+    {
+      key,
+      className: "flex flex-col justify-between gap-1.5 rounded-2xl p-2.5",
+      style: GLASS_MODULE_STYLE,
+    },
+    h(
+      "div",
+      {
+        className: "text-[10px] font-medium tracking-[0.04em] uppercase",
+        style: { color: "rgba(255,255,255,0.68)" },
+      },
+      title,
+    ),
+    h(
+      "div",
+      { className: "font-sans text-[19px] font-medium leading-tight tabular-nums text-white" },
+      mainVal,
+    ),
+    visual,
+    subText
+      ? h(
+          "div",
+          { className: "text-[10.5px] leading-snug", style: { color: "rgba(255,255,255,0.78)" } },
+          subText,
+        )
+      : null,
+  );
+}
+
+function renderHeroSection(h, widget, isCompact = false) {
+  return h(
+    "div",
+    { className: "flex items-center justify-between gap-4 px-1 pt-1 pb-1" },
+    h(
+      "div",
+      { className: "min-w-0 space-y-0.5" },
+      h(
+        "div",
+        { className: "flex items-center gap-1.5" },
+        h("span", { className: "truncate text-[20px] font-semibold tracking-tight" }, widget.label),
+        widget.country
+          ? h(
+              "span",
+              { className: "text-[11px]", style: { color: "rgba(255,255,255,0.68)" } },
+              widget.country,
+            )
+          : null,
+      ),
+      h(
+        "div",
+        {
+          className: `${isCompact ? "text-[44px]" : "text-[52px]"} leading-none font-light tracking-[-0.04em] tabular-nums`,
+        },
+        formatTemp(widget.tempC),
+      ),
+    ),
+    h(
+      "div",
+      { className: "flex shrink-0 flex-col items-end gap-1 text-right" },
+      renderWeatherIcon(h, widget.weatherCode, widget.isDay !== false, isCompact ? 40 : 48),
+      h("div", { className: "text-[13.5px] font-medium" }, widget.condition),
+      h(
+        "div",
+        { className: "text-[12px] tabular-nums", style: { color: "rgba(255,255,255,0.86)" } },
+        `最高 ${formatTemp(widget.highC)}  最低 ${formatTemp(widget.lowC)}`,
+      ),
+      widget.apparentTempC !== null && widget.apparentTempC !== undefined
+        ? h(
+            "div",
+            { className: "text-[11px] tabular-nums", style: { color: "rgba(255,255,255,0.72)" } },
+            `体感 ${formatTemp(widget.apparentTempC)}`,
+          )
+        : null,
+    ),
+  );
+}
+
+function renderHourlyStrip(h, widget, maxHours = 12) {
+  const hourlyRows = Array.isArray(widget?.hourly) ? widget.hourly : [];
+  if (hourlyRows.length === 0) return null;
+  const count = Math.max(1, Math.min(24, Math.round(maxHours)));
+  return h(
+    "div",
+    { className: "rounded-2xl px-3 py-2.5", style: GLASS_MODULE_STYLE },
+    h(
+      "div",
+      {
+        className:
+          "mb-2 flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.04em]",
+        style: { color: "rgba(255,255,255,0.68)" },
+      },
+      h("span", null, `未来 ${count} 小时`),
+      h("span", null, widget.source || "Open-Meteo"),
+    ),
+    h(
+      "div",
+      { className: "flex gap-3.5 overflow-x-auto pb-1" },
+      ...hourlyRows.slice(0, count).map((item) =>
+        h(
+          "div",
+          {
+            key: item.time,
+            className:
+              "flex min-w-[42px] shrink-0 flex-col items-center gap-1 rounded-xl px-1.5 py-1",
+            style: item.isNow ? { background: "rgba(255,255,255,0.18)" } : undefined,
+          },
+          h(
+            "span",
+            {
+              className: "text-[11px] tabular-nums",
+              style: {
+                color: item.isNow ? "#FFFFFF" : "rgba(255,255,255,0.82)",
+                fontWeight: item.isNow ? 600 : 400,
+              },
+            },
+            item.hour,
+          ),
+          renderWeatherIcon(h, item.weatherCode, item.isDay !== false, 20),
+          h(
+            "span",
+            {
+              className: "min-h-[12px] text-[9.5px] font-medium tabular-nums",
+              style: {
+                color:
+                  typeof item.rainPct === "number" && item.rainPct >= 20
+                    ? "#bae6fd"
+                    : "transparent",
+              },
+            },
+            typeof item.rainPct === "number" && item.rainPct >= 20 ? `${item.rainPct}%` : "0%",
+          ),
+          h("span", { className: "text-[13px] font-medium tabular-nums" }, formatTemp(item.tempC)),
+        ),
+      ),
+    ),
+  );
+}
+
+function renderDailyList(h, widget, maxDays = 7) {
+  const dailyRows = Array.isArray(widget?.daily) ? widget.daily : [];
+  if (dailyRows.length === 0) return null;
+  const count = Math.max(1, Math.min(7, Math.round(maxDays)));
+  const visible = dailyRows.slice(0, count);
+  const validLows = visible
+    .map((r) => r.lowC)
+    .filter((n) => typeof n === "number" && Number.isFinite(n));
+  const validHighs = visible
+    .map((r) => r.highC)
+    .filter((n) => typeof n === "number" && Number.isFinite(n));
+  const weekMin = validLows.length > 0 ? Math.min(...validLows) : 0;
+  const weekMax = validHighs.length > 0 ? Math.max(...validHighs) : weekMin + 1;
+
+  return h(
+    "div",
+    { className: "rounded-2xl px-3.5 py-2.5", style: GLASS_MODULE_STYLE },
+    h(
+      "div",
+      {
+        className: "mb-1.5 text-[10px] font-medium uppercase tracking-[0.04em]",
+        style: { color: "rgba(255,255,255,0.68)" },
+      },
+      `${visible.length} 日预报`,
+    ),
+    h(
+      "div",
+      { className: "divide-y divide-white/12" },
+      ...visible.map((day, idx) =>
+        h(
+          "div",
+          {
+            key: day.date,
+            className: "flex items-center gap-3 py-1.5 text-[12px]",
+          },
+          h("span", { className: "w-9 shrink-0 font-medium" }, day.weekday),
+          h(
+            "div",
+            { className: "flex w-12 shrink-0 items-center gap-1" },
+            renderWeatherIcon(h, day.weatherCode, true, 18),
+            typeof day.rainPct === "number" && day.rainPct >= 20
+              ? h(
+                  "span",
+                  {
+                    className: "text-[9.5px] font-medium tabular-nums",
+                    style: { color: "#bae6fd" },
+                  },
+                  `${day.rainPct}%`,
+                )
+              : null,
+          ),
+          h(
+            "span",
+            {
+              className: "w-8 shrink-0 text-right tabular-nums",
+              style: { color: "rgba(255,255,255,0.72)" },
+            },
+            formatTemp(day.lowC),
+          ),
+          renderRangeBar(h, day.lowC, day.highC, weekMin, weekMax, idx === 0 ? widget.tempC : null),
+          h(
+            "span",
+            { className: "w-8 shrink-0 text-right font-medium tabular-nums" },
+            formatTemp(day.highC),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function renderMetricsGrid(h, widget, isCompact = false) {
+  return h(
+    "div",
+    { className: isCompact ? "grid grid-cols-2 gap-2" : "grid grid-cols-2 gap-2 sm:grid-cols-3" },
+    renderMetricTile(
+      h,
+      "feels",
+      "体感温度",
+      formatTemp(widget.apparentTempC),
+      typeof widget.tempC === "number" && typeof widget.apparentTempC === "number"
+        ? Math.abs(widget.apparentTempC - widget.tempC) < 1
+          ? "与实际气温相近"
+          : widget.apparentTempC > widget.tempC
+            ? "湿度/日照使体感偏暖"
+            : "风寒使体感偏冷"
+        : "",
+    ),
+    renderMetricTile(
+      h,
+      "humidity",
+      "湿度",
+      widget.humidity !== null && widget.humidity !== undefined
+        ? `${Math.round(widget.humidity)}%`
+        : "—",
+      `今日降水概率 ${widget.rainPct ?? "—"}%`,
+    ),
+    renderMetricTile(
+      h,
+      "wind",
+      "风速",
+      widget.windKmh !== null && widget.windKmh !== undefined
+        ? `${Math.round(widget.windKmh)} km/h`
+        : "—",
+      formatCompassLabel(widget.windDirectionDeg) || "10m 实时风速",
+      typeof widget.windDirectionDeg === "number"
+        ? h(
+            "div",
+            { className: "flex items-center gap-1 text-[10px] text-white/75" },
+            h(
+              "span",
+              {
+                style: {
+                  display: "inline-block",
+                  transform: `rotate(${widget.windDirectionDeg}deg)`,
+                },
+              },
+              "↑",
+            ),
+            h("span", null, `${Math.round(widget.windDirectionDeg)}°`),
+          )
+        : null,
+    ),
+    renderMetricTile(
+      h,
+      "sun",
+      "日出与日落",
+      widget.sunrise || "—",
+      widget.sunset ? `日落 ${widget.sunset}` : "",
+      renderSolarArc(h, widget.sunrise, widget.sunset, widget.observedAt),
+    ),
+    renderMetricTile(
+      h,
+      "uv",
+      "紫外线指数",
+      widget.uvMax !== null && widget.uvMax !== undefined ? String(Math.round(widget.uvMax)) : "—",
+      formatUvLabel(widget.uvMax),
+      typeof widget.uvMax === "number"
+        ? h(
+            "div",
+            {
+              className: "relative h-1.5 w-full rounded-full",
+              style: {
+                background:
+                  "linear-gradient(90deg, #4ade80 0%, #facc15 35%, #fb923c 65%, #ef4444 100%)",
+              },
+            },
+            h("div", {
+              className:
+                "absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white",
+              style: {
+                left: `${Math.max(4, Math.min(96, (widget.uvMax / 11) * 100))}%`,
+                boxShadow: "0 0 0 1.5px rgba(0,0,0,0.22)",
+              },
+            }),
+          )
+        : null,
+    ),
+    renderMetricTile(
+      h,
+      "pressure",
+      "气压与降水",
+      widget.pressureHpa !== null && widget.pressureHpa !== undefined
+        ? `${Math.round(widget.pressureHpa)} hPa`
+        : "—",
+      `当前降水量 ${widget.precipitationMm ?? 0} mm`,
+    ),
+  );
+}
+
+function renderSkyShell(h, widget, body, extraClass = "") {
+  const theme = getWeatherTheme(widget?.weatherCode, widget?.isDay !== false);
+  return h(
+    "div",
+    {
+      className: `overflow-hidden rounded-[20px] p-3.5 text-white ${extraClass}`.trim(),
+      style: {
+        background: theme.background,
+        boxShadow: "0 10px 26px -12px rgba(15, 23, 42, 0.32), inset 0 1px 0 rgba(255,255,255,0.22)",
+      },
+    },
+    body,
+  );
+}
+
+function createStandalonePart(React, loadWidgetShared, renderContent) {
+  const h = React.createElement;
+  return function WeatherPart({ city, options = {} }) {
+    const [widget, setWidget] = React.useState(null);
+    const [errorMsg, setErrorMsg] = React.useState("");
+    const [loading, setLoading] = React.useState(true);
+
+    React.useEffect(() => {
+      let cancelled = false;
+      setLoading(true);
+      setErrorMsg("");
+      loadWidgetShared(city).then((res) => {
+        if (cancelled) return;
+        if (res && typeof res === "object" && res.ok === false) {
+          setErrorMsg(res.error || "获取天气失败");
+        } else if (res) {
+          setWidget(res);
+        }
+        setLoading(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, [city]);
+
+    if (errorMsg) {
+      return renderSkyShell(
+        h,
+        null,
+        h("div", { className: "text-[12px] text-white/90" }, errorMsg),
+      );
+    }
+    if (!widget) {
+      return renderSkyShell(
+        h,
+        null,
+        h(
+          "div",
+          { className: "py-3 text-center text-[12px] text-white/80" },
+          loading ? `正在加载 ${city} 天气...` : "暂无数据",
+        ),
+      );
+    }
+    const content = renderContent(h, widget, options);
+    return content ? renderSkyShell(h, widget, content) : null;
+  };
+}
+
+function createWeatherWorkbench(React, invokeOperation, loadWidgetShared) {
   const h = React.createElement;
 
   return function WeatherWorkbench(props = {}) {
@@ -420,16 +904,13 @@ function createWeatherWorkbench(React, invokeOperation) {
       setBusy(true);
       setErrorMsg("");
       try {
-        const res = await invokeOperation(OP_CURRENT, { city: cityName });
-        if (res?.outcome === "confirmed") {
-          const parsed = parseWidgetFromResult(res);
-          if (parsed) setWidget(parsed);
+        const res = await loadWidgetShared(cityName);
+        if (res && typeof res === "object" && res.ok === false) {
+          setErrorMsg(res.error || "获取实时天气失败");
+        } else if (res) {
+          setWidget(res);
           setSearchOpen(false);
-        } else {
-          setErrorMsg(res?.errorMessage || "获取实时天气失败");
         }
-      } catch (err) {
-        setErrorMsg(err?.message || "获取实时天气失败");
       } finally {
         setBusy(false);
       }
@@ -484,7 +965,9 @@ function createWeatherWorkbench(React, invokeOperation) {
     }, []);
 
     React.useEffect(() => {
-      void loadCurrent(queryCity);
+      if (initialTab !== "alerts" || !props.hideOverview) {
+        void loadCurrent(queryCity);
+      }
       void loadAlerts();
     }, []);
 
@@ -567,18 +1050,6 @@ function createWeatherWorkbench(React, invokeOperation) {
       }
     };
 
-    const theme = getWeatherTheme(widget?.weatherCode, widget?.isDay !== false);
-    const dailyRows = Array.isArray(widget?.daily) ? widget.daily : [];
-    const hourlyRows = Array.isArray(widget?.hourly) ? widget.hourly : [];
-    const validLows = dailyRows
-      .map((r) => r.lowC)
-      .filter((n) => typeof n === "number" && Number.isFinite(n));
-    const validHighs = dailyRows
-      .map((r) => r.highC)
-      .filter((n) => typeof n === "number" && Number.isFinite(n));
-    const weekMin = validLows.length > 0 ? Math.min(...validLows) : 0;
-    const weekMax = validHighs.length > 0 ? Math.max(...validHighs) : weekMin + 1;
-
     const chartValues = chartRows.map((r) => Number(r.value) || 0);
     const hasNegChart = chartValues.some((v) => v < 0);
     const chartMin = hasNegChart ? Math.min(0, ...chartValues) : 0;
@@ -607,87 +1078,9 @@ function createWeatherWorkbench(React, invokeOperation) {
       windKmh: "km/h",
     };
 
-    const renderRangeBar = (lowC, highC, minBound, maxBound, curTemp = null) => {
-      const { leftPct, widthPct, dotPct } = computeTempRangeBar(
-        lowC,
-        highC,
-        minBound,
-        maxBound,
-        curTemp,
-      );
-      return h(
-        "div",
-        {
-          className: "relative h-1.5 flex-1 rounded-full",
-          style: { background: "rgba(0,0,0,0.18)" },
-        },
-        h("div", {
-          className: "absolute inset-y-0 rounded-full",
-          style: {
-            left: `${leftPct}%`,
-            width: `${widthPct}%`,
-            background: "linear-gradient(90deg, #60a5fa 0%, #fbbf24 62%, #fb923c 100%)",
-          },
-        }),
-        dotPct !== null
-          ? h("div", {
-              className:
-                "absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full",
-              style: {
-                left: `${dotPct}%`,
-                background: "#FFFFFF",
-                boxShadow: "0 0 0 1.5px rgba(0,0,0,0.22)",
-              },
-            })
-          : null,
-      );
-    };
-
-    const renderMetricTile = (key, title, mainVal, subText, visual = null) =>
-      h(
-        "div",
-        {
-          key,
-          className: "flex flex-col justify-between gap-1.5 rounded-2xl p-2.5",
-          style: GLASS_MODULE_STYLE,
-        },
-        h(
-          "div",
-          {
-            className: "text-[10px] font-medium tracking-[0.04em] uppercase",
-            style: { color: "rgba(255,255,255,0.68)" },
-          },
-          title,
-        ),
-        h(
-          "div",
-          { className: "font-sans text-[19px] font-medium leading-tight tabular-nums text-white" },
-          mainVal,
-        ),
-        visual,
-        subText
-          ? h(
-              "div",
-              {
-                className: "text-[10.5px] leading-snug",
-                style: { color: "rgba(255,255,255,0.78)" },
-              },
-              subText,
-            )
-          : null,
-      );
-
-    return h(
+    const inner = h(
       "div",
-      {
-        className: "my-2 overflow-hidden rounded-[22px] p-4 text-white shadow-lg",
-        style: {
-          background: theme.background,
-          boxShadow:
-            "0 12px 32px -12px rgba(15, 23, 42, 0.35), inset 0 1px 0 rgba(255,255,255,0.22)",
-        },
-      },
-      // Top frosted toolbar: search toggle + segmented tabs
+      null,
       h(
         "div",
         { className: "mb-3 flex flex-wrap items-center justify-between gap-2" },
@@ -804,294 +1197,15 @@ function createWeatherWorkbench(React, invokeOperation) {
           )
         : null,
 
-      // Overview (iOS Weather Widget Hero + 24h strip + 7-day range bars + Bento tiles)
       tab === "current"
         ? widget
           ? h(
               "div",
               { className: "space-y-3" },
-              // Hero section
-              h(
-                "div",
-                { className: "flex items-center justify-between gap-4 px-1 pt-1 pb-1" },
-                h(
-                  "div",
-                  { className: "min-w-0 space-y-0.5" },
-                  h(
-                    "div",
-                    { className: "flex items-center gap-1.5" },
-                    h(
-                      "span",
-                      { className: "truncate text-[20px] font-semibold tracking-tight" },
-                      widget.label,
-                    ),
-                    widget.country
-                      ? h(
-                          "span",
-                          { className: "text-[11px]", style: { color: "rgba(255,255,255,0.68)" } },
-                          widget.country,
-                        )
-                      : null,
-                  ),
-                  h(
-                    "div",
-                    {
-                      className:
-                        "text-[52px] leading-none font-light tracking-[-0.04em] tabular-nums",
-                    },
-                    formatTemp(widget.tempC),
-                  ),
-                ),
-                h(
-                  "div",
-                  { className: "flex shrink-0 flex-col items-end gap-1 text-right" },
-                  renderWeatherIcon(
-                    h,
-                    widget.weatherCode,
-                    widget.isDay !== false,
-                    isCompact ? 42 : 48,
-                  ),
-                  h("div", { className: "text-[13.5px] font-medium" }, widget.condition),
-                  h(
-                    "div",
-                    {
-                      className: "text-[12px] tabular-nums",
-                      style: { color: "rgba(255,255,255,0.86)" },
-                    },
-                    `最高 ${formatTemp(widget.highC)}  最低 ${formatTemp(widget.lowC)}`,
-                  ),
-                ),
-              ),
-
-              // 24-hour horizontal strip
-              hourlyRows.length > 0
-                ? h(
-                    "div",
-                    { className: "rounded-2xl px-3 py-2.5", style: GLASS_MODULE_STYLE },
-                    h(
-                      "div",
-                      {
-                        className:
-                          "mb-2 flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.04em]",
-                        style: { color: "rgba(255,255,255,0.68)" },
-                      },
-                      h("span", null, "未来 24 小时"),
-                      h("span", null, widget.source || "Open-Meteo"),
-                    ),
-                    h(
-                      "div",
-                      { className: "flex gap-3.5 overflow-x-auto pb-1" },
-                      ...hourlyRows.slice(0, isCompact ? 12 : 24).map((item) =>
-                        h(
-                          "div",
-                          {
-                            key: item.time,
-                            className:
-                              "flex min-w-[42px] shrink-0 flex-col items-center gap-1 rounded-xl px-1.5 py-1",
-                            style: item.isNow
-                              ? { background: "rgba(255,255,255,0.18)" }
-                              : undefined,
-                          },
-                          h(
-                            "span",
-                            {
-                              className: "text-[11px] tabular-nums",
-                              style: {
-                                color: item.isNow ? "#FFFFFF" : "rgba(255,255,255,0.82)",
-                                fontWeight: item.isNow ? 600 : 400,
-                              },
-                            },
-                            item.hour,
-                          ),
-                          renderWeatherIcon(h, item.weatherCode, item.isDay !== false, 20),
-                          h(
-                            "span",
-                            {
-                              className: "min-h-[12px] text-[9.5px] font-medium tabular-nums",
-                              style: {
-                                color:
-                                  typeof item.rainPct === "number" && item.rainPct >= 20
-                                    ? "#bae6fd"
-                                    : "transparent",
-                              },
-                            },
-                            typeof item.rainPct === "number" && item.rainPct >= 20
-                              ? `${item.rainPct}%`
-                              : "0%",
-                          ),
-                          h(
-                            "span",
-                            { className: "text-[13px] font-medium tabular-nums" },
-                            formatTemp(item.tempC),
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
-                : null,
-
-              // 7-day forecast rows with aligned temperature range bars
-              dailyRows.length > 0
-                ? h(
-                    "div",
-                    { className: "rounded-2xl px-3.5 py-2.5", style: GLASS_MODULE_STYLE },
-                    h(
-                      "div",
-                      {
-                        className: "mb-1.5 text-[10px] font-medium uppercase tracking-[0.04em]",
-                        style: { color: "rgba(255,255,255,0.68)" },
-                      },
-                      `${dailyRows.length} 日预报`,
-                    ),
-                    h(
-                      "div",
-                      { className: "divide-y divide-white/12" },
-                      ...dailyRows.slice(0, isCompact ? 5 : 7).map((day, idx) =>
-                        h(
-                          "div",
-                          {
-                            key: day.date,
-                            className: "flex items-center gap-3 py-1.5 text-[12px]",
-                          },
-                          h("span", { className: "w-9 shrink-0 font-medium" }, day.weekday),
-                          h(
-                            "div",
-                            { className: "flex w-12 shrink-0 items-center gap-1" },
-                            renderWeatherIcon(h, day.weatherCode, true, 18),
-                            typeof day.rainPct === "number" && day.rainPct >= 20
-                              ? h(
-                                  "span",
-                                  {
-                                    className: "text-[9.5px] font-medium tabular-nums",
-                                    style: { color: "#bae6fd" },
-                                  },
-                                  `${day.rainPct}%`,
-                                )
-                              : null,
-                          ),
-                          h(
-                            "span",
-                            {
-                              className: "w-8 shrink-0 text-right tabular-nums",
-                              style: { color: "rgba(255,255,255,0.72)" },
-                            },
-                            formatTemp(day.lowC),
-                          ),
-                          renderRangeBar(
-                            day.lowC,
-                            day.highC,
-                            weekMin,
-                            weekMax,
-                            idx === 0 ? widget.tempC : null,
-                          ),
-                          h(
-                            "span",
-                            { className: "w-8 shrink-0 text-right font-medium tabular-nums" },
-                            formatTemp(day.highC),
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
-                : null,
-
-              // Bento metric tiles
-              h(
-                "div",
-                {
-                  className: isCompact
-                    ? "grid grid-cols-2 gap-2"
-                    : "grid grid-cols-2 gap-2 sm:grid-cols-3",
-                },
-                renderMetricTile(
-                  "feels",
-                  "体感温度",
-                  formatTemp(widget.apparentTempC),
-                  typeof widget.tempC === "number" && typeof widget.apparentTempC === "number"
-                    ? Math.abs(widget.apparentTempC - widget.tempC) < 1
-                      ? "与实际气温相近"
-                      : widget.apparentTempC > widget.tempC
-                        ? "湿度/日照使体感偏暖"
-                        : "风寒使体感偏冷"
-                    : "",
-                ),
-                renderMetricTile(
-                  "humidity",
-                  "湿度",
-                  widget.humidity !== null && widget.humidity !== undefined
-                    ? `${Math.round(widget.humidity)}%`
-                    : "—",
-                  `今日降水概率 ${widget.rainPct ?? "—"}%`,
-                ),
-                renderMetricTile(
-                  "wind",
-                  "风速",
-                  widget.windKmh !== null && widget.windKmh !== undefined
-                    ? `${Math.round(widget.windKmh)} km/h`
-                    : "—",
-                  formatCompassLabel(widget.windDirectionDeg) || "10m 实时风速",
-                  typeof widget.windDirectionDeg === "number"
-                    ? h(
-                        "div",
-                        { className: "flex items-center gap-1 text-[10px] text-white/75" },
-                        h(
-                          "span",
-                          {
-                            style: {
-                              display: "inline-block",
-                              transform: `rotate(${widget.windDirectionDeg}deg)`,
-                            },
-                          },
-                          "↑",
-                        ),
-                        h("span", null, `${Math.round(widget.windDirectionDeg)}°`),
-                      )
-                    : null,
-                ),
-                renderMetricTile(
-                  "sun",
-                  "日出与日落",
-                  widget.sunrise || "—",
-                  widget.sunset ? `日落 ${widget.sunset}` : "",
-                  renderSolarArc(h, widget.sunrise, widget.sunset, widget.observedAt),
-                ),
-                renderMetricTile(
-                  "uv",
-                  "紫外线指数",
-                  widget.uvMax !== null && widget.uvMax !== undefined
-                    ? String(Math.round(widget.uvMax))
-                    : "—",
-                  formatUvLabel(widget.uvMax),
-                  typeof widget.uvMax === "number"
-                    ? h(
-                        "div",
-                        {
-                          className: "relative h-1.5 w-full rounded-full",
-                          style: {
-                            background:
-                              "linear-gradient(90deg, #4ade80 0%, #facc15 35%, #fb923c 65%, #ef4444 100%)",
-                          },
-                        },
-                        h("div", {
-                          className:
-                            "absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white",
-                          style: {
-                            left: `${Math.max(4, Math.min(96, (widget.uvMax / 11) * 100))}%`,
-                            boxShadow: "0 0 0 1.5px rgba(0,0,0,0.22)",
-                          },
-                        }),
-                      )
-                    : null,
-                ),
-                renderMetricTile(
-                  "pressure",
-                  "气压与降水",
-                  widget.pressureHpa !== null && widget.pressureHpa !== undefined
-                    ? `${Math.round(widget.pressureHpa)} hPa`
-                    : "—",
-                  `当前降水量 ${widget.precipitationMm ?? 0} mm`,
-                ),
-              ),
+              renderHeroSection(h, widget, isCompact),
+              renderHourlyStrip(h, widget, isCompact ? 12 : 24),
+              renderDailyList(h, widget, isCompact ? 5 : 7),
+              renderMetricsGrid(h, widget, isCompact),
               h(
                 "div",
                 {
@@ -1113,7 +1227,6 @@ function createWeatherWorkbench(React, invokeOperation) {
             )
         : null,
 
-      // Forecast tab — iOS temperature range bars instead of flat HTML table
       tab === "forecast"
         ? h(
             "div",
@@ -1190,7 +1303,7 @@ function createWeatherWorkbench(React, invokeOperation) {
                         { className: "w-8 shrink-0 text-right tabular-nums text-white/72" },
                         formatTemp(row.lowC),
                       ),
-                      renderRangeBar(row.lowC, row.highC, fMin, fMax),
+                      renderRangeBar(h, row.lowC, row.highC, fMin, fMax),
                       h(
                         "span",
                         { className: "w-8 shrink-0 text-right font-medium tabular-nums" },
@@ -1202,7 +1315,6 @@ function createWeatherWorkbench(React, invokeOperation) {
           )
         : null,
 
-      // Compare tab — supports signed/negative values around zero axis
       tab === "compare"
         ? h(
             "div",
@@ -1306,7 +1418,6 @@ function createWeatherWorkbench(React, invokeOperation) {
           )
         : null,
 
-      // Alerts tab — frosted alert cards & two-step preview diff
       tab === "alerts"
         ? h(
             "div",
@@ -1497,53 +1608,37 @@ function createWeatherWorkbench(React, invokeOperation) {
           )
         : null,
     );
+
+    return renderSkyShell(h, widget, inner, "my-2 shadow-lg");
   };
 }
 
-/**
- * Extract the queried city from a direct `studio_weather_current` or `cli_call` tool result.
- */
-export function extractCityFromTool(tool) {
-  const retryCity = tool?.uiHint?.retryReadParams?.city;
-  if (typeof retryCity === "string" && retryCity.trim()) return retryCity.trim();
-  if (typeof tool?.argsSummary === "string" && tool.argsSummary.trim()) {
-    try {
-      const parsed = JSON.parse(tool.argsSummary);
-      const argCity = parsed?.city ?? parsed?.params?.city;
-      if (typeof argCity === "string" && argCity.trim()) return argCity.trim();
-    } catch {
-      // Ignore non-JSON argsSummary
-    }
-  }
-  if (typeof tool?.output === "string" && tool.output.trim()) {
-    try {
-      const parsed = JSON.parse(tool.output);
-      const previewCity = parsed?.preview?.id ?? parsed?.preview?.城市;
-      if (typeof previewCity === "string" && previewCity.trim()) {
-        return previewCity.replace(/\s*\(.*\)$/, "").trim();
-      }
-    } catch {
-      // Ignore non-JSON output
-    }
-  }
-  return undefined;
+function getSpecDescription(name) {
+  return WEATHER_OPENUI_COMPONENTS.find((c) => c.name === name)?.description ?? name;
 }
 
 export const webFacet = {
   name: PLUGIN_NAME,
   version: PLUGIN_VERSION,
   declare(builder, host) {
-    const Workbench = createWeatherWorkbench(host.React, host.invokeOperation);
-    builder.settingsCard?.(() => host.React.createElement(Workbench, { compact: false }));
+    const h = host.React.createElement;
+    const loadWidgetShared = createSharedWidgetLoader(host.invokeOperation);
+    const Workbench = createWeatherWorkbench(host.React, host.invokeOperation, loadWidgetShared);
+
+    builder.settingsCard?.(() => h(Workbench, { compact: false }));
+
+    // Fallback pinned card when the Agent calls `studio_weather_current` without composing OpenUI parts.
     builder.toolCardRenderer?.(OP_CURRENT, ({ tool }) => {
       const city = extractCityFromTool(tool);
-      return host.React.createElement(Workbench, {
+      return h(Workbench, {
         key: city || "default",
         city,
         initialTab: "current",
         compact: true,
       });
     });
+
+    // Manual ```weather-card JSON block renderer.
     builder.blockRenderer(WEATHER_BLOCK_LANG, (props) => {
       let spec = {};
       if (props.closed && props.code?.trim()) {
@@ -1553,12 +1648,98 @@ export const webFacet = {
           spec = {};
         }
       }
-      return host.React.createElement(Workbench, {
+      return h(Workbench, {
         city: typeof spec.city === "string" ? spec.city : undefined,
         initialTab: typeof spec.tab === "string" ? spec.tab : undefined,
         compact: typeof spec.compact === "boolean" ? spec.compact : true,
       });
     });
+
+    // Composable OpenUI Lang widgets (schema shared with server prompt via `WEATHER_OPENUI_COMPONENTS`).
+    if (host.openui?.defineComponent && host.openui?.z && builder.openuiComponent) {
+      const { defineComponent, z } = host.openui;
+      const HeroPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
+        renderHeroSection(ce, widget, Boolean(opts.compact)),
+      );
+      const HourlyPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
+        renderHourlyStrip(ce, widget, opts.hours ?? 12),
+      );
+      const DailyPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
+        renderDailyList(ce, widget, opts.days ?? 7),
+      );
+      const MetricsPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
+        renderMetricsGrid(ce, widget, opts.compact !== false),
+      );
+
+      builder.openuiComponent(
+        defineComponent({
+          name: "WeatherHero",
+          description: getSpecDescription("WeatherHero"),
+          props: z.object({
+            city: z.string(),
+            compact: z.boolean().optional(),
+          }),
+          component: ({ props }) =>
+            h(HeroPart, { city: props.city, options: { compact: props.compact } }),
+        }),
+      );
+
+      builder.openuiComponent(
+        defineComponent({
+          name: "WeatherHourly",
+          description: getSpecDescription("WeatherHourly"),
+          props: z.object({
+            city: z.string(),
+            hours: z.number().optional(),
+          }),
+          component: ({ props }) =>
+            h(HourlyPart, { city: props.city, options: { hours: props.hours } }),
+        }),
+      );
+
+      builder.openuiComponent(
+        defineComponent({
+          name: "WeatherDaily",
+          description: getSpecDescription("WeatherDaily"),
+          props: z.object({
+            city: z.string(),
+            days: z.number().optional(),
+          }),
+          component: ({ props }) =>
+            h(DailyPart, { city: props.city, options: { days: props.days } }),
+        }),
+      );
+
+      builder.openuiComponent(
+        defineComponent({
+          name: "WeatherMetrics",
+          description: getSpecDescription("WeatherMetrics"),
+          props: z.object({
+            city: z.string(),
+            compact: z.boolean().optional(),
+          }),
+          component: ({ props }) =>
+            h(MetricsPart, { city: props.city, options: { compact: props.compact } }),
+        }),
+      );
+
+      builder.openuiComponent(
+        defineComponent({
+          name: "WeatherAlerts",
+          description: getSpecDescription("WeatherAlerts"),
+          props: z.object({
+            city: z.string().optional(),
+          }),
+          component: ({ props }) =>
+            h(Workbench, {
+              city: props.city,
+              initialTab: "alerts",
+              compact: true,
+              hideOverview: true,
+            }),
+        }),
+      );
+    }
   },
 };
 

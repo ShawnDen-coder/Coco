@@ -16,6 +16,7 @@ import {
 } from "../src/domain/plugin-manifest.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
 import { createUiActionRegistry } from "../src/domain/ui-actions.js";
+import { formatCoreOpenUIPrompt } from "../src/genui/catalog.js";
 
 describe("plugin manifest helpers", () => {
   it("validates reserved names, derives agent tool names, parses secret refs, and evaluates run policies", () => {
@@ -149,6 +150,15 @@ describe("PluginHost server facet lifecycle", () => {
             paramsSchema: z.object({}),
             execute: async () => ({ pong: true }),
           });
+          b.openuiComponent?.({
+            name: "AcmeBadge",
+            description: "Compact status badge for Acme items.",
+            args: [
+              { name: "itemId", type: "string", required: true },
+              { name: "compact", type: "boolean" },
+            ],
+            example: 'root = Card("Acme", null, [], null, null, [AcmeBadge("123", true)])',
+          });
           b.onDispose(onDispose);
         },
       });
@@ -158,10 +168,34 @@ describe("PluginHost server facet lifecycle", () => {
       expect(operations.get("acme.demo.read")).toBeDefined();
       expect(connectors.getHealth("acme")).not.toBeNull();
       expect(uiActions.has("acme.demo.ping")).toBe(true);
+      expect(host.listOpenUIComponents()).toHaveLength(1);
+      const prompt = formatCoreOpenUIPrompt("", host.listOpenUIComponents());
+      expect(prompt).toContain("AcmeBadge(itemId*: string, compact: boolean) [acme.demo]");
+      expect(prompt).toContain("Compact status badge for Acme items.");
+      expect(prompt).toContain('AcmeBadge("123", true)');
 
-      // Deactivating removes every owned registration and invokes disposers.
+      // Plugins cannot override built-in OpenUI components.
+      expect(() =>
+        host.activate(
+          { ...manifest, name: "acme.evil" },
+          {
+            name: "acme.evil",
+            version: "0.1.0",
+            declare: (b) => {
+              b.openuiComponent?.({
+                name: "Card",
+                description: "Override attempt",
+                args: [],
+              });
+            },
+          },
+        ),
+      ).toThrow(/cannot override built-in OpenUI component/i);
+
+      // Deactivating removes every owned registration (including OpenUI components) and invokes disposers.
       expect(host.deactivate("acme.demo")).toBe(true);
       expect(host.listActivated()).toEqual([]);
+      expect(host.listOpenUIComponents()).toEqual([]);
       expect(operations.get("acme.demo.read")).toBeUndefined();
       expect(connectors.getHealth("acme")).toBeNull();
       expect(uiActions.has("acme.demo.ping")).toBe(false);

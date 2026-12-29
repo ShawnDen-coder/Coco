@@ -83,7 +83,11 @@ export function OpenUIBlock({
   invalidatedEntities = {},
   onAction,
 }: BlockRendererProps) {
-  const libraryVersion = useSyncExternalStore(subscribeOpenUILibrary, getOpenUILibraryVersion);
+  const libraryVersion = useSyncExternalStore(
+    subscribeOpenUILibrary,
+    getOpenUILibraryVersion,
+    getOpenUILibraryVersion,
+  );
   const activeLibrary = useMemo(() => {
     void libraryVersion;
     return getActiveOpenUILibrary();

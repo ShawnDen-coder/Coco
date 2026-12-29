@@ -183,7 +183,10 @@ export class CocoBridge {
         const additions: string[] = [];
 
         if (capabilities.genui === "openui") {
-          additions.push(formatCoreOpenUIPrompt(this.cachedOpenUiSkillNote));
+          const pluginOpenUIComponents = this.options.pluginHost?.listOpenUIComponents() ?? [];
+          additions.push(
+            formatCoreOpenUIPrompt(this.cachedOpenUiSkillNote, pluginOpenUIComponents),
+          );
         } else {
           additions.push(
             "[Client Capability] This client currently renders plain Markdown only. Do not output ```openui blocks.",
