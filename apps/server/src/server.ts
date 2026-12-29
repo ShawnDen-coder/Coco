@@ -1,17 +1,25 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { createWriteStream, existsSync, statSync } from "node:fs";
+import { readFile, unlink } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { AUTH_COOKIE_NAME } from "./auth.js";
 import type { CocoBridge } from "./bridge.js";
+import type { PersistentApprovalStore, StandingGrantStore } from "./domain/approvals.js";
 import type { AuditLogger } from "./domain/audit.js";
 import { type AuthPort, createLocalAuthPort } from "./domain/auth.js";
+import type { ChangeSetEngine } from "./domain/changesets.js";
 import type { ConnectorRegistry } from "./domain/connector-registry.js";
+import type { DataSnapshotStore } from "./domain/data-snapshots.js";
 import type { DatasetStore } from "./domain/datasets.js";
+import type { ExtensionRegistry } from "./domain/extensions.js";
+import type { FindingStore } from "./domain/findings.js";
 import type { Scheduler } from "./domain/scheduler.js";
+import type { UiActionRegistry } from "./domain/ui-actions.js";
 import { sanitizeAttachmentName } from "./messages.js";
 import type { ProviderController } from "./providers.js";
 import { appRouter, type RpcContext } from "./rpc/router.js";
@@ -29,6 +37,13 @@ const DRAIN_ALLOWED_RPC_PATHS = new Set([
   "/api/rpc/dataset/getRows",
   "/api/rpc/scheduler/listJobs",
   "/api/rpc/scheduler/listRuns",
+  "/api/rpc/approval/list",
+  "/api/rpc/grant/list",
+  "/api/rpc/changeset/list",
+  "/api/rpc/finding/list",
+  "/api/rpc/extension/listRevisions",
+  "/api/rpc/dataRef/getPage",
+  "/api/rpc/action/listUiStates",
 ]);
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -55,6 +70,13 @@ export function createHttpApp(options: {
   connectors?: ConnectorRegistry;
   datasets?: DatasetStore;
   scheduler?: Scheduler;
+  approvals?: PersistentApprovalStore;
+  grants?: StandingGrantStore;
+  changesets?: ChangeSetEngine;
+  findings?: FindingStore;
+  extensions?: ExtensionRegistry;
+  dataSnapshots?: DataSnapshotStore;
+  uiActions?: UiActionRegistry;
   isDraining?: () => boolean;
   inboxDir: string;
   webDistDir: string;
@@ -91,6 +113,13 @@ export function createHttpApp(options: {
       connectors: options.connectors,
       datasets: options.datasets,
       scheduler: options.scheduler,
+      approvals: options.approvals,
+      grants: options.grants,
+      changesets: options.changesets,
+      findings: options.findings,
+      extensions: options.extensions,
+      dataSnapshots: options.dataSnapshots,
+      uiActions: options.uiActions,
       bridge: options.bridge,
       providers: options.providers,
       setAuthCookie: (token) => {
@@ -162,8 +191,30 @@ export function createHttpApp(options: {
     const safeExt = rawExt.length <= 12 ? rawExt : "";
     const attachmentId = randomUUID();
     const targetPath = join(options.inboxDir, `${attachmentId}${safeExt}`);
-    const buffer = Buffer.from(await file.arrayBuffer());
-    await writeFile(targetPath, buffer);
+    // Stream upload to disk with a hard byte counter to avoid buffering 20MB in memory.
+    let writtenBytes = 0;
+    const byteGuard = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        writtenBytes += chunk.length;
+        if (writtenBytes > MAX_UPLOAD_BYTES) {
+          callback(new Error("UPLOAD_TOO_LARGE"));
+          return;
+        }
+        callback(null, chunk);
+      },
+    });
+    try {
+      const source = Readable.fromWeb(
+        file.stream() as unknown as import("node:stream/web").ReadableStream<Uint8Array>,
+      );
+      await pipeline(source, byteGuard, createWriteStream(targetPath));
+    } catch (err) {
+      await unlink(targetPath).catch(() => {});
+      if (err instanceof Error && err.message === "UPLOAD_TOO_LARGE") {
+        return c.json({ error: `File exceeds ${MAX_UPLOAD_BYTES} bytes` }, 413);
+      }
+      throw err;
+    }
     const safeName = sanitizeAttachmentName(file.name);
 
     return c.json({
@@ -171,7 +222,7 @@ export function createHttpApp(options: {
       name: safeName || attachmentId,
       path: targetPath,
       mimeType: file.type || "application/octet-stream",
-      size: file.size,
+      size: writtenBytes,
     });
   });
 

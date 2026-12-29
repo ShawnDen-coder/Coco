@@ -1,11 +1,17 @@
 import { eventIterator, ORPCError, os, type RouterClient } from "@orpc/server";
 import { z } from "zod";
 import type { CocoBridge } from "../bridge.js";
+import type { PersistentApprovalStore, StandingGrantStore } from "../domain/approvals.js";
 import type { AuditLogger } from "../domain/audit.js";
 import type { AuthPort, UserPrincipal } from "../domain/auth.js";
+import type { ChangeSetEngine } from "../domain/changesets.js";
 import type { ConnectorRegistry } from "../domain/connector-registry.js";
+import type { DataSnapshotStore } from "../domain/data-snapshots.js";
 import type { DatasetStore } from "../domain/datasets.js";
+import type { ExtensionRegistry } from "../domain/extensions.js";
+import type { FindingStore } from "../domain/findings.js";
 import type { Scheduler } from "../domain/scheduler.js";
+import type { UiActionRegistry } from "../domain/ui-actions.js";
 import { AppError } from "../errors.js";
 import type { ProviderController } from "../providers.js";
 import {
@@ -30,6 +36,13 @@ export interface RpcContext {
   connectors?: ConnectorRegistry;
   datasets?: DatasetStore;
   scheduler?: Scheduler;
+  approvals?: PersistentApprovalStore;
+  grants?: StandingGrantStore;
+  changesets?: ChangeSetEngine;
+  findings?: FindingStore;
+  extensions?: ExtensionRegistry;
+  dataSnapshots?: DataSnapshotStore;
+  uiActions?: UiActionRegistry;
   bridge: CocoBridge;
   providers: ProviderController;
   setAuthCookie: (token: string) => void;
@@ -224,6 +237,30 @@ export const appRouter = {
       }
       return res;
     }),
+    runUi: authed
+      .input(
+        z.object({
+          sessionId: z.string().min(1),
+          actionId: z.string().min(1),
+          actionType: z.string().min(1),
+          params: z.record(z.string(), z.unknown()).optional(),
+        }),
+      )
+      .handler(({ input, context }) => {
+        if (!context.uiActions) {
+          throw new AppError("NOT_FOUND", "UI action registry unavailable");
+        }
+        return context.uiActions.execute({
+          sessionId: input.sessionId,
+          actionId: input.actionId,
+          actionType: input.actionType,
+          params: input.params ?? {},
+          actor: context.principal,
+        });
+      }),
+    listUiStates: authed
+      .input(z.object({ sessionId: z.string().min(1) }))
+      .handler(({ input, context }) => context.uiActions?.listStates(input.sessionId) ?? []),
   },
 
   model: {
@@ -332,6 +369,205 @@ export const appRouter = {
         return job;
       }),
   },
+
+  approval: {
+    list: authed
+      .input(
+        z
+          .object({
+            status: z.enum(["pending", "approved", "denied", "expired", "superseded"]).optional(),
+            targetScope: z.string().min(1).optional(),
+            limit: z.number().int().positive().max(500).optional(),
+          })
+          .optional(),
+      )
+      .handler(({ input, context }) => context.approvals?.list(input) ?? []),
+    resolve: authed
+      .input(
+        z.object({
+          approvalId: z.string().min(1),
+          targetScope: z.string().min(1),
+          decision: z.enum(["approve", "deny"]),
+          expectedCanonicalArgsHash: z.string().min(1).optional(),
+          reason: z.string().max(500).optional(),
+        }),
+      )
+      .handler(({ input, context }) => {
+        if (!context.approvals) {
+          throw new AppError("NOT_FOUND", "Persistent approval store unavailable");
+        }
+        return context.approvals.resolve({
+          ...input,
+          actor: context.principal,
+        });
+      }),
+  },
+
+  grant: {
+    list: authed.handler(({ context }) => context.grants?.list() ?? []),
+    create: authed
+      .input(
+        z.object({
+          allowedOperationIds: z.array(z.string().min(1)).min(1),
+          allowedScopes: z.array(z.string().min(1)).min(1),
+          maxRiskLevel: z.enum(["read", "draft_write"]),
+          maxAffectedRows: z.number().int().nonnegative(),
+          ttlMs: z
+            .number()
+            .int()
+            .positive()
+            .max(365 * 24 * 60 * 60 * 1000),
+        }),
+      )
+      .handler(({ input, context }) => {
+        if (!context.grants) {
+          throw new AppError("NOT_FOUND", "Standing grant store unavailable");
+        }
+        return context.grants.create({
+          ownerActorId: context.principal.actorId,
+          ...input,
+        });
+      }),
+    revoke: authed.input(z.object({ grantId: z.string().min(1) })).handler(({ input, context }) => {
+      if (!context.grants) {
+        throw new AppError("NOT_FOUND", "Standing grant store unavailable");
+      }
+      return { ok: context.grants.revoke(input.grantId, context.principal.actorId) };
+    }),
+  },
+
+  changeset: {
+    list: authed
+      .input(z.object({ limit: z.number().int().positive().max(200).optional() }).optional())
+      .handler(({ input, context }) => context.changesets?.list(input?.limit) ?? []),
+    settleUnknown: authed
+      .input(
+        z.object({
+          changesetId: z.string().min(1),
+          stepId: z.string().min(1),
+          resolution: z.enum(["confirmed", "rejected"]),
+          note: z.string().max(500).optional(),
+        }),
+      )
+      .handler(({ input, context }) => {
+        if (!context.changesets) {
+          throw new AppError("NOT_FOUND", "ChangeSet engine unavailable");
+        }
+        return context.changesets.settleUnknownStep({
+          ...input,
+          actorId: context.principal.actorId,
+        });
+      }),
+  },
+
+  finding: {
+    list: authed
+      .input(
+        z
+          .object({
+            status: z.enum(["open", "ack", "resolved", "ignored"]).optional(),
+            severity: z.enum(["info", "warning", "critical"]).optional(),
+            entityUri: z.string().min(1).optional(),
+            extensionId: z.string().min(1).optional(),
+            limit: z.number().int().positive().max(500).optional(),
+          })
+          .optional(),
+      )
+      .handler(({ input, context }) => context.findings?.list(input) ?? []),
+    transitionStatus: authed
+      .input(
+        z.object({
+          findingId: z.string().min(1),
+          status: z.enum(["open", "ack", "resolved", "ignored"]),
+        }),
+      )
+      .handler(({ input, context }) => {
+        if (!context.findings) {
+          throw new AppError("NOT_FOUND", "Finding store unavailable");
+        }
+        return context.findings.transitionStatus({
+          findingId: input.findingId,
+          status: input.status,
+          actorId: context.principal.actorId,
+        });
+      }),
+  },
+
+  extension: {
+    listRevisions: authed
+      .input(z.object({ extensionId: z.string().min(1).optional() }).optional())
+      .handler(({ input, context }) => context.extensions?.listRevisions(input?.extensionId) ?? []),
+    saveDraft: authed
+      .input(z.object({ manifest: z.record(z.string(), z.unknown()) }))
+      .handler(({ input, context }) => {
+        if (!context.extensions) {
+          throw new AppError("NOT_FOUND", "Extension registry unavailable");
+        }
+        return context.extensions.saveDraft(input.manifest, context.principal.actorId);
+      }),
+    validate: authed
+      .input(z.object({ extensionId: z.string().min(1), version: z.number().int().positive() }))
+      .handler(({ input, context }) => {
+        if (!context.extensions) {
+          throw new AppError("NOT_FOUND", "Extension registry unavailable");
+        }
+        return context.extensions.validateDraft(input.extensionId, input.version);
+      }),
+    activate: authed
+      .input(z.object({ extensionId: z.string().min(1), version: z.number().int().positive() }))
+      .handler(({ input, context }) => {
+        if (!context.extensions) {
+          throw new AppError("NOT_FOUND", "Extension registry unavailable");
+        }
+        return context.extensions.activate(
+          input.extensionId,
+          input.version,
+          context.principal.actorId,
+        );
+      }),
+    rollback: authed
+      .input(
+        z.object({ extensionId: z.string().min(1), targetVersion: z.number().int().positive() }),
+      )
+      .handler(({ input, context }) => {
+        if (!context.extensions) {
+          throw new AppError("NOT_FOUND", "Extension registry unavailable");
+        }
+        return context.extensions.rollback(
+          input.extensionId,
+          input.targetVersion,
+          context.principal.actorId,
+        );
+      }),
+    disable: authed
+      .input(z.object({ extensionId: z.string().min(1) }))
+      .handler(({ input, context }) => {
+        if (!context.extensions) {
+          throw new AppError("NOT_FOUND", "Extension registry unavailable");
+        }
+        return { ok: context.extensions.disable(input.extensionId, context.principal.actorId) };
+      }),
+  },
+
+  dataRef: {
+    getPage: authed
+      .input(
+        z.object({
+          dataRef: z.string().min(1),
+          offset: z.number().int().nonnegative().optional(),
+          limit: z.number().int().positive().max(500).optional(),
+        }),
+      )
+      .handler(({ input, context }) => {
+        if (!context.dataSnapshots) {
+          throw new AppError("NOT_FOUND", "Data snapshot store unavailable");
+        }
+        return context.dataSnapshots.readPage(input.dataRef, {
+          offset: input.offset,
+          limit: input.limit,
+        });
+      }),
+  },
 };
 
 export type AppRouter = typeof appRouter;
@@ -343,18 +579,23 @@ export type {
   ApprovalRecord,
   ArchiveSessionInput,
   AttachmentRef,
+  ChangeSetDto,
   ChatMessage,
   ClientCapabilities,
   CocoEvent,
   CocoSnapshot,
   ConnectorHealthDto,
   CreateSessionInput,
+  DataSnapshotPageDto,
   DatasetRowsPageDto,
   DatasetSummaryDto,
   DispatchQueuedInput,
+  ExtensionRevisionDto,
+  FindingDto,
   JobRunSummaryDto,
   JobSummaryDto,
   ModelInfo,
+  PersistentApprovalDto,
   PinSessionInput,
   PrincipalSummary,
   ProviderInfo,
@@ -367,12 +608,14 @@ export type {
   SessionStatus,
   SessionSummary,
   SetApiKeyInput,
+  StandingGrantDto,
   ThinkingLevel,
   ToolCallView,
   TurnFailure,
   TurnFailureReason,
   UiActionMeta,
   UiActionPayload,
+  UiActionStateDto,
   WithdrawQueuedInput,
   WithdrawQueuedOutcome,
   WithdrawQueuedResult,

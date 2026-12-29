@@ -45,6 +45,10 @@ export const ToolCallViewSchema = z.object({
   output: z.string(),
   status: z.enum(["running", "completed", "error"]),
   durationMs: z.number().optional(),
+  dataRef: z.string().optional(),
+  hasMore: z.boolean().optional(),
+  outcome: z.enum(["confirmed", "rejected", "unknown"]).optional(),
+  recoveryHint: z.string().optional(),
 });
 export type ToolCallView = z.infer<typeof ToolCallViewSchema>;
 
@@ -213,6 +217,144 @@ export type DatasetSummaryDto = z.infer<typeof DatasetSummarySchema>;
 export type DatasetRowsPageDto = z.infer<typeof DatasetRowsPageSchema>;
 export type JobSummaryDto = z.infer<typeof JobSummarySchema>;
 export type JobRunSummaryDto = z.infer<typeof JobRunSummarySchema>;
+
+export const RiskLevelSchema = z.enum(["read", "draft_write", "prod_write", "destructive"]);
+
+export const PersistentApprovalDtoSchema = z.object({
+  approvalId: z.string(),
+  kind: z.enum(["tool_call", "operation", "extension_change", "schedule_change", "business_gate"]),
+  status: z.enum(["pending", "approved", "denied", "expired", "superseded"]),
+  requesterActorId: z.string(),
+  ownerActorId: z.string().nullable(),
+  targetScope: z.string(),
+  sessionId: z.string().nullable(),
+  jobRunId: z.string().nullable(),
+  changesetId: z.string().nullable(),
+  entityUris: z.array(z.string()),
+  riskLevel: RiskLevelSchema,
+  canonicalArgsHash: z.string(),
+  preimageHash: z.string().nullable(),
+  serverComputedDiff: z.array(
+    z.object({
+      targetUri: z.string(),
+      field: z.string(),
+      before: z.unknown(),
+      after: z.unknown(),
+    }),
+  ),
+  requiredRole: z.enum(["viewer", "operator", "approver", "admin"]),
+  title: z.string().nullable(),
+  message: z.string().nullable(),
+  expiresAt: z.string(),
+  decidedByActorId: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  decisionReason: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export const StandingGrantDtoSchema = z.object({
+  grantId: z.string(),
+  ownerActorId: z.string(),
+  allowedOperationIds: z.array(z.string()),
+  allowedScopes: z.array(z.string()),
+  maxRiskLevel: z.enum(["read", "draft_write"]),
+  maxAffectedRows: z.number(),
+  expiresAt: z.string(),
+  revokedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export const ChangeSetStepDtoSchema = z.object({
+  changesetId: z.string(),
+  stepId: z.string(),
+  dependsOn: z.array(z.string()),
+  operationId: z.string(),
+  targetUri: z.string(),
+  idempotencyKey: z.string(),
+  canonicalArgsHash: z.string(),
+  expectedPreimageHash: z.string().nullable(),
+  before: z.unknown(),
+  after: z.unknown(),
+  outcome: z.enum(["not_attempted", "in_flight", "confirmed", "rejected", "unknown"]),
+  recoveryHint: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  updatedAt: z.string(),
+});
+
+export const ChangeSetDtoSchema = z.object({
+  changesetId: z.string(),
+  operationId: z.string(),
+  requesterActorId: z.string(),
+  ownerActorId: z.string().nullable(),
+  targetScope: z.string(),
+  status: z.enum([
+    "draft",
+    "waiting_approval",
+    "running",
+    "completed",
+    "partial_failed",
+    "blocked_unknown",
+    "cancelled",
+  ]),
+  preimageHash: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  steps: z.array(ChangeSetStepDtoSchema),
+});
+
+export const FindingDtoSchema = z.object({
+  findingId: z.string(),
+  extensionId: z.string(),
+  checkId: z.string(),
+  entityUri: z.string().nullable(),
+  severity: z.enum(["info", "warning", "critical"]),
+  status: z.enum(["open", "ack", "resolved", "ignored"]),
+  summary: z.string(),
+  dedupeKey: z.string(),
+  jobRunId: z.string().nullable(),
+  detail: z.record(z.string(), z.unknown()).nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const ExtensionRevisionDtoSchema = z.object({
+  extensionId: z.string(),
+  version: z.number(),
+  status: z.enum(["draft", "validated", "active", "disabled"]),
+  scope: z.enum(["personal", "project", "team"]),
+  ownerActorId: z.string(),
+  manifest: z.record(z.string(), z.unknown()),
+  checksum: z.string(),
+  validationErrors: z.array(z.string()),
+  synthesizedRiskLevels: z.record(z.string(), RiskLevelSchema),
+  createdAt: z.string(),
+});
+
+export const DataSnapshotPageDtoSchema = z.object({
+  dataRef: z.string(),
+  totalRows: z.number().nullable(),
+  offset: z.number(),
+  limit: z.number(),
+  hasMore: z.boolean(),
+  data: z.unknown(),
+});
+
+export const UiActionStateDtoSchema = z.object({
+  sessionId: z.string(),
+  actionId: z.string(),
+  actionType: z.string(),
+  status: z.enum(["pending", "applied", "failed"]),
+  result: z.unknown(),
+  updatedAt: z.string(),
+});
+
+export type PersistentApprovalDto = z.infer<typeof PersistentApprovalDtoSchema>;
+export type StandingGrantDto = z.infer<typeof StandingGrantDtoSchema>;
+export type ChangeSetDto = z.infer<typeof ChangeSetDtoSchema>;
+export type FindingDto = z.infer<typeof FindingDtoSchema>;
+export type ExtensionRevisionDto = z.infer<typeof ExtensionRevisionDtoSchema>;
+export type DataSnapshotPageDto = z.infer<typeof DataSnapshotPageDtoSchema>;
+export type UiActionStateDto = z.infer<typeof UiActionStateDtoSchema>;
 
 export const CocoSnapshotSchema = z.object({
   sessionId: z.string(),

@@ -14,6 +14,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { type ApprovalController, createApprovalController } from "./approval.js";
 import type { Principal } from "./domain/auth.js";
+import type { DataSnapshotStore } from "./domain/data-snapshots.js";
 import { type DomainDb, nextServerEpoch, openDomainDb } from "./domain/storage/db.js";
 import { AppError, toErrorMessage } from "./errors.js";
 import { EventStream } from "./event-stream.js";
@@ -98,6 +99,7 @@ export interface CocoBridgeOptions {
   approvalTimeoutMs: number;
   startTimeoutMs?: number;
   domainDb?: DomainDb;
+  dataSnapshots?: DataSnapshotStore;
 }
 
 function isDeltaEventType(type: CocoEvent["type"]): boolean {
@@ -567,11 +569,46 @@ export class CocoBridge {
 
       case "tool_execution_end": {
         const summary = extractTextContent(event.result?.content ?? event.result).slice(0, 4000);
+        const rawDetails = (event.result as { details?: Record<string, unknown> } | undefined)
+          ?.details;
+        let dataRef: string | undefined;
+        let hasMore: boolean | undefined;
+        let outcome: "confirmed" | "rejected" | "unknown" | undefined;
+        let recoveryHint: string | undefined;
+        if (rawDetails && typeof rawDetails === "object") {
+          if (
+            rawDetails.outcome === "confirmed" ||
+            rawDetails.outcome === "rejected" ||
+            rawDetails.outcome === "unknown"
+          ) {
+            outcome = rawDetails.outcome;
+          }
+          if (typeof rawDetails.recoveryHint === "string") {
+            recoveryHint = rawDetails.recoveryHint.slice(0, 500);
+          }
+          if (rawDetails.data !== undefined && this.options.dataSnapshots) {
+            try {
+              const snap = this.options.dataSnapshots.put({
+                sessionId,
+                toolCallId: event.toolCallId,
+                data: rawDetails.data,
+              });
+              dataRef = snap.dataRef;
+              hasMore = snap.hasMore;
+            } catch {
+              // Oversized details must not crash the session event loop.
+            }
+          }
+        }
         const toolView = slot.activeTools.get(event.toolCallId);
         if (toolView) {
           toolView.output = summary;
           toolView.status = event.isError ? "error" : "completed";
           toolView.durationMs = event.durationMs;
+          if (dataRef) toolView.dataRef = dataRef;
+          if (hasMore !== undefined) toolView.hasMore = hasMore;
+          if (outcome) toolView.outcome = outcome;
+          if (recoveryHint) toolView.recoveryHint = recoveryHint;
         }
         this.emit({
           type: "tool_end",

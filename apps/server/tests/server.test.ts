@@ -345,4 +345,31 @@ describe("createHttpApp", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("rejects streaming uploads exceeding 20MB even without content-length and leaves no partial file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coco-stream-upload-"));
+    try {
+      const { readdirSync } = await import("node:fs");
+      const app = createHttpApp({
+        bridge: createFakeBridge(),
+        providers: createFakeProviders(),
+        accessToken: "secret-token",
+        inboxDir: dir,
+        webDistDir: join(dir, "missing-dist"),
+      });
+
+      const oversized = new Uint8Array(20 * 1024 * 1024 + 1024);
+      const form = new FormData();
+      form.append("file", new File([oversized], "big.bin", { type: "application/octet-stream" }));
+      const res = await app.request("/api/upload", {
+        method: "POST",
+        headers: { authorization: "Bearer secret-token" },
+        body: form,
+      });
+      expect(res.status).toBe(413);
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
