@@ -1138,7 +1138,8 @@ export const COCO_OPENUI_SYSTEM_PROMPT = cocoOpenUILibrary.prompt({
   additionalRules: [
     "Always assign the top-level card to `root = Card(...)`.",
     "Never copy large row arrays or invent `expectedPreimageHash`, `sourceDataRef`, or entity URIs; pass only authoritative `dataRef` / `operationId` values returned by tools.",
-    "For grouped aggregations use `SummaryChart(dataRef=...)`; for single records use `KvList(dataRef=...)`; for diffs use `DiffCard(...)`; for unknown write outcomes (exit 7) use `RecoveryCard(...)` and NEVER suggest auto-retrying the write.",
+    "Arguments are STRICTLY POSITIONAL (never use `name=value` named arguments); pass `null` to skip optional slots and `[]` or `null` for empty arrays like `entityUris`.",
+    'For grouped aggregations use `SummaryChart("title", null, "ref_...", "label", "value", "%")`; for single records use `KvList(null, "ref_...")`; for diffs use `DiffCard(...)`; for unknown write outcomes (exit 7) use `RecoveryCard(...)` and NEVER suggest auto-retrying the write.',
     "Use `SchemaForm` for write inputs so edits follow a two-step preview (`-n --diff`) -> server-checked commit flow.",
     "All write actions are previewed, diffed, and CAS-checked on the server before committing.",
   ],
