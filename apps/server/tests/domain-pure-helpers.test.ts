@@ -15,13 +15,34 @@ import {
 describe("cron utilities", () => {
   it("parses valid cron expressions and rejects invalid timezone/field counts", () => {
     const parsed = parseCronExpression("0 9 * * 1-5", "UTC");
-    expect(parsed.minute.values.has(0)).toBe(true);
-    expect(parsed.hour.values.has(9)).toBe(true);
-    expect(parsed.dayOfWeek.values.size).toBe(5);
+    expect(parsed.expr).toBe("0 9 * * 1-5");
+    expect(parsed.timezone).toBe("UTC");
+    expect(parsed.job.nextRun(new Date("2026-12-28T00:00:00.000Z"))?.toISOString()).toBe(
+      "2026-12-28T09:00:00.000Z",
+    );
 
     expect(() => parseCronExpression("0 9 * *", "UTC")).toThrow(/5 fields/i);
     expect(() => parseCronExpression("0 9 * * *", "Invalid/Zone")).toThrow(/timezone/i);
+    expect(() => parseCronExpression("99 9 * * *", "UTC")).toThrow(/invalid cron/i);
     expect(() => validateTrigger({ type: "interval", everyMs: 500 })).toThrow(/>= 1000/);
+  });
+
+  it("handles IANA timezones and DST transitions via croner", () => {
+    // Asia/Shanghai (UTC+8): 09:00 local == 01:00 UTC
+    const shanghaiNext = computeNextCronTime(
+      "0 9 * * *",
+      "Asia/Shanghai",
+      Date.parse("2026-12-29T00:00:00.000Z"),
+    );
+    expect(new Date(shanghaiNext).toISOString()).toBe("2026-12-29T01:00:00.000Z");
+
+    // America/New_York spring-forward day (2026-03-08): 09:00 EDT == 13:00 UTC
+    const nyNext = computeNextCronTime(
+      "0 9 * * *",
+      "America/New_York",
+      Date.parse("2026-03-08T06:00:00.000Z"),
+    );
+    expect(new Date(nyNext).toISOString()).toBe("2026-03-08T13:00:00.000Z");
   });
 
   it("computes next run timestamps and collects bounded due slots", () => {
