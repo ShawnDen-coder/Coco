@@ -6,7 +6,7 @@ import {
   Renderer,
 } from "@openuidev/react-lang";
 import { AlertTriangle, Check, RefreshCw, ShieldAlert, X } from "lucide-react";
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getErrorMessage } from "@/lib/errors";
 import { orpc, type UiActionStateDto } from "@/lib/orpc";
 import type { BlockRendererProps } from "@/renderers/BlockRegistry";
@@ -33,6 +33,7 @@ interface PendingApprovalPayload {
     before: unknown;
     after: unknown;
   }>;
+  params?: Record<string, unknown>;
 }
 
 function readStringArray(value: unknown): string[] {
@@ -99,6 +100,7 @@ export function OpenUIBlock({
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [, setStateVersion] = useState(0);
+  const submittedParamsRef = useRef<Map<string, Record<string, unknown>>>(new Map());
 
   const stale = useMemo(() => {
     for (const uri of meta.entityUris) {
@@ -197,6 +199,13 @@ export function OpenUIBlock({
           actionType,
           label,
         });
+        const mergedParams = {
+          ...(params?.params && typeof params.params === "object"
+            ? (params.params as Record<string, unknown>)
+            : {}),
+          ...sharedSurfaceState.getDirtySnapshot(stateKey),
+        };
+        submittedParamsRef.current.set(actionId, mergedParams);
         onAction({
           layer: "rpc",
           type: "action.runUi",
@@ -214,12 +223,7 @@ export function OpenUIBlock({
           cardClosed: closed,
           cardStale: stale,
           cardExpired: expired,
-          params: {
-            ...(params?.params && typeof params.params === "object"
-              ? (params.params as Record<string, unknown>)
-              : {}),
-            ...sharedSurfaceState.getDirtySnapshot(stateKey),
-          },
+          params: mergedParams,
         });
       }
     },
@@ -264,6 +268,11 @@ export function OpenUIBlock({
         expectedCanonicalArgsHash: payload.canonicalArgsHash,
       });
       if (decision === "approve") {
+        // Replay exact server-captured (or in-memory submitted) params so canonicalArgsHash matches.
+        const replayParams =
+          payload.params && typeof payload.params === "object"
+            ? payload.params
+            : (submittedParamsRef.current.get(actionState.actionId) ?? {});
         onAction({
           layer: "rpc",
           type: "action.runUi",
@@ -279,7 +288,7 @@ export function OpenUIBlock({
           cardClosed: true,
           cardStale: false,
           cardExpired: false,
-          params: {},
+          params: replayParams,
         });
       }
     } catch (err) {

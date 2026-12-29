@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { ApprovalDecisionSchema, StepOutcomeSchema } from "../../types/primitives.js";
+import {
+  ApprovalDecisionSchema,
+  StepOutcomeSchema,
+  ToolUiHintSchema,
+} from "../../types/primitives.js";
 import { UiActionStateDtoSchema } from "./domain.js";
 
 export const ClientCapabilitiesSchema = z.object({
@@ -51,6 +55,7 @@ export const ToolCallViewSchema = z.object({
   hasMore: z.boolean().optional(),
   outcome: StepOutcomeSchema.optional(),
   recoveryHint: z.string().optional(),
+  uiHint: ToolUiHintSchema.optional(),
 });
 export type ToolCallView = z.infer<typeof ToolCallViewSchema>;
 
@@ -205,6 +210,7 @@ export const CocoEventSchema = z.discriminatedUnion("type", [
     hasMore: z.boolean().optional(),
     outcome: StepOutcomeSchema.optional(),
     recoveryHint: z.string().optional(),
+    uiHint: ToolUiHintSchema.optional(),
   }),
   z.object({
     ...EventBase,
@@ -256,18 +262,18 @@ export const CocoEventSchema = z.discriminatedUnion("type", [
 export type CocoEvent = z.infer<typeof CocoEventSchema>;
 
 export const AttachmentRefSchema = z.object({
-  attachmentId: z.string(),
-  name: z.string(),
-  path: z.string(),
-  mimeType: z.string(),
-  size: z.number(),
+  attachmentId: z.string().min(1).max(128),
+  name: z.string().min(1).max(240),
+  path: z.string().min(1).max(1024),
+  mimeType: z.string().max(128),
+  size: z.number().nonnegative(),
 });
 export type AttachmentRef = z.infer<typeof AttachmentRefSchema>;
 
 export const SendInputSchema = z.object({
-  sessionId: z.string().min(1).optional(),
-  text: z.string().trim().min(1),
-  attachments: z.array(AttachmentRefSchema).optional(),
+  sessionId: z.string().min(1).max(128).optional(),
+  text: z.string().trim().min(1).max(200_000),
+  attachments: z.array(AttachmentRefSchema).max(20).optional(),
   mode: z.enum(["auto", "steer", "follow_up", "interrupt"]).default("auto"),
   capabilities: ClientCapabilitiesSchema.default({ genui: "none" }),
   clientRequestId: z.string().max(128).optional(),

@@ -4,6 +4,7 @@ import { AppError } from "../errors.js";
 import type { RiskLevel } from "../types/primitives.js";
 import { nowIso } from "../utils.js";
 import type { AuditLogger } from "./audit.js";
+import { hasRole, type UserPrincipal } from "./auth.js";
 import { isRiskAtMost } from "./canonical.js";
 import type { DomainDb } from "./storage/db.js";
 import { standingGrants } from "./storage/schema.js";
@@ -31,7 +32,7 @@ export interface StandingGrantStore {
   }): StandingGrantRecord;
   get(grantId: string): StandingGrantRecord | null;
   list(ownerActorId?: string): StandingGrantRecord[];
-  revoke(grantId: string, actorId: string): boolean;
+  revoke(grantId: string, actorId: string, actor?: UserPrincipal): boolean;
   evaluate(input: {
     grantId: string;
     operationId: string;
@@ -130,7 +131,21 @@ export function createStandingGrantStore(
       return rows.map(rowToGrant);
     },
 
-    revoke: (grantId, actorId) => {
+    revoke: (grantId, actorId, actor) => {
+      const existing = getById(grantId);
+      if (!existing || existing.revokedAt) return false;
+      if (actor && existing.ownerActorId !== actor.actorId && !hasRole(actor, "admin")) {
+        options.audit?.record({
+          actorId,
+          ownerActorId: existing.ownerActorId,
+          grantId,
+          action: "grant.revoke",
+          targetUri: `coco:grant:${grantId}`,
+          outcome: "denied",
+          detail: { reason: "not_owner_or_admin" },
+        });
+        throw new AppError("UNAUTHORIZED", "Only the grant owner or an admin can revoke a grant");
+      }
       const currentIso = nowIso(now);
       const res = domainDb.orm
         .update(standingGrants)
@@ -141,6 +156,7 @@ export function createStandingGrantStore(
       if (ok) {
         options.audit?.record({
           actorId,
+          ownerActorId: existing.ownerActorId,
           grantId,
           action: "grant.revoke",
           targetUri: `coco:grant:${grantId}`,

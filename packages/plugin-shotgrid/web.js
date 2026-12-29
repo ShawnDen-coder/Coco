@@ -16,27 +16,6 @@ import {
   SHOTGRID_FORM_BLOCK_LANG,
 } from "./contract.js";
 
-function createGridIcon(React) {
-  return function ShotGridIcon(props) {
-    return React.createElement(
-      "svg",
-      {
-        viewBox: "0 0 24 24",
-        fill: "none",
-        stroke: "currentColor",
-        strokeWidth: 1.6,
-        strokeLinecap: "round",
-        strokeLinejoin: "round",
-        className: props.className || "h-4 w-4",
-      },
-      React.createElement("rect", { x: 3, y: 3, width: 7, height: 7, rx: 1.5 }),
-      React.createElement("rect", { x: 14, y: 3, width: 7, height: 7, rx: 1.5 }),
-      React.createElement("rect", { x: 3, y: 14, width: 7, height: 7, rx: 1.5 }),
-      React.createElement("path", { d: "M17.5 14v7M14 17.5h7" }),
-    );
-  };
-}
-
 function parseEntityRef(raw) {
   const text = String(raw ?? "").trim();
   if (!text) return null;
@@ -133,7 +112,9 @@ function createAuthCardComponent(React, invokeOperation) {
     const [auth, setAuth] = React.useState(props.auth ?? null);
     const [profiles, setProfiles] = React.useState([]);
     const [currentProfile, setCurrentProfile] = React.useState(null);
+    const [initialLoading, setInitialLoading] = React.useState(!props.auth);
     const [busy, setBusy] = React.useState(false);
+    const [confirmingLogout, setConfirmingLogout] = React.useState(false);
     const [editing, setEditing] = React.useState(false);
     const [method, setMethod] = React.useState("script");
     const [baseUrl, setBaseUrl] = React.useState("");
@@ -186,6 +167,7 @@ function createAuthCardComponent(React, invokeOperation) {
         onStatusChangeRef.current?.(fallback);
       } finally {
         setBusy(false);
+        setInitialLoading(false);
       }
     }, []);
 
@@ -224,6 +206,7 @@ function createAuthCardComponent(React, invokeOperation) {
         }
         clearSecrets();
         setEditing(false);
+        setConfirmingLogout(false);
         await refresh();
       } catch (err) {
         setActionError(err instanceof Error ? err.message : String(err));
@@ -265,6 +248,7 @@ function createAuthCardComponent(React, invokeOperation) {
         }
         clearSecrets();
         setEditing(false);
+        setConfirmingLogout(false);
         await refresh();
       } catch (err) {
         setActionError(err instanceof Error ? err.message : String(err));
@@ -292,6 +276,21 @@ function createAuthCardComponent(React, invokeOperation) {
         }),
       );
 
+    if (initialLoading && !compact) {
+      return h(
+        "div",
+        {
+          className: embedded
+            ? "space-y-2 py-1"
+            : "coco-surface-card space-y-2 rounded-xl px-4 py-3",
+          role: "status",
+          "aria-label": "正在检查 ShotGrid 连接状态",
+        },
+        h("div", { className: "h-3.5 w-36 animate-pulse rounded bg-muted/85" }),
+        h("div", { className: "h-8 w-full animate-pulse rounded-lg bg-muted/70" }),
+      );
+    }
+
     if (isAuthed && !editing) {
       if (compact) return null;
       return h(
@@ -299,7 +298,7 @@ function createAuthCardComponent(React, invokeOperation) {
         {
           className: embedded
             ? "flex flex-wrap items-center justify-between gap-3 py-1 text-[12px]"
-            : "coco-surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-[12px]",
+            : "coco-surface-card flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-[12px]",
         },
         h(
           "div",
@@ -382,17 +381,47 @@ function createAuthCardComponent(React, invokeOperation) {
             "更新凭据",
           ),
           showDisconnect
-            ? h(
-                "button",
-                {
-                  type: "button",
-                  disabled: busy,
-                  onClick: () => void handleDisconnect(),
-                  className:
-                    "rounded-lg px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-red-500/10 hover:text-red-500 disabled:opacity-45 cursor-pointer",
-                },
-                isMemorySource ? "断开" : "退出登录",
-              )
+            ? confirmingLogout && !isMemorySource
+              ? h(
+                  "span",
+                  { className: "inline-flex items-center gap-1" },
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      disabled: busy,
+                      onClick: () => void handleDisconnect(),
+                      className:
+                        "rounded-lg bg-destructive/14 px-2 py-1 text-[11px] font-medium text-destructive hover:bg-destructive/20 disabled:opacity-45 cursor-pointer",
+                    },
+                    "确认删除档案",
+                  ),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      disabled: busy,
+                      onClick: () => setConfirmingLogout(false),
+                      className:
+                        "rounded-lg px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer",
+                    },
+                    "取消",
+                  ),
+                )
+              : h(
+                  "button",
+                  {
+                    type: "button",
+                    disabled: busy,
+                    onClick: () => {
+                      if (isMemorySource) void handleDisconnect();
+                      else setConfirmingLogout(true);
+                    },
+                    className:
+                      "rounded-lg px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-destructive/12 hover:text-destructive disabled:opacity-45 cursor-pointer",
+                  },
+                  isMemorySource ? "断开" : "退出登录",
+                )
             : null,
         ),
         actionError
@@ -419,7 +448,7 @@ function createAuthCardComponent(React, invokeOperation) {
         onSubmit: (e) => void handleConnect(e),
         className: embedded
           ? "space-y-3 py-1 text-[12px]"
-          : "coco-surface-card space-y-3 rounded-2xl px-4 py-3.5 text-[12px]",
+          : "coco-surface-card space-y-3 rounded-xl px-4 py-3.5 text-[12px]",
       },
       h(
         "div",
@@ -447,30 +476,41 @@ function createAuthCardComponent(React, invokeOperation) {
             ),
           ),
         ),
-        h("span", { className: "text-[11px] text-muted-foreground" }, "凭据仅驻留内存，不写入磁盘"),
+        h(
+          "span",
+          {
+            className: "text-[11px] text-muted-foreground",
+            title: "凭据仅驻留内存，不写入磁盘",
+          },
+          "内存",
+        ),
       ),
       h(
         "div",
         { className: "space-y-2" },
         inputWell({
           type: "url",
-          placeholder: "站点地址，如 https://your-studio.shotgrid.autodesk.com",
+          placeholder: "站点 URL",
           value: baseUrl,
           onChange: (e) => setBaseUrl(e.target.value),
         }),
         method === "script"
           ? h(
               "div",
-              { className: "grid grid-cols-1 gap-2 sm:grid-cols-2" },
+              {
+                className: embedded
+                  ? "grid grid-cols-1 gap-2"
+                  : "grid grid-cols-1 gap-2 sm:grid-cols-2",
+              },
               inputWell({
                 type: "text",
-                placeholder: "脚本名称 (SHOTGRID_SCRIPT_NAME)",
+                placeholder: "Script Name",
                 value: scriptName,
                 onChange: (e) => setScriptName(e.target.value),
               }),
               inputWell({
                 type: "password",
-                placeholder: "脚本密钥 (SHOTGRID_SCRIPT_KEY)",
+                placeholder: "Script Key",
                 value: scriptKey,
                 onChange: (e) => setScriptKey(e.target.value),
               }),
@@ -482,23 +522,27 @@ function createAuthCardComponent(React, invokeOperation) {
               { className: "space-y-2" },
               h(
                 "div",
-                { className: "grid grid-cols-1 gap-2 sm:grid-cols-2" },
+                {
+                  className: embedded
+                    ? "grid grid-cols-1 gap-2"
+                    : "grid grid-cols-1 gap-2 sm:grid-cols-2",
+                },
                 inputWell({
                   type: "text",
-                  placeholder: "用户名 (SHOTGRID_USERNAME)",
+                  placeholder: "Username",
                   value: username,
                   onChange: (e) => setUsername(e.target.value),
                 }),
                 inputWell({
                   type: "password",
-                  placeholder: "密码 (SHOTGRID_PASSWORD)",
+                  placeholder: "Password",
                   value: password,
                   onChange: (e) => setPassword(e.target.value),
                 }),
               ),
               inputWell({
                 type: "text",
-                placeholder: "两步验证码，可选 (SHOTGRID_AUTH_TOKEN)",
+                placeholder: "2FA（可选）",
                 value: authToken,
                 onChange: (e) => setAuthToken(e.target.value),
               }),
@@ -507,7 +551,7 @@ function createAuthCardComponent(React, invokeOperation) {
         method === "session"
           ? inputWell({
               type: "password",
-              placeholder: "会话令牌 (SHOTGRID_SESSION_TOKEN)",
+              placeholder: "Session Token",
               value: sessionToken,
               onChange: (e) => setSessionToken(e.target.value),
             })
@@ -547,11 +591,7 @@ function createAuthCardComponent(React, invokeOperation) {
                 ),
               ),
             )
-          : h(
-              "span",
-              { className: "text-[11px] text-muted-foreground/80" },
-              "也支持在终端运行 shotgrid auth login",
-            ),
+          : h("span"),
         h(
           "div",
           { className: "flex shrink-0 items-center gap-1.5" },
@@ -595,6 +635,9 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
     const initialProjectId =
       typeof props.projectId === "number" && props.projectId > 0 ? props.projectId : undefined;
     const defaults = props.defaults && typeof props.defaults === "object" ? props.defaults : {};
+    const defaultsRef = React.useRef(defaults);
+    defaultsRef.current = defaults;
+    const schemaReqSeqRef = React.useRef(0);
     const compact = Boolean(props.compact);
 
     const [entity, setEntity] = React.useState(initialEntity);
@@ -642,6 +685,7 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
     const loadSchema = React.useCallback(async () => {
       const targetEntity = entity.trim();
       if (!targetEntity) return;
+      const reqSeq = ++schemaReqSeqRef.current;
       setSchemaLoading(true);
       setError("");
       setPreview(null);
@@ -652,6 +696,7 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
           editable: true,
           limit: 100,
         });
+        if (reqSeq !== schemaReqSeqRef.current) return;
         if (res?.outcome !== "applied") {
           const code = res?.details?.code;
           if (
@@ -672,10 +717,11 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
         setFields(list);
 
         // Fetch validValues for list/status_list fields that are required or pre-filled.
+        const currentDefaults = defaultsRef.current;
         const candidates = list.filter(
           (f) =>
             (f.type === "list" || f.type === "status_list") &&
-            (f.required || defaults[f.name] !== undefined),
+            (f.required || currentDefaults[f.name] !== undefined),
         );
         const entries = await Promise.all(
           candidates.slice(0, 8).map(async (f) => {
@@ -687,15 +733,19 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
             return Array.isArray(vals) && vals.length > 0 ? [f.name, vals] : null;
           }),
         );
+        if (reqSeq !== schemaReqSeqRef.current) return;
         const nextMap = {};
         for (const pair of entries) {
           if (pair) nextMap[pair[0]] = pair[1];
         }
         setValidValuesByField(nextMap);
       } catch (err) {
+        if (reqSeq !== schemaReqSeqRef.current) return;
         setError(err instanceof Error ? err.message : String(err));
       } finally {
-        setSchemaLoading(false);
+        if (reqSeq === schemaReqSeqRef.current) {
+          setSchemaLoading(false);
+        }
       }
     }, [entity, parsedProjectId]);
 
@@ -754,6 +804,7 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
           entity: entity.trim(),
           data,
           confirmed: true,
+          previewToken: preview.previewToken,
         });
         if (res?.outcome === "applied") {
           setCreated(res.data);
@@ -887,7 +938,7 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
 
     return h(
       "div",
-      { className: "coco-surface-card space-y-4 rounded-2xl p-4" },
+      { className: "coco-surface-card space-y-4 rounded-xl p-4" },
       h(
         "div",
         { className: "flex flex-wrap items-center justify-between gap-2" },
@@ -960,11 +1011,22 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
             ),
           )
         : null,
-      h(
-        "div",
-        { className: "grid grid-cols-1 gap-3 sm:grid-cols-2" },
-        ...visibleFields.map(renderField),
-      ),
+      schemaLoading && fields.length === 0
+        ? h(
+            "div",
+            {
+              className: "grid grid-cols-1 gap-3 sm:grid-cols-2",
+              role: "status",
+              "aria-label": "正在加载字段结构",
+            },
+            h("div", { className: "h-12 animate-pulse rounded-lg bg-muted/80" }),
+            h("div", { className: "h-12 animate-pulse rounded-lg bg-muted/80" }),
+          )
+        : h(
+            "div",
+            { className: "grid grid-cols-1 gap-3 sm:grid-cols-2" },
+            ...visibleFields.map(renderField),
+          ),
       prioritizedFields.optional.length > 0
         ? h(
             "button",
@@ -1078,7 +1140,8 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
 function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, ShotGridAuthCard) {
   const h = React.createElement;
 
-  return function ShotGridWorkbench() {
+  return function ShotGridWorkbench(props) {
+    const embedded = Boolean(props?.embedded);
     const [tab, setTab] = React.useState("create");
     const [auth, setAuth] = React.useState(null);
     const [entities, setEntities] = React.useState([]);
@@ -1129,233 +1192,258 @@ function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, ShotGri
     }, [loadRecent]);
 
     const tabs = [
-      { id: "create", label: "通用建单" },
-      { id: "find", label: "查询记录" },
-      { id: "recent", label: `最近建单 (${recent.length})` },
+      { id: "create", label: "建单" },
+      { id: "find", label: "查询" },
+      { id: "recent", label: `最近 (${recent.length})` },
     ];
 
-    return h(
-      "main",
-      { className: "min-h-0 flex-1 overflow-y-auto px-5 pt-14 pb-12 sm:px-8" },
-      h(
-        "div",
-        { className: "mx-auto max-w-3xl space-y-6" },
-        h(
-          "div",
-          { className: "flex flex-wrap items-center justify-between gap-3" },
-          h(
-            "h1",
-            { className: "text-[18px] font-semibold tracking-[-0.02em] text-foreground" },
-            "ShotGrid",
-          ),
-          auth
-            ? h(
-                "span",
-                { className: "inline-flex items-center gap-1.5 text-[12px] text-muted-foreground" },
-                h("span", {
-                  className: `h-1.5 w-1.5 rounded-full ${auth.authenticated ? "bg-emerald-500" : "bg-amber-400"}`,
-                }),
-                auth.authenticated ? "已连接" : "未登录",
-              )
-            : null,
-        ),
-        h(ShotGridAuthCard, {
-          auth,
-          onStatusChange: (next) => {
-            void handleAuthStatusChange(next);
-          },
-        }),
-        h(
-          "div",
-          { className: "flex items-center gap-1 border-b border-border/70" },
-          ...tabs.map((item) =>
+    const body = h(
+      "div",
+      { className: embedded ? "space-y-4" : "mx-auto max-w-4xl space-y-5" },
+      !embedded
+        ? h(
+            "div",
+            { className: "flex flex-wrap items-center justify-between gap-3" },
             h(
-              "button",
-              {
-                key: item.id,
-                type: "button",
-                onClick: () => setTab(item.id),
-                className: `relative px-3 pb-2.5 pt-1 text-[13px] transition-colors cursor-pointer ${
-                  tab === item.id
-                    ? "font-medium text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`,
-              },
-              item.label,
-              tab === item.id
-                ? h("span", {
-                    className:
-                      "absolute inset-x-2 bottom-[-1px] h-[1.5px] rounded-full bg-foreground",
-                  })
-                : null,
+              "h1",
+              { className: "text-[18px] font-semibold tracking-[-0.02em] text-foreground" },
+              "ShotGrid",
             ),
-          ),
-        ),
-        tab === "create"
-          ? h(
-              "div",
-              { className: "space-y-4" },
-              entities.length > 0
-                ? h(
-                    "div",
-                    { className: "text-[11px] text-muted-foreground" },
-                    `站点共可用 ${entities.length} 种实体，可直接输入任意实体 API 名。`,
-                  )
-                : null,
-              auth && !auth.authenticated
-                ? null
-                : h(ShotGridSchemaForm, {
-                    key: `workbench-form-${schemaRefreshKey}`,
-                    entity: "Ticket",
-                    hideAuthCard: true,
-                    onCreated: () => void loadRecent(),
+            auth
+              ? h(
+                  "span",
+                  {
+                    className: "inline-flex items-center gap-1.5 text-[12px] text-muted-foreground",
+                  },
+                  h("span", {
+                    className: `h-1.5 w-1.5 rounded-full ${auth.authenticated ? "bg-emerald-500" : "bg-amber-400"}`,
                   }),
-            )
-          : null,
-        tab === "find"
-          ? h(
+                  auth.authenticated ? "已连接" : "未登录",
+                )
+              : null,
+          )
+        : null,
+      h(ShotGridAuthCard, {
+        embedded,
+        auth,
+        onStatusChange: (next) => {
+          void handleAuthStatusChange(next);
+        },
+      }),
+      !embedded || auth?.authenticated
+        ? h(
+            React.Fragment,
+            null,
+            h(
               "div",
-              { className: "space-y-4" },
-              h(
-                "div",
-                { className: "flex items-center gap-2" },
-                h(
-                  "div",
-                  { className: "coco-field-well flex flex-1 items-center rounded-lg px-3 py-1.5" },
-                  h("input", {
-                    value: queryEntity,
-                    onChange: (e) => setQueryEntity(e.target.value),
-                    placeholder: "输入实体名，如 Project / Shot / Asset / Task / Ticket",
-                    className: "w-full bg-transparent text-[13px] text-foreground outline-none",
-                  }),
-                ),
+              { className: "flex items-center gap-1 border-b border-border/70" },
+              ...tabs.map((item) =>
                 h(
                   "button",
                   {
+                    key: item.id,
                     type: "button",
-                    onClick: () => void runFind(),
-                    className:
-                      "rounded-lg bg-secondary px-3 py-1.5 text-[12px] font-medium text-foreground cursor-pointer",
+                    onClick: () => setTab(item.id),
+                    className: `relative px-3 pb-2 pt-1 text-[12px] transition-colors cursor-pointer ${
+                      tab === item.id
+                        ? "font-medium text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`,
                   },
-                  "查询",
+                  item.label,
+                  tab === item.id
+                    ? h("span", {
+                        className:
+                          "absolute inset-x-2 bottom-[-1px] h-[1.5px] rounded-full bg-foreground",
+                      })
+                    : null,
                 ),
               ),
-              error
-                ? h(
+            ),
+            tab === "create"
+              ? h(
+                  "div",
+                  { className: "space-y-4" },
+                  entities.length > 0
+                    ? h(
+                        "div",
+                        { className: "text-[11px] text-muted-foreground" },
+                        `站点共可用 ${entities.length} 种实体，可直接输入任意实体 API 名。`,
+                      )
+                    : null,
+                  auth && !auth.authenticated
+                    ? h(
+                        "div",
+                        {
+                          className:
+                            "rounded-xl bg-[var(--well-bg)] px-6 py-10 text-center text-xs text-muted-foreground",
+                        },
+                        "请先在上方连接 ShotGrid 后再查询或创建记录。",
+                      )
+                    : h(ShotGridSchemaForm, {
+                        key: `workbench-form-${schemaRefreshKey}`,
+                        entity: "Ticket",
+                        hideAuthCard: true,
+                        onCreated: () => void loadRecent(),
+                      }),
+                )
+              : null,
+            tab === "find"
+              ? h(
+                  "div",
+                  { className: "space-y-4" },
+                  h(
                     "div",
-                    { className: "rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-400" },
-                    error,
-                  )
-                : null,
-              records.length === 0
+                    { className: "flex items-center gap-2" },
+                    h(
+                      "div",
+                      {
+                        className:
+                          "coco-field-well flex flex-1 items-center rounded-lg px-3 py-1.5",
+                      },
+                      h("input", {
+                        value: queryEntity,
+                        onChange: (e) => setQueryEntity(e.target.value),
+                        placeholder: "输入实体名，如 Project / Shot / Asset / Task / Ticket",
+                        className: "w-full bg-transparent text-[13px] text-foreground outline-none",
+                      }),
+                    ),
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => void runFind(),
+                        className:
+                          "rounded-lg bg-secondary px-3 py-1.5 text-[12px] font-medium text-foreground cursor-pointer",
+                      },
+                      "查询",
+                    ),
+                  ),
+                  error
+                    ? h(
+                        "div",
+                        { className: "rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-400" },
+                        error,
+                      )
+                    : null,
+                  records.length === 0
+                    ? h(
+                        "div",
+                        {
+                          className:
+                            "rounded-2xl bg-[var(--well-bg)] px-6 py-10 text-center text-xs text-muted-foreground",
+                        },
+                        "点击「查询」拉取记录。",
+                      )
+                    : h(
+                        "div",
+                        {
+                          className: "coco-surface-card rounded-2xl py-1",
+                          "data-text-selectable": "true",
+                        },
+                        ...records.map((rec, index) =>
+                          h(
+                            "div",
+                            { key: `${rec.type}/${rec.id}` },
+                            index > 0 ? h("div", { className: "mx-4 h-px bg-border/60" }) : null,
+                            h(
+                              "div",
+                              {
+                                className:
+                                  "flex items-center justify-between gap-3 px-4 py-2.5 text-[12px]",
+                              },
+                              h(
+                                "span",
+                                { className: "font-mono text-foreground" },
+                                `${rec.type}/${rec.id}`,
+                              ),
+                              h(
+                                "span",
+                                { className: "truncate text-muted-foreground" },
+                                rec.name || rec.code || rec.content || rec.title || "",
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                )
+              : null,
+            tab === "recent"
+              ? recent.length === 0
                 ? h(
                     "div",
                     {
                       className:
                         "rounded-2xl bg-[var(--well-bg)] px-6 py-10 text-center text-xs text-muted-foreground",
                     },
-                    "点击「查询」拉取记录。",
+                    "本次会话还没有创建记录。",
                   )
                 : h(
                     "div",
                     {
-                      className: "coco-surface-card rounded-2xl py-1",
+                      className: "coco-surface-card rounded-xl py-1",
                       "data-text-selectable": "true",
                     },
-                    ...records.map((rec, index) =>
-                      h(
+                    ...recent.map((item, idx) => {
+                      const meta = statusMeta(item.status);
+                      return h(
                         "div",
-                        { key: `${rec.type}/${rec.id}` },
-                        index > 0 ? h("div", { className: "mx-4 h-px bg-border/60" }) : null,
+                        { key: item.seq ?? `${item.entity}:${item.at}:${item.id ?? "none"}` },
+                        idx > 0 ? h("div", { className: "mx-4 h-px bg-border/60" }) : null,
                         h(
                           "div",
                           {
                             className:
-                              "flex items-center justify-between gap-3 px-4 py-2.5 text-[12px]",
+                              "flex items-center justify-between gap-3 px-4 py-3 text-[12px]",
                           },
                           h(
-                            "span",
-                            { className: "font-mono text-foreground" },
-                            `${rec.type}/${rec.id}`,
-                          ),
-                          h(
-                            "span",
-                            { className: "truncate text-muted-foreground" },
-                            rec.name || rec.code || rec.content || rec.title || "",
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-            )
-          : null,
-        tab === "recent"
-          ? recent.length === 0
-            ? h(
-                "div",
-                {
-                  className:
-                    "rounded-2xl bg-[var(--well-bg)] px-6 py-10 text-center text-xs text-muted-foreground",
-                },
-                "本次会话还没有创建记录。",
-              )
-            : h(
-                "div",
-                { className: "coco-surface-card rounded-2xl py-1", "data-text-selectable": "true" },
-                ...recent.map((item, idx) => {
-                  const meta = statusMeta(item.status);
-                  return h(
-                    "div",
-                    { key: `${item.at}:${idx}` },
-                    idx > 0 ? h("div", { className: "mx-4 h-px bg-border/60" }) : null,
-                    h(
-                      "div",
-                      {
-                        className: "flex items-center justify-between gap-3 px-4 py-3 text-[12px]",
-                      },
-                      h(
-                        "div",
-                        { className: "min-w-0 space-y-0.5" },
-                        h(
-                          "div",
-                          { className: "flex items-center gap-2" },
-                          h(
-                            "span",
-                            { className: "font-mono text-foreground" },
-                            item.id ? `${item.entity}/${item.id}` : item.entity,
-                          ),
-                          item.summary
-                            ? h(
-                                "span",
-                                { className: "truncate text-muted-foreground" },
-                                item.summary,
-                              )
-                            : null,
-                        ),
-                        item.errorMessage
-                          ? h(
+                            "div",
+                            { className: "min-w-0 space-y-0.5" },
+                            h(
                               "div",
-                              { className: "text-[11px] text-muted-foreground" },
-                              item.errorMessage,
-                            )
-                          : null,
-                      ),
-                      h(
-                        "span",
-                        {
-                          className:
-                            "inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground",
-                        },
-                        h("span", { className: `h-1.5 w-1.5 rounded-full ${meta.dot}` }),
-                        meta.label,
-                      ),
-                    ),
-                  );
-                }),
-              )
-          : null,
-      ),
+                              { className: "flex items-center gap-2" },
+                              h(
+                                "span",
+                                { className: "font-mono text-foreground" },
+                                item.id ? `${item.entity}/${item.id}` : item.entity,
+                              ),
+                              item.summary
+                                ? h(
+                                    "span",
+                                    { className: "truncate text-muted-foreground" },
+                                    item.summary,
+                                  )
+                                : null,
+                            ),
+                            item.errorMessage
+                              ? h(
+                                  "div",
+                                  { className: "text-[11px] text-muted-foreground" },
+                                  item.errorMessage,
+                                )
+                              : null,
+                          ),
+                          h(
+                            "span",
+                            {
+                              className:
+                                "inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground",
+                            },
+                            h("span", { className: `h-1.5 w-1.5 rounded-full ${meta.dot}` }),
+                            meta.label,
+                          ),
+                        ),
+                      );
+                    }),
+                  )
+              : null,
+          )
+        : null,
     );
+
+    return embedded
+      ? body
+      : h("main", { className: "min-h-0 flex-1 overflow-y-auto px-5 pt-12 pb-10 sm:px-8" }, body);
   };
 }
 
@@ -1363,7 +1451,6 @@ export const webFacet = {
   name: PLUGIN_NAME,
   version: PLUGIN_VERSION,
   declare(builder, host) {
-    const Icon = createGridIcon(host.React);
     const ShotGridAuthCard = createAuthCardComponent(host.React, host.invokeOperation);
     const ShotGridSchemaForm = createSchemaFormComponent(
       host.React,
@@ -1377,22 +1464,8 @@ export const webFacet = {
       ShotGridAuthCard,
     );
 
-    builder.settingsCard?.(() => host.React.createElement(ShotGridAuthCard, { embedded: true }));
-
-    builder.sidebarNavItem({
-      id: "shotgrid_workbench",
-      label: "ShotGrid",
-      description: "通用 ShotGrid 实体建单、预览与查询工作台",
-      icon: Icon,
-      defaultVisible: true,
-      order: 35,
-      isActive: (ctx) => ctx.activeView === "shotgrid_workbench",
-      onSelect: (ctx) => {
-        ctx.onSelectView?.("shotgrid_workbench");
-        ctx.closeMobileDrawer();
-      },
-      renderView: () => host.React.createElement(Workbench),
-    });
+    // Mounted inside Settings → 扩展 → ShotGrid instead of cluttering the primary sidebar.
+    builder.settingsCard?.(() => host.React.createElement(Workbench, { embedded: true }));
 
     // Generative UI chat block renderer: ```shotgrid-form { "entity": "...", "projectId": 91, "defaults": {...} } ```
     builder.blockRenderer(SHOTGRID_FORM_BLOCK_LANG, (props) => {

@@ -6,7 +6,17 @@ import ts from "typescript";
 const FORBIDDEN_WEB_PACKAGES = new Set(["hono", "@orpc/server", "@orpc/zod"]);
 const FORBIDDEN_WEB_PREFIXES = ["node:", "@earendil-works/", "hono/", "@orpc/server/"];
 const FORBIDDEN_DOMAIN_PACKAGES = new Set(["hono", "@orpc/server", "@orpc/zod"]);
-const FORBIDDEN_DOMAIN_PREFIXES = ["hono/", "@orpc/server/"];
+const FORBIDDEN_DOMAIN_PREFIXES = ["hono/", "@orpc/server/", "@earendil-works/"];
+const FORBIDDEN_DOMAIN_SERVER_PREFIXES = [
+  "apps/server/src/rpc",
+  "apps/server/src/bridge",
+  "apps/server/src/server",
+  "apps/server/src/config",
+  "apps/server/src/env",
+  "apps/server/src/approval",
+  "apps/server/src/providers",
+  "apps/server/src/index",
+];
 const ALLOWED_WEB_SERVER_TYPE_TARGETS = new Set(["apps/server/src/rpc/router"]);
 const ALLOWED_DOMAIN_CONNECTOR_TARGETS = new Set(["apps/server/src/connectors/types"]);
 
@@ -90,13 +100,65 @@ function stripExt(value) {
   return value.replace(/\.(?:[cm]?[jt]sx?)$/, "");
 }
 
+function findCycles(graph) {
+  const visiting = new Set();
+  const visited = new Set();
+  const stack = [];
+  const cycles = [];
+  const seen = new Set();
+
+  const dfs = (node) => {
+    if (visited.has(node)) return;
+    visiting.add(node);
+    stack.push(node);
+    for (const next of graph.get(node) ?? []) {
+      if (visiting.has(next)) {
+        const idx = stack.indexOf(next);
+        const cycle = [...stack.slice(idx), next];
+        const key = [...cycle].sort().join("|");
+        if (!seen.has(key)) {
+          seen.add(key);
+          cycles.push(cycle.join(" -> "));
+        }
+      } else if (graph.has(next)) {
+        dfs(next);
+      }
+    }
+    stack.pop();
+    visiting.delete(node);
+    visited.add(node);
+  };
+
+  for (const node of graph.keys()) {
+    dfs(node);
+  }
+  return cycles;
+}
+
 export function checkBoundaries(rootDir = resolve(process.cwd())) {
   const violations = [];
   const webRoot = resolve(rootDir, "apps/web/src");
+  const electronRoot = resolve(rootDir, "apps/web/electron");
   const serverRoot = resolve(rootDir, "apps/server");
+  const webGraph = new Map();
+  const serverGraph = new Map();
 
-  for (const filePath of listSourceFiles(webRoot)) {
+  const resolveGraphEdge = (filePath, specifier, filesSet) => {
+    if (!specifier.startsWith(".")) return null;
+    const base = stripExt(normalizePosix(relative(rootDir, resolve(dirname(filePath), specifier))));
+    if (filesSet.has(base)) return base;
+    if (filesSet.has(`${base}/index`)) return `${base}/index`;
+    return null;
+  };
+
+  const webFiles = listSourceFiles(webRoot);
+  const webFileSet = new Set(webFiles.map((f) => stripExt(normalizePosix(relative(rootDir, f)))));
+
+  for (const filePath of webFiles) {
     const relFile = normalizePosix(relative(rootDir, filePath));
+    const nodeKey = stripExt(relFile);
+    const edges = [];
+    webGraph.set(nodeKey, edges);
     const content = readFileSync(filePath, "utf8");
     for (const imp of collectImports(filePath, content)) {
       const { specifier, typeOnly, line } = imp;
@@ -122,13 +184,52 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
               `${relFile}:${line} web may only type-import public RPC router ("${specifier}" -> "${relTarget}")`,
             );
           }
+        } else if (!typeOnly) {
+          const edge = resolveGraphEdge(filePath, specifier, webFileSet);
+          if (edge && edge !== nodeKey) edges.push(edge);
         }
       }
     }
   }
 
-  for (const filePath of listSourceFiles(resolve(serverRoot, "src"))) {
+  for (const filePath of listSourceFiles(electronRoot)) {
     const relFile = normalizePosix(relative(rootDir, filePath));
+    const content = readFileSync(filePath, "utf8");
+    for (const imp of collectImports(filePath, content)) {
+      if (
+        FORBIDDEN_WEB_PACKAGES.has(imp.specifier) ||
+        imp.specifier.startsWith("@earendil-works/") ||
+        imp.specifier.startsWith("hono/") ||
+        imp.specifier.startsWith("@orpc/server/")
+      ) {
+        violations.push(
+          `${relFile}:${imp.line} forbidden server import "${imp.specifier}" in electron`,
+        );
+        continue;
+      }
+      if (imp.specifier.startsWith(".")) {
+        const relTarget = normalizePosix(
+          relative(rootDir, resolve(dirname(filePath), imp.specifier)),
+        );
+        if (relTarget.startsWith("apps/server/") || relTarget.startsWith("apps/web/src/")) {
+          violations.push(
+            `${relFile}:${imp.line} electron must not import "${imp.specifier}" -> "${relTarget}"`,
+          );
+        }
+      }
+    }
+  }
+
+  const serverFiles = listSourceFiles(resolve(serverRoot, "src"));
+  const serverFileSet = new Set(
+    serverFiles.map((f) => stripExt(normalizePosix(relative(rootDir, f)))),
+  );
+
+  for (const filePath of serverFiles) {
+    const relFile = normalizePosix(relative(rootDir, filePath));
+    const nodeKey = stripExt(relFile);
+    const edges = [];
+    serverGraph.set(nodeKey, edges);
     const isDomainFile = relFile.startsWith("apps/server/src/domain/");
     const isBaseTypesFile = relFile.startsWith("apps/server/src/types/");
     const content = readFileSync(filePath, "utf8");
@@ -137,8 +238,7 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
         if (
           imp.specifier.startsWith("node:") ||
           FORBIDDEN_DOMAIN_PACKAGES.has(imp.specifier) ||
-          FORBIDDEN_DOMAIN_PREFIXES.some((prefix) => imp.specifier.startsWith(prefix)) ||
-          imp.specifier.startsWith("@earendil-works/")
+          FORBIDDEN_DOMAIN_PREFIXES.some((prefix) => imp.specifier.startsWith(prefix))
         ) {
           violations.push(
             `${relFile}:${imp.line} base types must stay pure (forbidden "${imp.specifier}")`,
@@ -152,6 +252,9 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
             violations.push(
               `${relFile}:${imp.line} base types must not import upper layers ("${imp.specifier}" -> "${relTarget}")`,
             );
+          } else if (!imp.typeOnly) {
+            const edge = resolveGraphEdge(filePath, imp.specifier, serverFileSet);
+            if (edge && edge !== nodeKey) edges.push(edge);
           }
         }
         continue;
@@ -169,6 +272,7 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
       if (imp.specifier.startsWith(".")) {
         const target = resolve(dirname(filePath), imp.specifier);
         const relTarget = normalizePosix(relative(rootDir, target));
+        const strippedTarget = stripExt(relTarget);
         if (relTarget.startsWith("apps/web/")) {
           violations.push(
             `${relFile}:${imp.line} server must not import from web ("${imp.specifier}")`,
@@ -176,14 +280,33 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
         } else if (
           isDomainFile &&
           relTarget.startsWith("apps/server/src/connectors/") &&
-          !ALLOWED_DOMAIN_CONNECTOR_TARGETS.has(stripExt(relTarget))
+          !ALLOWED_DOMAIN_CONNECTOR_TARGETS.has(strippedTarget)
         ) {
           violations.push(
             `${relFile}:${imp.line} domain kernel must not import concrete connector ("${imp.specifier}" -> "${relTarget}")`,
           );
+        } else if (
+          isDomainFile &&
+          FORBIDDEN_DOMAIN_SERVER_PREFIXES.some(
+            (prefix) => strippedTarget === prefix || strippedTarget.startsWith(`${prefix}/`),
+          )
+        ) {
+          violations.push(
+            `${relFile}:${imp.line} domain kernel must not import outer layer ("${imp.specifier}" -> "${relTarget}")`,
+          );
+        } else if (!imp.typeOnly) {
+          const edge = resolveGraphEdge(filePath, imp.specifier, serverFileSet);
+          if (edge && edge !== nodeKey) edges.push(edge);
         }
       }
     }
+  }
+
+  for (const cycle of findCycles(webGraph)) {
+    violations.push(`circular dependency in web: ${cycle}`);
+  }
+  for (const cycle of findCycles(serverGraph)) {
+    violations.push(`circular dependency in server: ${cycle}`);
   }
 
   return violations;

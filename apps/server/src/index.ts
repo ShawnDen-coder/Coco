@@ -17,7 +17,6 @@ import {
 } from "./domain/credentials.js";
 import { createDataSnapshotStore } from "./domain/data-snapshots.js";
 import { createDatasetStore } from "./domain/datasets.js";
-import { createEntityLinkStore } from "./domain/entity.js";
 import { createExtensionRegistry } from "./domain/extensions.js";
 import { createFindingStore } from "./domain/findings.js";
 import { createMaintenanceWorker } from "./domain/maintenance.js";
@@ -152,13 +151,21 @@ async function main() {
       onStateChanged: (state) => bridge?.emitUiActionUpdated(state),
       onEntitiesInvalidated: (event) => bridge?.emitEntityInvalidated(event),
     });
-    // Keep entity link store instantiated as part of the L2 kernel foundation.
-    createEntityLinkStore(domainDb);
-    pluginHost = createPluginHost({ operations, connectors, uiActions, audit });
+    pluginHost = createPluginHost({
+      operations,
+      connectors,
+      uiActions,
+      audit,
+      // Fail closed: allow only explicitly configured commands (defaults to bundled "shotgrid"
+      // in local mode, empty in team mode). Outbound URLs remain denied by default.
+      policy: {
+        allow: config.pluginAllowedCommands.map((command) => ({ command })),
+      },
+    });
     pluginManager = createPluginManager({
       dataDir: config.dataDir,
       pluginsRootDir: dirs.pluginsDir,
-      catalogDirs: [resolve(import.meta.dirname, "../../../packages")],
+      catalogDirs: [config.pluginCatalogDir ?? resolve(import.meta.dirname, "../../../packages")],
       host: pluginHost,
       audit,
     });
@@ -166,6 +173,7 @@ async function main() {
       dataDir: config.dataDir,
       pluginsRootDir: dirs.pluginsDir,
       host: pluginHost,
+      loadDisabled: true,
     });
     pluginIssues = discovered.issues;
     if (
@@ -177,8 +185,13 @@ async function main() {
         `plugins loaded=${discovered.loaded.length}, skills=${discovered.skillPaths.length}, issues=${discovered.issues.length}`,
       );
     }
-    scheduler = createScheduler({ domainDb, audit });
-    maintenance = createMaintenanceWorker({ domainDb, approvals, dataSnapshots });
+    scheduler = createScheduler({ domainDb, audit, grants });
+    maintenance = createMaintenanceWorker({
+      domainDb,
+      approvals,
+      dataSnapshots,
+      snapshotsDir: dirs.snapshotsDir,
+    });
 
     const abortedStaging = datasets.recoverStaleStaging();
     const recoveredRuns = scheduler.recoverOnStartup();
@@ -218,14 +231,19 @@ async function main() {
       workspaceDir: dirs.brainDir,
       agentDir: dirs.agentDir,
       sessionsDir: dirs.sessionsDir,
+      inboxDir: dirs.inboxDir,
       modelRuntime,
       approvalTimeoutMs: config.approvalTimeoutMs,
       domainDb,
       dataSnapshots,
       contextReceipts,
+      audit,
+      approvals,
+      grants,
       extensions,
       operations,
       pluginHost,
+      authMode: config.authMode === "team_trusted_header" ? "team" : "local",
       additionalSkillPaths: discovered.skillPaths,
     });
 
@@ -281,6 +299,9 @@ async function main() {
   } catch (err) {
     maintenance?.stop();
     await scheduler?.stop().catch(() => {});
+    for (const activePlugin of pluginHost?.listActivated() ?? []) {
+      pluginHost?.deactivate(activePlugin.name);
+    }
     providers?.dispose();
     await bridge?.dispose().catch(() => {});
     domainDb?.close();
@@ -305,7 +326,21 @@ async function main() {
     // Stage 1: stop background maintenance and scheduler dispatch.
     maintenance?.stop();
     await scheduler?.stop();
-    // Stage 2: stop accepting new HTTP connections while /healthz and mutating routes return 503.
+    // Stage 2: dispose session runtime (ending SSE generators) and force-close keep-alive sockets
+    // before awaiting server.close() so open SSE streams never stall shutdown until timeout.
+    for (const activePlugin of pluginHost?.listActivated() ?? []) {
+      pluginHost?.deactivate(activePlugin.name);
+    }
+    providers?.dispose();
+    await bridge?.dispose();
+    if (
+      server &&
+      "closeAllConnections" in server &&
+      typeof server.closeAllConnections === "function"
+    ) {
+      server.closeAllConnections();
+    }
+    // Stage 3: stop accepting new HTTP connections and await socket drain.
     await new Promise<void>((resolveClose) => {
       if (!server) {
         resolveClose();
@@ -313,12 +348,6 @@ async function main() {
       }
       server.close(() => resolveClose());
     });
-    // Stage 3: dispose controllers, plugins, and session runtime.
-    for (const activePlugin of pluginHost?.listActivated() ?? []) {
-      pluginHost?.deactivate(activePlugin.name);
-    }
-    providers?.dispose();
-    await bridge?.dispose();
     // Stage 4: checkpoint WAL, close SQLite, and release exclusive instance lock.
     domainDb?.close();
     instanceLock.release();

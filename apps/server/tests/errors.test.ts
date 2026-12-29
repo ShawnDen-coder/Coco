@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isRequestAuthenticated, safeEqual } from "../src/auth.js";
+import { safeEqual } from "../src/auth.js";
+import { createLocalAuthPort } from "../src/domain/auth.js";
 import {
   AppError,
   ConnectorError,
@@ -79,8 +80,16 @@ describe("auth helpers", () => {
     expect(safeEqual("abc", "abd")).toBe(false);
     expect(safeEqual("abc", "abcd")).toBe(false);
 
-    expect(isRequestAuthenticated("Bearer secret", undefined, "secret")).toBe(true);
-    expect(isRequestAuthenticated(undefined, "secret", "secret")).toBe(true);
-    expect(isRequestAuthenticated("Bearer wrong", "wrong", "secret")).toBe(false);
+    const port = createLocalAuthPort("secret");
+    expect(
+      port.authenticate({ headers: new Headers({ authorization: "Bearer secret" }) }),
+    ).toBeTruthy();
+    expect(port.authenticate({ headers: new Headers(), cookieToken: "secret" })).toBeTruthy();
+    expect(
+      port.authenticate({
+        headers: new Headers({ authorization: "Bearer wrong" }),
+        cookieToken: "wrong",
+      }),
+    ).toBeNull();
   });
 });

@@ -5,6 +5,8 @@ import { getDesktopBridge } from "./lib/desktop";
 import { installFocusModality } from "./lib/focus-modality";
 import { installScrollbarPresence } from "./lib/scrollbar-presence";
 import { readThemePreference, resolveTheme } from "./lib/theme";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/jetbrains-mono";
 import "./index.css";
 
 if (import.meta.env.DEV) {

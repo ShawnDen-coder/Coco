@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MAX_LIST_LIMIT, MAX_RUN_LIST_LIMIT } from "../../constants.js";
-import { authed, requireDep } from "./shared.js";
+import { authed, operator, requireDep } from "./shared.js";
 
 export const connectorRouter = {
   listHealth: authed.handler(({ context }) => context.connectors?.listHealth() ?? []),
@@ -36,7 +36,7 @@ export const schedulerRouter = {
         .optional(),
     )
     .handler(({ input, context }) => context.scheduler?.listRuns(input?.jobId, input?.limit) ?? []),
-  triggerManual: authed
+  triggerManual: operator
     .input(z.object({ jobId: z.string().min(1) }))
     .handler(({ input, context }) =>
       requireDep(context.scheduler, "Scheduler").triggerManual(
@@ -44,7 +44,7 @@ export const schedulerRouter = {
         context.principal.actorId,
       ),
     ),
-  setEnabled: authed
+  setEnabled: operator
     .input(z.object({ jobId: z.string().min(1), enabled: z.boolean() }))
     .handler(({ input, context }) => {
       const job = requireDep(context.scheduler, "Scheduler").setEnabled(input.jobId, input.enabled);

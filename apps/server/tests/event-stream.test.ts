@@ -55,4 +55,31 @@ describe("EventStream", () => {
     expect(received[0]?.type).toBe("reset");
     expect(received[0]?.seq).toBe(2);
   });
+
+  it("emits resync_required when subscriber cursor is ahead of server seq or queue overflows", async () => {
+    const stream = new EventStream<TestEvent>({
+      limit: 5,
+      maxQueueSize: 2,
+      createResync: (seq, ts) => ({ seq, ts, type: "resync_required" }),
+    });
+
+    stream.emit((seq, ts) => ({ seq, ts, type: "msg", value: "1" }));
+    const aheadAbort = new AbortController();
+    const ahead: TestEvent[] = [];
+    for await (const ev of stream.subscribe(99, aheadAbort.signal)) {
+      ahead.push(ev);
+      aheadAbort.abort();
+    }
+    expect(ahead[0]?.type).toBe("resync_required");
+
+    const slowAbort = new AbortController();
+    const iter = stream.subscribe(1, slowAbort.signal);
+    const firstPromise = iter.next();
+    stream.emit((seq, ts) => ({ seq, ts, type: "msg", value: "2" }));
+    stream.emit((seq, ts) => ({ seq, ts, type: "msg", value: "3" }));
+    stream.emit((seq, ts) => ({ seq, ts, type: "msg", value: "4" }));
+    const first = await firstPromise;
+    slowAbort.abort();
+    expect(first.value?.type).toBe("resync_required");
+  });
 });

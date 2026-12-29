@@ -174,6 +174,7 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
     }
 
     if (slot.activeCount >= slot.descriptor.maxConcurrency) {
+      if (isHalfOpenProbe) slot.halfOpenProbeInFlight = false;
       throw new ConnectorError(
         "rate_limit",
         system,
@@ -184,6 +185,7 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
     const cutoff = now() - RATE_LIMIT_WINDOW_MS;
     slot.requestTimestamps = slot.requestTimestamps.filter((ts) => ts > cutoff);
     if (slot.requestTimestamps.length >= slot.descriptor.rateLimitPerMinute) {
+      if (isHalfOpenProbe) slot.halfOpenProbeInFlight = false;
       setHealth(slot, "degraded_rate_limit", "Per-minute rate limit reached");
       throw new ConnectorError(
         "rate_limit",
@@ -192,20 +194,30 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
       );
     }
 
-    const cred = await options.credentialPort.resolve({
-      system,
-      scope,
-      mode: slot.descriptor.credentialMode,
-    });
-    if (!cred) {
-      if (isHalfOpenProbe) slot.halfOpenProbeInFlight = false;
-      setHealth(slot, "degraded_auth_required", "Missing credential");
-      throw new ConnectorError("auth_failed", system, `Missing credential for "${system}"`);
-    }
-
-    slot.requestTimestamps.push(now());
+    // Reserve concurrency & rate-limit slots synchronously BEFORE awaiting credential resolution
+    // so concurrent requests cannot race past bulkhead limits.
+    const reservedTs = now();
+    slot.requestTimestamps.push(reservedTs);
     slot.activeCount += 1;
-    return { credentialValue: cred.value, isHalfOpenProbe };
+    try {
+      const cred = await options.credentialPort.resolve({
+        system,
+        scope,
+        mode: slot.descriptor.credentialMode,
+      });
+      if (!cred) {
+        if (isHalfOpenProbe) slot.halfOpenProbeInFlight = false;
+        setHealth(slot, "degraded_auth_required", "Missing credential");
+        throw new ConnectorError("auth_failed", system, `Missing credential for "${system}"`);
+      }
+      return { credentialValue: cred.value, isHalfOpenProbe };
+    } catch (err) {
+      slot.activeCount = Math.max(0, slot.activeCount - 1);
+      if (isHalfOpenProbe) slot.halfOpenProbeInFlight = false;
+      const idx = slot.requestTimestamps.indexOf(reservedTs);
+      if (idx !== -1) slot.requestTimestamps.splice(idx, 1);
+      throw err;
+    }
   };
 
   const recordSuccess = (slot: SlotState, isHalfOpenProbe: boolean) => {
@@ -253,6 +265,14 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
 
   return {
     register: (descriptor, regOptions) => {
+      const existing = slots.get(descriptor.system);
+      if (existing && existing.activeCount > 0) {
+        throw new ConnectorError(
+          "client_error",
+          descriptor.system,
+          `Cannot re-register connector "${descriptor.system}" while ${existing.activeCount} request(s) are in flight`,
+        );
+      }
       const available = options.credentialPort.isAvailable(descriptor.credentialMode);
       const slot: SlotState = {
         descriptor,
@@ -325,6 +345,7 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
 
       while (true) {
         const { credentialValue, isHalfOpenProbe } = await enterBulkhead(slot, scope);
+        let backoffMs: number | null = null;
         try {
           const result = await withTimeout(slot.descriptor.requestTimeoutMs, system, (signal) =>
             fn({ signal, credentialValue, scope }),
@@ -344,11 +365,14 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
           if (err.retryAfterMs !== undefined && err.retryAfterMs > maxBackoffMs) {
             throw err;
           }
-          const backoff = err.retryAfterMs ?? Math.min(baseBackoffMs * 2 ** attempt, maxBackoffMs);
+          backoffMs = err.retryAfterMs ?? Math.min(baseBackoffMs * 2 ** attempt, maxBackoffMs);
           attempt += 1;
-          await sleep(backoff);
         } finally {
           slot.activeCount = Math.max(0, slot.activeCount - 1);
+        }
+        // Sleep outside `finally` so the bulkhead slot is freed during retry backoff.
+        if (backoffMs !== null) {
+          await sleep(backoffMs);
         }
       }
     },

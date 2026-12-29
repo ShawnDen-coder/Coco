@@ -64,10 +64,23 @@ export const auditLogs = sqliteTable(
     targetUri: text("target_uri"),
     outcome: text("outcome").$type<AuditOutcome>().notNull(),
     detailJson: text("detail_json"),
+    sessionId: text("session_id"),
+    toolCallId: text("tool_call_id"),
+    changesetId: text("changeset_id"),
+    approvalId: text("approval_id"),
+    cliName: text("cli_name"),
+    cliVersion: text("cli_version"),
+    commandPath: text("command_path"),
+    mode: text("mode"),
+    exitCode: integer("exit_code"),
+    durationMs: integer("duration_ms"),
+    dataRef: text("data_ref"),
   },
   (table) => [
     index("idx_audit_logs_ts").on(table.ts),
     index("idx_audit_logs_actor").on(table.actorId, table.ts),
+    index("idx_audit_logs_session").on(table.sessionId, table.ts),
+    index("idx_audit_logs_cli").on(table.cliName, table.ts),
   ],
 );
 

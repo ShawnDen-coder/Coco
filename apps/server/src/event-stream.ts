@@ -12,11 +12,17 @@ export class EventStream<T extends SequencedEvent> {
   private readonly buffer: T[] = [];
   private readonly listeners = new Set<(event: T) => void>();
   private readonly limit: number;
+  private readonly maxQueueSize: number;
   private readonly createResync: (seq: number, ts: string) => T;
   private seq = 0;
 
-  constructor(options: { limit: number; createResync: (seq: number, ts: string) => T }) {
+  constructor(options: {
+    limit: number;
+    maxQueueSize?: number;
+    createResync: (seq: number, ts: string) => T;
+  }) {
     this.limit = options.limit;
+    this.maxQueueSize = Math.max(1, options.maxQueueSize ?? Math.max(options.limit, 1_000));
     this.createResync = options.createResync;
   }
 
@@ -41,19 +47,25 @@ export class EventStream<T extends SequencedEvent> {
   }
 
   async *subscribe(afterSeq: number | undefined, signal?: AbortSignal): AsyncGenerator<T> {
+    if (signal?.aborted) return;
+
     const baselineSeq = this.seq;
     const oldestSeq = this.buffer[0]?.seq ?? baselineSeq + 1;
 
-    if (afterSeq !== undefined && afterSeq < oldestSeq - 1) {
-      yield this.createResync(baselineSeq, new Date().toISOString());
-    } else if (afterSeq !== undefined) {
-      for (const ev of this.buffer) {
-        if (ev.seq > afterSeq) yield ev;
-      }
-    }
-
+    // Seed initial replay/resync synchronously and attach the live listener BEFORE
+    // the first `yield` so events emitted across microtask boundaries are never lost.
     const queue: T[] = [];
     let notify: (() => void) | null = null;
+    let resyncPending = false;
+
+    if (afterSeq !== undefined && (afterSeq < oldestSeq - 1 || afterSeq > baselineSeq)) {
+      queue.push(this.createResync(baselineSeq, new Date().toISOString()));
+      resyncPending = true;
+    } else if (afterSeq !== undefined) {
+      for (const ev of this.buffer) {
+        if (ev.seq > afterSeq) queue.push(ev);
+      }
+    }
 
     const wake = () => {
       if (notify) {
@@ -65,6 +77,16 @@ export class EventStream<T extends SequencedEvent> {
 
     const listener = (ev: T) => {
       if (ev.seq <= baselineSeq) return;
+      if (queue.length >= this.maxQueueSize) {
+        // Bound memory for stalled/slow subscribers by collapsing backlog into resync.
+        if (!resyncPending) {
+          queue.length = 0;
+          queue.push(this.createResync(this.seq, new Date().toISOString()));
+          resyncPending = true;
+        }
+        wake();
+        return;
+      }
       queue.push(ev);
       wake();
     };
@@ -76,7 +98,12 @@ export class EventStream<T extends SequencedEvent> {
       while (!signal?.aborted) {
         while (queue.length > 0) {
           const item = queue.shift();
-          if (item) yield item;
+          if (item) {
+            if (resyncPending && queue.length === 0) {
+              resyncPending = false;
+            }
+            yield item;
+          }
         }
         if (signal?.aborted) break;
         await new Promise<void>((resolve) => {

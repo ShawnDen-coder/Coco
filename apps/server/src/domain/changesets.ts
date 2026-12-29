@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { DEFAULT_RUN_LIST_LIMIT, MAX_RUN_LIST_LIMIT } from "../constants.js";
 import { AppError, toErrorMessage } from "../errors.js";
 import type { CanonicalUri, ChangeSetStatus, ChangeSetStepOutcome } from "../types/primitives.js";
-import { clampLimit, nowIso } from "../utils.js";
+import { clampLimit, nowIso, parseJsonOrNull } from "../utils.js";
 import type { PersistentApprovalStore } from "./approvals.js";
 import type { AuditLogger } from "./audit.js";
-import type { Principal } from "./auth.js";
+import { hasRole, type Principal } from "./auth.js";
 import { computeCanonicalArgsHash } from "./canonical.js";
 import type { StepExecutionResult } from "./operations.js";
 import type { DomainDb } from "./storage/db.js";
@@ -77,6 +77,7 @@ export interface ChangeSetEngine {
     stepId: string;
     resolution: "confirmed" | "rejected";
     actorId: string;
+    actor?: Principal;
     note?: string;
   }): ChangeSetRecord;
   recoverOnStartup(): { blockedChangeSets: number; unknownSteps: number };
@@ -88,19 +89,48 @@ function rowToStep(row: ChangeSetStepRow): ChangeSetStepRecord {
   return {
     changesetId: row.changesetId,
     stepId: row.stepId,
-    dependsOn: JSON.parse(row.dependsOnJson) as string[],
+    dependsOn: parseJsonOrNull<string[]>(row.dependsOnJson) ?? [],
     operationId: row.operationId,
     targetUri: row.targetUri as CanonicalUri,
     idempotencyKey: row.idempotencyKey,
     canonicalArgsHash: row.canonicalArgsHash,
     expectedPreimageHash: row.expectedPreimageHash,
-    before: row.beforeJson ? JSON.parse(row.beforeJson) : null,
-    after: row.afterJson ? JSON.parse(row.afterJson) : null,
+    before: parseJsonOrNull<unknown>(row.beforeJson),
+    after: parseJsonOrNull<unknown>(row.afterJson),
     outcome: row.outcome,
     recoveryHint: row.recoveryHint,
     errorMessage: row.errorMessage,
     updatedAt: row.updatedAt,
   };
+}
+
+function topoSortSteps<T extends { stepId: string; dependsOn: string[] }>(
+  steps: readonly T[],
+): T[] {
+  const byId = new Map(steps.map((s) => [s.stepId, s]));
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const ordered: T[] = [];
+
+  const visit = (step: T) => {
+    if (visited.has(step.stepId)) return;
+    if (visiting.has(step.stepId)) {
+      throw new AppError("BAD_REQUEST", `ChangeSet step dependency cycle at "${step.stepId}"`);
+    }
+    visiting.add(step.stepId);
+    for (const depId of step.dependsOn) {
+      const dep = byId.get(depId);
+      if (dep) visit(dep);
+    }
+    visiting.delete(step.stepId);
+    visited.add(step.stepId);
+    ordered.push(step);
+  };
+
+  for (const step of steps) {
+    visit(step);
+  }
+  return ordered;
 }
 
 /**
@@ -207,6 +237,8 @@ export function createChangeSetEngine(
           }
         }
       }
+      // Validate DAG acyclicity up front before writing to SQLite.
+      topoSortSteps(input.steps.map((s) => ({ stepId: s.stepId, dependsOn: s.dependsOn ?? [] })));
 
       const changesetId = randomUUID();
       const createdIso = nowIso(now);
@@ -257,15 +289,38 @@ export function createChangeSetEngine(
 
     list: (limit = DEFAULT_RUN_LIST_LIMIT) => {
       const bounded = clampLimit(limit, DEFAULT_RUN_LIST_LIMIT, MAX_RUN_LIST_LIMIT);
-      const rows = domainDb.orm
-        .select({ changesetId: changesets.changesetId })
+      const headerRows = domainDb.orm
+        .select()
         .from(changesets)
         .orderBy(desc(changesets.updatedAt))
         .limit(bounded)
         .all();
-      return rows
-        .map((r) => loadRecord(r.changesetId))
-        .filter((r): r is ChangeSetRecord => r !== null);
+      if (headerRows.length === 0) return [];
+      const ids = headerRows.map((r) => r.changesetId);
+      const stepRows = domainDb.orm
+        .select()
+        .from(changesetSteps)
+        .where(inArray(changesetSteps.changesetId, ids))
+        .orderBy(asc(sql`rowid`))
+        .all();
+      const stepsById = new Map<string, ChangeSetStepRecord[]>();
+      for (const stepRow of stepRows) {
+        const list = stepsById.get(stepRow.changesetId) ?? [];
+        list.push(rowToStep(stepRow));
+        stepsById.set(stepRow.changesetId, list);
+      }
+      return headerRows.map((row) => ({
+        changesetId: row.changesetId,
+        operationId: row.operationId,
+        requesterActorId: row.requesterActorId,
+        ownerActorId: row.ownerActorId,
+        targetScope: row.targetScope,
+        status: row.status,
+        preimageHash: row.preimageHash,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        steps: stepsById.get(row.changesetId) ?? [],
+      }));
     },
 
     execute: async ({ changesetId, actor, approvalId, readPreimage, runStep }) => {
@@ -288,17 +343,32 @@ export function createChangeSetEngine(
             "Valid approved record is required to execute ChangeSet",
           );
         }
+        if (Date.parse(approval.expiresAt) <= now()) {
+          options.approvals.expireOverdue(now());
+          throw new AppError("CONFLICT", "Approval has expired");
+        }
         if (approval.targetScope !== initial.targetScope) {
           throw new AppError("UNAUTHORIZED", "Approval scope does not match ChangeSet scope");
+        }
+        if (approval.changesetId && approval.changesetId !== changesetId) {
+          throw new AppError("UNAUTHORIZED", "Approval is bound to a different ChangeSet");
+        }
+        if (
+          initial.steps.length === 1 &&
+          initial.steps[0] &&
+          approval.canonicalArgsHash !== initial.steps[0].canonicalArgsHash
+        ) {
+          throw new AppError("CONFLICT", "Approval canonicalArgsHash mismatch");
         }
       }
 
       setStatus(changesetId, "running");
 
-      const currentSteps = new Map(initial.steps.map((s) => [s.stepId, s]));
+      const orderedSteps = topoSortSteps(initial.steps);
+      const currentSteps = new Map(orderedSteps.map((s) => [s.stepId, s]));
       let blockedUnknown = false;
 
-      for (const step of initial.steps) {
+      for (const step of orderedSteps) {
         if (step.outcome === "confirmed") continue;
         if (step.outcome === "unknown" || step.outcome === "in_flight") {
           blockedUnknown = true;
@@ -387,12 +457,22 @@ export function createChangeSetEngine(
         : deriveStatusFromSteps([...currentSteps.values()]);
       setStatus(changesetId, finalStatus);
 
+      if (finalStatus === "completed" && approvalId && options.approvals) {
+        options.approvals.markSuperseded(approvalId, `Consumed by ChangeSet "${changesetId}"`);
+      }
+
       const updated = loadRecord(changesetId);
       if (!updated) throw new AppError("INTERNAL", "Failed to reload ChangeSet");
       return updated;
     },
 
-    settleUnknownStep: ({ changesetId, stepId, resolution, actorId, note }) => {
+    settleUnknownStep: ({ changesetId, stepId, resolution, actorId, actor, note }) => {
+      if (actor && !hasRole(actor, "approver")) {
+        throw new AppError(
+          "UNAUTHORIZED",
+          'Role "approver" is required to settle unknown ChangeSet steps',
+        );
+      }
       return domainDb.runTransaction(() => {
         const record = loadRecord(changesetId);
         if (!record) throw new AppError("NOT_FOUND", `ChangeSet not found: ${changesetId}`);

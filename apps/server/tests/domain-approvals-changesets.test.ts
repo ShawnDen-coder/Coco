@@ -5,6 +5,7 @@ import {
 } from "../src/domain/approvals.js";
 import { createAuditLogger } from "../src/domain/audit.js";
 import type { UserPrincipal } from "../src/domain/auth.js";
+import { computeCanonicalArgsHash } from "../src/domain/canonical.js";
 import { createChangeSetEngine } from "../src/domain/changesets.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
 
@@ -239,7 +240,7 @@ describe("ChangeSetEngine durable outbox & unknown halt", () => {
         requesterActorId: "op-1",
         targetScope: "scope-a",
         riskLevel: "prod_write",
-        canonicalArgsHash: "h1",
+        canonicalArgsHash: computeCanonicalArgsHash({ x: 1 }),
       });
       approvals.resolve({
         approvalId: appRec.approvalId,
@@ -291,6 +292,47 @@ describe("ChangeSetEngine durable outbox & unknown halt", () => {
       expect(engine.recoverOnStartup()).toEqual({ blockedChangeSets: 1, unknownSteps: 1 });
       expect(engine.get(csCrash.changesetId)?.status).toBe("blocked_unknown");
       expect(engine.get(csCrash.changesetId)?.steps[0]?.outcome).toBe("unknown");
+
+      // Rejects cyclic step dependencies at draft creation time.
+      expect(() =>
+        engine.createDraft({
+          operationId: "cyclic-op",
+          requesterActorId: "op-1",
+          targetScope: "scope-a",
+          steps: [
+            { stepId: "a", dependsOn: ["b"], operationId: "w", targetUri: "s:p:I/1", args: {} },
+            { stepId: "b", dependsOn: ["a"], operationId: "w", targetUri: "s:p:I/2", args: {} },
+          ],
+        }),
+      ).toThrow(/cycle/i);
+
+      // Executes steps in topological order even if dependent step is listed first.
+      const ordered = engine.createDraft({
+        operationId: "topo-op",
+        requesterActorId: "op-1",
+        targetScope: "scope-a",
+        steps: [
+          {
+            stepId: "second",
+            dependsOn: ["first"],
+            operationId: "w",
+            targetUri: "s:p:I/2",
+            args: {},
+          },
+          { stepId: "first", operationId: "w", targetUri: "s:p:I/1", args: {} },
+        ],
+      });
+      const orderLog: string[] = [];
+      const topoDone = await engine.execute({
+        changesetId: ordered.changesetId,
+        actor: operatorUser,
+        runStep: async (step) => {
+          orderLog.push(step.stepId);
+          return { outcome: "confirmed" };
+        },
+      });
+      expect(orderLog).toEqual(["first", "second"]);
+      expect(topoDone.status).toBe("completed");
     } finally {
       db.close();
     }

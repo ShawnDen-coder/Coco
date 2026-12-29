@@ -1,5 +1,6 @@
 import { MAX_ATTACHMENT_NAME_LEN } from "./constants.js";
 import type { ChatMessage, ToolCallView, UiActionMeta } from "./rpc/types.js";
+import { ToolUiHintSchema } from "./types/primitives.js";
 import { stripControlChars } from "./utils.js";
 
 const UI_ACTION_MARKER_RE = /^<!-- coco:ui_action:(\{[^\n]+\}) -->\n?/;
@@ -12,7 +13,11 @@ export function sanitizeAttachmentName(name: string): string {
 }
 
 export function stripUiActionMarker(rawText: string): string {
-  return rawText.replace(UI_ACTION_MARKER_RE, "");
+  let out = rawText;
+  while (UI_ACTION_MARKER_RE.test(out)) {
+    out = out.replace(UI_ACTION_MARKER_RE, "");
+  }
+  return out;
 }
 
 export function encodeUiActionMarker(uiAction: UiActionMeta): string {
@@ -20,11 +25,26 @@ export function encodeUiActionMarker(uiAction: UiActionMeta): string {
   return `<!-- coco:ui_action:${safeJson} -->\n`;
 }
 
+function isValidUiActionMeta(value: unknown): value is UiActionMeta {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    candidate.id.length > 0 &&
+    typeof candidate.actionType === "string" &&
+    candidate.actionType.length > 0 &&
+    (candidate.label === undefined || typeof candidate.label === "string")
+  );
+}
+
 export function parseUiActionMarker(rawText: string): { text: string; uiAction?: UiActionMeta } {
   const match = rawText.match(UI_ACTION_MARKER_RE);
   if (!match?.[1]) return { text: rawText };
   try {
-    const parsed = JSON.parse(match[1]) as UiActionMeta;
+    const parsed: unknown = JSON.parse(match[1]);
+    if (!isValidUiActionMeta(parsed)) {
+      return { text: rawText };
+    }
     return {
       text: rawText.slice(match[0].length),
       uiAction: parsed,
@@ -68,6 +88,7 @@ export function extractTextContent(content: unknown): string {
 export function normalizeMessages(rawMessages: readonly unknown[]): ChatMessage[] {
   const messages: ChatMessage[] = [];
   const toolIndex = new Map<string, ToolCallView>();
+  const resolvedToolIds = new Set<string>();
 
   rawMessages.forEach((raw, idx) => {
     if (!raw || typeof raw !== "object") return;
@@ -109,7 +130,7 @@ export function normalizeMessages(rawMessages: readonly unknown[]): ChatMessage[
             toolName: p.name,
             argsSummary: summarizeToolArgs(p.arguments),
             output: "",
-            status: "completed",
+            status: "error",
           };
           toolCalls.push(view);
           toolIndex.set(p.id, view);
@@ -130,11 +151,44 @@ export function normalizeMessages(rawMessages: readonly unknown[]): ChatMessage[
     if (role === "toolResult" && typeof msg.toolCallId === "string") {
       const target = toolIndex.get(msg.toolCallId);
       if (target) {
+        resolvedToolIds.add(msg.toolCallId);
         target.output = extractTextContent(msg.content).slice(0, 4000);
         target.status = msg.isError ? "error" : "completed";
+        if (typeof msg.durationMs === "number") {
+          target.durationMs = msg.durationMs;
+        }
+        const details =
+          msg.details && typeof msg.details === "object"
+            ? (msg.details as Record<string, unknown>)
+            : undefined;
+        if (details) {
+          if (typeof details.dataRef === "string") target.dataRef = details.dataRef;
+          if (typeof details.hasMore === "boolean") target.hasMore = details.hasMore;
+          if (
+            details.outcome === "confirmed" ||
+            details.outcome === "rejected" ||
+            details.outcome === "unknown"
+          ) {
+            target.outcome = details.outcome;
+          }
+          if (typeof details.recoveryHint === "string") {
+            target.recoveryHint = details.recoveryHint.slice(0, 500);
+          }
+          if (details.uiHint && typeof details.uiHint === "object") {
+            const parsedHint = ToolUiHintSchema.safeParse(details.uiHint);
+            if (parsedHint.success) target.uiHint = parsedHint.data;
+          }
+        }
       }
     }
   });
+
+  // Mark orphaned tool calls without a persisted toolResult explicitly so restarts don't disguise them as completed.
+  for (const [toolCallId, view] of toolIndex.entries()) {
+    if (!resolvedToolIds.has(toolCallId) && !view.output) {
+      view.output = "未找到执行结果（可能因中断未完成）";
+    }
+  }
 
   return messages;
 }

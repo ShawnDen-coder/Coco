@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
@@ -69,23 +69,43 @@ function isServerPluginFacet(value: unknown): value is ServerPluginFacet {
   );
 }
 
+const CHECKSUM_SKIP_NAMES = new Set(["node_modules", ".git", ".DS_Store", "Thumbs.db"]);
+
+function collectPluginFiles(rootDir: string, currentDir: string, out: string[]): void {
+  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+    if (CHECKSUM_SKIP_NAMES.has(entry.name)) continue;
+    const fullPath = join(currentDir, entry.name);
+    if (entry.isSymbolicLink()) {
+      throw new AppError(
+        "BAD_REQUEST",
+        `Plugin directory contains disallowed symlink: ${entry.name}`,
+      );
+    }
+    if (entry.isDirectory()) {
+      collectPluginFiles(rootDir, fullPath, out);
+    } else if (entry.isFile()) {
+      out.push(relative(rootDir, fullPath).replaceAll("\\", "/"));
+    }
+  }
+}
+
 /**
- * Computes a deterministic SHA-256 checksum over `plugin.json` and the declared
- * code entry files (`contract`, `server`, `web`). Rejects path escapes.
+ * Computes a deterministic SHA-256 checksum over ALL regular files in `pluginDir`
+ * (including helper modules and `skills/` content) and verifies declared entry files
+ * exist inside `pluginDir`. Rejects symlinks and path escapes.
  */
 export function computePluginChecksum(pluginDir: string, manifest: PluginManifest): string {
   const rootDir = resolve(pluginDir);
-  const files = ["plugin.json"];
+  const declared = ["plugin.json"];
   for (const rel of [
     manifest.capabilities?.contract,
     manifest.capabilities?.server,
     manifest.capabilities?.web,
+    manifest.capabilities?.skills,
   ]) {
-    if (rel) files.push(rel);
+    if (rel) declared.push(rel);
   }
-  const uniqueSorted = [...new Set(files)].sort();
-  const chunks: string[] = [];
-  for (const relPath of uniqueSorted) {
+  for (const relPath of declared) {
     const absPath = resolve(rootDir, relPath);
     if (!isInsideRoot(rootDir, absPath)) {
       throw new AppError(
@@ -94,9 +114,19 @@ export function computePluginChecksum(pluginDir: string, manifest: PluginManifes
       );
     }
     if (!existsSync(absPath)) {
-      throw new AppError("BAD_REQUEST", `Declared plugin file does not exist: "${relPath}"`);
+      throw new AppError("BAD_REQUEST", `Declared plugin path does not exist: "${relPath}"`);
     }
-    chunks.push(`${relPath}\n${readFileSync(absPath, "utf8")}`);
+  }
+  const files: string[] = [];
+  collectPluginFiles(rootDir, rootDir, files);
+  const uniqueSorted = [...new Set(files)].sort();
+  const chunks: string[] = [];
+  for (const relPath of uniqueSorted) {
+    const absPath = resolve(rootDir, relPath);
+    if (!isInsideRoot(rootDir, absPath)) {
+      throw new AppError("BAD_REQUEST", `Plugin file "${relPath}" escapes plugin directory`);
+    }
+    chunks.push(`${relPath}\n${readFileSync(absPath).toString("base64")}`);
   }
   return sha256Hex(chunks.join("\n--\n"));
 }
@@ -119,11 +149,46 @@ export function loadPluginLock(lockPath: string): PluginLockFile | null {
   return parsed.data;
 }
 
+export async function loadServerPluginFacet(options: {
+  pluginDir: string;
+  manifest: PluginManifest;
+  cacheKey?: string;
+  importModule?: (absPath: string) => Promise<Record<string, unknown>>;
+}): Promise<ServerPluginFacet> {
+  const serverEntry = options.manifest.capabilities?.server;
+  if (!serverEntry) {
+    throw new AppError("BAD_REQUEST", `Plugin "${options.manifest.name}" has no server entry`);
+  }
+  const absServerEntry = resolve(options.pluginDir, serverEntry);
+  if (!isInsideRoot(options.pluginDir, absServerEntry)) {
+    throw new AppError("BAD_REQUEST", `Server entry "${serverEntry}" escapes plugin directory`);
+  }
+  const importModule =
+    options.importModule ??
+    ((absPath: string) => {
+      const url = pathToFileURL(absPath);
+      if (options.cacheKey) {
+        url.searchParams.set("v", options.cacheKey);
+      }
+      return import(url.href) as Promise<Record<string, unknown>>;
+    });
+  const mod = await importModule(absServerEntry);
+  const facet = mod.serverFacet ?? mod.default;
+  if (!isServerPluginFacet(facet)) {
+    throw new AppError(
+      "BAD_REQUEST",
+      `Server entry "${serverEntry}" must export a ServerPluginFacet as default or serverFacet`,
+    );
+  }
+  return facet;
+}
+
 /**
  * Discovers and activates locked plugins from `<dataDir>/plugins.lock.json`.
  * Guarantees fail-closed integrity verification:
- * - Unlocked, disabled, path-escaping, identity-mismatched, or tampered plugins
- *   are NEVER imported or executed.
+ * - Unlocked, path-escaping, identity-mismatched, or tampered plugins are NEVER imported.
+ * - When `loadDisabled` is true, disabled verified plugins are preloaded into the host
+ *   cache (not mounted until toggled on) so UI switches work without restarting.
  * - Single-plugin failures are isolated into `issues` so startup proceeds cleanly.
  */
 export async function discoverAndActivatePlugins(options: {
@@ -132,6 +197,7 @@ export async function discoverAndActivatePlugins(options: {
   lockPath?: string;
   pluginsRootDir?: string;
   allowReserved?: boolean;
+  loadDisabled?: boolean;
   importModule?: (absPath: string) => Promise<Record<string, unknown>>;
 }): Promise<PluginDiscoveryResult> {
   const lockPath = options.lockPath ?? resolve(options.dataDir, "plugins.lock.json");
@@ -150,7 +216,7 @@ export async function discoverAndActivatePlugins(options: {
   const skillPaths: string[] = [];
 
   for (const entry of lock.plugins) {
-    if (!entry.enabled) {
+    if (!entry.enabled && !options.loadDisabled) {
       issues.push({
         name: entry.name,
         version: entry.version,
@@ -232,7 +298,7 @@ export async function discoverAndActivatePlugins(options: {
     const serverEntry = manifest.capabilities?.server;
     const skillsEntry = manifest.capabilities?.skills;
     const registerSkills = () => {
-      if (!skillsEntry) return;
+      if (!entry.enabled || !skillsEntry) return;
       const absSkillsDir = resolve(pluginDir, skillsEntry);
       if (!isInsideRoot(pluginDir, absSkillsDir) || !existsSync(absSkillsDir)) return;
       skillPaths.push(absSkillsDir);
@@ -255,25 +321,26 @@ export async function discoverAndActivatePlugins(options: {
     }
 
     try {
-      const mod = await importModule(absServerEntry);
-      const facet = mod.serverFacet ?? mod.default;
-      if (!isServerPluginFacet(facet)) {
-        issues.push({
-          name: entry.name,
-          version: entry.version,
-          reason: "invalid_entry",
-          message: `Server entry "${serverEntry}" must export a ServerPluginFacet as default or serverFacet`,
-        });
-        continue;
+      const facet = await loadServerPluginFacet({
+        pluginDir,
+        manifest,
+        importModule,
+      });
+      const result = options.host.registerLoaded(manifest, facet, {
+        allowReserved: options.allowReserved,
+        enabled: entry.enabled,
+      });
+      if (result.activated) {
+        loaded.push(result.activated);
       }
-      loaded.push(options.host.activate(manifest, facet, { allowReserved: options.allowReserved }));
       registerSkills();
     } catch (err) {
+      const msg = toErrorMessage(err);
       issues.push({
         name: entry.name,
         version: entry.version,
-        reason: "load_error",
-        message: toErrorMessage(err),
+        reason: msg.includes("must export a ServerPluginFacet") ? "invalid_entry" : "load_error",
+        message: msg,
       });
     }
   }

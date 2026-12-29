@@ -1,12 +1,15 @@
-import { type LucideIcon, RefreshCw } from "lucide-react";
+import { AlertCircle, type LucideIcon, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
 export function PanelErrorBanner({ message }: { message: string }) {
   return (
-    <div className="rounded-xl bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300">
-      {message}
-    </div>
+    <Alert variant="destructive">
+      <AlertCircle className="h-4 w-4" />
+      <AlertDescription data-text-selectable>{message}</AlertDescription>
+    </Alert>
   );
 }
 
@@ -14,10 +17,12 @@ export function PanelEmptyState({
   icon: Icon,
   title,
   description,
+  action,
 }: {
   icon?: LucideIcon;
   title?: string;
   description: string;
+  action?: ReactNode;
 }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 rounded-2xl bg-[var(--well-bg)] px-6 py-14 text-center">
@@ -28,6 +33,7 @@ export function PanelEmptyState({
       )}
       {title && <div className="text-[13px] font-medium text-foreground">{title}</div>}
       <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">{description}</p>
+      {action && <div className="mt-2">{action}</div>}
     </div>
   );
 }
@@ -42,43 +48,26 @@ export function PanelTabs<T extends string>({
   onSelect: (id: T) => void;
 }) {
   return (
-    <div className="flex items-center gap-1 border-b border-border/70">
-      {tabs.map(({ id, label, count, icon: Icon }) => {
-        const active = activeTab === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            onClick={() => onSelect(id)}
-            className={cn(
-              "relative inline-flex items-center gap-1.5 px-3 pb-2.5 pt-1 text-[13px] transition-colors cursor-pointer",
-              active
-                ? "font-medium text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
+    <Tabs value={activeTab} onValueChange={(value) => onSelect(value as T)} className="gap-0">
+      <TabsList variant="line">
+        {tabs.map(({ id, label, count, icon: Icon }) => (
+          <TabsTrigger key={id} value={id}>
             {Icon && <Icon className="h-3.5 w-3.5" />}
             <span>{label}</span>
             {count !== undefined && (
               <span
                 className={cn(
                   "rounded-full px-1.5 py-px text-[11px] leading-4 tabular-nums",
-                  active ? "bg-muted text-foreground/85" : "text-muted-foreground/80",
+                  activeTab === id ? "bg-muted text-foreground/85" : "text-muted-foreground/80",
                 )}
               >
                 {count}
               </span>
             )}
-            {active && (
-              <span
-                className="absolute inset-x-2 bottom-[-1px] h-[1.5px] rounded-full bg-foreground"
-                aria-hidden="true"
-              />
-            )}
-          </button>
-        );
-      })}
-    </div>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }
 
@@ -98,8 +87,8 @@ export function PanelShell({
   children: ReactNode;
 }) {
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto px-5 pt-14 pb-12 sm:px-8">
-      <div className="mx-auto max-w-3xl space-y-6">
+    <main className="min-h-0 flex-1 overflow-y-auto px-5 pt-12 pb-10 sm:px-8">
+      <div className="mx-auto max-w-4xl space-y-5">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
             <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-foreground">

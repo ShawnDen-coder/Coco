@@ -19,6 +19,8 @@ import {
   type UiActionPayload,
   type UiActionStateDto,
 } from "@/lib/orpc";
+import { resetWebPluginRuntime } from "@/plugins/runtime";
+import { sharedSurfaceState } from "@/renderers/surface-state";
 
 export type { CocoState } from "@/hooks/coco-state";
 
@@ -63,6 +65,7 @@ export function useCoco() {
   const activeSessionIdRef = useRef<string>("");
   const streamAbortRef = useRef<AbortController | null>(null);
   const creatingSessionRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const stateRef = useRef<CocoState>(state);
 
   useEffect(() => {
@@ -83,6 +86,7 @@ export function useCoco() {
 
   const loadSnapshotAndModels = useCallback(
     async (targetSessionId?: string) => {
+      const requestSeq = ++loadSeqRef.current;
       const requestedSessionId = targetSessionId ?? (activeSessionIdRef.current || undefined);
       const [snapshot, models, sessions] = await Promise.all([
         orpc.chat.getSnapshot(requestedSessionId ? { sessionId: requestedSessionId } : undefined),
@@ -92,10 +96,12 @@ export function useCoco() {
       const uiStates = await orpc.action
         .listUiStates({ sessionId: snapshot.sessionId })
         .catch(() => [] as UiActionStateDto[]);
+      if (requestSeq !== loadSeqRef.current) return;
       syncCursorFromSnapshot(snapshot);
       activeSessionIdRef.current = snapshot.sessionId;
       setState((prev) => ({
         ...applySnapshotToState(prev, snapshot),
+        serverUnreachable: false,
         uiActionStates: indexUiActionStates(uiStates),
         models,
         sessions: sortSessions(sessions),
@@ -146,39 +152,60 @@ export function useCoco() {
   );
 
   // Initial auth check
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const res = await orpc.auth.status();
-        if (!active) return;
-        if (res.authenticated) {
-          setState((prev) => ({ ...prev, authRequired: res.authRequired }));
-          await loadSnapshotAndModels();
-        } else {
-          setState((prev) => ({
-            ...prev,
-            authChecked: true,
-            authenticated: false,
-            authRequired: res.authRequired,
-          }));
-        }
-      } catch (err) {
-        if (!active) return;
+  const checkAuth = useCallback(async () => {
+    setState((prev) => ({ ...prev, authChecked: false, serverUnreachable: false, error: null }));
+    try {
+      const res = await orpc.auth.status();
+      if (res.authenticated) {
+        setState((prev) => ({
+          ...prev,
+          authRequired: res.authRequired,
+          authMode: res.authMode,
+          serverUnreachable: false,
+        }));
+        await loadSnapshotAndModels();
+      } else {
         setState((prev) => ({
           ...prev,
           authChecked: true,
-          error: getErrorMessage(err, "Failed to connect to server"),
+          authenticated: false,
+          authRequired: res.authRequired,
+          authMode: res.authMode,
+          serverUnreachable: false,
         }));
       }
-    })();
-    return () => {
-      active = false;
-    };
+    } catch (err) {
+      setState((prev) => ({
+        ...prev,
+        authChecked: true,
+        serverUnreachable: true,
+        error: getErrorMessage(err, "无法连接到 Coco 服务"),
+      }));
+    }
   }, [loadSnapshotAndModels]);
+
+  useEffect(() => {
+    void checkAuth();
+  }, [checkAuth]);
 
   const handleConnectionChange = useCallback((connected: boolean) => {
     setState((prev) => (prev.connected === connected ? prev : { ...prev, connected }));
+  }, []);
+
+  const handleUnauthorized = useCallback(() => {
+    streamAbortRef.current?.abort();
+    lastSeqRef.current = 0;
+    serverEpochRef.current = null;
+    resetWebPluginRuntime();
+    sharedSurfaceState.clearAll();
+    setState((prev) => ({
+      ...initialCocoState,
+      authChecked: true,
+      authenticated: false,
+      authRequired: true,
+      authMode: prev.authMode,
+      error: "登录凭证已失效，请重新验证。",
+    }));
   }, []);
 
   useCocoStream({
@@ -190,6 +217,7 @@ export function useCoco() {
     applyEvent,
     loadSnapshotAndModels,
     onConnectionChange: handleConnectionChange,
+    onUnauthorized: handleUnauthorized,
   });
 
   const login = useCallback(
@@ -206,8 +234,15 @@ export function useCoco() {
     if (res.authenticated) return;
     streamAbortRef.current?.abort();
     lastSeqRef.current = 0;
+    serverEpochRef.current = null;
     activeSessionIdRef.current = "";
+    resetWebPluginRuntime();
+    sharedSurfaceState.clearAll();
     setState({ ...initialCocoState, authChecked: true, authenticated: false, authRequired: true });
+  }, []);
+
+  const clearError = useCallback(() => {
+    setState((prev) => (prev.error ? { ...prev, error: null } : prev));
   }, []);
 
   const runAction = useCallback(
@@ -232,11 +267,13 @@ export function useCoco() {
   const selectSession = useCallback(
     async (sessionId: string) => {
       if (sessionId === activeSessionIdRef.current) return;
+      const requestSeq = ++loadSeqRef.current;
       const snapshot = await runAction(() => orpc.session.select({ sessionId }), "切换对话失败");
-      if (!snapshot) return;
+      if (!snapshot || requestSeq !== loadSeqRef.current) return;
       const uiStates = await orpc.action
         .listUiStates({ sessionId: snapshot.sessionId })
         .catch(() => [] as UiActionStateDto[]);
+      if (requestSeq !== loadSeqRef.current) return;
       syncCursorFromSnapshot(snapshot);
       activeSessionIdRef.current = snapshot.sessionId;
       setState((prev) => ({
@@ -281,12 +318,14 @@ export function useCoco() {
     try {
       const res = await runAction(() => orpc.session.create({}), "创建新对话失败");
       if (!res) return;
+      const requestSeq = ++loadSeqRef.current;
       activeSessionIdRef.current = res.sessionId;
       const snapshot = await runAction(
         () => orpc.chat.getSnapshot({ sessionId: res.sessionId }),
         "加载新对话失败",
       );
-      if (snapshot) {
+      if (snapshot && requestSeq === loadSeqRef.current) {
+        syncCursorFromSnapshot(snapshot);
         setState((prev) => ({
           ...applySnapshotToState(prev, snapshot),
           uiActionStates: {},
@@ -296,7 +335,7 @@ export function useCoco() {
     } finally {
       creatingSessionRef.current = false;
     }
-  }, [runAction, selectSession]);
+  }, [runAction, selectSession, syncCursorFromSnapshot]);
 
   const renameSession = useCallback(
     async (sessionId: string, title: string) => {
@@ -491,25 +530,34 @@ export function useCoco() {
     [runAction],
   );
 
-  const uploadFile = useCallback(async (file: File): Promise<AttachmentRef> => {
-    const form = new FormData();
-    form.append("file", file);
-    const res = await fetch("/api/upload", {
-      method: "POST",
-      body: form,
-      credentials: "include",
-    });
-    if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(data.error ?? `Upload failed (${res.status})`);
-    }
-    return (await res.json()) as AttachmentRef;
-  }, []);
+  const uploadFile = useCallback(
+    async (file: File): Promise<AttachmentRef> => {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: form,
+        credentials: "include",
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        throw new Error("登录凭证已失效，请重新验证。");
+      }
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? `Upload failed (${res.status})`);
+      }
+      return (await res.json()) as AttachmentRef;
+    },
+    [handleUnauthorized],
+  );
 
   return {
     state,
     login,
     logout,
+    retryConnect: checkAuth,
+    clearError,
     createSession,
     selectSession,
     renameSession,

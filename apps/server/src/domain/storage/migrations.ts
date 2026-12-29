@@ -303,6 +303,28 @@ export const MIGRATIONS: readonly Migration[] = [
         ON session_context_receipts (session_id, consumed_at, created_at);
     `,
   },
+  {
+    version: 5,
+    name: "slice5_cli_audit_correlation",
+    sql: `
+      ALTER TABLE audit_logs ADD COLUMN session_id TEXT;
+      ALTER TABLE audit_logs ADD COLUMN tool_call_id TEXT;
+      ALTER TABLE audit_logs ADD COLUMN changeset_id TEXT;
+      ALTER TABLE audit_logs ADD COLUMN approval_id TEXT;
+      ALTER TABLE audit_logs ADD COLUMN cli_name TEXT;
+      ALTER TABLE audit_logs ADD COLUMN cli_version TEXT;
+      ALTER TABLE audit_logs ADD COLUMN command_path TEXT;
+      ALTER TABLE audit_logs ADD COLUMN mode TEXT;
+      ALTER TABLE audit_logs ADD COLUMN exit_code INTEGER;
+      ALTER TABLE audit_logs ADD COLUMN duration_ms INTEGER;
+      ALTER TABLE audit_logs ADD COLUMN data_ref TEXT;
+
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_session
+        ON audit_logs (session_id, ts DESC);
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_cli
+        ON audit_logs (cli_name, ts DESC);
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

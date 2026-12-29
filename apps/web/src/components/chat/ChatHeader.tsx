@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 export function ChatHeader({
   sessionId,
   sessionTitle,
+  viewTitle,
   status,
   connected,
   sidebarCollapsed,
@@ -23,6 +24,7 @@ export function ChatHeader({
 }: {
   sessionId: string;
   sessionTitle: string;
+  viewTitle?: string;
   status: SessionStatus;
   connected: boolean;
   sidebarCollapsed: boolean;
@@ -65,12 +67,12 @@ export function ChatHeader({
     backgroundActivity.waiting || backgroundActivity.running || backgroundActivity.unread;
 
   return (
-    <header className="coco-glass-bar pointer-events-none absolute inset-x-0 top-0 z-20 flex h-16 shrink-0 items-start">
+    <header className="coco-glass-bar pointer-events-none absolute inset-x-0 top-0 z-20 flex h-12 shrink-0 items-start">
       <div
         className="coco-header-blur pointer-events-none absolute inset-0 -z-10"
         aria-hidden="true"
       />
-      <div className="flex h-11 w-full min-w-0 items-center justify-between gap-2 pl-3 pr-3 sm:pl-4 sm:pr-4">
+      <div className="flex h-10 w-full min-w-0 items-center justify-between gap-2 pl-3 pr-3 sm:pl-4 sm:pr-4">
         <div
           className={cn(
             "coco-no-drag pointer-events-auto flex min-w-0 items-center gap-1.5",
@@ -125,7 +127,14 @@ export function ChatHeader({
             </div>
           )}
 
-          {showSessionTitle &&
+          {viewTitle && (
+            <span className="min-w-0 truncate px-1.5 py-0.5 text-[13px] font-medium text-foreground/90">
+              {viewTitle}
+            </span>
+          )}
+
+          {!viewTitle &&
+            showSessionTitle &&
             (editingTitle ? (
               <form onSubmit={(e) => void commitTitleRename(e)} className="min-w-0 flex-1">
                 <input
@@ -172,7 +181,11 @@ export function ChatHeader({
               <PanelRightOpen className="h-[15px] w-[15px]" />
             </button>
           )}
-          {!inspectorOpen && <WindowControls withDivider={showInspectorToggle} />}
+          {/* Keep WindowControls visible below `lg` even when Inspector state is open,
+              since InspectorPanel is hidden below `lg`. */}
+          <div className={cn("flex h-full items-center", inspectorOpen && "lg:hidden")}>
+            <WindowControls withDivider={showInspectorToggle && !inspectorOpen} />
+          </div>
         </div>
       </div>
     </header>

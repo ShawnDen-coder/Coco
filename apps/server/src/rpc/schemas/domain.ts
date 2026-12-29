@@ -231,6 +231,7 @@ export const InstalledPluginSummaryDtoSchema = z.object({
   description: z.string(),
   dir: z.string(),
   enabled: z.boolean(),
+  loaded: z.boolean(),
   activated: z.boolean(),
   hasServer: z.boolean(),
   hasWeb: z.boolean(),

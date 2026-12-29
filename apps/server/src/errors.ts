@@ -1,4 +1,5 @@
-export type AppErrorCode = "BAD_REQUEST" | "UNAUTHORIZED" | "NOT_FOUND" | "CONFLICT" | "INTERNAL";
+export type AppErrorCode =
+  "BAD_REQUEST" | "UNAUTHORIZED" | "NOT_FOUND" | "CONFLICT" | "TOO_MANY_REQUESTS" | "INTERNAL";
 
 /**
  * Transport-agnostic application error. Mapped to HTTP/oRPC errors at the router edge

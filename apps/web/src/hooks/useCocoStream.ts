@@ -1,10 +1,14 @@
 import { type MutableRefObject, useEffect } from "react";
 import { SSE_INITIAL_RETRY_MS, SSE_MAX_RETRY_MS } from "@/lib/constants";
+import { isUnauthorizedError } from "@/lib/errors";
 import { type CocoEvent, orpc } from "@/lib/orpc";
+
+const VISIBILITY_RESYNC_COOLDOWN_MS = 2_000;
 
 /**
  * Manages the multiplexed SSE stream with exponential-backoff reconnect,
- * visibility resync, and clean stream restarts when `serverEpoch` changes.
+ * unauthorized detection, debounced visibility resync, and clean stream restarts
+ * when `serverEpoch` changes.
  */
 export function useCocoStream(options: {
   authenticated: boolean;
@@ -15,6 +19,7 @@ export function useCocoStream(options: {
   applyEvent: (event: CocoEvent) => void;
   loadSnapshotAndModels: (targetSessionId?: string) => Promise<void>;
   onConnectionChange: (connected: boolean) => void;
+  onUnauthorized?: () => void;
 }) {
   const {
     authenticated,
@@ -25,6 +30,7 @@ export function useCocoStream(options: {
     applyEvent,
     loadSnapshotAndModels,
     onConnectionChange,
+    onUnauthorized,
   } = options;
 
   useEffect(() => {
@@ -34,6 +40,9 @@ export function useCocoStream(options: {
 
     let cancelled = false;
     let attempt = 0;
+    let isConnected = false;
+    let lastVisibilitySyncAt = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
     const connect = async () => {
       while (!cancelled) {
@@ -48,25 +57,41 @@ export function useCocoStream(options: {
             { signal: controller.signal },
           );
           attempt = 0;
+          isConnected = true;
           onConnectionChange(true);
 
           for await (const event of iterator) {
             if (cancelled) break;
             applyEvent(event);
           }
-        } catch {
+        } catch (err) {
           if (cancelled || controller.signal.aborted) break;
+          if (isUnauthorizedError(err)) {
+            onConnectionChange(false);
+            onUnauthorized?.();
+            break;
+          }
         }
 
         if (cancelled) break;
+        isConnected = false;
         onConnectionChange(false);
         attempt += 1;
         const delay = Math.min(SSE_INITIAL_RETRY_MS * 2 ** (attempt - 1), SSE_MAX_RETRY_MS);
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        await new Promise<void>((resolve) => {
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            resolve();
+          }, delay);
+        });
         if (!cancelled) {
           try {
             await loadSnapshotAndModels();
-          } catch {
+          } catch (err) {
+            if (isUnauthorizedError(err)) {
+              onUnauthorized?.();
+              break;
+            }
             // Keep retrying
           }
         }
@@ -76,18 +101,25 @@ export function useCocoStream(options: {
     void connect();
 
     const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        void loadSnapshotAndModels();
-        const sid = activeSessionIdRef.current;
-        if (sid) {
-          void orpc.session.markRead({ sessionId: sid }).catch(() => {});
-        }
+      if (document.visibilityState !== "visible") return;
+      const nowMs = Date.now();
+      if (isConnected && nowMs - lastVisibilitySyncAt < VISIBILITY_RESYNC_COOLDOWN_MS) {
+        return;
+      }
+      lastVisibilitySyncAt = nowMs;
+      void loadSnapshotAndModels().catch((err) => {
+        if (isUnauthorizedError(err)) onUnauthorized?.();
+      });
+      const sid = activeSessionIdRef.current;
+      if (sid) {
+        void orpc.session.markRead({ sessionId: sid }).catch(() => {});
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
       streamAbortRef.current?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -100,5 +132,6 @@ export function useCocoStream(options: {
     applyEvent,
     loadSnapshotAndModels,
     onConnectionChange,
+    onUnauthorized,
   ]);
 }

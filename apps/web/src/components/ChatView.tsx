@@ -1,4 +1,4 @@
-import { ArrowDown, Upload } from "lucide-react";
+import { AlertCircle, ArrowDown, Upload, X } from "lucide-react";
 import {
   type DragEvent,
   type FormEvent,
@@ -10,11 +10,14 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { CommandSearchDialog } from "@/components/CommandSearchDialog";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Composer } from "@/components/chat/Composer";
 import { MessageTranscript } from "@/components/chat/MessageTranscript";
 import { useChatDrafts } from "@/components/chat/useChatDrafts";
 import { InspectorPanel } from "@/components/InspectorPanel";
+import { ViewPaneSkeleton } from "@/components/skeletons";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import type { CocoState } from "@/hooks/useCoco";
 import { createActionDispatcher } from "@/lib/actions";
 import type { DEFAULT_PROVIDER_ID } from "@/lib/constants";
@@ -39,11 +42,7 @@ const SettingsDialog = lazy(() =>
 );
 
 function ViewFallback() {
-  return (
-    <main className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground">
-      正在加载视图...
-    </main>
-  );
+  return <ViewPaneSkeleton />;
 }
 
 export function ChatView({
@@ -57,6 +56,7 @@ export function ChatView({
   onSubmitUiAction,
   onUploadFile,
   onRefresh,
+  onClearError,
   onLogout,
   onCreateSession,
   onSelectSession,
@@ -81,6 +81,7 @@ export function ChatView({
   onSubmitUiAction: (payload: UiActionPayload) => Promise<void>;
   onUploadFile: (file: File) => Promise<AttachmentRef>;
   onRefresh: () => Promise<void>;
+  onClearError?: () => void;
   onLogout: () => Promise<void>;
   onCreateSession: () => Promise<void>;
   onSelectSession: (sessionId: string) => Promise<void>;
@@ -104,6 +105,8 @@ export function ChatView({
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [composerHeight, setComposerHeight] = useState(116);
   const [dragActive, setDragActive] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -190,17 +193,7 @@ export function ChatView({
         }
       } else if (key === "k") {
         e.preventDefault();
-        if (window.innerWidth < 768) {
-          setMobileSidebarOpen(true);
-        } else {
-          setSidebarPrefs((prev) => {
-            if (!prev.collapsed) return prev;
-            const next = { ...prev, collapsed: false };
-            saveSidebarPreferences(next);
-            return next;
-          });
-        }
-        setSearchOpen(true);
+        setSearchOpen((prev) => !prev);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -227,7 +220,7 @@ export function ChatView({
           });
         },
         onBlockedAction: (reason) => {
-          setUploadError(reason);
+          setActionError(reason);
         },
         getActionState: (actionId) => uiActionStatesRef.current[actionId],
         rpcHandlers: {
@@ -317,6 +310,8 @@ export function ChatView({
   const prevSessionIdRef = useRef(state.sessionId);
   useEffect(() => {
     if (prevSessionIdRef.current !== state.sessionId) {
+      setUploadError(null);
+      setActionError(null);
       const prevId = prevSessionIdRef.current;
       const el = scrollContainerRef.current;
       if (prevId && el) {
@@ -421,20 +416,21 @@ export function ChatView({
   };
 
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
-    if (!e.dataTransfer.types.includes("Files")) return;
+    if (activeView !== "chat" || !e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();
     dragCounterRef.current += 1;
     setDragActive(true);
   };
 
   const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    if (!e.dataTransfer.types.includes("Files")) return;
+    if (activeView !== "chat" || !e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();
     dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
     if (dragCounterRef.current === 0) setDragActive(false);
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (activeView !== "chat") return;
     e.preventDefault();
     dragCounterRef.current = 0;
     setDragActive(false);
@@ -443,12 +439,20 @@ export function ChatView({
     }
   };
 
+  const handleSafeAction = (action: Parameters<typeof dispatchAction>[0]) => {
+    setActionError(null);
+    void dispatchAction(action).catch((err) => {
+      setActionError(getErrorMessage(err, "执行操作失败"));
+    });
+  };
+
   const sidebarVersion = useSyncExternalStore(subscribeSidebarRegistry, getSidebarRegistryVersion);
-  const customViewRenderer = useMemo(() => {
+  const activeNavItem = useMemo(() => {
     void sidebarVersion;
     if (activeView === "chat") return undefined;
-    return getSidebarNavItem(activeView)?.renderView;
+    return getSidebarNavItem(activeView);
   }, [activeView, sidebarVersion]);
+  const customViewRenderer = activeNavItem?.renderView;
 
   const configuredModels = state.models.filter((m) => m.configured);
   const hasSessionContent =
@@ -458,6 +462,8 @@ export function ChatView({
     state.pendingApprovals.length > 0 ||
     isRunning;
   const showInspectorToggle = activeView === "chat" && hasSessionContent;
+  const isInspectorVisible = inspectorOpen && activeView === "chat";
+  const bannerError = state.error || uploadError || actionError;
 
   return (
     <div className="coco-ambient-canvas flex h-dvh overflow-hidden text-foreground">
@@ -469,7 +475,13 @@ export function ChatView({
         sessions={state.sessions}
         activeSessionId={state.sessionId}
         activeView={activeView}
-        onSelectView={setActiveView}
+        onSelectView={(nextView) => {
+          setActiveView(nextView);
+          setUploadError(null);
+          setActionError(null);
+          setDragActive(false);
+          dragCounterRef.current = 0;
+        }}
         searchOpen={searchOpen}
         onSetSearchOpen={setSearchOpen}
         authRequired={state.authRequired}
@@ -489,7 +501,7 @@ export function ChatView({
         className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background"
         onDragEnter={handleDragEnter}
         onDragOver={(e) => {
-          if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+          if (activeView === "chat" && e.dataTransfer.types.includes("Files")) e.preventDefault();
         }}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
@@ -497,12 +509,13 @@ export function ChatView({
         <ChatHeader
           sessionId={state.sessionId}
           sessionTitle={state.sessionTitle}
+          viewTitle={activeView !== "chat" ? activeNavItem?.label : undefined}
           status={state.status}
           connected={state.connected}
           sidebarCollapsed={sidebarPrefs.collapsed}
-          inspectorOpen={inspectorOpen}
+          inspectorOpen={isInspectorVisible}
           showInspectorToggle={showInspectorToggle}
-          showSessionTitle={activeView !== "chat" || hasSessionContent}
+          showSessionTitle={activeView === "chat" && hasSessionContent}
           backgroundActivity={backgroundActivity}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
           onExpandSidebar={() => handleChangeSidebarPrefs({ ...sidebarPrefs, collapsed: false })}
@@ -511,9 +524,28 @@ export function ChatView({
           onOpenInspector={() => setInspectorOpen(true)}
         />
 
-        {(state.error || uploadError) && (
-          <div className="absolute inset-x-0 top-12 z-20 mx-4 rounded-xl border border-red-500/25 bg-red-500/12 px-4 py-2 text-xs text-red-600 dark:text-red-300 backdrop-blur-md">
-            {state.error || uploadError}
+        {bannerError && (
+          <div className="absolute inset-x-0 top-11 z-20 mx-4 sm:mx-8">
+            <Alert variant="destructive" className="backdrop-blur-md">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription data-text-selectable className="break-words">
+                {bannerError}
+              </AlertDescription>
+              <AlertAction>
+                <button
+                  type="button"
+                  aria-label="关闭错误提示"
+                  onClick={() => {
+                    setUploadError(null);
+                    setActionError(null);
+                    onClearError?.();
+                  }}
+                  className="shrink-0 rounded p-0.5 text-destructive/80 hover:bg-destructive/15 hover:text-destructive cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </AlertAction>
+            </Alert>
           </div>
         )}
 
@@ -524,16 +556,20 @@ export function ChatView({
               isRunning={isRunning}
               fullWidth={appPrefs.fullWidth}
               foldCompletedTurns={appPrefs.foldCompletedTurns}
+              bottomPaddingPx={Math.max(116, composerHeight + 20)}
               scrollContainerRef={scrollContainerRef}
               endRef={endRef}
               onScroll={handleScroll}
-              onAction={(action) => void dispatchAction(action)}
+              onAction={handleSafeAction}
               onResolveApproval={onResolveApproval}
               onContinueAfterRestart={() => void onSend("继续", { mode: "auto" })}
             />
 
             {showScrollToLatest && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-28 z-20 flex justify-center sm:bottom-24">
+              <div
+                style={{ bottom: `${Math.max(96, composerHeight + 12)}px` }}
+                className="pointer-events-none absolute inset-x-0 z-20 flex justify-center"
+              >
                 <button
                   type="button"
                   onClick={scrollToLatest}
@@ -569,10 +605,10 @@ export function ChatView({
               configuredModels={configuredModels}
               activeModel={state.activeModel}
               onSelectModel={onSelectModel}
-              onOpenProviders={() => openSettings("providers")}
               onUploadFiles={uploadFiles}
               onStop={onStop}
               onSubmit={handleSubmit}
+              onHeightChange={setComposerHeight}
               textareaRef={textareaRef}
               fileInputRef={fileInputRef}
             />
@@ -581,7 +617,7 @@ export function ChatView({
           <Suspense fallback={<ViewFallback />}>{customViewRenderer()}</Suspense>
         )}
 
-        {dragActive && (
+        {dragActive && activeView === "chat" && (
           <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-background/45 backdrop-blur-md">
             <div className="coco-glass-sheet flex flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-indicator/60 px-10 py-8 text-center">
               <Upload className="h-7 w-7 text-indicator" />
@@ -593,11 +629,28 @@ export function ChatView({
       </div>
 
       <InspectorPanel
-        open={inspectorOpen}
+        open={isInspectorVisible}
         onClose={() => setInspectorOpen(false)}
         state={state}
         onPinSession={onPinSession}
         onArchiveSession={onArchiveSession}
+      />
+
+      <CommandSearchDialog
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        sessions={state.sessions}
+        activeSessionId={state.sessionId}
+        onSelectSession={(sessionId) => void onSelectSession(sessionId)}
+        onCreateSession={() => void onCreateSession()}
+        onSelectView={(nextView) => {
+          setActiveView(nextView);
+          setUploadError(null);
+          setActionError(null);
+          setDragActive(false);
+          dragCounterRef.current = 0;
+        }}
+        onOpenSettings={openSettings}
       />
 
       {settingsOpen && (

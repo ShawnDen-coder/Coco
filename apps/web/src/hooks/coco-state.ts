@@ -17,6 +17,8 @@ export interface CocoState {
   authChecked: boolean;
   authenticated: boolean;
   authRequired: boolean;
+  authMode: "local" | "team";
+  serverUnreachable: boolean;
   connected: boolean;
   sessionId: string;
   sessionTitle: string;
@@ -43,6 +45,8 @@ export const initialCocoState: CocoState = {
   authChecked: false,
   authenticated: false,
   authRequired: true,
+  authMode: "local",
+  serverUnreachable: false,
   connected: false,
   sessionId: "",
   sessionTitle: "新对话",
@@ -100,16 +104,18 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
         ? {
             sessionTitle: event.session.title,
             status: event.session.status,
-            lastTurnFailure: event.session.lastTurnFailure ?? prev.lastTurnFailure,
+            lastTurnFailure: event.session.lastTurnFailure ?? null,
           }
         : {}),
     };
   }
 
   if (event.type === "session_deleted") {
+    const deletedActive = event.sessionId === prev.sessionId;
     return {
       ...prev,
       sessions: prev.sessions.filter((s) => s.sessionId !== event.sessionId),
+      ...(deletedActive ? { error: "当前对话已被删除，请切换到其他对话或新建对话。" } : {}),
     };
   }
 
@@ -127,6 +133,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       pendingApprovals: [],
       queuedMessages: [],
       uiActionStates: {},
+      invalidatedEntities: {},
       startingSince: null,
       lastTurnFailure: null,
       error: null,
@@ -203,6 +210,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       };
 
     case "text_delta":
+      if (prev.activeTurnId && event.turnId && event.turnId !== prev.activeTurnId) return prev;
       return {
         ...prev,
         startingSince: null,
@@ -210,6 +218,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       };
 
     case "thinking_delta":
+      if (prev.activeTurnId && event.turnId && event.turnId !== prev.activeTurnId) return prev;
       return {
         ...prev,
         activeTurnThinking: prev.activeTurnThinking + event.delta,
@@ -252,6 +261,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
                 ...(event.hasMore !== undefined ? { hasMore: event.hasMore } : {}),
                 ...(event.outcome ? { outcome: event.outcome } : {}),
                 ...(event.recoveryHint ? { recoveryHint: event.recoveryHint } : {}),
+                ...(event.uiHint ? { uiHint: event.uiHint } : {}),
               }
             : t,
         ),
@@ -318,7 +328,16 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
         ...prev,
         lastTurnFailure: event.failure,
         startingSince: event.failure ? null : prev.startingSince,
-        ...(event.failure ? { status: "idle" as const, activeTurnId: "" } : {}),
+        ...(event.failure
+          ? {
+              status: "idle" as const,
+              activeTurnId: "",
+              activeTurnText: "",
+              activeTurnThinking: "",
+              activeTools: [],
+              pendingApprovals: [],
+            }
+          : {}),
       };
 
     case "ui_action_updated":

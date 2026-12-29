@@ -1,5 +1,7 @@
 import type { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { ApprovalController } from "../approval.js";
+import type { PersistentApprovalStore, StandingGrantStore } from "../domain/approvals.js";
+import type { AuditLogger } from "../domain/audit.js";
 import type { ContextReceiptStore } from "../domain/context-receipts.js";
 import type { DataSnapshotStore } from "../domain/data-snapshots.js";
 import type { ExtensionRegistry } from "../domain/extensions.js";
@@ -39,11 +41,13 @@ export interface SessionSlot {
   inFlightReceiptIds: string[];
   seenRequests: Map<string, SendResult>;
   queuedMessages: TrackedQueuedMessage[];
+  queueChain: Promise<void>;
   isMutatingQueue: boolean;
   startingSince?: string;
   startTimer?: NodeJS.Timeout;
   createdAt: string;
   updatedAt: string;
+  lastAccessAt: number;
   customTitle?: string;
   firstMessage: string;
   messageCount: number;
@@ -56,14 +60,20 @@ export interface CocoBridgeOptions {
   workspaceDir: string;
   agentDir: string;
   sessionsDir: string;
+  inboxDir?: string;
+  maxLoadedSlots?: number;
   modelRuntime: ModelRuntime;
   approvalTimeoutMs: number;
   startTimeoutMs?: number;
   domainDb?: DomainDb;
   dataSnapshots?: DataSnapshotStore;
   contextReceipts?: ContextReceiptStore;
+  audit?: AuditLogger;
+  approvals?: PersistentApprovalStore;
+  grants?: StandingGrantStore;
   extensions?: ExtensionRegistry;
   operations?: OperationRegistry;
   pluginHost?: PluginHost;
+  authMode?: "local" | "team";
   additionalSkillPaths?: string[];
 }

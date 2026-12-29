@@ -325,7 +325,11 @@ describe("createHttpApp", () => {
       expect(health.status).toBe(503);
       const sendDrain = await app.request("/api/rpc/chat/send", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-auth-user": "alice" },
+        headers: {
+          "content-type": "application/json",
+          "x-auth-user": "alice",
+          "x-auth-roles": "operator",
+        },
         body: JSON.stringify({ json: { text: "hi" } }),
       });
       expect(sendDrain.status).toBe(503);
@@ -368,6 +372,35 @@ describe("createHttpApp", () => {
       });
       expect(res.status).toBe(413);
       expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("returns 400 for malformed plugin asset encoding, 404 for missing static assets, and security headers", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coco-static-sec-"));
+    try {
+      const distDir = join(dir, "dist");
+      mkdirSync(distDir, { recursive: true });
+      writeFileSync(join(distDir, "index.html"), "<html>ok</html>", "utf8");
+
+      const app = createHttpApp({
+        bridge: createFakeBridge(),
+        providers: createFakeProviders(),
+        accessToken: "secret-token",
+        inboxDir: dir,
+        webDistDir: distDir,
+      });
+
+      const badPlugin = await app.request("/api/plugins/%E0%A4%A/web.js", {
+        headers: { authorization: "Bearer secret-token" },
+      });
+      expect(badPlugin.status).toBe(400);
+
+      const missingAsset = await app.request("/assets/missing-chunk.js");
+      expect(missingAsset.status).toBe(404);
+      expect(missingAsset.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(missingAsset.headers.get("x-frame-options")).toBe("DENY");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

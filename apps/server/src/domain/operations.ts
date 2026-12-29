@@ -34,6 +34,7 @@ export interface OperationDefinition<TInput = unknown, TOutput = unknown> {
   declaredRiskLevel: RiskLevel;
   hasWrites: boolean;
   referencedOperationIds?: string[];
+  parameterSchema?: Record<string, unknown>;
   inputSchema: z.ZodType<TInput>;
   preview(
     input: TInput,
@@ -51,6 +52,7 @@ export interface OperationMetadata {
   effectiveRiskLevel: RiskLevel;
   hasWrites: boolean;
   referencedOperationIds: string[];
+  parameterSchema?: Record<string, unknown>;
 }
 
 export interface OperationRegistry {
@@ -149,6 +151,7 @@ export function createOperationRegistry(): OperationRegistry {
         effectiveRiskLevel: computeEffectiveRiskLevel(def.operationId),
         hasWrites: def.hasWrites,
         referencedOperationIds: [...(def.referencedOperationIds ?? [])],
+        ...(def.parameterSchema ? { parameterSchema: def.parameterSchema } : {}),
       })),
 
     computeEffectiveRiskLevel,

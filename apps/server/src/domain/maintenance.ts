@@ -1,20 +1,28 @@
+import { existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
 import { and, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
 import {
+  DAY_MS,
   DEFAULT_JOB_RUN_RETENTION_MS,
   DEFAULT_KEEP_SUPERSEDED_PER_DATASET,
   DEFAULT_MAINTENANCE_INTERVAL_MS,
+  HOUR_MS,
 } from "../constants.js";
 import { logWarn } from "../logger.js";
 import type { PersistentApprovalStore } from "./approvals.js";
 import type { DataSnapshotStore } from "./data-snapshots.js";
 import type { DomainDb } from "./storage/db.js";
-import { datasetSnapshots, datasets, jobRuns } from "./storage/schema.js";
+import { auditLogs, dataSnapshots, datasetSnapshots, datasets, jobRuns } from "./storage/schema.js";
+
+const DEFAULT_AUDIT_RETENTION_MS = 90 * DAY_MS;
 
 export interface MaintenanceStats {
   expiredApprovals: number;
   cleanedSnapshots: number;
+  cleanedOrphanSnapshotFiles: number;
   prunedJobRuns: number;
   prunedDatasetSnapshots: number;
+  prunedAuditLogs: number;
 }
 
 export interface MaintenanceWorker {
@@ -25,31 +33,64 @@ export interface MaintenanceWorker {
 
 /**
  * Periodic SQLite & filesystem housekeeping:
- * expires overdue approvals, deletes TTL-expired `data_snapshots`, prunes stale
- * `job_runs` and old `superseded`/`rejected` dataset snapshot records, and checkpoints WAL.
+ * expires overdue approvals, deletes TTL-expired `data_snapshots` and orphan snapshot files,
+ * prunes stale `job_runs`, `audit_logs`, and old `superseded`/`rejected` dataset snapshot records,
+ * and checkpoints WAL.
  */
 export function createMaintenanceWorker(options: {
   domainDb: DomainDb;
   approvals: PersistentApprovalStore;
   dataSnapshots: DataSnapshotStore;
+  snapshotsDir?: string;
   intervalMs?: number;
   jobRunRetentionMs?: number;
+  auditRetentionMs?: number;
   keepSupersededPerDataset?: number;
   now?: () => number;
 }): MaintenanceWorker {
   const intervalMs = options.intervalMs ?? DEFAULT_MAINTENANCE_INTERVAL_MS;
   const jobRunRetentionMs = options.jobRunRetentionMs ?? DEFAULT_JOB_RUN_RETENTION_MS;
+  const auditRetentionMs = options.auditRetentionMs ?? DEFAULT_AUDIT_RETENTION_MS;
   const keepSuperseded = options.keepSupersededPerDataset ?? DEFAULT_KEEP_SUPERSEDED_PER_DATASET;
   const now = options.now ?? (() => Date.now());
   let timer: NodeJS.Timeout | undefined;
 
+  const cleanOrphanSnapshotFiles = (nowMs: number): number => {
+    if (!options.snapshotsDir || !existsSync(options.snapshotsDir)) return 0;
+    const knownPaths = new Set(
+      options.domainDb.orm
+        .select({ payloadPath: dataSnapshots.payloadPath })
+        .from(dataSnapshots)
+        .all()
+        .map((r) => r.payloadPath),
+    );
+    let removed = 0;
+    for (const entry of readdirSync(options.snapshotsDir)) {
+      if (!entry.endsWith(".json")) continue;
+      const fullPath = join(options.snapshotsDir, entry);
+      if (knownPaths.has(fullPath)) continue;
+      try {
+        if (nowMs - statSync(fullPath).mtimeMs > HOUR_MS) {
+          unlinkSync(fullPath);
+          removed += 1;
+        }
+      } catch {
+        // Ignore transient cleanup failures.
+      }
+    }
+    return removed;
+  };
+
   const runOnce = (nowMs = now()): MaintenanceStats => {
     const expiredApprovals = options.approvals.expireOverdue(nowMs);
     const cleanedSnapshots = options.dataSnapshots.cleanupExpired(nowMs);
+    const cleanedOrphanSnapshotFiles = cleanOrphanSnapshotFiles(nowMs);
     const cutoffIso = new Date(nowMs - jobRunRetentionMs).toISOString();
+    const auditCutoffIso = new Date(nowMs - auditRetentionMs).toISOString();
 
     let prunedJobRuns = 0;
     let prunedDatasetSnapshots = 0;
+    let prunedAuditLogs = 0;
 
     options.domainDb.runTransaction(() => {
       const runRes = options.domainDb.orm
@@ -63,6 +104,12 @@ export function createMaintenanceWorker(options: {
         )
         .run();
       prunedJobRuns = Number(runRes.changes);
+
+      const auditRes = options.domainDb.orm
+        .delete(auditLogs)
+        .where(lte(auditLogs.ts, auditCutoffIso))
+        .run();
+      prunedAuditLogs = Number(auditRes.changes);
 
       const datasetIds = options.domainDb.orm
         .select({ datasetId: datasets.datasetId })
@@ -98,8 +145,10 @@ export function createMaintenanceWorker(options: {
     return {
       expiredApprovals,
       cleanedSnapshots,
+      cleanedOrphanSnapshotFiles,
       prunedJobRuns,
       prunedDatasetSnapshots,
+      prunedAuditLogs,
     };
   };
 

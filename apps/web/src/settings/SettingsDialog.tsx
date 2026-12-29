@@ -1,5 +1,6 @@
 import { Blocks, Cpu, Info, SlidersHorizontal, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { PanelListSkeleton } from "@/components/skeletons";
 import type { AppPreferences } from "@/lib/preferences";
 import type { ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -38,6 +39,8 @@ export function SettingsDialog({
   onProvidersChanged: () => Promise<void>;
 }) {
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (open) setActiveTab(initialTab);
@@ -45,18 +48,50 @@ export function SettingsDialog({
 
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const dialogEl = dialogRef.current;
+    const getFocusable = () =>
+      dialogEl
+        ? Array.from(
+            dialogEl.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            ),
+          )
+        : [];
+    const focusables = getFocusable();
+    focusables[0]?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && dialogEl) {
+        const items = getFocusable();
+        if (items.length === 0) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last?.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previousFocusRef.current?.focus();
+    };
   }, [open, onClose]);
 
   if (!open) return null;
 
   const navButtonClass = (active: boolean) =>
     cn(
-      "flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors cursor-pointer",
+      "flex h-8 shrink-0 items-center gap-2 rounded-lg px-2.5 text-left transition-colors sm:w-full sm:gap-2.5 cursor-pointer",
       active
         ? "coco-glass-active-pill font-medium text-sidebar-foreground"
         : "text-sidebar-foreground/80 hover:bg-sidebar-hover hover:text-sidebar-foreground",
@@ -64,7 +99,7 @@ export function SettingsDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="设置"
@@ -76,9 +111,12 @@ export function SettingsDialog({
         className="fixed inset-0 bg-black/40 backdrop-blur-md cursor-default"
       />
 
-      <div className="coco-glass-sheet relative z-10 flex h-[min(680px,88dvh)] w-full max-w-[860px] overflow-hidden rounded-2xl">
-        <nav className="flex w-[196px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar/55 p-3 sm:w-[216px]">
-          <div className="mb-3 flex items-center gap-2 px-2 py-1">
+      <div
+        ref={dialogRef}
+        className="coco-glass-sheet relative z-10 flex h-[min(640px,90dvh)] w-full max-w-[820px] flex-col overflow-hidden rounded-xl sm:h-[min(640px,86dvh)] sm:flex-row"
+      >
+        <nav className="flex shrink-0 flex-row items-center gap-2 overflow-x-auto border-b border-sidebar-border bg-sidebar/55 p-2.5 sm:w-[200px] sm:flex-col sm:items-stretch sm:border-b-0 sm:border-r sm:p-2.5">
+          <div className="hidden items-center gap-2 px-2 py-1 sm:mb-3 sm:flex">
             <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
               C
             </div>
@@ -87,7 +125,7 @@ export function SettingsDialog({
             </span>
           </div>
 
-          <div className="space-y-5 text-[13px]">
+          <div className="flex flex-row items-center gap-1 text-[13px] sm:flex-col sm:items-stretch sm:gap-0 sm:space-y-5">
             <button
               type="button"
               onClick={() => setActiveTab("preferences")}
@@ -97,8 +135,10 @@ export function SettingsDialog({
               偏好设置
             </button>
 
-            <div className="space-y-1">
-              <div className="px-2.5 text-[11px] font-medium text-sidebar-muted">Agent</div>
+            <div className="flex flex-row items-center gap-1 sm:flex-col sm:items-stretch sm:space-y-1">
+              <div className="hidden px-2.5 text-[11px] font-medium text-sidebar-muted sm:block">
+                Agent
+              </div>
               <button
                 type="button"
                 onClick={() => setActiveTab("providers")}
@@ -117,8 +157,10 @@ export function SettingsDialog({
               </button>
             </div>
 
-            <div className="space-y-1">
-              <div className="px-2.5 text-[11px] font-medium text-sidebar-muted">其他</div>
+            <div className="flex flex-row items-center gap-1 sm:flex-col sm:items-stretch sm:space-y-1">
+              <div className="hidden px-2.5 text-[11px] font-medium text-sidebar-muted sm:block">
+                其他
+              </div>
               <button
                 type="button"
                 onClick={() => setActiveTab("about")}
@@ -132,7 +174,7 @@ export function SettingsDialog({
         </nav>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-12 shrink-0 items-center justify-end px-3">
+          <div className="flex h-10 shrink-0 items-center justify-end px-2.5">
             <button
               type="button"
               onClick={onClose}
@@ -156,9 +198,7 @@ export function SettingsDialog({
             )}
             {activeTab === "providers" && <ProvidersSettingsPane onChanged={onProvidersChanged} />}
             {activeTab === "extensions" && (
-              <Suspense
-                fallback={<div className="py-6 text-[13px] text-muted-foreground">正在加载...</div>}
-              >
+              <Suspense fallback={<PanelListSkeleton rows={3} />}>
                 <ExtensionsPanel embedded />
               </Suspense>
             )}

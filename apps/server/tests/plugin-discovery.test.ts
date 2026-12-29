@@ -181,4 +181,75 @@ describe("discoverAndActivatePlugins", () => {
       rmSync(dataDir, { recursive: true, force: true });
     }
   });
+
+  it("preloads verified disabled plugins into host cache when loadDisabled is true", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "coco-discover-preload-"));
+    const pluginsRoot = join(dataDir, "plugins");
+    mkdirSync(pluginsRoot, { recursive: true });
+    try {
+      const manifest = {
+        name: "acme.preloaded",
+        version: "0.1.0",
+        title: "Preloaded",
+        description: "Disabled initially, toggled live",
+        capabilities: { server: "./server.mjs" },
+      };
+      const dir = writeSamplePlugin(
+        pluginsRoot,
+        "acme-preloaded",
+        manifest,
+        `export default {
+          name: "acme.preloaded",
+          version: "0.1.0",
+          declare(builder) {
+            builder.operation({
+              operationId: "acme.preloaded.ping",
+              description: "Ping",
+              system: "acme",
+              declaredRiskLevel: "read",
+              hasWrites: false,
+              inputSchema: { safeParse: (v) => ({ success: true, data: v }) },
+              preview: async () => ({ targetUris: [], preimageHash: "h", diffs: [], affectedRows: 0 }),
+              execute: async () => ({ outcome: "confirmed", data: { ok: true } }),
+            });
+          },
+        };\n`,
+      );
+      const checksum = computePluginChecksum(dir, manifest);
+      writeFileSync(
+        join(dataDir, "plugins.lock.json"),
+        JSON.stringify({
+          version: 1,
+          plugins: [
+            {
+              name: "acme.preloaded",
+              version: "0.1.0",
+              dir: "acme-preloaded",
+              enabled: false,
+              checksum,
+            },
+          ],
+        }),
+        "utf8",
+      );
+
+      const operations = createOperationRegistry();
+      const host = createPluginHost({ operations });
+      const res = await discoverAndActivatePlugins({
+        dataDir,
+        pluginsRootDir: pluginsRoot,
+        host,
+        loadDisabled: true,
+      });
+      expect(res.issues).toEqual([]);
+      expect(res.loaded).toEqual([]);
+      expect(host.isLoaded("acme.preloaded")).toBe(true);
+      expect(host.ownsOperation("acme.preloaded", "acme.preloaded.ping")).toBe(false);
+
+      expect(host.setEnabled("acme.preloaded", true)).toBe(true);
+      expect(host.ownsOperation("acme.preloaded", "acme.preloaded.ping")).toBe(true);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });

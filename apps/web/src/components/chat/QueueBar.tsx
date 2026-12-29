@@ -59,15 +59,22 @@ export function QueueBar({
                 >
                   {item.paused ? "已暂停" : item.mode === "steer" ? "纠偏" : "排队"}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-foreground/90">{item.text}</span>
+                <span data-text-selectable className="min-w-0 flex-1 truncate text-foreground/90">
+                  {item.text}
+                </span>
                 <div className="flex shrink-0 items-center gap-1">
                   {(item.paused || !isRunning) && (
                     <button
                       type="button"
-                      title="发送"
-                      aria-label="发送排队消息"
+                      title={isRunning ? "打断当前轮并发送" : "发送"}
+                      aria-label={isRunning ? "打断当前轮并发送" : "发送排队消息"}
                       onClick={() => void onDispatch(item.id, isRunning ? "interrupt" : "auto")}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+                      className={cn(
+                        "inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-muted cursor-pointer",
+                        isRunning
+                          ? "text-amber-600 hover:text-amber-700 dark:text-amber-300"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
                     >
                       <Play className="h-3 w-3" />
                     </button>

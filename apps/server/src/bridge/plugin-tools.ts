@@ -1,18 +1,33 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { PersistentApprovalStore, StandingGrantStore } from "../domain/approvals.js";
+import type { AuditLogger } from "../domain/audit.js";
 import type { Principal } from "../domain/auth.js";
-import type { OperationRegistry } from "../domain/operations.js";
+import type { DataSnapshotStore } from "../domain/data-snapshots.js";
+import { invokeGuardedOperation } from "../domain/operation-tools.js";
+import type { OperationMetadata, OperationRegistry } from "../domain/operations.js";
+import type { HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
 import type { PluginHost } from "../domain/plugin-loader.js";
+import {
+  type StepOutcome,
+  type ToolUiColumn,
+  type ToolUiHint,
+  ToolUiHintSchema,
+} from "../types/primitives.js";
 
 const READ_ONLY_RISK_LEVELS = new Set<string>(["read", "R0"]);
+const DEFAULT_MAX_DIRECT_READ_TOOLS = 8;
+const COMPACT_PREVIEW_ROWS = 5;
 
-const AGENT_READ_PRINCIPAL: Principal = {
-  kind: "user",
-  actorId: "coco-agent",
-  displayName: "Coco Agent",
-  roles: ["viewer"],
-  scopes: ["*"],
-  authMode: "local",
-};
+function createAgentReadPrincipal(authMode: "local" | "team" = "local"): Principal {
+  return {
+    kind: "user",
+    actorId: "coco-agent",
+    displayName: "Coco Agent",
+    roles: ["viewer"],
+    scopes: authMode === "team" ? ["plugin:read"] : ["*"],
+    authMode,
+  };
+}
 
 /**
  * Converts a dotted plugin operation ID (e.g. `studio.shotgrid.entities`)
@@ -30,32 +45,316 @@ function isReadOnlyOperation(declaredRiskLevel: string, hasWrites: boolean): boo
   return !hasWrites && READ_ONLY_RISK_LEVELS.has(declaredRiskLevel);
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function extractSnapshotTarget(data: unknown): {
+  snapshotData: unknown;
+  rows: Array<Record<string, unknown>> | null;
+} {
+  if (Array.isArray(data) && data.every(isPlainRecord)) {
+    return { snapshotData: data, rows: data };
+  }
+  if (isPlainRecord(data)) {
+    for (const key of ["records", "items", "entities", "rows"]) {
+      const candidate = data[key];
+      if (Array.isArray(candidate) && candidate.every(isPlainRecord)) {
+        return { snapshotData: candidate, rows: candidate };
+      }
+    }
+  }
+  return { snapshotData: data, rows: null };
+}
+
+function inferColumns(rows: Array<Record<string, unknown>>): ToolUiColumn[] {
+  const seen: string[] = [];
+  for (const row of rows.slice(0, 5)) {
+    for (const key of Object.keys(row)) {
+      if (!seen.includes(key)) seen.push(key);
+      if (seen.length >= 6) break;
+    }
+    if (seen.length >= 6) break;
+  }
+  return seen.map((key) => ({ key, label: key }));
+}
+
+function extractRecoveryCommand(
+  details: Record<string, unknown> | undefined,
+): string[] | undefined {
+  const recovery = details?.recovery;
+  if (isPlainRecord(recovery) && Array.isArray(recovery.command)) {
+    const cmd = recovery.command.filter((v): v is string => typeof v === "string");
+    if (cmd.length > 0) return cmd;
+  }
+  if (Array.isArray(details?.recoveryCommand)) {
+    const cmd = details.recoveryCommand.filter((v): v is string => typeof v === "string");
+    if (cmd.length > 0) return cmd;
+  }
+  return undefined;
+}
+
+function normalizeStepOutcome(raw: unknown): StepOutcome | undefined {
+  if (raw === "confirmed" || raw === "applied") return "confirmed";
+  if (raw === "rejected" || raw === "failed") return "rejected";
+  if (raw === "unknown") return "unknown";
+  return undefined;
+}
+
+/**
+ * Infers a deterministic GenUI hint from a structured CLI/plugin operation result.
+ * Explicit `details.uiHint` emitted by the plugin always takes precedence.
+ */
+export function inferToolUiHint(input: {
+  operationId: string;
+  system: string;
+  title?: string;
+  result: {
+    outcome?: string;
+    data?: unknown;
+    details?: Record<string, unknown>;
+    errorMessage?: string;
+  };
+  retryReadParams?: Record<string, unknown>;
+}): ToolUiHint | undefined {
+  const details = input.result.details;
+  const rawHint = details?.uiHint;
+  if (rawHint && typeof rawHint === "object") {
+    const parsed = ToolUiHintSchema.safeParse(rawHint);
+    if (parsed.success) {
+      return {
+        ...parsed.data,
+        operationId: parsed.data.operationId ?? input.operationId,
+        system: parsed.data.system ?? input.system,
+        ...(input.retryReadParams && !parsed.data.retryReadParams
+          ? { retryReadParams: input.retryReadParams }
+          : {}),
+      };
+    }
+  }
+
+  const recoveryCommand = extractRecoveryCommand(details);
+  if (input.result.outcome === "unknown") {
+    return {
+      view: "recovery",
+      pinned: true,
+      title: input.title ?? input.operationId,
+      system: input.system,
+      operationId: input.operationId,
+      ...(recoveryCommand ? { recoveryCommand } : {}),
+    };
+  }
+
+  if (details?.code === "AUTH_REQUIRED") {
+    return {
+      view: "auth",
+      pinned: true,
+      title: input.title ?? `${input.system} 需要登录`,
+      system: input.system,
+      operationId: input.operationId,
+    };
+  }
+
+  if (
+    Array.isArray(details?.diffs) ||
+    Array.isArray((input.result.data as Record<string, unknown> | undefined)?.changes)
+  ) {
+    return {
+      view: "diff",
+      pinned: true,
+      title: input.title ?? input.operationId,
+      system: input.system,
+      operationId: input.operationId,
+    };
+  }
+
+  const { rows } = extractSnapshotTarget(input.result.data);
+  if (rows && rows.length > 0) {
+    const sample = rows[0] ?? {};
+    const columns = inferColumns(rows);
+    const statusField = ["sg_status_list", "status", "state"].find((k) => k in sample);
+    return {
+      view: "table",
+      pinned: true,
+      title: input.title ?? input.operationId,
+      system: input.system,
+      operationId: input.operationId,
+      columns,
+      ...(statusField ? { statusField } : {}),
+      ...(input.retryReadParams ? { retryReadParams: input.retryReadParams } : {}),
+    };
+  }
+
+  if (isPlainRecord(input.result.data)) {
+    const d = input.result.data;
+    if (
+      (typeof d.type === "string" && (typeof d.id === "number" || typeof d.id === "string")) ||
+      input.operationId.endsWith(".get")
+    ) {
+      return {
+        view: "record",
+        pinned: true,
+        title:
+          typeof d.type === "string" && d.id !== undefined
+            ? `${d.type}/${String(d.id)}`
+            : (input.title ?? input.operationId),
+        system: input.system,
+        operationId: input.operationId,
+        ...(input.retryReadParams ? { retryReadParams: input.retryReadParams } : {}),
+      };
+    }
+  }
+
+  return undefined;
+}
+
+export interface PluginToolRuntimeOptions {
+  authMode?: "local" | "team";
+  dataSnapshots?: DataSnapshotStore;
+  audit?: AuditLogger;
+  approvals?: PersistentApprovalStore;
+  grants?: StandingGrantStore;
+  uiBridge?: HeadlessUiBridge;
+  sessionId?: string;
+  maxDirectReadTools?: number;
+}
+
+function buildSnapshotWrappedToolResult(input: {
+  op: OperationMetadata;
+  params: Record<string, unknown>;
+  result: {
+    outcome?: string;
+    data?: unknown;
+    details?: Record<string, unknown>;
+    recoveryHint?: string;
+    errorMessage?: string;
+  };
+  dataSnapshots: DataSnapshotStore;
+  sessionId?: string;
+  toolCallId?: string;
+  audit?: AuditLogger;
+  principal: Principal;
+}) {
+  const { op, params, result, dataSnapshots, sessionId, toolCallId, audit, principal } = input;
+  const uiHint = inferToolUiHint({
+    operationId: op.operationId,
+    system: op.system,
+    result,
+    ...(op.hasWrites ? {} : { retryReadParams: params }),
+  });
+  const outcome = normalizeStepOutcome(result.outcome);
+  let dataRef: string | undefined;
+  let hasMore = false;
+  let preview: unknown;
+  let rowCount: number | null = null;
+
+  if (result.data !== undefined) {
+    const { snapshotData } = extractSnapshotTarget(result.data);
+    try {
+      const snap = dataSnapshots.put({
+        sessionId,
+        toolCallId,
+        data: snapshotData,
+      });
+      dataRef = snap.dataRef;
+      hasMore = snap.hasMore;
+      preview = snap.preview;
+      rowCount = snap.rowCount;
+    } catch {
+      // Fall back to bounded preview if snapshot persistence rejects oversized data.
+      preview = Array.isArray(snapshotData)
+        ? snapshotData.slice(0, COMPACT_PREVIEW_ROWS)
+        : snapshotData;
+    }
+  }
+
+  const ok =
+    result.outcome !== "failed" && result.outcome !== "rejected" && result.outcome !== "unknown";
+  const summary = ok
+    ? rowCount !== null
+      ? `${op.operationId} 返回 ${rowCount} 条记录${hasMore ? "（已落盘快照，支持分页）" : ""}`
+      : `${op.operationId} 执行完成`
+    : (result.errorMessage ?? `${op.operationId} 执行失败`);
+
+  const llmReceipt = {
+    ok,
+    summary,
+    ...(outcome ? { outcome } : {}),
+    ...(dataRef ? { dataRef, hasMore } : {}),
+    ...(uiHint ? { uiHint } : {}),
+    ...(preview !== undefined ? { preview } : {}),
+    ...(result.recoveryHint ? { recoveryHint: result.recoveryHint } : {}),
+    ...(result.errorMessage ? { error: result.errorMessage } : {}),
+    meta: {
+      system: op.system,
+      operationId: op.operationId,
+      rowCount,
+    },
+  };
+
+  const details: Record<string, unknown> = {
+    ...(result.details ?? {}),
+    ...(outcome ? { outcome } : {}),
+    ...(result.recoveryHint ? { recoveryHint: result.recoveryHint } : {}),
+    ...(dataRef ? { dataRef, hasMore } : {}),
+    ...(uiHint ? { uiHint } : {}),
+  };
+
+  try {
+    audit?.record({
+      actorId: principal.actorId,
+      action: "plugin.tool_call",
+      targetUri: `coco:${op.system}:op/${op.operationId}`,
+      outcome: outcome === "unknown" ? "unknown" : ok ? "ok" : "error",
+      sessionId,
+      toolCallId,
+      cliName: op.system,
+      commandPath: op.operationId,
+      mode: op.hasWrites ? "execute" : "read",
+      dataRef,
+      detail: rowCount !== null ? { rowCount } : undefined,
+    });
+  } catch {
+    // Do not mask tool outcome on audit write errors.
+  }
+
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(llmReceipt, null, 2) }],
+    details,
+  };
+}
+
 /**
  * Exposes read-only operations owned by activated plugins as native Pi custom tools.
  *
  * Security boundary:
- * - Write operations (`hasWrites: true`) and higher-risk ops (`R1`/`R2`, credential
- *   mutations) are never auto-exposed to the LLM; they stay behind explicit UI actions
- *   and confirmation cards.
- * - Tool execution runs in-process via `OperationRegistry`, so plugin secrets remain
- *   strictly inside plugin memory and never leak into `bash` child processes.
+ * - Write operations (`hasWrites: true`) and higher-risk ops (`draft_write`/`prod_write`/
+ *   `destructive` or legacy `R1`/`R2`) are never auto-exposed as direct tools.
+ * - Tool execution checks live plugin ownership on every invocation so hot-disabling
+ *   a plugin blocks subsequent calls even inside already-open sessions.
+ * - When `dataSnapshots` is provided, structured payloads are persisted to `dataRef` and
+ *   compact receipts + `uiHint` are returned so LLMs never re-type large JSON arrays.
  */
 export function buildReadOnlyPluginTools(
   operations?: OperationRegistry,
   pluginHost?: PluginHost,
+  options?: PluginToolRuntimeOptions,
 ): ToolDefinition[] {
   if (!operations || !pluginHost) return [];
 
   const activated = pluginHost.listActivated();
   if (activated.length === 0) return [];
 
+  const agentPrincipal = createAgentReadPrincipal(options?.authMode ?? "local");
   const usedNames = new Set<string>();
   const tools: ToolDefinition[] = [];
+  const limit = options?.maxDirectReadTools ?? DEFAULT_MAX_DIRECT_READ_TOOLS;
 
   for (const op of operations.list()) {
     if (!isReadOnlyOperation(String(op.declaredRiskLevel), op.hasWrites)) continue;
     const owner = activated.find((p) => pluginHost.ownsOperation(p.name, op.operationId));
     if (!owner) continue;
+    if (tools.length >= limit) break;
 
     let toolName = sanitizePluginToolName(op.operationId);
     if (usedNames.has(toolName)) {
@@ -65,11 +364,11 @@ export function buildReadOnlyPluginTools(
     }
     usedNames.add(toolName);
 
-    const parameters = {
+    const parameters = (op.parameterSchema ?? {
       type: "object",
       additionalProperties: true,
       properties: {},
-    } as unknown as ToolDefinition["parameters"];
+    }) as unknown as ToolDefinition["parameters"];
 
     tools.push({
       name: toolName,
@@ -77,16 +376,37 @@ export function buildReadOnlyPluginTools(
       description: `${op.description} (plugin: ${owner.name}, op: ${op.operationId})`,
       promptSnippet: `${op.description} (plugin: ${owner.title})`,
       parameters,
-      execute: async (_toolCallId, params, signal) => {
-        const result = await operations.execute(
-          op.operationId,
-          params && typeof params === "object" ? params : {},
-          {
-            principal: AGENT_READ_PRINCIPAL,
-            scope: "agent",
-            signal,
-          },
-        );
+      execute: async (toolCallId, params, signal) => {
+        if (!pluginHost.ownsOperation(owner.name, op.operationId)) {
+          const disabledResult = {
+            outcome: "failed",
+            errorMessage: `Plugin "${owner.name}" is currently disabled`,
+            details: { code: "PLUGIN_DISABLED" },
+          };
+          return {
+            content: [{ type: "text", text: JSON.stringify(disabledResult, null, 2) }],
+            details: disabledResult,
+          };
+        }
+        const safeParams =
+          params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+        const result = await operations.execute(op.operationId, safeParams, {
+          principal: agentPrincipal,
+          scope: "agent",
+          signal,
+        });
+        if (options?.dataSnapshots) {
+          return buildSnapshotWrappedToolResult({
+            op,
+            params: safeParams,
+            result,
+            dataSnapshots: options.dataSnapshots,
+            sessionId: options.sessionId,
+            toolCallId,
+            audit: options.audit,
+            principal: agentPrincipal,
+          });
+        }
         return {
           content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
           details: result,
@@ -96,4 +416,291 @@ export function buildReadOnlyPluginTools(
   }
 
   return tools;
+}
+
+/**
+ * Progressive discovery meta-tools (`cli_catalog`, `cli_inspect`, `cli_preview`, `cli_call`)
+ * that keep tool-schema context constant even when dozens of Agent-friendly CLIs are installed.
+ *
+ * - Read operations run through `DataSnapshotStore` returning compact receipts + `uiHint`.
+ * - Write operations always flow through `invokeGuardedOperation` (preview + approval + CAS).
+ */
+export function buildCliMetaTools(
+  operations?: OperationRegistry,
+  pluginHost?: PluginHost,
+  options?: PluginToolRuntimeOptions,
+): ToolDefinition[] {
+  if (!operations || !pluginHost) return [];
+
+  const agentPrincipal = createAgentReadPrincipal(options?.authMode ?? "local");
+  const findOwner = (operationId: string) =>
+    pluginHost.listActivated().find((p) => pluginHost.ownsOperation(p.name, operationId));
+
+  const listOwnedOps = () => operations.list().filter((op) => Boolean(findOwner(op.operationId)));
+
+  const cliCatalogTool: ToolDefinition = {
+    name: "cli_catalog",
+    label: "cli_catalog",
+    description:
+      "Search or list enabled plugin/CLI operations without loading every tool schema into context.",
+    promptSnippet: "Discover enabled CLI/plugin operations",
+    parameters: {
+      type: "object",
+      properties: {
+        search: { type: "string", description: "Optional keyword match on id/description" },
+        system: { type: "string", description: "Optional plugin/system filter" },
+        effect: {
+          type: "string",
+          enum: ["read", "write", "destructive"],
+          description: "Optional side-effect filter",
+        },
+        limit: { type: "integer", minimum: 1, maximum: 50 },
+      },
+      additionalProperties: false,
+    } as unknown as ToolDefinition["parameters"],
+    execute: async (_toolCallId, rawParams) => {
+      const p = isPlainRecord(rawParams) ? rawParams : {};
+      const q = typeof p.search === "string" ? p.search.trim().toLowerCase() : "";
+      const sys = typeof p.system === "string" ? p.system.trim().toLowerCase() : "";
+      const effect = typeof p.effect === "string" ? p.effect : "";
+      const limit =
+        typeof p.limit === "number" && Number.isInteger(p.limit) && p.limit >= 1
+          ? Math.min(p.limit, 50)
+          : 25;
+
+      const filtered = listOwnedOps()
+        .filter((op) => {
+          if (sys && !op.system.toLowerCase().includes(sys)) return false;
+          if (effect === "read" && op.hasWrites) return false;
+          if (effect === "write" && !op.hasWrites) return false;
+          if (effect === "destructive" && op.effectiveRiskLevel !== "destructive") return false;
+          if (
+            q &&
+            !op.operationId.toLowerCase().includes(q) &&
+            !op.description.toLowerCase().includes(q)
+          ) {
+            return false;
+          }
+          return true;
+        })
+        .slice(0, limit)
+        .map((op) => ({
+          operationId: op.operationId,
+          system: op.system,
+          description: op.description,
+          riskLevel: op.effectiveRiskLevel,
+          hasWrites: op.hasWrites,
+        }));
+
+      const payload = { ok: true, count: filtered.length, operations: filtered };
+      return {
+        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+        details: payload,
+      };
+    },
+  };
+
+  const cliInspectTool: ToolDefinition = {
+    name: "cli_inspect",
+    label: "cli_inspect",
+    description: "Fetch the full parameterSchema and risk metadata for one plugin/CLI operation.",
+    promptSnippet: "Inspect a single CLI/plugin operation schema",
+    parameters: {
+      type: "object",
+      required: ["operationId"],
+      properties: {
+        operationId: { type: "string" },
+      },
+      additionalProperties: false,
+    } as unknown as ToolDefinition["parameters"],
+    execute: async (_toolCallId, rawParams) => {
+      const p = isPlainRecord(rawParams) ? rawParams : {};
+      const operationId = typeof p.operationId === "string" ? p.operationId.trim() : "";
+      const owner = findOwner(operationId);
+      const op = operations.list().find((item) => item.operationId === operationId);
+      if (!owner || !op) {
+        const err = { ok: false, error: `Operation not enabled or not found: ${operationId}` };
+        return {
+          content: [{ type: "text", text: JSON.stringify(err, null, 2) }],
+          details: err,
+        };
+      }
+      const payload = {
+        ok: true,
+        operation: {
+          ...op,
+          plugin: owner.name,
+          pluginVersion: owner.version,
+        },
+      };
+      return {
+        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+        details: payload,
+      };
+    },
+  };
+
+  const cliPreviewTool: ToolDefinition = {
+    name: "cli_preview",
+    label: "cli_preview",
+    description:
+      "Preview a plugin/CLI operation server-side to obtain authoritative diffs, preimageHash, and risk level before any write.",
+    promptSnippet: "Preview CLI/plugin changes with server-computed diff",
+    parameters: {
+      type: "object",
+      required: ["operationId"],
+      properties: {
+        operationId: { type: "string" },
+        params: { type: "object", additionalProperties: true },
+        scope: { type: "string" },
+      },
+      additionalProperties: false,
+    } as unknown as ToolDefinition["parameters"],
+    execute: async (_toolCallId, rawParams, signal) => {
+      const p = isPlainRecord(rawParams) ? rawParams : {};
+      const operationId = typeof p.operationId === "string" ? p.operationId.trim() : "";
+      const inputParams = isPlainRecord(p.params) ? p.params : {};
+      const scope = typeof p.scope === "string" && p.scope.trim() ? p.scope.trim() : "agent";
+      const owner = findOwner(operationId);
+      const op = operations.list().find((item) => item.operationId === operationId);
+      if (!owner || !op) {
+        const err = { ok: false, error: `Operation not enabled or not found: ${operationId}` };
+        return {
+          content: [{ type: "text", text: JSON.stringify(err, null, 2) }],
+          details: err,
+        };
+      }
+      const preview = await operations.preview(operationId, inputParams, {
+        principal: agentPrincipal,
+        scope,
+        signal,
+      });
+      const uiHint: ToolUiHint = {
+        view: "diff",
+        pinned: true,
+        title: `预演：${operationId}`,
+        system: op.system,
+        operationId,
+        targetUri: preview.targetUris[0],
+        preimageHash: preview.preimageHash,
+      };
+      const payload = {
+        ok: true,
+        operationId,
+        ...preview,
+        uiHint,
+      };
+      return {
+        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+        details: { ...payload, data: preview.diffs },
+      };
+    },
+  };
+
+  const cliCallTool: ToolDefinition = {
+    name: "cli_call",
+    label: "cli_call",
+    description:
+      "Execute an enabled plugin/CLI operation. Read operations persist large outputs into dataRef with uiHint; write operations are strictly gated by server preview, approval, and CAS checks.",
+    promptSnippet: "Call an enabled CLI/plugin operation safely",
+    parameters: {
+      type: "object",
+      required: ["operationId"],
+      properties: {
+        operationId: { type: "string" },
+        params: { type: "object", additionalProperties: true },
+        scope: { type: "string" },
+      },
+      additionalProperties: false,
+    } as unknown as ToolDefinition["parameters"],
+    execute: async (toolCallId, rawParams, signal) => {
+      const p = isPlainRecord(rawParams) ? rawParams : {};
+      const operationId = typeof p.operationId === "string" ? p.operationId.trim() : "";
+      const inputParams = isPlainRecord(p.params) ? p.params : {};
+      const scope = typeof p.scope === "string" && p.scope.trim() ? p.scope.trim() : "agent";
+      const owner = findOwner(operationId);
+      const op = operations.list().find((item) => item.operationId === operationId);
+      if (!owner || !op) {
+        const err = { ok: false, error: `Operation not enabled or not found: ${operationId}` };
+        return {
+          content: [{ type: "text", text: JSON.stringify(err, null, 2) }],
+          details: err,
+        };
+      }
+
+      if (isReadOnlyOperation(String(op.declaredRiskLevel), op.hasWrites)) {
+        const result = await operations.execute(operationId, inputParams, {
+          principal: agentPrincipal,
+          scope,
+          signal,
+        });
+        if (options?.dataSnapshots) {
+          return buildSnapshotWrappedToolResult({
+            op,
+            params: inputParams,
+            result,
+            dataSnapshots: options.dataSnapshots,
+            sessionId: options.sessionId,
+            toolCallId,
+            audit: options.audit,
+            principal: agentPrincipal,
+          });
+        }
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+          details: result,
+        };
+      }
+
+      if (!options?.approvals) {
+        const blocked = {
+          ok: false,
+          outcome: "rejected",
+          error: `Write operation "${operationId}" blocked: approval store unavailable in this session.`,
+        };
+        return {
+          content: [{ type: "text", text: JSON.stringify(blocked, null, 2) }],
+          details: blocked,
+        };
+      }
+
+      const guarded = await invokeGuardedOperation({
+        operations,
+        approvals: options.approvals,
+        grants: options.grants,
+        dataSnapshots: options.dataSnapshots,
+        uiBridge: options.uiBridge,
+        operationId,
+        rawInput: inputParams,
+        principal: agentPrincipal,
+        scope,
+        sessionId: options.sessionId,
+        signal,
+      });
+
+      const uiHint: ToolUiHint | undefined =
+        guarded.outcome === "unknown"
+          ? {
+              view: "recovery",
+              pinned: true,
+              title: operationId,
+              system: op.system,
+              operationId,
+            }
+          : undefined;
+
+      const details: Record<string, unknown> = {
+        outcome: guarded.outcome,
+        ...(guarded.dataRef ? { dataRef: guarded.dataRef, hasMore: guarded.hasMore } : {}),
+        ...(guarded.recoveryHint ? { recoveryHint: guarded.recoveryHint } : {}),
+        ...(uiHint ? { uiHint } : {}),
+      };
+      return {
+        content: [{ type: "text", text: JSON.stringify({ ...guarded, uiHint }, null, 2) }],
+        details,
+      };
+    },
+  };
+
+  return [cliCatalogTool, cliInspectTool, cliPreviewTool, cliCallTool];
 }
