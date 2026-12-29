@@ -45,8 +45,28 @@ export const approvalRouter = {
       if (resolved.status === "denied") {
         context.uiActions?.markApprovalDenied?.(resolved.approvalId, input.reason);
       }
+      context.bridge.notifyPersistentApprovalSettled(
+        resolved.approvalId,
+        resolved.status === "approved",
+      );
       return resolved;
     }),
+};
+
+export const auditRouter = {
+  list: authed
+    .input(
+      z
+        .object({
+          cliName: z.string().trim().min(1).max(120).optional(),
+          sessionId: z.string().trim().min(1).max(128).optional(),
+          outcome: z.enum(["ok", "denied", "error", "unknown"]).optional(),
+          search: z.string().trim().max(120).optional(),
+          limit: z.number().int().positive().max(MAX_LIST_LIMIT).optional(),
+        })
+        .optional(),
+    )
+    .handler(({ input, context }) => context.audit?.listFiltered(input) ?? []),
 };
 
 export const grantRouter = {

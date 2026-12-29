@@ -9,6 +9,7 @@ import {
 } from "./routes/foundation.js";
 import {
   approvalRouter,
+  auditRouter,
   changesetRouter,
   extensionRouter,
   findingRouter,
@@ -31,6 +32,7 @@ export const appRouter = {
   dataset: datasetRouter,
   scheduler: schedulerRouter,
   approval: approvalRouter,
+  audit: auditRouter,
   grant: grantRouter,
   changeset: changesetRouter,
   finding: findingRouter,
@@ -48,6 +50,7 @@ export type {
   ApprovalRecord,
   ArchiveSessionInput,
   AttachmentRef,
+  AuditLogDto,
   ChangeSetDto,
   ChatMessage,
   ClientCapabilities,

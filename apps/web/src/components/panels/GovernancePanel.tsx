@@ -1,4 +1,4 @@
-import { Check, GitCompareArrows, KeyRound, Plus, ShieldCheck, X } from "lucide-react";
+import { Check, GitCompareArrows, KeyRound, Plus, ScrollText, ShieldCheck, X } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PanelEmptyState, PanelShell, PanelTabs } from "@/components/PanelLayout";
@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAsyncPanel } from "@/hooks/useAsyncPanel";
 import { DEFAULT_APPROVAL_LIST_LIMIT, DEFAULT_CHANGESET_LIST_LIMIT } from "@/lib/constants";
 import {
+  type AuditLogDto,
   type ChangeSetDto,
   orpc,
   type PersistentApprovalDto,
@@ -33,7 +34,15 @@ import {
 } from "@/lib/orpc";
 import { riskTone } from "@/lib/presentation";
 
-type GovernanceTab = "approvals" | "changesets" | "grants";
+type GovernanceTab = "approvals" | "changesets" | "grants" | "audit";
+
+const AUDIT_OUTCOME_LABEL: Record<string, string> = {
+  all: "全部结果",
+  ok: "成功",
+  denied: "已拒绝",
+  error: "错误",
+  unknown: "未知",
+};
 
 const RISK_LABEL: Record<string, string> = {
   read: "只读",
@@ -89,6 +98,12 @@ export function GovernancePanel() {
   const [approvals, setApprovals] = useState<PersistentApprovalDto[]>([]);
   const [changesets, setChangesets] = useState<ChangeSetDto[]>([]);
   const [grants, setGrants] = useState<StandingGrantDto[]>([]);
+  const [audits, setAudits] = useState<AuditLogDto[]>([]);
+  const [auditOutcome, setAuditOutcome] = useState<"all" | "ok" | "denied" | "error" | "unknown">(
+    "all",
+  );
+  const [auditCliFilter, setAuditCliFilter] = useState("");
+  const [auditSearch, setAuditSearch] = useState("");
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   const [createGrantOpen, setCreateGrantOpen] = useState(false);
   const [opsInput, setOpsInput] = useState("");
@@ -107,16 +122,23 @@ export function GovernancePanel() {
 
   const load = useCallback(async () => {
     await runLoad(async () => {
-      const [nextApprovals, nextChangesets, nextGrants] = await Promise.all([
+      const [nextApprovals, nextChangesets, nextGrants, nextAudits] = await Promise.all([
         orpc.approval.list({ limit: DEFAULT_APPROVAL_LIST_LIMIT }),
         orpc.changeset.list({ limit: DEFAULT_CHANGESET_LIST_LIMIT }),
         orpc.grant.list(),
+        orpc.audit.list({
+          limit: 100,
+          ...(auditOutcome !== "all" ? { outcome: auditOutcome } : {}),
+          ...(auditCliFilter.trim() ? { cliName: auditCliFilter.trim() } : {}),
+          ...(auditSearch.trim() ? { search: auditSearch.trim() } : {}),
+        }),
       ]);
       setApprovals(nextApprovals);
       setChangesets(nextChangesets);
       setGrants(nextGrants);
+      setAudits(nextAudits);
     }, "加载治理数据失败");
-  }, [runLoad]);
+  }, [runLoad, auditOutcome, auditCliFilter, auditSearch]);
 
   useEffect(() => {
     void load();
@@ -242,7 +264,11 @@ export function GovernancePanel() {
   };
 
   const isInitialLoading =
-    loading && approvals.length === 0 && changesets.length === 0 && grants.length === 0;
+    loading &&
+    approvals.length === 0 &&
+    changesets.length === 0 &&
+    grants.length === 0 &&
+    audits.length === 0;
 
   return (
     <PanelShell title="治理" loading={loading} onRefresh={() => void load()} error={error}>
@@ -259,6 +285,7 @@ export function GovernancePanel() {
               icon: GitCompareArrows,
             },
             { id: "grants", label: "预授权", count: grants.length, icon: KeyRound },
+            { id: "audit", label: "审计", count: audits.length, icon: ScrollText },
           ]}
         />
         {tab === "grants" && (
@@ -495,6 +522,104 @@ export function GovernancePanel() {
                 ))}
               </div>
             ))}
+
+          {tab === "audit" && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  value={auditCliFilter}
+                  onChange={(e) => setAuditCliFilter(e.target.value)}
+                  placeholder="按 CLI / 插件筛选"
+                  className="h-8 w-44 text-xs"
+                />
+                <Input
+                  value={auditSearch}
+                  onChange={(e) => setAuditSearch(e.target.value)}
+                  placeholder="搜索动作 / 目标 / dataRef"
+                  className="h-8 min-w-48 flex-1 text-xs"
+                />
+                <Select
+                  value={auditOutcome}
+                  onValueChange={(value) => {
+                    if (
+                      value === "all" ||
+                      value === "ok" ||
+                      value === "denied" ||
+                      value === "error" ||
+                      value === "unknown"
+                    ) {
+                      setAuditOutcome(value);
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-8 w-32 text-xs">
+                    <SelectValue>{AUDIT_OUTCOME_LABEL[auditOutcome]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部结果</SelectItem>
+                    <SelectItem value="ok">成功</SelectItem>
+                    <SelectItem value="denied">已拒绝</SelectItem>
+                    <SelectItem value="error">错误</SelectItem>
+                    <SelectItem value="unknown">未知</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {audits.length === 0 ? (
+                <PanelEmptyState
+                  icon={ScrollText}
+                  title="暂无匹配审计日志"
+                  description="CLI 调用、工具快照与审批记录会按时间倒序汇总在此。"
+                />
+              ) : (
+                <div className="coco-surface-card divide-y divide-border/60 rounded-2xl">
+                  {audits.map((row) => (
+                    <div key={row.auditId} className="space-y-1 px-4 py-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-medium text-foreground">
+                            {row.action}
+                          </span>
+                          {row.cliName && (
+                            <Badge tone="neutral">
+                              {row.cliName}
+                              {row.commandPath ? ` · ${row.commandPath}` : ""}
+                            </Badge>
+                          )}
+                          <Badge
+                            tone={
+                              row.outcome === "ok"
+                                ? "success"
+                                : row.outcome === "unknown"
+                                  ? "warning"
+                                  : row.outcome === "denied" || row.outcome === "error"
+                                    ? "danger"
+                                    : "neutral"
+                            }
+                          >
+                            {AUDIT_OUTCOME_LABEL[row.outcome] ?? row.outcome}
+                          </Badge>
+                        </div>
+                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {new Date(row.ts).toLocaleTimeString()}
+                        </span>
+                      </div>
+                      <div
+                        className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[11px] text-muted-foreground"
+                        data-text-selectable
+                      >
+                        <span>actor={row.actorId}</span>
+                        {row.targetUri && <span>{row.targetUri}</span>}
+                        {row.exitCode !== null && <span>exit={row.exitCode}</span>}
+                        {row.durationMs !== null && <span>{row.durationMs}ms</span>}
+                        {row.dataRef && <span>ref={row.dataRef.slice(0, 12)}</span>}
+                        {row.sessionId && <span>sess={row.sessionId.slice(0, 8)}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
 

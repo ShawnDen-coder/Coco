@@ -15,8 +15,10 @@ import {
   DEFAULT_START_TIMEOUT_MS,
   EVENT_BUFFER_LIMIT,
 } from "../constants.js";
+import type { PersistentApprovalRecord } from "../domain/approvals.js";
 import { hasRole, type Principal } from "../domain/auth.js";
 import { formatContextReceiptsBlock } from "../domain/context-receipts.js";
+import { createHeadlessUiBridge, type HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
 import { type DomainDb, nextServerEpoch, openDomainDb } from "../domain/storage/db.js";
 import { AppError, toErrorMessage } from "../errors.js";
 import { EventStream } from "../event-stream.js";
@@ -33,6 +35,7 @@ import type {
   ActionInput,
   ActionResult,
   ActiveModel,
+  ApprovalRecord,
   ChatMessage,
   ClientCapabilities,
   CocoEvent,
@@ -242,10 +245,115 @@ export class CocoBridge {
     },
   ): Promise<SessionSlot> {
     let slotRef: SessionSlot | undefined;
+    const pendingUiApprovals = new Map<
+      string,
+      { record: ApprovalRecord; targetScope: string; canonicalArgsHash: string }
+    >();
+
+    const syncSlotStatusAfterApproval = (slot: SessionSlot) => {
+      const pendingCount = slot.approval.getPending().length + slot.pendingUiApprovals.size;
+      if (pendingCount === 0 && slot.session?.isStreaming) {
+        this.setSlotStatus(slot, "running");
+      } else if (pendingCount === 0) {
+        this.setSlotStatus(slot, "idle");
+      }
+      this.emitSessionUpdated(slot);
+    };
+
+    const formatPersistentApprovalPreview = (record: PersistentApprovalRecord): string => {
+      const lines = [record.title ?? record.kind];
+      if (record.message) lines.push(record.message);
+      if (record.serverComputedDiff.length > 0) {
+        lines.push("", "Diff:");
+        for (const entry of record.serverComputedDiff.slice(0, 20)) {
+          lines.push(
+            `- ${entry.targetUri} · ${entry.field}: ${JSON.stringify(entry.before)} → ${JSON.stringify(entry.after)}`,
+          );
+        }
+      }
+      lines.push("", `argsHash: ${record.canonicalArgsHash.slice(0, 16)}`);
+      return lines.join("\n").slice(0, 1500);
+    };
+
+    const uiBridge: HeadlessUiBridge | undefined = this.options.approvals
+      ? createHeadlessUiBridge({
+          approvals: this.options.approvals,
+          defaultTimeoutMs: this.options.approvalTimeoutMs,
+          onApprovalCreated: (record) => {
+            if (!slotRef) return;
+            const uiRecord: ApprovalRecord = {
+              approvalId: record.approvalId,
+              turnId: slotRef.activeTurnId || "pending",
+              toolCallId: record.approvalId,
+              toolName: record.title ?? "cli_call",
+              riskLevel:
+                record.riskLevel === "prod_write" || record.riskLevel === "destructive"
+                  ? "high"
+                  : "medium",
+              preview: formatPersistentApprovalPreview(record),
+              expiresAt: record.expiresAt,
+            };
+            slotRef.pendingUiApprovals.set(record.approvalId, {
+              record: uiRecord,
+              targetScope: record.targetScope,
+              canonicalArgsHash: record.canonicalArgsHash,
+            });
+            this.setSlotStatus(slotRef, "waiting_approval");
+            this.emit({
+              type: "approval_required",
+              sessionId: slotRef.sessionId,
+              approval: uiRecord,
+            });
+            this.emitSessionUpdated(slotRef);
+          },
+          onApprovalSettled: (approvalId, decision) => {
+            if (!slotRef) return;
+            slotRef.pendingUiApprovals.delete(approvalId);
+            this.emit({
+              type: "approval_resolved",
+              sessionId: slotRef.sessionId,
+              approvalId,
+              decision,
+            });
+            syncSlotStatusAfterApproval(slotRef);
+          },
+        })
+      : undefined;
+
+    const pluginToolOpts = {
+      authMode: this.options.authMode,
+      dataSnapshots: this.options.dataSnapshots,
+      audit: this.options.audit,
+      approvals: this.options.approvals,
+      grants: this.options.grants,
+      uiBridge,
+      sessionId: sessionManager.getSessionId(),
+    };
+    const readOnlyTools = buildReadOnlyPluginTools(
+      this.options.operations,
+      this.options.pluginHost,
+      pluginToolOpts,
+    );
+    const metaTools = buildCliMetaTools(
+      this.options.operations,
+      this.options.pluginHost,
+      pluginToolOpts,
+    );
+    const customTools = [...readOnlyTools, ...metaTools];
+    // Allow read-only discovery/query tools without spurious shell-approval modals;
+    // `cli_call` writes remain strictly gated by `invokeGuardedOperation` + `uiBridge`.
+    const trustedReadTools = new Set<string>([
+      ...readOnlyTools.map((t) => t.name),
+      "cli_catalog",
+      "cli_inspect",
+      "cli_preview",
+      "cli_call",
+    ]);
 
     const approval = createApprovalController({
       timeoutMs: this.options.approvalTimeoutMs,
       getActiveTurnId: () => slotRef?.activeTurnId || "pending",
+      trustedReadTools,
       onRequired: (record) => {
         if (!slotRef) return;
         this.setSlotStatus(slotRef, "waiting_approval");
@@ -260,13 +368,7 @@ export class CocoBridge {
           approvalId,
           decision,
         });
-        const pendingCount = slotRef.approval.getPending().length;
-        if (pendingCount === 0 && slotRef.session?.isStreaming) {
-          this.setSlotStatus(slotRef, "running");
-        } else if (pendingCount === 0) {
-          this.setSlotStatus(slotRef, "idle");
-        }
-        this.emitSessionUpdated(slotRef);
+        syncSlotStatusAfterApproval(slotRef);
       },
     });
 
@@ -280,18 +382,6 @@ export class CocoBridge {
     });
     await resourceLoader.reload();
 
-    const pluginToolOpts = {
-      authMode: this.options.authMode,
-      dataSnapshots: this.options.dataSnapshots,
-      audit: this.options.audit,
-      approvals: this.options.approvals,
-      grants: this.options.grants,
-      sessionId: sessionManager.getSessionId(),
-    };
-    const customTools = [
-      ...buildReadOnlyPluginTools(this.options.operations, this.options.pluginHost, pluginToolOpts),
-      ...buildCliMetaTools(this.options.operations, this.options.pluginHost, pluginToolOpts),
-    ];
     const { session, modelFallbackMessage } = await createAgentSession({
       cwd: this.options.workspaceDir,
       agentDir: this.options.agentDir,
@@ -311,6 +401,8 @@ export class CocoBridge {
       session,
       sessionManager,
       approval,
+      uiBridge,
+      pendingUiApprovals,
       unsubscribe: () => {},
       status: "idle",
       activeTurnId: "",
@@ -554,7 +646,10 @@ export class CocoBridge {
       activeTurnText: slot.activeTurnText,
       activeTurnThinking: slot.activeTurnThinking,
       activeTools: [...slot.activeTools.values()],
-      pendingApprovals: slot.approval.getPending(),
+      pendingApprovals: [
+        ...slot.approval.getPending(),
+        ...[...slot.pendingUiApprovals.values()].map((item) => item.record),
+      ],
       queuedMessages: slot.queuedMessages.map(toQueuedDto),
       startingSince: slot.startingSince,
       lastTurnFailure: slot.lastTurnFailure ?? this.meta.get(slot.sessionId).lastTurnFailure,
@@ -783,6 +878,7 @@ export class CocoBridge {
       this.resetSlotTurn(slot);
       slot.inFlightReceiptIds = [];
       slot.approval.denyAll("deny");
+      slot.uiBridge?.denyAllPending();
       slot.lastError = message;
       slot.lastTurnFailure = failure;
       this.meta.set(slot.sessionId, { inFlightTurn: undefined, lastTurnFailure: failure });
@@ -953,7 +1049,25 @@ export class CocoBridge {
       const slot = this.slots.get(input.sessionId);
       if (!slot) return { ok: false };
       const ok = slot.approval.resolve(input.id, input.payload.decision);
-      return { ok, dispatch: ok ? "resolved" : undefined };
+      if (ok) {
+        return { ok: true, dispatch: "resolved" };
+      }
+      const pendingUi = slot.pendingUiApprovals.get(input.id);
+      if (pendingUi && slot.uiBridge && this.options.approvals) {
+        if (actor?.kind !== "user") {
+          throw new AppError("UNAUTHORIZED", "Authenticated user required to resolve approval");
+        }
+        const resolved = this.options.approvals.resolve({
+          approvalId: input.id,
+          targetScope: pendingUi.targetScope,
+          decision: input.payload.decision,
+          expectedCanonicalArgsHash: pendingUi.canonicalArgsHash,
+          actor,
+        });
+        slot.uiBridge.notifySettled(input.id, resolved.status === "approved");
+        return { ok: true, dispatch: "resolved" };
+      }
+      return { ok: false };
     }
 
     const uiAction: UiActionMeta = {
@@ -985,6 +1099,14 @@ export class CocoBridge {
     return { ok: res.accepted || res.dispatch === "duplicate", dispatch: res.dispatch };
   }
 
+  notifyPersistentApprovalSettled(approvalId: string, approved: boolean): void {
+    for (const slot of this.slots.values()) {
+      if (slot.pendingUiApprovals.has(approvalId)) {
+        slot.uiBridge?.notifySettled(approvalId, approved);
+      }
+    }
+  }
+
   async stop(sessionId?: string, actor?: Principal): Promise<void> {
     const slot = sessionId ? this.slots.get(sessionId) : this.getActiveSlot();
     if (!slot) return;
@@ -994,6 +1116,7 @@ export class CocoBridge {
       this.clearStartTimer(slot);
       pauseSessionQueue(slot, this.getQueueCallbacks());
       slot.approval.denyAll("deny");
+      slot.uiBridge?.denyAllPending();
       await slot.session.abort();
       if (!wasStreaming) {
         this.meta.set(slot.sessionId, { inFlightTurn: undefined });

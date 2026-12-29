@@ -19,6 +19,7 @@ export type {
   ActiveModel,
   ApprovalRecord,
   AttachmentRef,
+  AuditLogDto,
   ChangeSetDto,
   ChatMessage,
   ClientCapabilities,
