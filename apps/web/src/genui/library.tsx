@@ -906,7 +906,7 @@ export function getOpenUILibraryVersion(): number {
 
 export const COCO_OPENUI_SYSTEM_PROMPT = cocoOpenUILibrary.prompt({
   preamble:
-    "Emit structured UI inside ```openui fenced blocks only when tables, charts, schemas, diffs, forms, or recovery cards add clear value over Markdown. Note: tool outputs with `uiHint.pinned=true` already render automatically from `dataRef`, so avoid re-typing raw rows.",
+    "Emit structured UI inside ```openui fenced blocks only when tables, charts, schemas, diffs, forms, or recovery cards add clear value over Markdown. Note: tool outputs with `uiHint.pinned=true` already render automatically in the conversation (including any plugin-registered rich widget) — do NOT wrap the same `dataRef` in a redundant `openui` `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a new cross-tool synthesis or write form.",
   additionalRules: [
     "Always assign the top-level card to `root = Card(...)`.",
     "Never copy large row arrays or invent `expectedPreimageHash`, `sourceDataRef`, or entity URIs; pass only authoritative `dataRef` / `operationId` values returned by tools.",
