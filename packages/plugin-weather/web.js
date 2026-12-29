@@ -98,6 +98,7 @@ export const webFacet = {
           component: ({ props }) =>
             h(HeroPart, { city: props.city, options: { compact: props.compact } }),
         }),
+        { selfFramed: true },
       );
 
       builder.openuiComponent(
@@ -111,6 +112,7 @@ export const webFacet = {
           component: ({ props }) =>
             h(HourlyPart, { city: props.city, options: { hours: props.hours } }),
         }),
+        { selfFramed: true },
       );
 
       builder.openuiComponent(
@@ -124,6 +126,7 @@ export const webFacet = {
           component: ({ props }) =>
             h(DailyPart, { city: props.city, options: { days: props.days } }),
         }),
+        { selfFramed: true },
       );
 
       builder.openuiComponent(
@@ -137,6 +140,7 @@ export const webFacet = {
           component: ({ props }) =>
             h(MetricsPart, { city: props.city, options: { compact: props.compact } }),
         }),
+        { selfFramed: true },
       );
 
       builder.openuiComponent(
@@ -154,6 +158,7 @@ export const webFacet = {
               hideOverview: true,
             }),
         }),
+        { selfFramed: true },
       );
     }
   },

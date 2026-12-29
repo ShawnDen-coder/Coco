@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { defineComponent } from "@openuidev/react-lang";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod/v4";
 import { MessageTranscript } from "../src/components/chat/MessageTranscript";
-import { unregisterOpenUIByOwner } from "../src/genui/library";
+import { registerOpenUIComponent, unregisterOpenUIByOwner } from "../src/genui/library";
 import { OpenUIBlock } from "../src/genui/OpenUIBlock";
 import type { CocoState } from "../src/hooks/useCoco";
 import { DEFAULT_APP_PREFERENCES } from "../src/lib/preferences";
@@ -306,5 +308,37 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     const body = await screen.findByTestId("weather-settings-body");
     expect(body.parentElement?.className).not.toContain("bg-muted/25");
     expect(body.parentElement?.className).not.toContain("border-border/60");
+  });
+
+  it("omits Card outer coco-surface-card box when rendering self-framed plugin widgets", async () => {
+    registerOpenUIComponent(
+      defineComponent({
+        name: "SelfFramedDemo",
+        description: "Self-framed widget",
+        props: z.object({ label: z.string() }),
+        component: ({ props }) =>
+          createElement("div", { "data-testid": "self-framed-child" }, props.label),
+      }),
+      { ownerId: "test.interactive", selfFramed: true },
+    );
+
+    const { container } = render(
+      createElement(OpenUIBlock, {
+        lang: "openui",
+        code: 'root = Card("深圳天气", null, [], null, null, [w])\nw = SelfFramedDemo("Sunny")',
+        closed: true,
+        messageId: "m4",
+        blockIndex: 0,
+        sessionId: "s1",
+        onAction: () => {},
+      }),
+    );
+
+    const child = await screen.findByTestId("self-framed-child");
+    expect(child.textContent).toBe("Sunny");
+    const rootSection = container.querySelector("section[data-openui-source='root']");
+    expect(rootSection?.getAttribute("data-frameless")).toBe("true");
+    expect(rootSection?.className).not.toContain("coco-surface-card");
+    expect(rootSection?.className).not.toContain("p-4");
   });
 });

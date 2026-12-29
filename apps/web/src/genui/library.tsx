@@ -79,6 +79,18 @@ const cocoAgentAction = defineAction({
   }),
 });
 
+function extractChildTypeNames(children: unknown): string[] {
+  if (!Array.isArray(children)) return [];
+  const names: string[] = [];
+  for (const child of children) {
+    if (child && typeof child === "object") {
+      const rec = child as Record<string, unknown>;
+      if (typeof rec.typeName === "string") names.push(rec.typeName);
+    }
+  }
+  return names;
+}
+
 const Card = defineComponent({
   name: "Card",
   description:
@@ -93,6 +105,23 @@ const Card = defineComponent({
   }),
   component: ({ props, bindSource }) => {
     const renderNode = useRenderNode();
+    const childNames = extractChildTypeNames(props.children);
+    const hasSelfFramed = childNames.some((name) => extraComponents.get(name)?.selfFramed === true);
+    const allSelfFramed =
+      childNames.length > 0 &&
+      childNames.every((name) => extraComponents.get(name)?.selfFramed === true);
+
+    if (hasSelfFramed) {
+      return (
+        <section {...(bindSource?.() ?? {})} data-frameless="true" className="my-2.5 space-y-2.5">
+          {!allSelfFramed && props.subtitle && (
+            <p className="px-1 text-[12px] text-muted-foreground">{props.subtitle}</p>
+          )}
+          {renderNode(props.children)}
+        </section>
+      );
+    }
+
     return (
       <section
         {...(bindSource?.() ?? {})}
@@ -826,6 +855,7 @@ type ExtensionEntry = {
   component: DefinedComponent;
   slots?: string[];
   ownerId?: string;
+  selfFramed?: boolean;
 };
 
 const extraComponents = new Map<string, ExtensionEntry>();
@@ -850,7 +880,7 @@ function rebuildActiveLibrary(): void {
 
 export function registerOpenUIComponent(
   component: DefinedComponent,
-  options?: { ownerId?: string; slots?: string[] },
+  options?: { ownerId?: string; slots?: string[]; selfFramed?: boolean },
 ): void {
   if (CORE_COMPONENT_NAMES.has(component.name)) {
     throw new Error(`Cannot override built-in OpenUI component "${component.name}"`);
@@ -859,6 +889,7 @@ export function registerOpenUIComponent(
     component,
     slots: options?.slots,
     ownerId: options?.ownerId,
+    selfFramed: options?.selfFramed,
   });
   rebuildActiveLibrary();
 }
