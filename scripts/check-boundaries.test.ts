@@ -98,4 +98,18 @@ describe("checkBoundaries", () => {
       },
     );
   });
+
+  it("blocks domain importing HTTP or oRPC transport packages", () => {
+    withTempRepo(
+      {
+        "apps/server/src/domain/bad.ts":
+          'import { Hono } from "hono";\nimport { os } from "@orpc/server";\nexport { Hono, os };\n',
+      },
+      (root) => {
+        const result = checkBoundaries(root);
+        expect(result.length).toBe(2);
+        expect(result[0]).toContain("transport-agnostic");
+      },
+    );
+  });
 });

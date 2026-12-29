@@ -25,12 +25,19 @@ import {
   useState,
 } from "react";
 import { DatasetsPanel, SchedulesPanel } from "@/components/FoundationPanels";
+import { ExtensionsPanel, GovernancePanel } from "@/components/GovernancePanels";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { Badge } from "@/components/ui/badge";
 import type { CocoState } from "@/hooks/useCoco";
 import { createActionDispatcher } from "@/lib/actions";
 import { getErrorMessage } from "@/lib/errors";
-import type { AttachmentRef, QueuedMessage, ToolCallView, UiActionPayload } from "@/lib/orpc";
+import {
+  type AttachmentRef,
+  orpc,
+  type QueuedMessage,
+  type ToolCallView,
+  type UiActionPayload,
+} from "@/lib/orpc";
 import { type AppPreferences, loadAppPreferences, saveAppPreferences } from "@/lib/preferences";
 import { applyThemePreference, readThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -364,6 +371,74 @@ export function ChatView({
             formState: action.formState,
           });
         },
+        rpcHandlers: {
+          "scheduler.triggerManual": async (params) => {
+            if (typeof params?.jobId === "string") {
+              await orpc.scheduler.triggerManual({ jobId: params.jobId });
+            }
+          },
+          "finding.transitionStatus": async (params) => {
+            if (
+              typeof params?.findingId === "string" &&
+              (params.status === "open" ||
+                params.status === "ack" ||
+                params.status === "resolved" ||
+                params.status === "ignored")
+            ) {
+              await orpc.finding.transitionStatus({
+                findingId: params.findingId,
+                status: params.status,
+              });
+            }
+          },
+          "approval.resolve": async (params) => {
+            if (
+              typeof params?.approvalId === "string" &&
+              typeof params?.targetScope === "string" &&
+              (params.decision === "approve" || params.decision === "deny")
+            ) {
+              await orpc.approval.resolve({
+                approvalId: params.approvalId,
+                targetScope: params.targetScope,
+                decision: params.decision,
+                expectedCanonicalArgsHash:
+                  typeof params.expectedCanonicalArgsHash === "string"
+                    ? params.expectedCanonicalArgsHash
+                    : undefined,
+              });
+            }
+          },
+          "changeset.settleUnknown": async (params) => {
+            if (
+              typeof params?.changesetId === "string" &&
+              typeof params?.stepId === "string" &&
+              (params.resolution === "confirmed" || params.resolution === "rejected")
+            ) {
+              await orpc.changeset.settleUnknown({
+                changesetId: params.changesetId,
+                stepId: params.stepId,
+                resolution: params.resolution,
+              });
+            }
+          },
+          "action.runUi": async (params) => {
+            if (
+              typeof params?.actionId === "string" &&
+              typeof params?.actionType === "string" &&
+              state.sessionId
+            ) {
+              await orpc.action.runUi({
+                sessionId: state.sessionId,
+                actionId: params.actionId,
+                actionType: params.actionType,
+                params:
+                  params.params && typeof params.params === "object"
+                    ? (params.params as Record<string, unknown>)
+                    : undefined,
+              });
+            }
+          },
+        },
       }),
     [onSubmitUiAction, state.sessionId],
   );
@@ -691,6 +766,10 @@ export function ChatView({
           <DatasetsPanel />
         ) : activeView === "schedules" ? (
           <SchedulesPanel />
+        ) : activeView === "governance" ? (
+          <GovernancePanel />
+        ) : activeView === "extensions" ? (
+          <ExtensionsPanel />
         ) : (
           <>
             {/* Messages stream (glides smoothly behind soft feathered header & composer) */}

@@ -5,6 +5,8 @@ import ts from "typescript";
 
 const FORBIDDEN_WEB_PACKAGES = new Set(["hono", "@orpc/server", "@orpc/zod"]);
 const FORBIDDEN_WEB_PREFIXES = ["node:", "@earendil-works/", "hono/", "@orpc/server/"];
+const FORBIDDEN_DOMAIN_PACKAGES = new Set(["hono", "@orpc/server", "@orpc/zod"]);
+const FORBIDDEN_DOMAIN_PREFIXES = ["hono/", "@orpc/server/"];
 const ALLOWED_WEB_SERVER_TYPE_TARGETS = new Set(["apps/server/src/rpc/router"]);
 const ALLOWED_DOMAIN_CONNECTOR_TARGETS = new Set(["apps/server/src/connectors/types"]);
 
@@ -130,6 +132,16 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
     const isDomainFile = relFile.startsWith("apps/server/src/domain/");
     const content = readFileSync(filePath, "utf8");
     for (const imp of collectImports(filePath, content)) {
+      if (
+        isDomainFile &&
+        (FORBIDDEN_DOMAIN_PACKAGES.has(imp.specifier) ||
+          FORBIDDEN_DOMAIN_PREFIXES.some((prefix) => imp.specifier.startsWith(prefix)))
+      ) {
+        violations.push(
+          `${relFile}:${imp.line} domain kernel must stay transport-agnostic (forbidden "${imp.specifier}")`,
+        );
+        continue;
+      }
       if (imp.specifier.startsWith(".")) {
         const target = resolve(dirname(filePath), imp.specifier);
         const relTarget = normalizePosix(relative(rootDir, target));

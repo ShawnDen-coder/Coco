@@ -187,6 +187,18 @@ async function main() {
     assert.equal(jobsRes.status, 200);
     assert.deepEqual((await jobsRes.json()).json, []);
 
+    for (const path of [
+      "approval/list",
+      "grant/list",
+      "changeset/list",
+      "finding/list",
+      "extension/listRevisions",
+    ]) {
+      const res = await rpc(baseUrl, path, {}, { cookie: cookiePair });
+      assert.equal(res.status, 200, `Expected 200 for ${path}`);
+      assert.deepEqual((await res.json()).json, []);
+    }
+
     const resetRes = await rpc(baseUrl, "chat/reset", {}, { cookie: cookiePair });
     assert.equal(resetRes.status, 200);
     const resetData = (await resetRes.json()).json;

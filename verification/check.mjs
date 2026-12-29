@@ -6,7 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MODELS = ["EventStream", "Approval"];
+const MODELS = ["EventStream", "Approval", "PersistentApproval", "ChangeSet", "SchedulerLease"];
 const TLC_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88";
 
 const requested = process.argv[2];
