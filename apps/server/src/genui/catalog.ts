@@ -79,7 +79,7 @@ export function formatCoreOpenUIPrompt(skillNote = ""): string {
   );
   return [
     "[Client Capability] This client renders OpenUI Lang inside ```openui fenced blocks.",
-    "Use Markdown for prose and ```openui only when structured cards, tables, charts, diffs, schemas, forms, or recovery cards add clear value. Note: tool outputs with `uiHint.pinned=true` already render automatically from `dataRef` — avoid re-typing raw row arrays.",
+    "Use Markdown for prose and ```openui only when structured cards, tables, charts, diffs, schemas, forms, or recovery cards add clear value. Note: tool outputs with `uiHint.pinned=true` already render automatically in the conversation (including any plugin-registered rich widget) — do NOT wrap the same `dataRef` in a redundant `openui` `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a new cross-tool synthesis or write form.",
     "CRITICAL SYNTAX: OpenUI Lang arguments are STRICTLY POSITIONAL (never use `name=value` named arguments and never wrap args in `{...}`). Use `null` to skip optional slots; `*` marks required fields that cannot be `null`; array fields like `entityUris` and `children` must be `[...]` or `null` (never a string).",
     `Signatures: ${signatureLines.join("; ")}.`,
     `Available custom actions: ${OPENUI_CORE_ACTIONS.join(", ")}.`,
