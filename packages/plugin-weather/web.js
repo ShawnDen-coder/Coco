@@ -14,10 +14,14 @@ import {
 import {
   createSharedWidgetLoader,
   createStandalonePart,
+  renderAtmosphereCard,
   renderDailyList,
   renderHeroSection,
   renderHourlyStrip,
   renderMetricsGrid,
+  renderSunCard,
+  renderUvCard,
+  renderWindCard,
 } from "./web/widgets.js";
 import { createWeatherWorkbench } from "./web/workbench.js";
 
@@ -40,17 +44,20 @@ export const webFacet = {
     const h = host.React.createElement;
     const loadWidgetShared = createSharedWidgetLoader(host.invokeOperation);
     const Workbench = createWeatherWorkbench(host.React, host.invokeOperation, loadWidgetShared);
+    const HeroPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
+      renderHeroSection(ce, widget, Boolean(opts.compact)),
+    );
 
     builder.settingsCard?.(() => h(Workbench, { compact: false }));
 
-    // Fallback pinned card when the Agent calls `studio_weather_current` without composing OpenUI parts.
+    // Lightweight fallback card when the Agent calls `studio_weather_current` without composing OpenUI parts.
+    // The full 4-tab Workbench lives in Extensions settings and explicit ```weather-card blocks.
     builder.toolCardRenderer?.(OP_CURRENT, ({ tool }) => {
-      const city = extractCityFromTool(tool);
-      return h(Workbench, {
-        key: city || "default",
+      const city = extractCityFromTool(tool) || "上海";
+      return h(HeroPart, {
+        key: city,
         city,
-        initialTab: "current",
-        compact: true,
+        options: { compact: true },
       });
     });
 
@@ -74,14 +81,23 @@ export const webFacet = {
     // Composable OpenUI Lang widgets (schema shared with server prompt via `WEATHER_OPENUI_COMPONENTS`).
     if (host.openui?.defineComponent && host.openui?.z && builder.openuiComponent) {
       const { defineComponent, z } = host.openui;
-      const HeroPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
-        renderHeroSection(ce, widget, Boolean(opts.compact)),
-      );
       const HourlyPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
         renderHourlyStrip(ce, widget, opts.hours ?? 12),
       );
       const DailyPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
         renderDailyList(ce, widget, opts.days ?? 7),
+      );
+      const WindPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget) =>
+        renderWindCard(ce, widget),
+      );
+      const UvPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget) =>
+        renderUvCard(ce, widget),
+      );
+      const SunPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget) =>
+        renderSunCard(ce, widget),
+      );
+      const AtmospherePart = createStandalonePart(host.React, loadWidgetShared, (ce, widget) =>
+        renderAtmosphereCard(ce, widget),
       );
       const MetricsPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
         renderMetricsGrid(ce, widget, opts.compact !== false),
@@ -125,6 +141,54 @@ export const webFacet = {
           }),
           component: ({ props }) =>
             h(DailyPart, { city: props.city, options: { days: props.days } }),
+        }),
+        { selfFramed: true },
+      );
+
+      builder.openuiComponent(
+        defineComponent({
+          name: "WeatherWind",
+          description: getSpecDescription("WeatherWind"),
+          props: z.object({
+            city: z.string(),
+          }),
+          component: ({ props }) => h(WindPart, { city: props.city }),
+        }),
+        { selfFramed: true },
+      );
+
+      builder.openuiComponent(
+        defineComponent({
+          name: "WeatherUv",
+          description: getSpecDescription("WeatherUv"),
+          props: z.object({
+            city: z.string(),
+          }),
+          component: ({ props }) => h(UvPart, { city: props.city }),
+        }),
+        { selfFramed: true },
+      );
+
+      builder.openuiComponent(
+        defineComponent({
+          name: "WeatherSun",
+          description: getSpecDescription("WeatherSun"),
+          props: z.object({
+            city: z.string(),
+          }),
+          component: ({ props }) => h(SunPart, { city: props.city }),
+        }),
+        { selfFramed: true },
+      );
+
+      builder.openuiComponent(
+        defineComponent({
+          name: "WeatherAtmosphere",
+          description: getSpecDescription("WeatherAtmosphere"),
+          props: z.object({
+            city: z.string(),
+          }),
+          component: ({ props }) => h(AtmospherePart, { city: props.city }),
         }),
         { selfFramed: true },
       );

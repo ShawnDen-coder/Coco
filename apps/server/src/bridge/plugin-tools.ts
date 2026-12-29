@@ -213,6 +213,14 @@ export interface PluginToolRuntimeOptions {
   maxDirectReadTools?: number;
 }
 
+function listOwnerOpenUIWidgets(pluginHost: PluginHost | undefined, ownerId: string): string[] {
+  if (!pluginHost?.listOpenUIComponents) return [];
+  return pluginHost
+    .listOpenUIComponents()
+    .filter((comp) => comp.ownerId === ownerId)
+    .map((comp) => comp.name);
+}
+
 function buildSnapshotWrappedToolResult(input: {
   op: OperationMetadata;
   params: Record<string, unknown>;
@@ -228,8 +236,19 @@ function buildSnapshotWrappedToolResult(input: {
   toolCallId?: string;
   audit?: AuditLogger;
   principal: Principal;
+  availableWidgets?: string[];
 }) {
-  const { op, params, result, dataSnapshots, sessionId, toolCallId, audit, principal } = input;
+  const {
+    op,
+    params,
+    result,
+    dataSnapshots,
+    sessionId,
+    toolCallId,
+    audit,
+    principal,
+    availableWidgets = [],
+  } = input;
   const uiHint = inferToolUiHint({
     operationId: op.operationId,
     system: op.system,
@@ -264,10 +283,14 @@ function buildSnapshotWrappedToolResult(input: {
 
   const ok =
     result.outcome !== "failed" && result.outcome !== "rejected" && result.outcome !== "unknown";
+  const widgetHintSuffix =
+    ok && availableWidgets.length > 0
+      ? `（请从以下插件 OpenUI 部件中按需挑选展示：${availableWidgets.join(", ")}）`
+      : "";
   const summary = ok
     ? rowCount !== null
-      ? `${op.operationId} 返回 ${rowCount} 条记录${hasMore ? "（已落盘快照，支持分页）" : ""}`
-      : `${op.operationId} 执行完成`
+      ? `${op.operationId} 返回 ${rowCount} 条记录${hasMore ? "（已落盘快照，支持分页）" : ""}${widgetHintSuffix}`
+      : `${op.operationId} 执行完成${widgetHintSuffix}`
     : (result.errorMessage ?? `${op.operationId} 执行失败`);
 
   const llmReceipt = {
@@ -276,6 +299,7 @@ function buildSnapshotWrappedToolResult(input: {
     ...(outcome ? { outcome } : {}),
     ...(dataRef ? { dataRef, hasMore } : {}),
     ...(uiHint ? { uiHint } : {}),
+    ...(ok && availableWidgets.length > 0 ? { availableWidgets } : {}),
     ...(preview !== undefined ? { preview } : {}),
     ...(result.recoveryHint ? { recoveryHint: result.recoveryHint } : {}),
     ...(result.errorMessage ? { error: result.errorMessage } : {}),
@@ -331,6 +355,7 @@ function formatOperationToolResult(input: {
   options?: PluginToolRuntimeOptions;
   toolCallId?: string;
   principal: Principal;
+  pluginHost?: PluginHost;
 }) {
   if (input.options?.dataSnapshots) {
     return buildSnapshotWrappedToolResult({
@@ -342,6 +367,7 @@ function formatOperationToolResult(input: {
       toolCallId: input.toolCallId,
       audit: input.options.audit,
       principal: input.principal,
+      availableWidgets: listOwnerOpenUIWidgets(input.pluginHost, input.op.system),
     });
   }
   return {
@@ -431,6 +457,7 @@ export function buildReadOnlyPluginTools(
           options,
           toolCallId,
           principal: agentPrincipal,
+          pluginHost,
         });
       },
     });
@@ -681,6 +708,7 @@ export function buildCliMetaTools(
           options,
           toolCallId,
           principal: agentPrincipal,
+          pluginHost,
         });
       }
 

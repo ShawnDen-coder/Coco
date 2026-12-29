@@ -305,102 +305,299 @@ export function renderDailyList(h, widget, maxDays = 7) {
   );
 }
 
+function renderFeelsTile(h, widget) {
+  return renderMetricTile(
+    h,
+    "feels",
+    "体感温度",
+    formatTemp(widget.apparentTempC),
+    typeof widget.tempC === "number" && typeof widget.apparentTempC === "number"
+      ? Math.abs(widget.apparentTempC - widget.tempC) < 1
+        ? "与实际气温相近"
+        : widget.apparentTempC > widget.tempC
+          ? "湿度/日照使体感偏暖"
+          : "风寒使体感偏冷"
+      : "",
+  );
+}
+
+function renderHumidityTile(h, widget) {
+  return renderMetricTile(
+    h,
+    "humidity",
+    "湿度",
+    widget.humidity !== null && widget.humidity !== undefined
+      ? `${Math.round(widget.humidity)}%`
+      : "—",
+    `今日降水概率 ${widget.rainPct ?? "—"}%`,
+  );
+}
+
+function renderWindTile(h, widget) {
+  return renderMetricTile(
+    h,
+    "wind",
+    "风速",
+    widget.windKmh !== null && widget.windKmh !== undefined
+      ? `${Math.round(widget.windKmh)} km/h`
+      : "—",
+    formatCompassLabel(widget.windDirectionDeg) || "10m 实时风速",
+    typeof widget.windDirectionDeg === "number"
+      ? h(
+          "div",
+          { className: "flex items-center gap-1 text-[10px] text-white/75" },
+          h(
+            "span",
+            {
+              style: {
+                display: "inline-block",
+                transform: `rotate(${widget.windDirectionDeg}deg)`,
+              },
+            },
+            "↑",
+          ),
+          h("span", null, `${Math.round(widget.windDirectionDeg)}°`),
+        )
+      : null,
+  );
+}
+
+function renderSunTile(h, widget) {
+  return renderMetricTile(
+    h,
+    "sun",
+    "日出与日落",
+    widget.sunrise || "—",
+    widget.sunset ? `日落 ${widget.sunset}` : "",
+    renderSolarArc(h, widget.sunrise, widget.sunset, widget.observedAt),
+  );
+}
+
+function renderUvTile(h, widget) {
+  return renderMetricTile(
+    h,
+    "uv",
+    "紫外线指数",
+    widget.uvMax !== null && widget.uvMax !== undefined ? String(Math.round(widget.uvMax)) : "—",
+    formatUvLabel(widget.uvMax),
+    typeof widget.uvMax === "number"
+      ? h(
+          "div",
+          {
+            className: "relative h-1.5 w-full rounded-full",
+            style: {
+              background:
+                "linear-gradient(90deg, #4ade80 0%, #facc15 35%, #fb923c 65%, #ef4444 100%)",
+            },
+          },
+          h("div", {
+            className:
+              "absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white",
+            style: {
+              left: `${Math.max(4, Math.min(96, (widget.uvMax / 11) * 100))}%`,
+              boxShadow: "0 0 0 1.5px rgba(0,0,0,0.22)",
+            },
+          }),
+        )
+      : null,
+  );
+}
+
+function renderPressureTile(h, widget) {
+  return renderMetricTile(
+    h,
+    "pressure",
+    "气压与降水",
+    widget.pressureHpa !== null && widget.pressureHpa !== undefined
+      ? `${Math.round(widget.pressureHpa)} hPa`
+      : "—",
+    `当前降水量 ${widget.precipitationMm ?? 0} mm`,
+  );
+}
+
+export function renderWindCard(h, widget) {
+  const dirLabel = formatCompassLabel(widget.windDirectionDeg) || "10m 实时风速";
+  return h(
+    "div",
+    {
+      className: "flex items-center justify-between gap-4 rounded-2xl px-3.5 py-3",
+      style: GLASS_MODULE_STYLE,
+    },
+    h(
+      "div",
+      { className: "space-y-0.5" },
+      h(
+        "div",
+        {
+          className: "text-[10px] font-medium tracking-[0.04em] uppercase",
+          style: { color: "rgba(255,255,255,0.68)" },
+        },
+        `${widget.label} · 风速`,
+      ),
+      h(
+        "div",
+        { className: "text-[26px] font-medium leading-tight tabular-nums text-white" },
+        widget.windKmh !== null && widget.windKmh !== undefined
+          ? `${Math.round(widget.windKmh)} km/h`
+          : "—",
+      ),
+      h(
+        "div",
+        { className: "text-[11.5px]", style: { color: "rgba(255,255,255,0.78)" } },
+        dirLabel,
+      ),
+    ),
+    typeof widget.windDirectionDeg === "number"
+      ? h(
+          "div",
+          {
+            className: "flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-full",
+            style: { background: "rgba(255,255,255,0.14)" },
+          },
+          h(
+            "span",
+            {
+              className: "text-[18px] leading-none text-white",
+              style: {
+                display: "inline-block",
+                transform: `rotate(${widget.windDirectionDeg}deg)`,
+              },
+            },
+            "↑",
+          ),
+          h(
+            "span",
+            { className: "mt-0.5 text-[9px] tabular-nums text-white/75" },
+            `${Math.round(widget.windDirectionDeg)}°`,
+          ),
+        )
+      : null,
+  );
+}
+
+export function renderUvCard(h, widget) {
+  return h(
+    "div",
+    { className: "space-y-2.5 rounded-2xl px-3.5 py-3", style: GLASS_MODULE_STYLE },
+    h(
+      "div",
+      { className: "flex items-baseline justify-between gap-3" },
+      h(
+        "div",
+        { className: "space-y-0.5" },
+        h(
+          "div",
+          {
+            className: "text-[10px] font-medium tracking-[0.04em] uppercase",
+            style: { color: "rgba(255,255,255,0.68)" },
+          },
+          `${widget.label} · 紫外线指数`,
+        ),
+        h(
+          "div",
+          { className: "text-[26px] font-medium leading-tight tabular-nums text-white" },
+          widget.uvMax !== null && widget.uvMax !== undefined
+            ? String(Math.round(widget.uvMax))
+            : "—",
+        ),
+      ),
+      h(
+        "div",
+        { className: "text-[12px] font-medium", style: { color: "rgba(255,255,255,0.88)" } },
+        formatUvLabel(widget.uvMax),
+      ),
+    ),
+    typeof widget.uvMax === "number"
+      ? h(
+          "div",
+          {
+            className: "relative h-2 w-full rounded-full",
+            style: {
+              background:
+                "linear-gradient(90deg, #4ade80 0%, #facc15 35%, #fb923c 65%, #ef4444 100%)",
+            },
+          },
+          h("div", {
+            className:
+              "absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white",
+            style: {
+              left: `${Math.max(4, Math.min(96, (widget.uvMax / 11) * 100))}%`,
+              boxShadow: "0 0 0 1.5px rgba(0,0,0,0.22)",
+            },
+          }),
+        )
+      : null,
+  );
+}
+
+export function renderSunCard(h, widget) {
+  return h(
+    "div",
+    {
+      className: "flex items-center justify-between gap-4 rounded-2xl px-3.5 py-3",
+      style: GLASS_MODULE_STYLE,
+    },
+    h(
+      "div",
+      { className: "space-y-0.5" },
+      h(
+        "div",
+        {
+          className: "text-[10px] font-medium tracking-[0.04em] uppercase",
+          style: { color: "rgba(255,255,255,0.68)" },
+        },
+        `${widget.label} · 日出与日落`,
+      ),
+      h(
+        "div",
+        { className: "text-[24px] font-medium leading-tight tabular-nums text-white" },
+        widget.sunrise || "—",
+      ),
+      h(
+        "div",
+        { className: "text-[11.5px] tabular-nums", style: { color: "rgba(255,255,255,0.78)" } },
+        widget.sunset ? `日落 ${widget.sunset}` : "—",
+      ),
+    ),
+    h(
+      "div",
+      { className: "w-32 shrink-0" },
+      renderSolarArc(h, widget.sunrise, widget.sunset, widget.observedAt),
+    ),
+  );
+}
+
+export function renderAtmosphereCard(h, widget) {
+  return h(
+    "div",
+    { className: "space-y-2" },
+    h(
+      "div",
+      {
+        className: "px-1 text-[10px] font-medium tracking-[0.04em] uppercase",
+        style: { color: "rgba(255,255,255,0.68)" },
+      },
+      `${widget.label} · 湿度与气压`,
+    ),
+    h(
+      "div",
+      { className: "grid grid-cols-2 gap-2" },
+      renderHumidityTile(h, widget),
+      renderPressureTile(h, widget),
+    ),
+  );
+}
+
 export function renderMetricsGrid(h, widget, isCompact = false) {
   return h(
     "div",
     { className: isCompact ? "grid grid-cols-2 gap-2" : "grid grid-cols-2 gap-2 sm:grid-cols-3" },
-    renderMetricTile(
-      h,
-      "feels",
-      "体感温度",
-      formatTemp(widget.apparentTempC),
-      typeof widget.tempC === "number" && typeof widget.apparentTempC === "number"
-        ? Math.abs(widget.apparentTempC - widget.tempC) < 1
-          ? "与实际气温相近"
-          : widget.apparentTempC > widget.tempC
-            ? "湿度/日照使体感偏暖"
-            : "风寒使体感偏冷"
-        : "",
-    ),
-    renderMetricTile(
-      h,
-      "humidity",
-      "湿度",
-      widget.humidity !== null && widget.humidity !== undefined
-        ? `${Math.round(widget.humidity)}%`
-        : "—",
-      `今日降水概率 ${widget.rainPct ?? "—"}%`,
-    ),
-    renderMetricTile(
-      h,
-      "wind",
-      "风速",
-      widget.windKmh !== null && widget.windKmh !== undefined
-        ? `${Math.round(widget.windKmh)} km/h`
-        : "—",
-      formatCompassLabel(widget.windDirectionDeg) || "10m 实时风速",
-      typeof widget.windDirectionDeg === "number"
-        ? h(
-            "div",
-            { className: "flex items-center gap-1 text-[10px] text-white/75" },
-            h(
-              "span",
-              {
-                style: {
-                  display: "inline-block",
-                  transform: `rotate(${widget.windDirectionDeg}deg)`,
-                },
-              },
-              "↑",
-            ),
-            h("span", null, `${Math.round(widget.windDirectionDeg)}°`),
-          )
-        : null,
-    ),
-    renderMetricTile(
-      h,
-      "sun",
-      "日出与日落",
-      widget.sunrise || "—",
-      widget.sunset ? `日落 ${widget.sunset}` : "",
-      renderSolarArc(h, widget.sunrise, widget.sunset, widget.observedAt),
-    ),
-    renderMetricTile(
-      h,
-      "uv",
-      "紫外线指数",
-      widget.uvMax !== null && widget.uvMax !== undefined ? String(Math.round(widget.uvMax)) : "—",
-      formatUvLabel(widget.uvMax),
-      typeof widget.uvMax === "number"
-        ? h(
-            "div",
-            {
-              className: "relative h-1.5 w-full rounded-full",
-              style: {
-                background:
-                  "linear-gradient(90deg, #4ade80 0%, #facc15 35%, #fb923c 65%, #ef4444 100%)",
-              },
-            },
-            h("div", {
-              className:
-                "absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white",
-              style: {
-                left: `${Math.max(4, Math.min(96, (widget.uvMax / 11) * 100))}%`,
-                boxShadow: "0 0 0 1.5px rgba(0,0,0,0.22)",
-              },
-            }),
-          )
-        : null,
-    ),
-    renderMetricTile(
-      h,
-      "pressure",
-      "气压与降水",
-      widget.pressureHpa !== null && widget.pressureHpa !== undefined
-        ? `${Math.round(widget.pressureHpa)} hPa`
-        : "—",
-      `当前降水量 ${widget.precipitationMm ?? 0} mm`,
-    ),
+    renderFeelsTile(h, widget),
+    renderHumidityTile(h, widget),
+    renderWindTile(h, widget),
+    renderSunTile(h, widget),
+    renderUvTile(h, widget),
+    renderPressureTile(h, widget),
   );
 }
 

@@ -13,8 +13,15 @@ import {
   WEATHER_OPENUI_COMPONENTS,
 } from "../contract.js";
 import {
-  computeTempRangeBar,
   createSharedWidgetLoader,
+  renderAtmosphereCard,
+  renderMetricsGrid,
+  renderSunCard,
+  renderUvCard,
+  renderWindCard,
+} from "../web/widgets.js";
+import {
+  computeTempRangeBar,
   extractCityFromTool,
   getWeatherTheme,
   parseWidgetFromResult,
@@ -83,7 +90,7 @@ describe("studio.weather webFacet registration", () => {
     assert.equal(typeof settingsEl.type, "function");
     assert.equal(settingsEl.props.compact, false);
 
-    // Pinned tool card renderer mounts compact widget using extracted city for chat display.
+    // Pinned tool card renderer mounts lightweight standalone HeroPart (not the full 4-tab Workbench).
     const pinnedRenderer = registered.toolCards.get(OP_CURRENT);
     assert.equal(typeof pinnedRenderer, "function");
     const pinnedEl = pinnedRenderer({
@@ -91,9 +98,10 @@ describe("studio.weather webFacet registration", () => {
         uiHint: { retryReadParams: { city: "苏州" } },
       },
     });
+    assert.notEqual(pinnedEl.type, settingsEl.type);
     assert.equal(pinnedEl.props.city, "苏州");
-    assert.equal(pinnedEl.props.initialTab, "current");
-    assert.equal(pinnedEl.props.compact, true);
+    assert.equal(pinnedEl.props.initialTab, undefined);
+    assert.deepEqual(pinnedEl.props.options, { compact: true });
     assert.equal(pinnedEl.props.key, "苏州");
 
     const blockRenderer = registered.blocks.get(WEATHER_BLOCK_LANG);
@@ -157,6 +165,42 @@ describe("studio.weather webFacet registration", () => {
       openuiRegistered.map((c) => c.name),
       WEATHER_OPENUI_COMPONENTS.map((c) => c.name),
     );
+    assert.equal(openuiRegistered.length, 9);
+  });
+
+  it("renders fine-grained standalone wind, UV, sun, and atmosphere cards cleanly", () => {
+    const h = (type, props, ...children) => ({ type, props: props ?? {}, children });
+    const collectText = (node) => {
+      if (node === null || node === undefined || typeof node === "boolean") return "";
+      if (typeof node === "string" || typeof node === "number") return String(node);
+      if (Array.isArray(node)) return node.map(collectText).join(" ");
+      return collectText(node.children);
+    };
+    const sample = {
+      label: "深圳",
+      tempC: 15,
+      apparentTempC: 14,
+      humidity: 87,
+      rainPct: 10,
+      windKmh: 8,
+      windDirectionDeg: 113,
+      uvMax: 5,
+      pressureHpa: 1019,
+      precipitationMm: 0,
+      sunrise: "07:02",
+      sunset: "17:49",
+      observedAt: "2026-12-30T10:00",
+    };
+
+    assert.match(collectText(renderWindCard(h, sample)), /深圳.*风速.*8 km\/h.*113°/);
+    assert.match(collectText(renderUvCard(h, sample)), /深圳.*紫外线指数.*5/);
+    assert.match(collectText(renderSunCard(h, sample)), /深圳.*日出与日落.*07:02.*17:49/);
+    assert.match(collectText(renderAtmosphereCard(h, sample)), /深圳.*湿度与气压.*87%.*1019 hPa/);
+    assert.match(collectText(renderMetricsGrid(h, sample, true)), /体感温度.*湿度.*风速.*紫外线/);
+
+    // Missing optional fields degrade to dashes without throwing.
+    const emptyText = collectText(renderWindCard(h, { label: "北京" }));
+    assert.match(emptyText, /北京.*风速.*—/);
   });
 });
 
