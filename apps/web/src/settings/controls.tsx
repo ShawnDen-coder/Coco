@@ -25,14 +25,16 @@ export function ToggleSwitch({
 }
 
 /**
- * Open, flat Lody-style settings section: no heavy outer card boxes inside the
- * settings sheet — spacing and calm horizontal rhythm carry the hierarchy.
+ * Calm macOS/Lody-style grouped settings section: subtle recessed container
+ * keeps label and right-aligned control visually tied across wide dialogs.
  */
 export function SettingSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="space-y-1">
-      <h3 className="text-[11px] font-medium text-muted-foreground">{title}</h3>
-      <div className="space-y-0.5">{children}</div>
+    <section className="space-y-1.5">
+      <h3 className="px-1 text-[11px] font-medium text-muted-foreground">{title}</h3>
+      <div className="divide-y divide-border/50 rounded-xl border border-border/60 bg-muted/20 px-3.5">
+        {children}
+      </div>
     </section>
   );
 }
@@ -47,8 +49,8 @@ export function SettingRow({
   control: ReactNode;
 }) {
   return (
-    <div className="flex min-h-[38px] items-center justify-between gap-4 py-1">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="flex min-h-[42px] items-center justify-between gap-4 py-1.5">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
         {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
         <span className="truncate text-[13px] text-foreground/90">{label}</span>
       </div>

@@ -297,10 +297,8 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
 
     const dialog = screen.getByRole("dialog", { name: "设置" });
     const sheet = dialog.querySelector(".coco-glass-sheet");
-    expect(sheet?.className).toContain("w-[92vw]");
-    expect(sheet?.className).toContain("h-[88dvh]");
-    expect(sheet?.className).toContain("sm:w-[82vw]");
-    expect(sheet?.className).toContain("lg:w-[76vw]");
+    expect(sheet?.className).toContain("w-[clamp(320px,88vw,1080px)]");
+    expect(sheet?.className).toContain("h-[clamp(500px,82dvh,760px)]");
     expect(sheet?.innerHTML).not.toContain("max-w-[540px]");
 
     // Plugin settings card starts collapsed so the extensions list stays clean.

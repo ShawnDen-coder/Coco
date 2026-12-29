@@ -113,9 +113,9 @@ export function SettingsDialog({
 
       <div
         ref={dialogRef}
-        className="coco-glass-sheet relative z-10 flex h-[88dvh] w-[92vw] min-h-[420px] min-w-[300px] flex-col overflow-hidden rounded-xl sm:h-[82dvh] sm:w-[82vw] sm:flex-row lg:h-[80dvh] lg:w-[76vw]"
+        className="coco-glass-sheet relative z-10 flex h-[clamp(500px,82dvh,760px)] w-[clamp(320px,88vw,1080px)] flex-col overflow-hidden rounded-xl sm:flex-row"
       >
-        <nav className="flex shrink-0 flex-row items-center gap-2 overflow-x-auto border-b border-sidebar-border bg-sidebar/55 p-2.5 sm:w-[clamp(176px,22%,260px)] sm:flex-col sm:items-stretch sm:border-b-0 sm:border-r sm:p-3">
+        <nav className="flex shrink-0 flex-row items-center gap-2 overflow-x-auto border-b border-sidebar-border bg-sidebar/55 p-2.5 sm:w-[216px] sm:flex-col sm:items-stretch sm:border-b-0 sm:border-r sm:p-3">
           <div className="hidden items-center gap-2 px-2 py-1 sm:mb-3 sm:flex">
             <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
               C
@@ -173,19 +173,17 @@ export function SettingsDialog({
           </div>
         </nav>
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-10 shrink-0 items-center justify-end px-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="关闭设置"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭设置"
+            className="absolute right-3 top-3 z-20 inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
 
-          <div className="coco-scroll-fade-top min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-3 sm:px-[clamp(1.25rem,3.5vw,3rem)] sm:pb-[clamp(1.5rem,3vh,2.5rem)]">
+          <div className="coco-scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5 sm:px-8 sm:pb-8 sm:pt-6">
             {activeTab === "preferences" && (
               <PreferencesPane
                 theme={theme}

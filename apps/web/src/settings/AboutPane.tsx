@@ -4,7 +4,7 @@ import { SettingRow, SettingSection } from "./controls";
 
 export function AboutPane() {
   return (
-    <div className="mx-auto w-full max-w-[min(100%,860px)] space-y-6">
+    <div className="w-full max-w-[720px] space-y-5 pr-8">
       <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.02em]">关于</h2>
       <div className="flex items-center gap-3.5 py-1">
         <CocoLogo size={48} />
