@@ -16,6 +16,7 @@ export interface WebPluginLoadIssue {
 
 let issues: WebPluginLoadIssue[] = [];
 let loadedOnce = false;
+const loadedEntryUrlByName = new Map<string, string>();
 const listeners = new Set<() => void>();
 
 function emitIssues(next: WebPluginLoadIssue[]): void {
@@ -50,6 +51,7 @@ export function resetWebPluginRuntime(): void {
   for (const active of listActivatedWebPlugins()) {
     deactivateWebPlugin(active.name);
   }
+  loadedEntryUrlByName.clear();
   loadedOnce = false;
   emitIssues([]);
 }
@@ -92,6 +94,7 @@ export async function loadInstalledWebPlugins(options?: {
   for (const name of activeNames) {
     if (!wantedNames.has(name)) {
       deactivateWebPlugin(name);
+      loadedEntryUrlByName.delete(name);
     }
   }
 
@@ -100,9 +103,14 @@ export async function loadInstalledWebPlugins(options?: {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   for (const descriptor of descriptors) {
-    if (listActivatedWebPlugins().some((p) => p.name === descriptor.name)) {
+    const isActive = listActivatedWebPlugins().some((p) => p.name === descriptor.name);
+    if (isActive && loadedEntryUrlByName.get(descriptor.name) === descriptor.entryUrl) {
       loaded.push(descriptor.name);
       continue;
+    }
+    if (isActive) {
+      deactivateWebPlugin(descriptor.name);
+      loadedEntryUrlByName.delete(descriptor.name);
     }
     const absoluteUrl = descriptor.entryUrl.startsWith("http")
       ? descriptor.entryUrl
@@ -127,6 +135,7 @@ export async function loadInstalledWebPlugins(options?: {
             input,
           }),
       });
+      loadedEntryUrlByName.set(descriptor.name, descriptor.entryUrl);
       loaded.push(descriptor.name);
     } catch (err) {
       nextIssues.push({
