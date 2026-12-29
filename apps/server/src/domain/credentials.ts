@@ -1,4 +1,4 @@
-import type { CredentialMode } from "../connectors/types.js";
+import type { CredentialMode } from "../types/primitives.js";
 
 export interface CredentialRequest {
   system: string;

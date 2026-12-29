@@ -1,15 +1,12 @@
+import { DEFAULT_THEME_COLORS, STORAGE_KEYS } from "@/lib/constants";
+import { readStorageString, writeStorageString } from "@/lib/storage";
+
 export type ThemePreference = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
 
-const THEME_STORAGE_KEY = "coco:theme";
-
 export function readThemePreference(): ThemePreference {
-  try {
-    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (raw === "light" || raw === "dark" || raw === "system") return raw;
-  } catch {
-    // Ignore storage access errors in restricted contexts.
-  }
+  const raw = readStorageString(STORAGE_KEYS.theme);
+  if (raw === "light" || raw === "dark" || raw === "system") return raw;
   return "dark";
 }
 
@@ -28,12 +25,8 @@ export function applyThemePreference(pref: ThemePreference): ResolvedTheme {
   root.classList.toggle("dark", resolved === "dark");
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", resolved === "dark" ? "#111113" : "#ececef");
+    meta.setAttribute("content", DEFAULT_THEME_COLORS[resolved]);
   }
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, pref);
-  } catch {
-    // Ignore storage access errors.
-  }
+  writeStorageString(STORAGE_KEYS.theme, pref);
   return resolved;
 }

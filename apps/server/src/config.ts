@@ -1,4 +1,14 @@
 import { resolve } from "node:path";
+import {
+  DEFAULT_APPROVAL_TIMEOUT_MS,
+  DEFAULT_AUTH_NAME_HEADER,
+  DEFAULT_AUTH_ROLES_HEADER,
+  DEFAULT_AUTH_USER_HEADER,
+  DEFAULT_DATA_DIR,
+  DEFAULT_PORT,
+  DEFAULT_SHUTDOWN_TIMEOUT_MS,
+  DEFAULT_WEB_DIST_DIR,
+} from "./constants.js";
 import { AppError } from "./errors.js";
 
 export const PROVIDER_ENV_MAP = {
@@ -96,15 +106,15 @@ export function loadAndStripEnv(
 
   return {
     nodeEnv,
-    port: Number(source.PORT ?? 3000),
-    dataDir: resolve(source.DATA_DIR ?? "./.data"),
-    webDistDir: resolve(source.WEB_DIST_DIR ?? "../web/dist"),
-    approvalTimeoutMs: Number(source.APPROVAL_TIMEOUT_MS ?? 600_000),
-    shutdownTimeoutMs: Number(source.SHUTDOWN_TIMEOUT_MS ?? 15_000),
+    port: Number(source.PORT ?? DEFAULT_PORT),
+    dataDir: resolve(source.DATA_DIR ?? DEFAULT_DATA_DIR),
+    webDistDir: resolve(source.WEB_DIST_DIR ?? DEFAULT_WEB_DIST_DIR),
+    approvalTimeoutMs: Number(source.APPROVAL_TIMEOUT_MS ?? DEFAULT_APPROVAL_TIMEOUT_MS),
+    shutdownTimeoutMs: Number(source.SHUTDOWN_TIMEOUT_MS ?? DEFAULT_SHUTDOWN_TIMEOUT_MS),
     authMode,
-    authUserHeader: source.AUTH_USER_HEADER?.trim().toLowerCase() || "x-auth-user",
-    authNameHeader: source.AUTH_NAME_HEADER?.trim().toLowerCase() || "x-auth-name",
-    authRolesHeader: source.AUTH_ROLES_HEADER?.trim().toLowerCase() || "x-auth-roles",
+    authUserHeader: source.AUTH_USER_HEADER?.trim().toLowerCase() || DEFAULT_AUTH_USER_HEADER,
+    authNameHeader: source.AUTH_NAME_HEADER?.trim().toLowerCase() || DEFAULT_AUTH_NAME_HEADER,
+    authRolesHeader: source.AUTH_ROLES_HEADER?.trim().toLowerCase() || DEFAULT_AUTH_ROLES_HEADER,
     accessToken: rawToken || null,
     providerApiKeys,
   };

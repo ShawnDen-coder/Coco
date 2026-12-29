@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { CocoState } from "@/hooks/useCoco";
-import { formatRelativeTime } from "@/sidebar/SessionRow";
+import { formatRelativeTime } from "@/lib/presentation";
 
 export function InspectorPanel({
   open,

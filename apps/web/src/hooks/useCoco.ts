@@ -6,6 +6,7 @@ import {
   sortSessions,
   upsertSession,
 } from "@/hooks/coco-state";
+import { type DEFAULT_PROVIDER_ID, SSE_INITIAL_RETRY_MS, SSE_MAX_RETRY_MS } from "@/lib/constants";
 import { getErrorMessage, isUnauthorizedError } from "@/lib/errors";
 import {
   type AttachmentRef,
@@ -195,7 +196,7 @@ export function useCoco() {
         if (cancelled) break;
         setState((prev) => ({ ...prev, connected: false }));
         attempt += 1;
-        const delay = Math.min(1000 * 2 ** (attempt - 1), 10_000);
+        const delay = Math.min(SSE_INITIAL_RETRY_MS * 2 ** (attempt - 1), SSE_MAX_RETRY_MS);
         await new Promise((resolve) => setTimeout(resolve, delay));
         if (!cancelled) {
           try {
@@ -439,7 +440,7 @@ export function useCoco() {
   }, [createSession]);
 
   const selectModel = useCallback(
-    async (provider: "deepseek", modelId: string) => {
+    async (provider: typeof DEFAULT_PROVIDER_ID, modelId: string) => {
       await runAction(
         () =>
           orpc.model.select({

@@ -1,3 +1,4 @@
+import type { StepOutcome } from "../types/primitives.js";
 import type { PersistentApprovalStore, StandingGrantStore } from "./approvals.js";
 import type { Principal } from "./auth.js";
 import { sanitizeInline } from "./canonical.js";
@@ -7,7 +8,7 @@ import type { HeadlessUiBridge } from "./pi-ui-bridge.js";
 
 export interface OperationToolInvocationResult {
   summaryText: string;
-  outcome: "confirmed" | "rejected" | "unknown";
+  outcome: StepOutcome;
   dataRef?: string;
   hasMore?: boolean;
   recoveryHint?: string;

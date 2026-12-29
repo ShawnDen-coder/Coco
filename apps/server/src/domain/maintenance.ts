@@ -1,6 +1,13 @@
+import { and, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
+import {
+  DEFAULT_JOB_RUN_RETENTION_MS,
+  DEFAULT_KEEP_SUPERSEDED_PER_DATASET,
+  DEFAULT_MAINTENANCE_INTERVAL_MS,
+} from "../constants.js";
 import type { PersistentApprovalStore } from "./approvals.js";
 import type { DataSnapshotStore } from "./data-snapshots.js";
 import type { DomainDb } from "./storage/db.js";
+import { datasetSnapshots, datasets, jobRuns } from "./storage/schema.js";
 
 export interface MaintenanceStats {
   expiredApprovals: number;
@@ -14,10 +21,6 @@ export interface MaintenanceWorker {
   start(): void;
   stop(): void;
 }
-
-const DEFAULT_INTERVAL_MS = 10 * 60 * 1000;
-const DEFAULT_JOB_RUN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const DEFAULT_KEEP_SUPERSEDED_PER_DATASET = 10;
 
 /**
  * Periodic SQLite & filesystem housekeeping:
@@ -33,7 +36,7 @@ export function createMaintenanceWorker(options: {
   keepSupersededPerDataset?: number;
   now?: () => number;
 }): MaintenanceWorker {
-  const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
+  const intervalMs = options.intervalMs ?? DEFAULT_MAINTENANCE_INTERVAL_MS;
   const jobRunRetentionMs = options.jobRunRetentionMs ?? DEFAULT_JOB_RUN_RETENTION_MS;
   const keepSuperseded = options.keepSupersededPerDataset ?? DEFAULT_KEEP_SUPERSEDED_PER_DATASET;
   const now = options.now ?? (() => Date.now());
@@ -48,35 +51,43 @@ export function createMaintenanceWorker(options: {
     let prunedDatasetSnapshots = 0;
 
     options.domainDb.runTransaction(() => {
-      const runRes = options.domainDb.db
-        .prepare(
-          `DELETE FROM job_runs
-           WHERE status IN ('succeeded', 'failed', 'aborted')
-             AND finished_at IS NOT NULL
-             AND finished_at <= ?`,
+      const runRes = options.domainDb.orm
+        .delete(jobRuns)
+        .where(
+          and(
+            inArray(jobRuns.status, ["succeeded", "failed", "aborted"]),
+            isNotNull(jobRuns.finishedAt),
+            lte(jobRuns.finishedAt, cutoffIso),
+          ),
         )
-        .run(cutoffIso);
+        .run();
       prunedJobRuns = Number(runRes.changes);
 
-      const datasetIds = options.domainDb.db
-        .prepare("SELECT dataset_id FROM datasets")
-        .all() as Array<{ dataset_id: string }>;
+      const datasetIds = options.domainDb.orm
+        .select({ datasetId: datasets.datasetId })
+        .from(datasets)
+        .all();
 
       for (const ds of datasetIds) {
-        const oldSnaps = options.domainDb.db
-          .prepare(
-            `SELECT snapshot_id FROM dataset_snapshots
-             WHERE dataset_id = ? AND status IN ('superseded', 'rejected')
-             ORDER BY created_at DESC
-             LIMIT -1 OFFSET ?`,
+        const snapRows = options.domainDb.orm
+          .select({ snapshotId: datasetSnapshots.snapshotId })
+          .from(datasetSnapshots)
+          .where(
+            and(
+              eq(datasetSnapshots.datasetId, ds.datasetId),
+              inArray(datasetSnapshots.status, ["superseded", "rejected"]),
+            ),
           )
-          .all(ds.dataset_id, keepSuperseded) as Array<{ snapshot_id: string }>;
+          .orderBy(desc(datasetSnapshots.createdAt))
+          .all();
 
-        for (const snap of oldSnaps) {
-          options.domainDb.db
-            .prepare("DELETE FROM dataset_snapshots WHERE snapshot_id = ?")
-            .run(snap.snapshot_id);
-          prunedDatasetSnapshots += 1;
+        const toDelete = snapRows.slice(keepSuperseded).map((row) => row.snapshotId);
+        if (toDelete.length > 0) {
+          const delRes = options.domainDb.orm
+            .delete(datasetSnapshots)
+            .where(inArray(datasetSnapshots.snapshotId, toDelete))
+            .run();
+          prunedDatasetSnapshots += Number(delRes.changes);
         }
       }
     });

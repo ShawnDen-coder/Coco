@@ -1,8 +1,6 @@
-import type { RiskLevel } from "../connectors/types.js";
+import type { CanonicalUri, DiffEntry, RiskLevel } from "../types/primitives.js";
 import type { PersistentApprovalRecord, PersistentApprovalStore } from "./approvals.js";
 import { computeCanonicalArgsHash, sanitizeInline } from "./canonical.js";
-import type { CanonicalUri } from "./entity.js";
-import type { DiffEntry } from "./operations.js";
 
 export interface ConfirmPromptRequest {
   title: string;

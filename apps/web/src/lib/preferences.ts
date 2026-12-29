@@ -1,3 +1,6 @@
+import { STORAGE_KEYS } from "@/lib/constants";
+import { readStorageJson, writeStorageJson } from "@/lib/storage";
+
 export type FontSizePreference = "compact" | "default" | "large";
 
 export interface AppPreferences {
@@ -7,8 +10,6 @@ export interface AppPreferences {
   foldCompletedTurns: boolean;
 }
 
-const APP_PREFS_KEY = "coco:app-prefs:v1";
-
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   fontSize: "default",
   fullWidth: false,
@@ -17,26 +18,17 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
 };
 
 export function loadAppPreferences(): AppPreferences {
-  try {
-    const raw = window.localStorage.getItem(APP_PREFS_KEY);
-    if (!raw) return DEFAULT_APP_PREFERENCES;
-    const parsed = JSON.parse(raw) as Partial<AppPreferences>;
-    return {
-      fontSize:
-        parsed.fontSize === "compact" || parsed.fontSize === "large" ? parsed.fontSize : "default",
-      fullWidth: Boolean(parsed.fullWidth),
-      defaultSendMode: parsed.defaultSendMode === "follow_up" ? "follow_up" : "steer",
-      foldCompletedTurns: parsed.foldCompletedTurns !== false,
-    };
-  } catch {
-    return DEFAULT_APP_PREFERENCES;
-  }
+  const parsed = readStorageJson<AppPreferences>(STORAGE_KEYS.appPrefs);
+  if (!parsed) return DEFAULT_APP_PREFERENCES;
+  return {
+    fontSize:
+      parsed.fontSize === "compact" || parsed.fontSize === "large" ? parsed.fontSize : "default",
+    fullWidth: Boolean(parsed.fullWidth),
+    defaultSendMode: parsed.defaultSendMode === "follow_up" ? "follow_up" : "steer",
+    foldCompletedTurns: parsed.foldCompletedTurns !== false,
+  };
 }
 
 export function saveAppPreferences(prefs: AppPreferences): void {
-  try {
-    window.localStorage.setItem(APP_PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-    // Ignore storage access errors.
-  }
+  writeStorageJson(STORAGE_KEYS.appPrefs, prefs);
 }

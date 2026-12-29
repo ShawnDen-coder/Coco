@@ -1,10 +1,15 @@
+import type { ConnectorCallContext, ConnectorDescriptor } from "../connectors/types.js";
 import {
-  type ConnectorCallContext,
-  type ConnectorDescriptor,
-  ConnectorError,
-  type ConnectorHealth,
-  type ConnectorHealthState,
-} from "../connectors/types.js";
+  DEFAULT_BASE_BACKOFF_MS,
+  DEFAULT_CIRCUIT_COOLDOWN_MS,
+  DEFAULT_CIRCUIT_FAILURE_THRESHOLD,
+  DEFAULT_MAX_BACKOFF_MS,
+  DEFAULT_MAX_READ_RETRIES,
+  RATE_LIMIT_WINDOW_MS,
+} from "../constants.js";
+import { ConnectorError, toErrorMessage } from "../errors.js";
+import type { ConnectorHealth, ConnectorHealthState } from "../types/primitives.js";
+import { nowIso } from "../utils.js";
 import type { CredentialPort } from "./credentials.js";
 
 export interface ConnectorRegistryOptions {
@@ -46,13 +51,6 @@ interface SlotState {
   circuitOpenedAt: number | null;
   halfOpenProbeInFlight: boolean;
 }
-
-const DEFAULT_CIRCUIT_THRESHOLD = 3;
-const DEFAULT_CIRCUIT_COOLDOWN_MS = 30_000;
-const DEFAULT_MAX_READ_RETRIES = 2;
-const DEFAULT_BASE_BACKOFF_MS = 100;
-const DEFAULT_MAX_BACKOFF_MS = 5_000;
-const RATE_WINDOW_MS = 60_000;
 
 async function defaultSleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
@@ -104,7 +102,7 @@ function toHealth(slot: SlotState): ConnectorHealth {
 export function createConnectorRegistry(options: ConnectorRegistryOptions): ConnectorRegistry {
   const now = options.now ?? (() => Date.now());
   const sleep = options.sleep ?? defaultSleep;
-  const circuitThreshold = options.circuitFailureThreshold ?? DEFAULT_CIRCUIT_THRESHOLD;
+  const circuitThreshold = options.circuitFailureThreshold ?? DEFAULT_CIRCUIT_FAILURE_THRESHOLD;
   const circuitCooldownMs = options.circuitCooldownMs ?? DEFAULT_CIRCUIT_COOLDOWN_MS;
   const maxReadRetries = options.maxReadRetries ?? DEFAULT_MAX_READ_RETRIES;
   const baseBackoffMs = options.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS;
@@ -115,7 +113,7 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
   const setHealth = (slot: SlotState, state: ConnectorHealthState, error?: string) => {
     slot.state = state;
     slot.lastError = error;
-    slot.updatedAt = new Date(now()).toISOString();
+    slot.updatedAt = nowIso(now);
   };
 
   const getSlotOrThrow = (system: string): SlotState => {
@@ -180,7 +178,7 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
       );
     }
 
-    const cutoff = now() - RATE_WINDOW_MS;
+    const cutoff = now() - RATE_LIMIT_WINDOW_MS;
     slot.requestTimestamps = slot.requestTimestamps.filter((ts) => ts > cutoff);
     if (slot.requestTimestamps.length >= slot.descriptor.rateLimitPerMinute) {
       setHealth(slot, "degraded_rate_limit", "Per-minute rate limit reached");
@@ -244,7 +242,7 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
     isWrite: boolean,
   ): ConnectorError => {
     if (err instanceof ConnectorError) return err;
-    const message = err instanceof Error ? err.message : String(err);
+    const message = toErrorMessage(err, String(err));
     return new ConnectorError(isWrite ? "unknown_outcome" : "transient", system, message, {
       cause: err,
     });
@@ -259,7 +257,7 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
         lastError: available
           ? undefined
           : `Credential mode "${descriptor.credentialMode}" is not enabled in this deployment mode`,
-        updatedAt: new Date(now()).toISOString(),
+        updatedAt: nowIso(now),
         activeCount: 0,
         requestTimestamps: [],
         consecutiveFailures: 0,

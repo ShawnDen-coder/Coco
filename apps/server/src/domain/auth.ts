@@ -1,6 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
-
-export type Role = "viewer" | "operator" | "approver" | "admin";
+import {
+  DEFAULT_AUTH_NAME_HEADER,
+  DEFAULT_AUTH_ROLES_HEADER,
+  DEFAULT_AUTH_USER_HEADER,
+  MAX_HEADER_VALUE_LEN,
+} from "../constants.js";
+import type { AuthMode, Role } from "../types/primitives.js";
+import { stripControlChars } from "../utils.js";
 
 export interface UserPrincipal {
   kind: "user";
@@ -8,7 +14,7 @@ export interface UserPrincipal {
   displayName: string;
   roles: Role[];
   scopes: string[];
-  authMode: "local" | "team";
+  authMode: AuthMode;
 }
 
 export interface SchedulerPrincipal {
@@ -32,7 +38,7 @@ export interface AuthRequestInput {
  * team mode verifies identity asserted by an SSO reverse proxy.
  */
 export interface AuthPort {
-  readonly mode: "local" | "team";
+  readonly mode: AuthMode;
   readonly authRequired: boolean;
   authenticate(input: AuthRequestInput): UserPrincipal | null;
   verifyLoginToken(token: string): UserPrincipal | null;
@@ -47,13 +53,12 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
-function sanitizeHeaderValue(raw: string | null | undefined, maxLength = 128): string {
+function sanitizeHeaderValue(
+  raw: string | null | undefined,
+  maxLength = MAX_HEADER_VALUE_LEN,
+): string {
   if (!raw) return "";
-  return [...raw]
-    .map((ch) => (ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f ? "" : ch))
-    .join("")
-    .trim()
-    .slice(0, maxLength);
+  return stripControlChars(raw, { maxLength });
 }
 
 function parseRoles(raw: string | null): Role[] {
@@ -139,9 +144,9 @@ export function createAuthPortFromConfig(options: {
 }): AuthPort {
   if (options.mode === "team_trusted_header") {
     return createTrustedHeaderAuthPort({
-      userHeader: options.trustedUserHeader || "x-auth-user",
-      nameHeader: options.trustedNameHeader || "x-auth-name",
-      rolesHeader: options.trustedRolesHeader || "x-auth-roles",
+      userHeader: options.trustedUserHeader || DEFAULT_AUTH_USER_HEADER,
+      nameHeader: options.trustedNameHeader || DEFAULT_AUTH_NAME_HEADER,
+      rolesHeader: options.trustedRolesHeader || DEFAULT_AUTH_ROLES_HEADER,
     });
   }
   return createLocalAuthPort(options.accessToken);

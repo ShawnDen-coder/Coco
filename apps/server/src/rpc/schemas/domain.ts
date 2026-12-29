@@ -1,0 +1,215 @@
+import { z } from "zod";
+import {
+  AuthModeSchema,
+  ChangeSetStatusSchema,
+  ChangeSetStepOutcomeSchema,
+  ConnectorHealthSchema,
+  DatasetSyncStatusSchema,
+  DiffEntrySchema,
+  ExtensionScopeSchema,
+  ExtensionStatusSchema,
+  FindingSeveritySchema,
+  FindingStatusSchema,
+  JobRunStatusSchema,
+  MisfirePolicySchema,
+  PersistentApprovalKindSchema,
+  PersistentApprovalStatusSchema,
+  RiskLevelSchema,
+  RoleSchema,
+  ScheduleTriggerSchema,
+  UiActionStatusSchema,
+} from "../../types/primitives.js";
+
+export { ConnectorHealthSchema, MisfirePolicySchema, RiskLevelSchema, ScheduleTriggerSchema };
+
+export const PrincipalSummarySchema = z.object({
+  actorId: z.string(),
+  displayName: z.string(),
+  roles: z.array(RoleSchema),
+  authMode: AuthModeSchema,
+});
+export type PrincipalSummary = z.infer<typeof PrincipalSummarySchema>;
+
+export const DatasetSummarySchema = z.object({
+  datasetId: z.string(),
+  ownerExtensionId: z.string().nullable(),
+  schemaVersion: z.number(),
+  currentSnapshotId: z.string().nullable(),
+  staleAfterMs: z.number(),
+  lastSyncedAt: z.string().nullable(),
+  lastSyncStatus: DatasetSyncStatusSchema,
+  lastError: z.string().nullable(),
+  isStale: z.boolean(),
+  rowCount: z.number().nullable(),
+  updatedAt: z.string(),
+});
+
+export const DatasetRowsPageSchema = z.object({
+  datasetId: z.string(),
+  snapshotId: z.string().nullable(),
+  totalRows: z.number(),
+  offset: z.number(),
+  limit: z.number(),
+  isStale: z.boolean(),
+  lastSyncedAt: z.string().nullable(),
+  lastSyncStatus: DatasetSyncStatusSchema,
+  lastError: z.string().nullable(),
+  rows: z.array(z.record(z.string(), z.unknown())),
+});
+
+export const JobSummarySchema = z.object({
+  jobId: z.string(),
+  operationId: z.string(),
+  extensionId: z.string().nullable(),
+  ownerActorId: z.string(),
+  grantId: z.string().nullable(),
+  trigger: ScheduleTriggerSchema,
+  misfirePolicy: MisfirePolicySchema,
+  enabled: z.boolean(),
+  staleAfterMs: z.number(),
+  nextRunAt: z.string().nullable(),
+  lastSuccessAt: z.string().nullable(),
+  consecutiveFailures: z.number(),
+  isStale: z.boolean(),
+  updatedAt: z.string(),
+});
+
+export const JobRunSummarySchema = z.object({
+  runId: z.string(),
+  jobId: z.string(),
+  scheduledFor: z.string(),
+  triggerSource: z.enum(["schedule", "manual"]),
+  status: JobRunStatusSchema,
+  leaseOwner: z.string().nullable(),
+  leaseExpiresAt: z.string().nullable(),
+  fencingToken: z.number(),
+  errorMessage: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+});
+
+export const PersistentApprovalDtoSchema = z.object({
+  approvalId: z.string(),
+  kind: PersistentApprovalKindSchema,
+  status: PersistentApprovalStatusSchema,
+  requesterActorId: z.string(),
+  ownerActorId: z.string().nullable(),
+  targetScope: z.string(),
+  sessionId: z.string().nullable(),
+  jobRunId: z.string().nullable(),
+  changesetId: z.string().nullable(),
+  entityUris: z.array(z.string()),
+  riskLevel: RiskLevelSchema,
+  canonicalArgsHash: z.string(),
+  preimageHash: z.string().nullable(),
+  serverComputedDiff: z.array(DiffEntrySchema),
+  requiredRole: RoleSchema,
+  title: z.string().nullable(),
+  message: z.string().nullable(),
+  expiresAt: z.string(),
+  decidedByActorId: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  decisionReason: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export const StandingGrantDtoSchema = z.object({
+  grantId: z.string(),
+  ownerActorId: z.string(),
+  allowedOperationIds: z.array(z.string()),
+  allowedScopes: z.array(z.string()),
+  maxRiskLevel: z.enum(["read", "draft_write"]),
+  maxAffectedRows: z.number(),
+  expiresAt: z.string(),
+  revokedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export const ChangeSetStepDtoSchema = z.object({
+  changesetId: z.string(),
+  stepId: z.string(),
+  dependsOn: z.array(z.string()),
+  operationId: z.string(),
+  targetUri: z.string(),
+  idempotencyKey: z.string(),
+  canonicalArgsHash: z.string(),
+  expectedPreimageHash: z.string().nullable(),
+  before: z.unknown(),
+  after: z.unknown(),
+  outcome: ChangeSetStepOutcomeSchema,
+  recoveryHint: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  updatedAt: z.string(),
+});
+
+export const ChangeSetDtoSchema = z.object({
+  changesetId: z.string(),
+  operationId: z.string(),
+  requesterActorId: z.string(),
+  ownerActorId: z.string().nullable(),
+  targetScope: z.string(),
+  status: ChangeSetStatusSchema,
+  preimageHash: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  steps: z.array(ChangeSetStepDtoSchema),
+});
+
+export const FindingDtoSchema = z.object({
+  findingId: z.string(),
+  extensionId: z.string(),
+  checkId: z.string(),
+  entityUri: z.string().nullable(),
+  severity: FindingSeveritySchema,
+  status: FindingStatusSchema,
+  summary: z.string(),
+  dedupeKey: z.string(),
+  jobRunId: z.string().nullable(),
+  detail: z.record(z.string(), z.unknown()).nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const ExtensionRevisionDtoSchema = z.object({
+  extensionId: z.string(),
+  version: z.number(),
+  status: ExtensionStatusSchema,
+  scope: ExtensionScopeSchema,
+  ownerActorId: z.string(),
+  manifest: z.record(z.string(), z.unknown()),
+  checksum: z.string(),
+  validationErrors: z.array(z.string()),
+  synthesizedRiskLevels: z.record(z.string(), RiskLevelSchema),
+  createdAt: z.string(),
+});
+
+export const DataSnapshotPageDtoSchema = z.object({
+  dataRef: z.string(),
+  totalRows: z.number().nullable(),
+  offset: z.number(),
+  limit: z.number(),
+  hasMore: z.boolean(),
+  data: z.unknown(),
+});
+
+export const UiActionStateDtoSchema = z.object({
+  sessionId: z.string(),
+  actionId: z.string(),
+  actionType: z.string(),
+  status: UiActionStatusSchema,
+  result: z.unknown(),
+  updatedAt: z.string(),
+});
+
+export type ConnectorHealthDto = z.infer<typeof ConnectorHealthSchema>;
+export type DatasetSummaryDto = z.infer<typeof DatasetSummarySchema>;
+export type DatasetRowsPageDto = z.infer<typeof DatasetRowsPageSchema>;
+export type JobSummaryDto = z.infer<typeof JobSummarySchema>;
+export type JobRunSummaryDto = z.infer<typeof JobRunSummarySchema>;
+export type PersistentApprovalDto = z.infer<typeof PersistentApprovalDtoSchema>;
+export type StandingGrantDto = z.infer<typeof StandingGrantDtoSchema>;
+export type ChangeSetDto = z.infer<typeof ChangeSetDtoSchema>;
+export type FindingDto = z.infer<typeof FindingDtoSchema>;
+export type ExtensionRevisionDto = z.infer<typeof ExtensionRevisionDtoSchema>;
+export type DataSnapshotPageDto = z.infer<typeof DataSnapshotPageDtoSchema>;
+export type UiActionStateDto = z.infer<typeof UiActionStateDtoSchema>;

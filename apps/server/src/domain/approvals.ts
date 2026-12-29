@@ -1,17 +1,22 @@
 import { randomUUID } from "node:crypto";
-import type { RiskLevel } from "../connectors/types.js";
+import { and, desc, eq, inArray, isNull, lte, type SQL } from "drizzle-orm";
+import { DEFAULT_APPROVAL_TTL_MS } from "../constants.js";
 import { AppError } from "../errors.js";
+import type {
+  ApprovalDecisionChoice,
+  CanonicalUri,
+  DiffEntry,
+  PersistentApprovalKind,
+  PersistentApprovalStatus,
+  RiskLevel,
+  Role,
+} from "../types/primitives.js";
+import { clampLimit, nowIso } from "../utils.js";
 import type { AuditLogger } from "./audit.js";
-import { hasRole, type Role, type UserPrincipal } from "./auth.js";
+import { hasRole, type UserPrincipal } from "./auth.js";
 import { isRiskAtMost } from "./canonical.js";
-import type { CanonicalUri } from "./entity.js";
-import type { DiffEntry } from "./operations.js";
 import type { DomainDb } from "./storage/db.js";
-
-export type PersistentApprovalKind =
-  "tool_call" | "operation" | "extension_change" | "schedule_change" | "business_gate";
-
-export type PersistentApprovalStatus = "pending" | "approved" | "denied" | "expired" | "superseded";
+import { approvals, standingGrants } from "./storage/schema.js";
 
 export interface PersistentApprovalRecord {
   approvalId: string;
@@ -71,7 +76,7 @@ export interface PersistentApprovalStore {
     approvalId: string;
     targetScope: string;
     actor: UserPrincipal;
-    decision: "approve" | "deny";
+    decision: ApprovalDecisionChoice;
     expectedCanonicalArgsHash?: string;
     reason?: string;
   }): PersistentApprovalRecord;
@@ -112,85 +117,49 @@ export interface StandingGrantStore {
   }): { allowed: boolean; reason?: string };
 }
 
-interface ApprovalRow {
-  approval_id: string;
-  kind: PersistentApprovalKind;
-  status: PersistentApprovalStatus;
-  requester_actor_id: string;
-  owner_actor_id: string | null;
-  target_scope: string;
-  session_id: string | null;
-  job_run_id: string | null;
-  changeset_id: string | null;
-  entity_uris_json: string;
-  risk_level: RiskLevel;
-  canonical_args_hash: string;
-  preimage_hash: string | null;
-  diff_json: string;
-  required_role: Role;
-  title: string | null;
-  message: string | null;
-  expires_at: string;
-  decided_by_actor_id: string | null;
-  decided_at: string | null;
-  decision_reason: string | null;
-  created_at: string;
-}
-
-interface GrantRow {
-  grant_id: string;
-  owner_actor_id: string;
-  allowed_operations_json: string;
-  allowed_scopes_json: string;
-  max_risk_level: "read" | "draft_write";
-  max_affected_rows: number;
-  expires_at: string;
-  revoked_at: string | null;
-  created_at: string;
-}
+type ApprovalRow = typeof approvals.$inferSelect;
+type GrantRow = typeof standingGrants.$inferSelect;
 
 function rowToApproval(row: ApprovalRow): PersistentApprovalRecord {
   return {
-    approvalId: row.approval_id,
+    approvalId: row.approvalId,
     kind: row.kind,
     status: row.status,
-    requesterActorId: row.requester_actor_id,
-    ownerActorId: row.owner_actor_id,
-    targetScope: row.target_scope,
-    sessionId: row.session_id,
-    jobRunId: row.job_run_id,
-    changesetId: row.changeset_id,
-    entityUris: JSON.parse(row.entity_uris_json) as CanonicalUri[],
-    riskLevel: row.risk_level,
-    canonicalArgsHash: row.canonical_args_hash,
-    preimageHash: row.preimage_hash,
-    serverComputedDiff: JSON.parse(row.diff_json) as DiffEntry[],
-    requiredRole: row.required_role,
+    requesterActorId: row.requesterActorId,
+    ownerActorId: row.ownerActorId,
+    targetScope: row.targetScope,
+    sessionId: row.sessionId,
+    jobRunId: row.jobRunId,
+    changesetId: row.changesetId,
+    entityUris: JSON.parse(row.entityUrisJson) as CanonicalUri[],
+    riskLevel: row.riskLevel,
+    canonicalArgsHash: row.canonicalArgsHash,
+    preimageHash: row.preimageHash,
+    serverComputedDiff: JSON.parse(row.diffJson) as DiffEntry[],
+    requiredRole: row.requiredRole,
     title: row.title,
     message: row.message,
-    expiresAt: row.expires_at,
-    decidedByActorId: row.decided_by_actor_id,
-    decidedAt: row.decided_at,
-    decisionReason: row.decision_reason,
-    createdAt: row.created_at,
+    expiresAt: row.expiresAt,
+    decidedByActorId: row.decidedByActorId,
+    decidedAt: row.decidedAt,
+    decisionReason: row.decisionReason,
+    createdAt: row.createdAt,
   };
 }
 
 function rowToGrant(row: GrantRow): StandingGrantRecord {
   return {
-    grantId: row.grant_id,
-    ownerActorId: row.owner_actor_id,
-    allowedOperationIds: JSON.parse(row.allowed_operations_json) as string[],
-    allowedScopes: JSON.parse(row.allowed_scopes_json) as string[],
-    maxRiskLevel: row.max_risk_level,
-    maxAffectedRows: row.max_affected_rows,
-    expiresAt: row.expires_at,
-    revokedAt: row.revoked_at,
-    createdAt: row.created_at,
+    grantId: row.grantId,
+    ownerActorId: row.ownerActorId,
+    allowedOperationIds: JSON.parse(row.allowedOperationsJson) as string[],
+    allowedScopes: JSON.parse(row.allowedScopesJson) as string[],
+    maxRiskLevel: row.maxRiskLevel,
+    maxAffectedRows: row.maxAffectedRows,
+    expiresAt: row.expiresAt,
+    revokedAt: row.revokedAt,
+    createdAt: row.createdAt,
   };
 }
-
-const DEFAULT_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function defaultRequiredRole(riskLevel: RiskLevel): Role {
   if (riskLevel === "prod_write" || riskLevel === "destructive") return "approver";
@@ -198,7 +167,7 @@ export function defaultRequiredRole(riskLevel: RiskLevel): Role {
 }
 
 /**
- * SQLite-backed persistent approval ledger.
+ * SQLite-backed persistent approval ledger via Drizzle ORM.
  * Survives restarts, supports unattended scheduler deferrals, and enforces strict binding
  * across `(approvalId, targetScope, actor role, canonicalArgsHash)`.
  */
@@ -209,9 +178,11 @@ export function createPersistentApprovalStore(
   const now = options.now ?? (() => Date.now());
 
   const getById = (approvalId: string): PersistentApprovalRecord | null => {
-    const row = domainDb.db
-      .prepare("SELECT * FROM approvals WHERE approval_id = ?")
-      .get(approvalId) as unknown as ApprovalRow | undefined;
+    const row = domainDb.orm
+      .select()
+      .from(approvals)
+      .where(eq(approvals.approvalId, approvalId))
+      .get();
     return row ? rowToApproval(row) : null;
   };
 
@@ -223,35 +194,30 @@ export function createPersistentApprovalStore(
       const expiresAt = new Date(nowMs + (input.ttlMs ?? DEFAULT_APPROVAL_TTL_MS)).toISOString();
       const requiredRole = input.requiredRole ?? defaultRequiredRole(input.riskLevel);
 
-      domainDb.db
-        .prepare(
-          `INSERT INTO approvals (
-            approval_id, kind, status, requester_actor_id, owner_actor_id,
-            target_scope, session_id, job_run_id, changeset_id, entity_uris_json,
-            risk_level, canonical_args_hash, preimage_hash, diff_json, required_role,
-            title, message, expires_at, created_at
-          ) VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
+      domainDb.orm
+        .insert(approvals)
+        .values({
           approvalId,
-          input.kind,
-          input.requesterActorId,
-          input.ownerActorId ?? null,
-          input.targetScope,
-          input.sessionId ?? null,
-          input.jobRunId ?? null,
-          input.changesetId ?? null,
-          JSON.stringify(input.entityUris ?? []),
-          input.riskLevel,
-          input.canonicalArgsHash,
-          input.preimageHash ?? null,
-          JSON.stringify(input.serverComputedDiff ?? []),
+          kind: input.kind,
+          status: "pending",
+          requesterActorId: input.requesterActorId,
+          ownerActorId: input.ownerActorId ?? null,
+          targetScope: input.targetScope,
+          sessionId: input.sessionId ?? null,
+          jobRunId: input.jobRunId ?? null,
+          changesetId: input.changesetId ?? null,
+          entityUrisJson: JSON.stringify(input.entityUris ?? []),
+          riskLevel: input.riskLevel,
+          canonicalArgsHash: input.canonicalArgsHash,
+          preimageHash: input.preimageHash ?? null,
+          diffJson: JSON.stringify(input.serverComputedDiff ?? []),
           requiredRole,
-          input.title ?? null,
-          input.message ?? null,
+          title: input.title ?? null,
+          message: input.message ?? null,
           expiresAt,
           createdAt,
-        );
+        })
+        .run();
 
       const record = getById(approvalId);
       if (!record) throw new AppError("INTERNAL", "Failed to load created approval");
@@ -261,29 +227,18 @@ export function createPersistentApprovalStore(
     get: getById,
 
     list: (filters) => {
-      const clauses: string[] = [];
-      const params: Array<string | number> = [];
-      if (filters?.status) {
-        clauses.push("status = ?");
-        params.push(filters.status);
-      }
-      if (filters?.targetScope) {
-        clauses.push("target_scope = ?");
-        params.push(filters.targetScope);
-      }
-      if (filters?.sessionId) {
-        clauses.push("session_id = ?");
-        params.push(filters.sessionId);
-      }
-      if (filters?.jobRunId) {
-        clauses.push("job_run_id = ?");
-        params.push(filters.jobRunId);
-      }
-      const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-      const limit = Math.max(1, Math.min(Math.trunc(filters?.limit ?? 100), 500));
-      const rows = domainDb.db
-        .prepare(`SELECT * FROM approvals ${where} ORDER BY created_at DESC LIMIT ?`)
-        .all(...params, limit) as unknown as ApprovalRow[];
+      const conditions: SQL[] = [];
+      if (filters?.status) conditions.push(eq(approvals.status, filters.status));
+      if (filters?.targetScope) conditions.push(eq(approvals.targetScope, filters.targetScope));
+      if (filters?.sessionId) conditions.push(eq(approvals.sessionId, filters.sessionId));
+      if (filters?.jobRunId) conditions.push(eq(approvals.jobRunId, filters.jobRunId));
+
+      const limit = clampLimit(filters?.limit);
+      const base = domainDb.orm.select().from(approvals);
+      const rows = (conditions.length > 0 ? base.where(and(...conditions)) : base)
+        .orderBy(desc(approvals.createdAt))
+        .limit(limit)
+        .all();
       return rows.map(rowToApproval);
     },
 
@@ -323,31 +278,33 @@ export function createPersistentApprovalStore(
           throw new AppError("CONFLICT", "Approval canonicalArgsHash mismatch");
         }
 
-        const nowIso = new Date(now()).toISOString();
+        const currentIso = nowIso(now);
         if (existing.status !== "pending") {
           throw new AppError("CONFLICT", `Approval is already ${existing.status}`);
         }
-        if (Date.parse(existing.expiresAt) <= Date.parse(nowIso)) {
-          domainDb.db
-            .prepare(
-              "UPDATE approvals SET status = 'expired', decided_at = ? WHERE approval_id = ?",
-            )
-            .run(nowIso, existing.approvalId);
+        if (Date.parse(existing.expiresAt) <= Date.parse(currentIso)) {
+          domainDb.orm
+            .update(approvals)
+            .set({ status: "expired", decidedAt: currentIso })
+            .where(eq(approvals.approvalId, existing.approvalId))
+            .run();
           throw new AppError("CONFLICT", "Approval has expired");
         }
 
         const nextStatus: PersistentApprovalStatus =
           input.decision === "approve" ? "approved" : "denied";
-        const res = domainDb.db
-          .prepare(
-            `UPDATE approvals
-             SET status = ?,
-                 decided_by_actor_id = ?,
-                 decided_at = ?,
-                 decision_reason = ?
-             WHERE approval_id = ? AND status = 'pending'`,
+        const res = domainDb.orm
+          .update(approvals)
+          .set({
+            status: nextStatus,
+            decidedByActorId: input.actor.actorId,
+            decidedAt: currentIso,
+            decisionReason: input.reason ?? null,
+          })
+          .where(
+            and(eq(approvals.approvalId, existing.approvalId), eq(approvals.status, "pending")),
           )
-          .run(nextStatus, input.actor.actorId, nowIso, input.reason ?? null, existing.approvalId);
+          .run();
         if (Number(res.changes) === 0) {
           throw new AppError("CONFLICT", "Approval could not be settled");
         }
@@ -372,26 +329,35 @@ export function createPersistentApprovalStore(
     },
 
     markSuperseded: (approvalId, reason) => {
-      const nowIso = new Date(now()).toISOString();
-      const res = domainDb.db
-        .prepare(
-          `UPDATE approvals
-           SET status = 'superseded', decided_at = COALESCE(decided_at, ?), decision_reason = ?
-           WHERE approval_id = ? AND status IN ('pending', 'approved')`,
+      const currentIso = nowIso(now);
+      const res = domainDb.orm
+        .update(approvals)
+        .set({
+          status: "superseded",
+          decidedAt: currentIso,
+          decisionReason: reason,
+        })
+        .where(
+          and(
+            eq(approvals.approvalId, approvalId),
+            inArray(approvals.status, ["pending", "approved"]),
+          ),
         )
-        .run(nowIso, reason, approvalId);
+        .run();
       return Number(res.changes) > 0;
     },
 
     expireOverdue: (nowMs = now()) => {
-      const nowIso = new Date(nowMs).toISOString();
-      const res = domainDb.db
-        .prepare(
-          `UPDATE approvals
-           SET status = 'expired', decided_at = ?, decision_reason = 'Expired automatically'
-           WHERE status = 'pending' AND expires_at <= ?`,
-        )
-        .run(nowIso, nowIso);
+      const currentIso = nowIso(() => nowMs);
+      const res = domainDb.orm
+        .update(approvals)
+        .set({
+          status: "expired",
+          decidedAt: currentIso,
+          decisionReason: "Expired automatically",
+        })
+        .where(and(eq(approvals.status, "pending"), lte(approvals.expiresAt, currentIso)))
+        .run();
       return Number(res.changes);
     },
   };
@@ -404,9 +370,11 @@ export function createStandingGrantStore(
   const now = options.now ?? (() => Date.now());
 
   const getById = (grantId: string): StandingGrantRecord | null => {
-    const row = domainDb.db
-      .prepare("SELECT * FROM standing_grants WHERE grant_id = ?")
-      .get(grantId) as unknown as GrantRow | undefined;
+    const row = domainDb.orm
+      .select()
+      .from(standingGrants)
+      .where(eq(standingGrants.grantId, grantId))
+      .get();
     return row ? rowToGrant(row) : null;
   };
 
@@ -423,23 +391,19 @@ export function createStandingGrantStore(
       const createdAt = new Date(nowMs).toISOString();
       const expiresAt = new Date(nowMs + input.ttlMs).toISOString();
 
-      domainDb.db
-        .prepare(
-          `INSERT INTO standing_grants (
-            grant_id, owner_actor_id, allowed_operations_json, allowed_scopes_json,
-            max_risk_level, max_affected_rows, expires_at, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
+      domainDb.orm
+        .insert(standingGrants)
+        .values({
           grantId,
-          input.ownerActorId,
-          JSON.stringify(input.allowedOperationIds),
-          JSON.stringify(input.allowedScopes),
-          input.maxRiskLevel,
-          input.maxAffectedRows,
+          ownerActorId: input.ownerActorId,
+          allowedOperationsJson: JSON.stringify(input.allowedOperationIds),
+          allowedScopesJson: JSON.stringify(input.allowedScopes),
+          maxRiskLevel: input.maxRiskLevel,
+          maxAffectedRows: input.maxAffectedRows,
           expiresAt,
           createdAt,
-        );
+        })
+        .run();
 
       options.audit?.record({
         actorId: input.ownerActorId,
@@ -462,25 +426,20 @@ export function createStandingGrantStore(
     get: getById,
 
     list: (ownerActorId) => {
-      const rows = ownerActorId
-        ? (domainDb.db
-            .prepare(
-              "SELECT * FROM standing_grants WHERE owner_actor_id = ? ORDER BY created_at DESC",
-            )
-            .all(ownerActorId) as unknown as GrantRow[])
-        : (domainDb.db
-            .prepare("SELECT * FROM standing_grants ORDER BY created_at DESC")
-            .all() as unknown as GrantRow[]);
+      const base = domainDb.orm.select().from(standingGrants);
+      const rows = (ownerActorId ? base.where(eq(standingGrants.ownerActorId, ownerActorId)) : base)
+        .orderBy(desc(standingGrants.createdAt))
+        .all();
       return rows.map(rowToGrant);
     },
 
     revoke: (grantId, actorId) => {
-      const nowIso = new Date(now()).toISOString();
-      const res = domainDb.db
-        .prepare(
-          "UPDATE standing_grants SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL",
-        )
-        .run(nowIso, grantId);
+      const currentIso = nowIso(now);
+      const res = domainDb.orm
+        .update(standingGrants)
+        .set({ revokedAt: currentIso })
+        .where(and(eq(standingGrants.grantId, grantId), isNull(standingGrants.revokedAt)))
+        .run();
       const ok = Number(res.changes) > 0;
       if (ok) {
         options.audit?.record({

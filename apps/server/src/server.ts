@@ -9,6 +9,12 @@ import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { AUTH_COOKIE_NAME } from "./auth.js";
 import type { CocoBridge } from "./bridge.js";
+import {
+  DEFAULT_COOKIE_MAX_AGE_SECONDS,
+  DEFAULT_STATIC_CACHE_MAX_AGE_SECONDS,
+  DEFAULT_UPLOAD_MAX_BYTES,
+  DEFAULT_UPLOAD_OVERHEAD_BYTES,
+} from "./constants.js";
 import type { PersistentApprovalStore, StandingGrantStore } from "./domain/approvals.js";
 import type { AuditLogger } from "./domain/audit.js";
 import { type AuthPort, createLocalAuthPort } from "./domain/auth.js";
@@ -24,7 +30,6 @@ import { sanitizeAttachmentName } from "./messages.js";
 import type { ProviderController } from "./providers.js";
 import { appRouter, type RpcContext } from "./rpc/router.js";
 
-const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const DRAIN_ALLOWED_RPC_PATHS = new Set([
   "/api/rpc/auth/status",
   "/api/rpc/auth/logout",
@@ -130,7 +135,7 @@ export function createHttpApp(options: {
           sameSite: "Lax",
           secure: isHttps,
           path: "/",
-          maxAge: 60 * 60 * 24 * 30,
+          maxAge: DEFAULT_COOKIE_MAX_AGE_SECONDS,
         });
       },
       clearAuthCookie: () => {
@@ -172,8 +177,11 @@ export function createHttpApp(options: {
     }
 
     const contentLength = Number(c.req.header("content-length") ?? 0);
-    if (Number.isFinite(contentLength) && contentLength > MAX_UPLOAD_BYTES + 64 * 1024) {
-      return c.json({ error: `Request exceeds ${MAX_UPLOAD_BYTES} bytes` }, 413);
+    if (
+      Number.isFinite(contentLength) &&
+      contentLength > DEFAULT_UPLOAD_MAX_BYTES + DEFAULT_UPLOAD_OVERHEAD_BYTES
+    ) {
+      return c.json({ error: `Request exceeds ${DEFAULT_UPLOAD_MAX_BYTES} bytes` }, 413);
     }
 
     const body = await c.req.parseBody();
@@ -181,8 +189,8 @@ export function createHttpApp(options: {
     if (!(file instanceof File)) {
       return c.json({ error: "Missing file field" }, 400);
     }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      return c.json({ error: `File exceeds ${MAX_UPLOAD_BYTES} bytes` }, 413);
+    if (file.size > DEFAULT_UPLOAD_MAX_BYTES) {
+      return c.json({ error: `File exceeds ${DEFAULT_UPLOAD_MAX_BYTES} bytes` }, 413);
     }
 
     const rawExt = extname(file.name)
@@ -196,7 +204,7 @@ export function createHttpApp(options: {
     const byteGuard = new Transform({
       transform(chunk: Buffer, _encoding, callback) {
         writtenBytes += chunk.length;
-        if (writtenBytes > MAX_UPLOAD_BYTES) {
+        if (writtenBytes > DEFAULT_UPLOAD_MAX_BYTES) {
           callback(new Error("UPLOAD_TOO_LARGE"));
           return;
         }
@@ -211,7 +219,7 @@ export function createHttpApp(options: {
     } catch (err) {
       await unlink(targetPath).catch(() => {});
       if (err instanceof Error && err.message === "UPLOAD_TOO_LARGE") {
-        return c.json({ error: `File exceeds ${MAX_UPLOAD_BYTES} bytes` }, 413);
+        return c.json({ error: `File exceeds ${DEFAULT_UPLOAD_MAX_BYTES} bytes` }, 413);
       }
       throw err;
     }
@@ -259,7 +267,9 @@ export function createHttpApp(options: {
         "content-type": contentType,
         ...(filePath.endsWith("index.html")
           ? { "cache-control": "no-cache" }
-          : { "cache-control": "public, max-age=31536000, immutable" }),
+          : {
+              "cache-control": `public, max-age=${DEFAULT_STATIC_CACHE_MAX_AGE_SECONDS}, immutable`,
+            }),
       },
     });
   });

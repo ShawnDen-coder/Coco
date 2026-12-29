@@ -112,4 +112,19 @@ describe("checkBoundaries", () => {
       },
     );
   });
+
+  it("keeps apps/server/src/types pure and free of upper-layer or node imports", () => {
+    withTempRepo(
+      {
+        "apps/server/src/types/ok.ts": 'import { z } from "zod";\nexport const X = z.string();\n',
+        "apps/server/src/types/bad.ts":
+          'import { readFileSync } from "node:fs";\nimport { x } from "../domain/x.js";\nexport { readFileSync, x };\n',
+      },
+      (root) => {
+        const result = checkBoundaries(root);
+        expect(result.length).toBe(2);
+        expect(result.every((v) => v.includes("base types"))).toBe(true);
+      },
+    );
+  });
 });

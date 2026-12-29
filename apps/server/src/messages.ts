@@ -1,24 +1,14 @@
+import { MAX_ATTACHMENT_NAME_LEN } from "./constants.js";
 import type { ChatMessage, ToolCallView, UiActionMeta } from "./rpc/types.js";
+import { stripControlChars } from "./utils.js";
 
-const MAX_ATTACHMENT_NAME_LEN = 120;
 const UI_ACTION_MARKER_RE = /^<!-- coco:ui_action:(\{[^\n]+\}) -->\n?/;
 
 export function sanitizeAttachmentName(name: string): string {
-  let out = "";
-  let lastSpace = false;
-  for (let i = 0; i < name.length; i += 1) {
-    const code = name.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      if (!lastSpace) {
-        out += " ";
-        lastSpace = true;
-      }
-    } else {
-      out += name[i];
-      lastSpace = false;
-    }
-  }
-  return out.trim().slice(0, MAX_ATTACHMENT_NAME_LEN);
+  return stripControlChars(name, {
+    maxLength: MAX_ATTACHMENT_NAME_LEN,
+    replaceWithSpace: true,
+  });
 }
 
 export function stripUiActionMarker(rawText: string): string {

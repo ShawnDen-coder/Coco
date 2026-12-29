@@ -1,6 +1,12 @@
 import { eventIterator, ORPCError, os, type RouterClient } from "@orpc/server";
 import { z } from "zod";
 import type { CocoBridge } from "../bridge.js";
+import {
+  DEFAULT_MAX_GRANT_TTL_MS,
+  DEFAULT_MAX_NOTE_LENGTH,
+  MAX_LIST_LIMIT,
+  MAX_RUN_LIST_LIMIT,
+} from "../constants.js";
 import type { PersistentApprovalStore, StandingGrantStore } from "../domain/approvals.js";
 import type { AuditLogger } from "../domain/audit.js";
 import type { AuthPort, UserPrincipal } from "../domain/auth.js";
@@ -14,6 +20,12 @@ import type { Scheduler } from "../domain/scheduler.js";
 import type { UiActionRegistry } from "../domain/ui-actions.js";
 import { AppError } from "../errors.js";
 import type { ProviderController } from "../providers.js";
+import {
+  ApprovalDecisionSchema,
+  FindingSeveritySchema,
+  FindingStatusSchema,
+  PersistentApprovalStatusSchema,
+} from "../types/primitives.js";
 import {
   ActionInputSchema,
   ArchiveSessionInputSchema,
@@ -75,6 +87,13 @@ const authed = base.use(({ context, next }) => {
   }
   return next({ context: { ...context, principal: context.principal } });
 });
+
+function requireDep<T>(dep: T | undefined, label: string): T {
+  if (!dep) {
+    throw new AppError("NOT_FOUND", `${label} unavailable`);
+  }
+  return dep;
+}
 
 export const appRouter = {
   auth: {
@@ -246,18 +265,15 @@ export const appRouter = {
           params: z.record(z.string(), z.unknown()).optional(),
         }),
       )
-      .handler(({ input, context }) => {
-        if (!context.uiActions) {
-          throw new AppError("NOT_FOUND", "UI action registry unavailable");
-        }
-        return context.uiActions.execute({
+      .handler(({ input, context }) =>
+        requireDep(context.uiActions, "UI action registry").execute({
           sessionId: input.sessionId,
           actionId: input.actionId,
           actionType: input.actionType,
           params: input.params ?? {},
           actor: context.principal,
-        });
-      }),
+        }),
+      ),
     listUiStates: authed
       .input(z.object({ sessionId: z.string().min(1) }))
       .handler(({ input, context }) => context.uiActions?.listStates(input.sessionId) ?? []),
@@ -315,18 +331,15 @@ export const appRouter = {
         z.object({
           datasetId: z.string().min(1),
           offset: z.number().int().nonnegative().optional(),
-          limit: z.number().int().positive().max(500).optional(),
+          limit: z.number().int().positive().max(MAX_LIST_LIMIT).optional(),
         }),
       )
-      .handler(({ input, context }) => {
-        if (!context.datasets) {
-          throw new AppError("NOT_FOUND", `Dataset store unavailable`);
-        }
-        return context.datasets.readActiveRows(input.datasetId, {
+      .handler(({ input, context }) =>
+        requireDep(context.datasets, "Dataset store").readActiveRows(input.datasetId, {
           offset: input.offset,
           limit: input.limit,
-        });
-      }),
+        }),
+      ),
   },
 
   scheduler: {
@@ -336,7 +349,7 @@ export const appRouter = {
         z
           .object({
             jobId: z.string().min(1).optional(),
-            limit: z.number().int().positive().max(200).optional(),
+            limit: z.number().int().positive().max(MAX_RUN_LIST_LIMIT).optional(),
           })
           .optional(),
       )
@@ -345,19 +358,19 @@ export const appRouter = {
       ),
     triggerManual: authed
       .input(z.object({ jobId: z.string().min(1) }))
-      .handler(({ input, context }) => {
-        if (!context.scheduler) {
-          throw new AppError("NOT_FOUND", "Scheduler unavailable");
-        }
-        return context.scheduler.triggerManual(input.jobId, context.principal.actorId);
-      }),
+      .handler(({ input, context }) =>
+        requireDep(context.scheduler, "Scheduler").triggerManual(
+          input.jobId,
+          context.principal.actorId,
+        ),
+      ),
     setEnabled: authed
       .input(z.object({ jobId: z.string().min(1), enabled: z.boolean() }))
       .handler(({ input, context }) => {
-        if (!context.scheduler) {
-          throw new AppError("NOT_FOUND", "Scheduler unavailable");
-        }
-        const job = context.scheduler.setEnabled(input.jobId, input.enabled);
+        const job = requireDep(context.scheduler, "Scheduler").setEnabled(
+          input.jobId,
+          input.enabled,
+        );
         context.audit?.record({
           actorId: context.principal.actorId,
           ownerActorId: job.ownerActorId,
@@ -375,9 +388,9 @@ export const appRouter = {
       .input(
         z
           .object({
-            status: z.enum(["pending", "approved", "denied", "expired", "superseded"]).optional(),
+            status: PersistentApprovalStatusSchema.optional(),
             targetScope: z.string().min(1).optional(),
-            limit: z.number().int().positive().max(500).optional(),
+            limit: z.number().int().positive().max(MAX_LIST_LIMIT).optional(),
           })
           .optional(),
       )
@@ -387,20 +400,17 @@ export const appRouter = {
         z.object({
           approvalId: z.string().min(1),
           targetScope: z.string().min(1),
-          decision: z.enum(["approve", "deny"]),
+          decision: ApprovalDecisionSchema,
           expectedCanonicalArgsHash: z.string().min(1).optional(),
-          reason: z.string().max(500).optional(),
+          reason: z.string().max(DEFAULT_MAX_NOTE_LENGTH).optional(),
         }),
       )
-      .handler(({ input, context }) => {
-        if (!context.approvals) {
-          throw new AppError("NOT_FOUND", "Persistent approval store unavailable");
-        }
-        return context.approvals.resolve({
+      .handler(({ input, context }) =>
+        requireDep(context.approvals, "Persistent approval store").resolve({
           ...input,
           actor: context.principal,
-        });
-      }),
+        }),
+      ),
   },
 
   grant: {
@@ -412,33 +422,32 @@ export const appRouter = {
           allowedScopes: z.array(z.string().min(1)).min(1),
           maxRiskLevel: z.enum(["read", "draft_write"]),
           maxAffectedRows: z.number().int().nonnegative(),
-          ttlMs: z
-            .number()
-            .int()
-            .positive()
-            .max(365 * 24 * 60 * 60 * 1000),
+          ttlMs: z.number().int().positive().max(DEFAULT_MAX_GRANT_TTL_MS),
         }),
       )
-      .handler(({ input, context }) => {
-        if (!context.grants) {
-          throw new AppError("NOT_FOUND", "Standing grant store unavailable");
-        }
-        return context.grants.create({
+      .handler(({ input, context }) =>
+        requireDep(context.grants, "Standing grant store").create({
           ownerActorId: context.principal.actorId,
           ...input,
-        });
-      }),
-    revoke: authed.input(z.object({ grantId: z.string().min(1) })).handler(({ input, context }) => {
-      if (!context.grants) {
-        throw new AppError("NOT_FOUND", "Standing grant store unavailable");
-      }
-      return { ok: context.grants.revoke(input.grantId, context.principal.actorId) };
-    }),
+        }),
+      ),
+    revoke: authed
+      .input(z.object({ grantId: z.string().min(1) }))
+      .handler(({ input, context }) => ({
+        ok: requireDep(context.grants, "Standing grant store").revoke(
+          input.grantId,
+          context.principal.actorId,
+        ),
+      })),
   },
 
   changeset: {
     list: authed
-      .input(z.object({ limit: z.number().int().positive().max(200).optional() }).optional())
+      .input(
+        z
+          .object({ limit: z.number().int().positive().max(MAX_RUN_LIST_LIMIT).optional() })
+          .optional(),
+      )
       .handler(({ input, context }) => context.changesets?.list(input?.limit) ?? []),
     settleUnknown: authed
       .input(
@@ -446,18 +455,15 @@ export const appRouter = {
           changesetId: z.string().min(1),
           stepId: z.string().min(1),
           resolution: z.enum(["confirmed", "rejected"]),
-          note: z.string().max(500).optional(),
+          note: z.string().max(DEFAULT_MAX_NOTE_LENGTH).optional(),
         }),
       )
-      .handler(({ input, context }) => {
-        if (!context.changesets) {
-          throw new AppError("NOT_FOUND", "ChangeSet engine unavailable");
-        }
-        return context.changesets.settleUnknownStep({
+      .handler(({ input, context }) =>
+        requireDep(context.changesets, "ChangeSet engine").settleUnknownStep({
           ...input,
           actorId: context.principal.actorId,
-        });
-      }),
+        }),
+      ),
   },
 
   finding: {
@@ -465,11 +471,11 @@ export const appRouter = {
       .input(
         z
           .object({
-            status: z.enum(["open", "ack", "resolved", "ignored"]).optional(),
-            severity: z.enum(["info", "warning", "critical"]).optional(),
+            status: FindingStatusSchema.optional(),
+            severity: FindingSeveritySchema.optional(),
             entityUri: z.string().min(1).optional(),
             extensionId: z.string().min(1).optional(),
-            limit: z.number().int().positive().max(500).optional(),
+            limit: z.number().int().positive().max(MAX_LIST_LIMIT).optional(),
           })
           .optional(),
       )
@@ -478,19 +484,16 @@ export const appRouter = {
       .input(
         z.object({
           findingId: z.string().min(1),
-          status: z.enum(["open", "ack", "resolved", "ignored"]),
+          status: FindingStatusSchema,
         }),
       )
-      .handler(({ input, context }) => {
-        if (!context.findings) {
-          throw new AppError("NOT_FOUND", "Finding store unavailable");
-        }
-        return context.findings.transitionStatus({
+      .handler(({ input, context }) =>
+        requireDep(context.findings, "Finding store").transitionStatus({
           findingId: input.findingId,
           status: input.status,
           actorId: context.principal.actorId,
-        });
-      }),
+        }),
+      ),
   },
 
   extension: {
@@ -499,54 +502,48 @@ export const appRouter = {
       .handler(({ input, context }) => context.extensions?.listRevisions(input?.extensionId) ?? []),
     saveDraft: authed
       .input(z.object({ manifest: z.record(z.string(), z.unknown()) }))
-      .handler(({ input, context }) => {
-        if (!context.extensions) {
-          throw new AppError("NOT_FOUND", "Extension registry unavailable");
-        }
-        return context.extensions.saveDraft(input.manifest, context.principal.actorId);
-      }),
+      .handler(({ input, context }) =>
+        requireDep(context.extensions, "Extension registry").saveDraft(
+          input.manifest,
+          context.principal.actorId,
+        ),
+      ),
     validate: authed
       .input(z.object({ extensionId: z.string().min(1), version: z.number().int().positive() }))
-      .handler(({ input, context }) => {
-        if (!context.extensions) {
-          throw new AppError("NOT_FOUND", "Extension registry unavailable");
-        }
-        return context.extensions.validateDraft(input.extensionId, input.version);
-      }),
+      .handler(({ input, context }) =>
+        requireDep(context.extensions, "Extension registry").validateDraft(
+          input.extensionId,
+          input.version,
+        ),
+      ),
     activate: authed
       .input(z.object({ extensionId: z.string().min(1), version: z.number().int().positive() }))
-      .handler(({ input, context }) => {
-        if (!context.extensions) {
-          throw new AppError("NOT_FOUND", "Extension registry unavailable");
-        }
-        return context.extensions.activate(
+      .handler(({ input, context }) =>
+        requireDep(context.extensions, "Extension registry").activate(
           input.extensionId,
           input.version,
           context.principal.actorId,
-        );
-      }),
+        ),
+      ),
     rollback: authed
       .input(
         z.object({ extensionId: z.string().min(1), targetVersion: z.number().int().positive() }),
       )
-      .handler(({ input, context }) => {
-        if (!context.extensions) {
-          throw new AppError("NOT_FOUND", "Extension registry unavailable");
-        }
-        return context.extensions.rollback(
+      .handler(({ input, context }) =>
+        requireDep(context.extensions, "Extension registry").rollback(
           input.extensionId,
           input.targetVersion,
           context.principal.actorId,
-        );
-      }),
+        ),
+      ),
     disable: authed
       .input(z.object({ extensionId: z.string().min(1) }))
-      .handler(({ input, context }) => {
-        if (!context.extensions) {
-          throw new AppError("NOT_FOUND", "Extension registry unavailable");
-        }
-        return { ok: context.extensions.disable(input.extensionId, context.principal.actorId) };
-      }),
+      .handler(({ input, context }) => ({
+        ok: requireDep(context.extensions, "Extension registry").disable(
+          input.extensionId,
+          context.principal.actorId,
+        ),
+      })),
   },
 
   dataRef: {
@@ -555,18 +552,15 @@ export const appRouter = {
         z.object({
           dataRef: z.string().min(1),
           offset: z.number().int().nonnegative().optional(),
-          limit: z.number().int().positive().max(500).optional(),
+          limit: z.number().int().positive().max(MAX_LIST_LIMIT).optional(),
         }),
       )
-      .handler(({ input, context }) => {
-        if (!context.dataSnapshots) {
-          throw new AppError("NOT_FOUND", "Data snapshot store unavailable");
-        }
-        return context.dataSnapshots.readPage(input.dataRef, {
+      .handler(({ input, context }) =>
+        requireDep(context.dataSnapshots, "Data snapshot store").readPage(input.dataRef, {
           offset: input.offset,
           limit: input.limit,
-        });
-      }),
+        }),
+      ),
   },
 };
 
