@@ -18,6 +18,7 @@ export const WEATHER_BLOCK_LANG = "weather-card";
 export const WEATHER_OPENUI_COMPONENTS = [
   {
     name: "WeatherHero",
+    group: "核心概览",
     description:
       "iOS 风格实时天气主视觉卡片（大字温度、昼夜天空渐变、天气图标、最高/最低温与体感）。当用户询问某城市当前天气、气温或冷暖时优先单独使用。",
     args: [
@@ -30,7 +31,22 @@ export const WEATHER_OPENUI_COMPONENTS = [
     ].join("\n"),
   },
   {
+    name: "WeatherMetrics",
+    group: "核心概览",
+    description:
+      "完整 6 宫格毛玻璃天气指标总览（体感、湿度、风速、日出日落、紫外线、气压降水）。仅在用户明确要看全部详细指标时使用；单项指标请改用 WeatherWind / WeatherUv / WeatherSun / WeatherAtmosphere。",
+    args: [
+      { name: "city", type: "string", required: true, description: "城市名" },
+      { name: "compact", type: "boolean", description: "true 为 2 列，false 为 3 列" },
+    ],
+    example: [
+      'root = Card("深圳 · 全部指标", null, [], null, null, [metrics])',
+      'metrics = WeatherMetrics("深圳", true)',
+    ].join("\n"),
+  },
+  {
     name: "WeatherHourly",
+    group: "趋势预报",
     description:
       "未来 12–24 小时横向滚动预报条（时间、图标、降水概率、温度）。仅当用户询问逐时变化或接下来几点下雨时使用。",
     args: [
@@ -44,6 +60,7 @@ export const WEATHER_OPENUI_COMPONENTS = [
   },
   {
     name: "WeatherDaily",
+    group: "趋势预报",
     description:
       "多日天气预报列表，带整周对齐的渐变温度范围条与当前温度白点。仅当用户询问未来几天或本周天气时使用。",
     args: [
@@ -57,6 +74,7 @@ export const WEATHER_OPENUI_COMPONENTS = [
   },
   {
     name: "WeatherWind",
+    group: "单项指标",
     description:
       "独立风速与风向罗盘卡片（风速、箭头角度、方位标签）。当用户只问风力、风速或风向时优先使用。",
     args: [{ name: "city", type: "string", required: true, description: "城市名" }],
@@ -67,6 +85,7 @@ export const WEATHER_OPENUI_COMPONENTS = [
   },
   {
     name: "WeatherUv",
+    group: "单项指标",
     description:
       "独立紫外线 UV 指数卡片（数值、等级与渐变刻度条）。当用户只问紫外线、防晒指数时优先使用。",
     args: [{ name: "city", type: "string", required: true, description: "城市名" }],
@@ -77,6 +96,7 @@ export const WEATHER_OPENUI_COMPONENTS = [
   },
   {
     name: "WeatherSun",
+    group: "单项指标",
     description:
       "独立日出日落卡片（日出/日落时间与太阳弧线进度）。当用户询问日出、日落或日照时段时优先使用。",
     args: [{ name: "city", type: "string", required: true, description: "城市名" }],
@@ -87,6 +107,7 @@ export const WEATHER_OPENUI_COMPONENTS = [
   },
   {
     name: "WeatherAtmosphere",
+    group: "单项指标",
     description:
       "独立湿度、降水概率与气压/降水量双栏卡片。当用户询问湿度、闷热程度、降水量或气压时优先使用。",
     args: [{ name: "city", type: "string", required: true, description: "城市名" }],
@@ -96,19 +117,15 @@ export const WEATHER_OPENUI_COMPONENTS = [
     ].join("\n"),
   },
   {
-    name: "WeatherMetrics",
-    description:
-      "完整 6 宫格毛玻璃天气指标总览（体感、湿度、风速、日出日落、紫外线、气压降水）。仅在用户明确要看全部详细指标时使用；单项指标请改用 WeatherWind / WeatherUv / WeatherSun / WeatherAtmosphere。",
-    args: [
-      { name: "city", type: "string", required: true, description: "城市名" },
-      { name: "compact", type: "boolean", description: "true 为 2 列，false 为 3 列" },
-    ],
-  },
-  {
     name: "WeatherAlerts",
+    group: "规则管理",
     description:
       "天气预警规则交互面板（查看实时触发状态、预览 Diff、新增/删除阈值规则）。当用户询问或管理天气预警时使用。",
     args: [{ name: "city", type: "string", description: "可选默认城市名" }],
+    example: [
+      'root = Card("深圳 · 预警规则", null, [], null, null, [alerts])',
+      'alerts = WeatherAlerts("深圳")',
+    ].join("\n"),
   },
 ];
 

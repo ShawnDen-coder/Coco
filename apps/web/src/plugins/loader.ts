@@ -44,7 +44,12 @@ export interface WebPluginDeclarationBuilder {
   toolCardRenderer(toolName: string, renderer: ToolCardRenderer): void;
   openuiComponent(
     component: DefinedComponent,
-    options?: { slots?: string[]; selfFramed?: boolean },
+    options?: {
+      slots?: string[];
+      selfFramed?: boolean;
+      group?: string;
+      example?: string;
+    },
   ): void;
   openuiAction(action: OpenUIExtensionAction): void;
   settingsCard(renderer: PluginSettingsCardRenderer): void;
@@ -113,6 +118,8 @@ export function activateWebPlugin(
     component: DefinedComponent;
     slots?: string[];
     selfFramed?: boolean;
+    group?: string;
+    example?: string;
   }> = [];
   const openuiActions: OpenUIExtensionAction[] = [];
   const settingsCards: PluginSettingsCardRenderer[] = [];
@@ -142,6 +149,8 @@ export function activateWebPlugin(
           component,
           slots: opts?.slots,
           selfFramed: opts?.selfFramed,
+          group: opts?.group,
+          example: opts?.example,
         }),
       openuiAction: (action) => openuiActions.push(action),
       settingsCard: (renderer) => settingsCards.push(renderer),
@@ -167,6 +176,8 @@ export function activateWebPlugin(
         ownerId: facet.name,
         slots: comp.slots,
         selfFramed: comp.selfFramed,
+        group: comp.group,
+        example: comp.example,
       });
     }
     for (const action of openuiActions) {

@@ -632,6 +632,7 @@ export function createStandalonePart(
     const [widget, setWidget] = React.useState(null);
     const [errorMsg, setErrorMsg] = React.useState("");
     const [loading, setLoading] = React.useState(true);
+    const [retryTick, setRetryTick] = React.useState(0);
 
     React.useEffect(() => {
       const targetCity = String(city ?? "").trim();
@@ -655,13 +656,28 @@ export function createStandalonePart(
       return () => {
         cancelled = true;
       };
-    }, [city, isStreaming]);
+    }, [city, isStreaming, retryTick]);
 
     if (errorMsg) {
       return renderSkyShell(
         h,
         null,
-        h("div", { className: "text-[12px] text-white/90" }, errorMsg),
+        h(
+          "div",
+          { className: "flex items-center justify-between gap-2 text-[12px] text-white/90" },
+          h("span", { className: "min-w-0 truncate" }, errorMsg),
+          h(
+            "button",
+            {
+              type: "button",
+              onClick: () => setRetryTick((n) => n + 1),
+              className:
+                "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium text-white cursor-pointer",
+              style: { background: "rgba(255,255,255,0.2)" },
+            },
+            "重试",
+          ),
+        ),
       );
     }
     if (!widget) {
@@ -690,4 +706,34 @@ export function createStandalonePart(
     const content = renderContent(h, widget, options);
     return content ? renderSkyShell(h, widget, content) : null;
   };
+}
+
+export function renderAlertsThumbnail(h, city) {
+  return renderSkyShell(
+    h,
+    { weatherCode: 2, isDay: false },
+    h(
+      "div",
+      { className: "space-y-2 rounded-2xl px-3 py-2.5", style: GLASS_MODULE_STYLE },
+      h(
+        "div",
+        { className: "flex items-center justify-between text-[10px] uppercase text-white/70" },
+        h("span", null, `${city} · 预警规则`),
+        h(
+          "span",
+          {
+            className: "rounded-full px-1.5 py-0.5 text-[9.5px] font-medium",
+            style: { background: "rgba(52,211,153,0.28)", color: "#d1fae5" },
+          },
+          "实时评估",
+        ),
+      ),
+      h("div", { className: "text-[12px] font-medium text-white" }, "低温 / 高温 / 降水阈值管理"),
+      h(
+        "div",
+        { className: "text-[10.5px] text-white/75" },
+        "支持 preview Diff 预演、持久化规则与删除确认",
+      ),
+    ),
+  );
 }

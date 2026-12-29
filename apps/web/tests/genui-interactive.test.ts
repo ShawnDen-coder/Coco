@@ -359,6 +359,72 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     expect(onChangePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ width: 280 }));
   });
 
+  it("groups plugin and built-in widgets in the dedicated GenUI gallery settings tab", () => {
+    const owner = "test.gallery.plugin";
+    registerOpenUIComponent(
+      defineComponent({
+        name: "GalleryDemoChip",
+        description: "Demo chip for gallery grouping test",
+        props: z.object({
+          label: z.string().describe("Display label"),
+        }),
+        component: ({ props }) => createElement("span", null, `DEMO:${props.label}`),
+      }),
+      {
+        ownerId: owner,
+        group: "测试部件",
+        selfFramed: true,
+        example: 'root = Card("Demo", null, [], null, null, [c])\nc = GalleryDemoChip("Hi")',
+      },
+    );
+
+    const onClose = vi.fn();
+    try {
+      render(
+        createElement(SettingsDialog, {
+          open: true,
+          initialTab: "genui",
+          onClose,
+          theme: "dark",
+          onChangeTheme: () => {},
+          appPrefs: DEFAULT_APP_PREFERENCES,
+          onChangeAppPrefs: () => {},
+          sidebarPrefs: TEST_SIDEBAR_PREFS,
+          onChangeSidebarPrefs: () => {},
+          onProvidersChanged: async () => {},
+        }),
+      );
+
+      expect(screen.getByText("test.gallery.plugin")).toBeTruthy();
+      expect(screen.getByText("GalleryDemoChip")).toBeTruthy();
+
+      // Switch grouping mode to by-group.
+      fireEvent.click(screen.getByRole("button", { name: "按功能组" }));
+      expect(screen.getByText("测试部件")).toBeTruthy();
+
+      // Toggle built-in components on and filter with search.
+      fireEvent.click(screen.getByRole("button", { name: "显示基础组件" }));
+      expect(screen.getByText("SummaryChart")).toBeTruthy();
+
+      const search = screen.getByPlaceholderText("搜索部件名、插件或功能组...");
+      fireEvent.change(search, { target: { value: "GalleryDemoChip" } });
+      expect(screen.queryByText("SummaryChart")).toBeNull();
+      expect(screen.getByText("GalleryDemoChip")).toBeTruthy();
+
+      // Clicking thumbnail opens detail modal; Escape closes only the detail modal.
+      fireEvent.click(screen.getByText("GalleryDemoChip"));
+      expect(screen.getByRole("dialog", { name: "GalleryDemoChip 部件详情" })).toBeTruthy();
+      expect(screen.getByText("GalleryDemoChip(label*: string)")).toBeTruthy();
+      expect(screen.getByText("Display label")).toBeTruthy();
+
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByRole("dialog", { name: "GalleryDemoChip 部件详情" })).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      unregisterOpenUIByOwner(owner);
+    }
+  });
+
   it("omits Card outer coco-surface-card box when rendering self-framed plugin widgets", async () => {
     registerOpenUIComponent(
       defineComponent({

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatCoreOpenUIPrompt,
   OPENUI_CORE_ACTIONS,
+  OPENUI_CORE_COMPONENT_GROUPS,
   OPENUI_CORE_COMPONENTS,
   OPENUI_CORE_PROMPT_EXAMPLES,
   OPENUI_CORE_ROOT,
@@ -21,6 +22,7 @@ import {
   getActiveOpenUILibrary,
   registerOpenUIComponent,
   unregisterOpenUIByOwner,
+  OPENUI_CORE_COMPONENT_GROUPS as WEB_CORE_COMPONENT_GROUPS,
 } from "../apps/web/src/genui/library.js";
 
 describe("OpenUI catalog parity between server prompt and web library", () => {
@@ -43,6 +45,11 @@ describe("OpenUI catalog parity between server prompt and web library", () => {
 
     const webActions = Object.keys(cocoOpenUILibrary.actions ?? {}).sort();
     expect(webActions).toEqual([...OPENUI_CORE_ACTIONS].sort());
+
+    // Component groups stay identical between server prompt and web library.
+    expect(WEB_CORE_COMPONENT_GROUPS).toEqual(OPENUI_CORE_COMPONENT_GROUPS);
+    const groupedNames = OPENUI_CORE_COMPONENT_GROUPS.flatMap((g) => g.components).sort();
+    expect(groupedNames).toEqual(serverComponentNames);
   });
 
   it("emits strictly positional OpenUI prompt examples that parse without errors", () => {

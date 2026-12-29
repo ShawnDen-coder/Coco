@@ -152,10 +152,11 @@ describe("PluginHost server facet lifecycle", () => {
           });
           b.openuiComponent?.({
             name: "AcmeBadge",
+            group: "状态徽标",
             description: "Compact status badge for Acme items.",
             args: [
-              { name: "itemId", type: "string", required: true },
-              { name: "compact", type: "boolean" },
+              { name: "itemId", type: "string", required: true, description: "Target entity ID" },
+              { name: "compact", type: "boolean", description: "Compact chip layout" },
             ],
             example: 'root = Card("Acme", null, [], null, null, [AcmeBadge("123", true)])',
           });
@@ -170,7 +171,9 @@ describe("PluginHost server facet lifecycle", () => {
       expect(uiActions.has("acme.demo.ping")).toBe(true);
       expect(host.listOpenUIComponents()).toHaveLength(1);
       const prompt = formatCoreOpenUIPrompt("", host.listOpenUIComponents());
-      expect(prompt).toContain("AcmeBadge(itemId*: string, compact: boolean) [acme.demo]");
+      expect(prompt).toContain("Group [acme.demo · 状态徽标]:");
+      expect(prompt).toContain("AcmeBadge(itemId*: string, compact: boolean)");
+      expect(prompt).toContain("itemId=Target entity ID");
       expect(prompt).toContain("Compact status badge for Acme items.");
       expect(prompt).toContain('AcmeBadge("123", true)');
       expect(prompt).toContain("availableWidgets");
