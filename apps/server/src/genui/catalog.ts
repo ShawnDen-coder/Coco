@@ -63,6 +63,10 @@ export const OPENUI_CORE_PROMPT_EXAMPLES: readonly string[] = [
     'root = Card("标题", "副标题", [], "ref_123", null, [chart])',
     'chart = SummaryChart("对比", null, "ref_123", "label", "value", "%")',
   ].join("\n"),
+  [
+    'root = Card("趋势", null, [], null, null, [chart])',
+    'chart = SummaryChart("逐时气温", [{ label: "09:00", value: 14 }, { label: "12:00", value: 20 }], null, null, null, "℃")',
+  ].join("\n"),
   ['root = Card("详情", null, [], "ref_456", null, [kv])', 'kv = KvList(null, "ref_456")'].join(
     "\n",
   ),
@@ -80,7 +84,7 @@ export function formatCoreOpenUIPrompt(skillNote = ""): string {
     `Signatures: ${signatureLines.join("; ")}.`,
     `Available custom actions: ${OPENUI_CORE_ACTIONS.join(", ")}.`,
     `Valid positional examples:\n${OPENUI_CORE_PROMPT_EXAMPLES.join("\n---\n")}`,
-    `Rules: root statement must assign \`root = ${OPENUI_CORE_ROOT}(...)\`; never copy large row arrays or fabricate \`expectedPreimageHash\` / \`sourceDataRef\` — pass authoritative \`dataRef\` / \`operationId\` from tool outputs; use \`SummaryChart\` for grouped stats, \`KvList\` for single records, \`DiffCard\` for dry-run diffs, \`SchemaForm\` for two-step write forms, and \`RecoveryCard\` for exit-7 unknown outcomes (never auto-retry writes); write actions are always previewed and verified server-side.`,
+    `Rules: root statement must assign \`root = ${OPENUI_CORE_ROOT}(...)\`; never copy large row arrays or fabricate \`expectedPreimageHash\` / \`sourceDataRef\` — pass authoritative \`dataRef\` / \`operationId\` from tool outputs; in \`SummaryChart\`, never pass \`null, null\` for both \`items\` and \`dataRef\` (pass inline \`[{ label, value }, ...]\` when no \`dataRef\` exists); use \`KvList\` for single records, \`DiffCard\` for dry-run diffs, \`SchemaForm\` for two-step write forms, and \`RecoveryCard\` for exit-7 unknown outcomes (never auto-retry writes); write actions are always previewed and verified server-side.`,
     skillNote,
   ]
     .filter(Boolean)

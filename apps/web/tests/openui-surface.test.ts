@@ -20,7 +20,12 @@ import {
 } from "../src/renderers/data-views";
 import { splitMessageSegments } from "../src/renderers/splitter";
 import { SurfaceStateStore } from "../src/renderers/surface-state";
-import { resolveStatusBadgeTone } from "../src/renderers/ToolCardRegistry";
+import {
+  PinnedToolOutputCard,
+  registerToolCardRenderer,
+  resolveStatusBadgeTone,
+  unregisterToolCardsByOwner,
+} from "../src/renderers/ToolCardRegistry";
 
 describe("SurfaceStateStore", () => {
   it("preserves user edits across re-declarations and tracks dirtySnapshot", () => {
@@ -228,5 +233,62 @@ describe("data-views rendering", () => {
     expect(recHtml).toContain("weather alerts --json");
     expect(recHtml).toContain("只读核实");
     expect(recHtml).toContain("复制命令");
+  });
+
+  it("renders plugin-registered custom widgets in PinnedToolOutputCard by operationId while preserving errors", () => {
+    const owner = "test.widget.plugin";
+    registerToolCardRenderer(
+      "test.widget.current",
+      ({ tool }) => createElement("div", { "data-custom-widget": "ok" }, tool.uiHint?.title),
+      { ownerId: owner },
+    );
+    try {
+      const okHtml = renderToStaticMarkup(
+        createElement(PinnedToolOutputCard, {
+          tool: {
+            toolCallId: "tc1",
+            toolName: "cli_call",
+            argsSummary: "{}",
+            output: "{}",
+            status: "completed",
+            outcome: "confirmed",
+            uiHint: {
+              view: "record",
+              pinned: true,
+              title: "上海 · 实时天气",
+              operationId: "test.widget.current",
+            },
+          },
+          onAction: () => {},
+        }),
+      );
+      expect(okHtml).toContain('data-custom-widget="ok"');
+      expect(okHtml).toContain("上海 · 实时天气");
+
+      // Error/rejected outcomes must fall back to generic card rather than mounting custom widget.
+      const errHtml = renderToStaticMarkup(
+        createElement(PinnedToolOutputCard, {
+          tool: {
+            toolCallId: "tc2",
+            toolName: "cli_call",
+            argsSummary: "{}",
+            output: "{}",
+            status: "error",
+            outcome: "rejected",
+            uiHint: {
+              view: "record",
+              pinned: true,
+              title: "失败记录",
+              operationId: "test.widget.current",
+            },
+          },
+          onAction: () => {},
+        }),
+      );
+      expect(errHtml).not.toContain('data-custom-widget="ok"');
+      expect(errHtml).toContain("失败记录");
+    } finally {
+      unregisterToolCardsByOwner(owner);
+    }
   });
 });

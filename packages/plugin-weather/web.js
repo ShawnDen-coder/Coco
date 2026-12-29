@@ -1500,12 +1500,50 @@ function createWeatherWorkbench(React, invokeOperation) {
   };
 }
 
+/**
+ * Extract the queried city from a direct `studio_weather_current` or `cli_call` tool result.
+ */
+export function extractCityFromTool(tool) {
+  const retryCity = tool?.uiHint?.retryReadParams?.city;
+  if (typeof retryCity === "string" && retryCity.trim()) return retryCity.trim();
+  if (typeof tool?.argsSummary === "string" && tool.argsSummary.trim()) {
+    try {
+      const parsed = JSON.parse(tool.argsSummary);
+      const argCity = parsed?.city ?? parsed?.params?.city;
+      if (typeof argCity === "string" && argCity.trim()) return argCity.trim();
+    } catch {
+      // Ignore non-JSON argsSummary
+    }
+  }
+  if (typeof tool?.output === "string" && tool.output.trim()) {
+    try {
+      const parsed = JSON.parse(tool.output);
+      const previewCity = parsed?.preview?.id ?? parsed?.preview?.城市;
+      if (typeof previewCity === "string" && previewCity.trim()) {
+        return previewCity.replace(/\s*\(.*\)$/, "").trim();
+      }
+    } catch {
+      // Ignore non-JSON output
+    }
+  }
+  return undefined;
+}
+
 export const webFacet = {
   name: PLUGIN_NAME,
   version: PLUGIN_VERSION,
   declare(builder, host) {
     const Workbench = createWeatherWorkbench(host.React, host.invokeOperation);
     builder.settingsCard?.(() => host.React.createElement(Workbench, { compact: false }));
+    builder.toolCardRenderer?.(OP_CURRENT, ({ tool }) => {
+      const city = extractCityFromTool(tool);
+      return host.React.createElement(Workbench, {
+        key: city || "default",
+        city,
+        initialTab: "current",
+        compact: true,
+      });
+    });
     builder.blockRenderer(WEATHER_BLOCK_LANG, (props) => {
       let spec = {};
       if (props.closed && props.code?.trim()) {

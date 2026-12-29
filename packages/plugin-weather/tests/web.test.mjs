@@ -5,12 +5,19 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_COMPARE_CITIES,
+  OP_CURRENT,
   PLUGIN_NAME,
   PLUGIN_VERSION,
   PRESET_CITIES,
   WEATHER_BLOCK_LANG,
 } from "../contract.js";
-import { computeTempRangeBar, getWeatherTheme, parseWidgetFromResult, webFacet } from "../web.js";
+import {
+  computeTempRangeBar,
+  extractCityFromTool,
+  getWeatherTheme,
+  parseWidgetFromResult,
+  webFacet,
+} from "../web.js";
 
 const pluginDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -46,7 +53,7 @@ describe("studio.weather webFacet registration", () => {
     assert.equal(webFacet.name, PLUGIN_NAME);
     assert.equal(webFacet.version, PLUGIN_VERSION);
 
-    const registered = { settingsCard: null, blocks: new Map() };
+    const registered = { settingsCard: null, blocks: new Map(), toolCards: new Map() };
     const fakeReact = {
       createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
     };
@@ -55,6 +62,9 @@ describe("studio.weather webFacet registration", () => {
       {
         settingsCard: (fn) => {
           registered.settingsCard = fn;
+        },
+        toolCardRenderer: (toolName, fn) => {
+          registered.toolCards.set(toolName, fn);
         },
         blockRenderer: (lang, fn) => {
           registered.blocks.set(lang, fn);
@@ -70,6 +80,19 @@ describe("studio.weather webFacet registration", () => {
     const settingsEl = registered.settingsCard();
     assert.equal(typeof settingsEl.type, "function");
     assert.equal(settingsEl.props.compact, false);
+
+    // Pinned tool card renderer mounts compact widget using extracted city for chat display.
+    const pinnedRenderer = registered.toolCards.get(OP_CURRENT);
+    assert.equal(typeof pinnedRenderer, "function");
+    const pinnedEl = pinnedRenderer({
+      tool: {
+        uiHint: { retryReadParams: { city: "苏州" } },
+      },
+    });
+    assert.equal(pinnedEl.props.city, "苏州");
+    assert.equal(pinnedEl.props.initialTab, "current");
+    assert.equal(pinnedEl.props.compact, true);
+    assert.equal(pinnedEl.props.key, "苏州");
 
     const blockRenderer = registered.blocks.get(WEATHER_BLOCK_LANG);
     assert.equal(typeof blockRenderer, "function");
@@ -179,5 +202,18 @@ describe("studio.weather iOS widget helpers", () => {
     const bothNegative = parseWidgetFromResult({ data: { 城市: "哈尔滨", 今日温差: "-18–-7℃" } });
     assert.equal(bothNegative.lowC, -18);
     assert.equal(bothNegative.highC, -7);
+  });
+
+  it("extracts city from retryReadParams, direct/cli_call argsSummary, or receipt preview", () => {
+    assert.equal(extractCityFromTool({ uiHint: { retryReadParams: { city: " 上海 " } } }), "上海");
+    assert.equal(extractCityFromTool({ argsSummary: '{"city":"Tokyo"}' }), "Tokyo");
+    assert.equal(
+      extractCityFromTool({
+        argsSummary: '{"operationId":"studio.weather.current","params":{"city":"伦敦"}}',
+      }),
+      "伦敦",
+    );
+    assert.equal(extractCityFromTool({ output: '{"preview":{"城市":"北京 (中国)"}}' }), "北京");
+    assert.equal(extractCityFromTool({ argsSummary: "{bad", output: "plain" }), undefined);
   });
 });
