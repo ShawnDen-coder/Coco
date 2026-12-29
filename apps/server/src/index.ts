@@ -7,6 +7,14 @@ import { CocoBridge } from "./bridge.js";
 import { loadAndStripEnv } from "./config.js";
 import { createAuditLogger } from "./domain/audit.js";
 import { createAuthPortFromConfig } from "./domain/auth.js";
+import { createConnectorRegistry } from "./domain/connector-registry.js";
+import {
+  createCompositeCredentialPort,
+  createServerSecretCredentialPort,
+} from "./domain/credentials.js";
+import { createDatasetStore } from "./domain/datasets.js";
+import { createEntityLinkStore } from "./domain/entity.js";
+import { createScheduler } from "./domain/scheduler.js";
 import { openDomainDb } from "./domain/storage/db.js";
 import { acquireInstanceLock } from "./domain/storage/lock.js";
 import { ENV } from "./env.server.js";
@@ -70,6 +78,7 @@ async function main() {
   const instanceLock = acquireInstanceLock(config.dataDir);
 
   let domainDb: Awaited<ReturnType<typeof openDomainDb>> | undefined;
+  let scheduler: ReturnType<typeof createScheduler> | undefined;
   let bridge: CocoBridge | undefined;
   let providers: ReturnType<typeof createProviderController> | undefined;
   let server: ReturnType<typeof serve> | undefined;
@@ -88,6 +97,26 @@ async function main() {
       trustedNameHeader: config.authNameHeader,
       trustedRolesHeader: config.authRolesHeader,
     });
+    const credentialPort = createCompositeCredentialPort([
+      createServerSecretCredentialPort(new Map()),
+    ]);
+    const connectors = createConnectorRegistry({ credentialPort });
+    const datasets = createDatasetStore(domainDb);
+    // Keep entity link store instantiated as part of the L2 kernel foundation.
+    createEntityLinkStore(domainDb);
+    scheduler = createScheduler({ domainDb, audit });
+
+    const abortedStaging = datasets.recoverStaleStaging();
+    const recoveredRuns = scheduler.recoverOnStartup();
+    if (
+      abortedStaging > 0 ||
+      recoveredRuns.abortedReadOnly > 0 ||
+      recoveredRuns.interruptedUnknown > 0
+    ) {
+      console.log(
+        `[coco] recovered staging=${abortedStaging}, abortedReadOnly=${recoveredRuns.abortedReadOnly}, interruptedUnknown=${recoveredRuns.interruptedUnknown}`,
+      );
+    }
 
     process.env.PI_CODING_AGENT_DIR = dirs.agentDir;
 
@@ -126,6 +155,9 @@ async function main() {
       accessToken: config.accessToken,
       authPort,
       audit,
+      connectors,
+      datasets,
+      scheduler,
       isDraining: () => draining,
       inboxDir: dirs.inboxDir,
       webDistDir: config.webDistDir,
@@ -146,7 +178,9 @@ async function main() {
       const configured = modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID);
       console.log(`[coco] configured providers: ${configured ? ALLOWED_PROVIDER_ID : "none"}`);
     });
+    scheduler.start();
   } catch (err) {
+    await scheduler?.stop().catch(() => {});
     providers?.dispose();
     await bridge?.dispose().catch(() => {});
     domainDb?.close();
@@ -168,7 +202,9 @@ async function main() {
     }, config.shutdownTimeoutMs);
     forceTimer.unref?.();
 
-    // Stage 1: stop accepting new connections while /healthz and mutating routes return 503.
+    // Stage 1: stop scheduler dispatch (aborts read-only runs, waits for writes).
+    await scheduler?.stop();
+    // Stage 2: stop accepting new HTTP connections while /healthz and mutating routes return 503.
     await new Promise<void>((resolveClose) => {
       if (!server) {
         resolveClose();
@@ -176,10 +212,10 @@ async function main() {
       }
       server.close(() => resolveClose());
     });
-    // Stage 2: dispose controllers and session runtime.
+    // Stage 3: dispose controllers and session runtime.
     providers?.dispose();
     await bridge?.dispose();
-    // Stage 3: checkpoint WAL, close SQLite, and release exclusive instance lock.
+    // Stage 4: checkpoint WAL, close SQLite, and release exclusive instance lock.
     domainDb?.close();
     instanceLock.release();
     clearTimeout(forceTimer);

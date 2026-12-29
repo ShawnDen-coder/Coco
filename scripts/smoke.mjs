@@ -175,6 +175,18 @@ async function main() {
       "API key must never appear in provider/list",
     );
 
+    const connHealthRes = await rpc(baseUrl, "connector/listHealth", {}, { cookie: cookiePair });
+    assert.equal(connHealthRes.status, 200);
+    assert.deepEqual((await connHealthRes.json()).json, []);
+
+    const datasetsRes = await rpc(baseUrl, "dataset/list", {}, { cookie: cookiePair });
+    assert.equal(datasetsRes.status, 200);
+    assert.deepEqual((await datasetsRes.json()).json, []);
+
+    const jobsRes = await rpc(baseUrl, "scheduler/listJobs", {}, { cookie: cookiePair });
+    assert.equal(jobsRes.status, 200);
+    assert.deepEqual((await jobsRes.json()).json, []);
+
     const resetRes = await rpc(baseUrl, "chat/reset", {}, { cookie: cookiePair });
     assert.equal(resetRes.status, 200);
     const resetData = (await resetRes.json()).json;

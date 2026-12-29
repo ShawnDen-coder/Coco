@@ -9,6 +9,9 @@ import { AUTH_COOKIE_NAME } from "./auth.js";
 import type { CocoBridge } from "./bridge.js";
 import type { AuditLogger } from "./domain/audit.js";
 import { type AuthPort, createLocalAuthPort } from "./domain/auth.js";
+import type { ConnectorRegistry } from "./domain/connector-registry.js";
+import type { DatasetStore } from "./domain/datasets.js";
+import type { Scheduler } from "./domain/scheduler.js";
 import { sanitizeAttachmentName } from "./messages.js";
 import type { ProviderController } from "./providers.js";
 import { appRouter, type RpcContext } from "./rpc/router.js";
@@ -21,6 +24,11 @@ const DRAIN_ALLOWED_RPC_PATHS = new Set([
   "/api/rpc/session/list",
   "/api/rpc/model/list",
   "/api/rpc/provider/list",
+  "/api/rpc/connector/listHealth",
+  "/api/rpc/dataset/list",
+  "/api/rpc/dataset/getRows",
+  "/api/rpc/scheduler/listJobs",
+  "/api/rpc/scheduler/listRuns",
 ]);
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -44,6 +52,9 @@ export function createHttpApp(options: {
   accessToken: string | null;
   authPort?: AuthPort;
   audit?: AuditLogger;
+  connectors?: ConnectorRegistry;
+  datasets?: DatasetStore;
+  scheduler?: Scheduler;
   isDraining?: () => boolean;
   inboxDir: string;
   webDistDir: string;
@@ -77,6 +88,9 @@ export function createHttpApp(options: {
       authPort,
       accessToken: options.accessToken,
       audit: options.audit,
+      connectors: options.connectors,
+      datasets: options.datasets,
+      scheduler: options.scheduler,
       bridge: options.bridge,
       providers: options.providers,
       setAuthCookie: (token) => {

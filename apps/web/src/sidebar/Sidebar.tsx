@@ -12,7 +12,7 @@ import type { SessionSummary } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import { ensureBuiltInSidebarModules } from "./builtInModules";
 import { getAllSidebarNavItems, getAllSidebarSections, orderByIds } from "./registry";
-import type { SidebarContextValue, SidebarPreferences } from "./types";
+import type { SidebarContextValue, SidebarPreferences, WorkspaceView } from "./types";
 
 ensureBuiltInSidebarModules();
 
@@ -23,6 +23,8 @@ export function Sidebar({
   onCloseMobile,
   sessions,
   activeSessionId,
+  activeView = "chat",
+  onSelectView,
   searchOpen,
   onSetSearchOpen,
   authRequired,
@@ -42,6 +44,8 @@ export function Sidebar({
   onCloseMobile: () => void;
   sessions: SessionSummary[];
   activeSessionId: string;
+  activeView?: WorkspaceView;
+  onSelectView?: (view: WorkspaceView) => void;
   searchOpen: boolean;
   onSetSearchOpen: (open: boolean) => void;
   authRequired: boolean;
@@ -67,6 +71,8 @@ export function Sidebar({
   const ctx: SidebarContextValue = {
     sessions,
     activeSessionId,
+    activeView,
+    onSelectView,
     searchQuery,
     isSearchOpen: searchOpen,
     setSearchOpen: onSetSearchOpen,

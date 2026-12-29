@@ -3,6 +3,9 @@ import { z } from "zod";
 import type { CocoBridge } from "../bridge.js";
 import type { AuditLogger } from "../domain/audit.js";
 import type { AuthPort, UserPrincipal } from "../domain/auth.js";
+import type { ConnectorRegistry } from "../domain/connector-registry.js";
+import type { DatasetStore } from "../domain/datasets.js";
+import type { Scheduler } from "../domain/scheduler.js";
 import { AppError } from "../errors.js";
 import type { ProviderController } from "../providers.js";
 import {
@@ -24,6 +27,9 @@ export interface RpcContext {
   authPort: AuthPort;
   accessToken: string | null;
   audit?: AuditLogger;
+  connectors?: ConnectorRegistry;
+  datasets?: DatasetStore;
+  scheduler?: Scheduler;
   bridge: CocoBridge;
   providers: ProviderController;
   setAuthCookie: (token: string) => void;
@@ -260,6 +266,72 @@ export const appRouter = {
         return res;
       }),
   },
+
+  connector: {
+    listHealth: authed.handler(({ context }) => context.connectors?.listHealth() ?? []),
+  },
+
+  dataset: {
+    list: authed.handler(({ context }) => context.datasets?.listDatasets() ?? []),
+    getRows: authed
+      .input(
+        z.object({
+          datasetId: z.string().min(1),
+          offset: z.number().int().nonnegative().optional(),
+          limit: z.number().int().positive().max(500).optional(),
+        }),
+      )
+      .handler(({ input, context }) => {
+        if (!context.datasets) {
+          throw new AppError("NOT_FOUND", `Dataset store unavailable`);
+        }
+        return context.datasets.readActiveRows(input.datasetId, {
+          offset: input.offset,
+          limit: input.limit,
+        });
+      }),
+  },
+
+  scheduler: {
+    listJobs: authed.handler(({ context }) => context.scheduler?.listJobs() ?? []),
+    listRuns: authed
+      .input(
+        z
+          .object({
+            jobId: z.string().min(1).optional(),
+            limit: z.number().int().positive().max(200).optional(),
+          })
+          .optional(),
+      )
+      .handler(
+        ({ input, context }) => context.scheduler?.listRuns(input?.jobId, input?.limit) ?? [],
+      ),
+    triggerManual: authed
+      .input(z.object({ jobId: z.string().min(1) }))
+      .handler(({ input, context }) => {
+        if (!context.scheduler) {
+          throw new AppError("NOT_FOUND", "Scheduler unavailable");
+        }
+        return context.scheduler.triggerManual(input.jobId, context.principal.actorId);
+      }),
+    setEnabled: authed
+      .input(z.object({ jobId: z.string().min(1), enabled: z.boolean() }))
+      .handler(({ input, context }) => {
+        if (!context.scheduler) {
+          throw new AppError("NOT_FOUND", "Scheduler unavailable");
+        }
+        const job = context.scheduler.setEnabled(input.jobId, input.enabled);
+        context.audit?.record({
+          actorId: context.principal.actorId,
+          ownerActorId: job.ownerActorId,
+          action: "scheduler.setEnabled",
+          targetUri: `coco:job:${job.jobId}`,
+          outcome: "ok",
+          detail: { enabled: input.enabled },
+        });
+        return job;
+      }),
+  },
 };
 
 export type AppRouter = typeof appRouter;
@@ -275,8 +347,13 @@ export type {
   ClientCapabilities,
   CocoEvent,
   CocoSnapshot,
+  ConnectorHealthDto,
   CreateSessionInput,
+  DatasetRowsPageDto,
+  DatasetSummaryDto,
   DispatchQueuedInput,
+  JobRunSummaryDto,
+  JobSummaryDto,
   ModelInfo,
   PinSessionInput,
   PrincipalSummary,

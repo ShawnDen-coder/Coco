@@ -120,6 +120,100 @@ export const PrincipalSummarySchema = z.object({
 });
 export type PrincipalSummary = z.infer<typeof PrincipalSummarySchema>;
 
+export const ConnectorHealthSchema = z.object({
+  system: z.string(),
+  state: z.enum([
+    "healthy",
+    "degraded_rate_limit",
+    "degraded_auth_required",
+    "circuit_open",
+    "unavailable_in_mode",
+  ]),
+  lastError: z.string().optional(),
+  updatedAt: z.string(),
+});
+
+export const DatasetSummarySchema = z.object({
+  datasetId: z.string(),
+  ownerExtensionId: z.string().nullable(),
+  schemaVersion: z.number(),
+  currentSnapshotId: z.string().nullable(),
+  staleAfterMs: z.number(),
+  lastSyncedAt: z.string().nullable(),
+  lastSyncStatus: z.enum(["never", "ok", "rejected"]),
+  lastError: z.string().nullable(),
+  isStale: z.boolean(),
+  rowCount: z.number().nullable(),
+  updatedAt: z.string(),
+});
+
+export const DatasetRowsPageSchema = z.object({
+  datasetId: z.string(),
+  snapshotId: z.string().nullable(),
+  totalRows: z.number(),
+  offset: z.number(),
+  limit: z.number(),
+  isStale: z.boolean(),
+  lastSyncedAt: z.string().nullable(),
+  lastSyncStatus: z.enum(["never", "ok", "rejected"]),
+  lastError: z.string().nullable(),
+  rows: z.array(z.record(z.string(), z.unknown())),
+});
+
+export const ScheduleTriggerSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("manual") }),
+  z.object({ type: z.literal("once"), runAt: z.string() }),
+  z.object({ type: z.literal("interval"), everyMs: z.number() }),
+  z.object({ type: z.literal("cron"), expr: z.string(), timezone: z.string() }),
+]);
+
+export const MisfirePolicySchema = z.enum(["skip", "coalesce", "catch_up"]);
+
+export const JobSummarySchema = z.object({
+  jobId: z.string(),
+  operationId: z.string(),
+  extensionId: z.string().nullable(),
+  ownerActorId: z.string(),
+  grantId: z.string().nullable(),
+  trigger: ScheduleTriggerSchema,
+  misfirePolicy: MisfirePolicySchema,
+  enabled: z.boolean(),
+  staleAfterMs: z.number(),
+  nextRunAt: z.string().nullable(),
+  lastSuccessAt: z.string().nullable(),
+  consecutiveFailures: z.number(),
+  isStale: z.boolean(),
+  updatedAt: z.string(),
+});
+
+export const JobRunSummarySchema = z.object({
+  runId: z.string(),
+  jobId: z.string(),
+  scheduledFor: z.string(),
+  triggerSource: z.enum(["schedule", "manual"]),
+  status: z.enum([
+    "pending",
+    "running",
+    "waiting_approval",
+    "succeeded",
+    "failed",
+    "aborted",
+    "interrupted_unknown",
+  ]),
+  leaseOwner: z.string().nullable(),
+  leaseExpiresAt: z.string().nullable(),
+  fencingToken: z.number(),
+  errorMessage: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+});
+
+export type ConnectorHealthDto = z.infer<typeof ConnectorHealthSchema>;
+export type DatasetSummaryDto = z.infer<typeof DatasetSummarySchema>;
+export type DatasetRowsPageDto = z.infer<typeof DatasetRowsPageSchema>;
+export type JobSummaryDto = z.infer<typeof JobSummarySchema>;
+export type JobRunSummaryDto = z.infer<typeof JobRunSummarySchema>;
+
 export const CocoSnapshotSchema = z.object({
   sessionId: z.string(),
   title: z.string(),
