@@ -451,6 +451,13 @@ export function ChatView({
   }, [activeView, sidebarVersion]);
 
   const configuredModels = state.models.filter((m) => m.configured);
+  const hasSessionContent =
+    state.messages.length > 0 ||
+    state.activeTurnText.length > 0 ||
+    state.activeTools.length > 0 ||
+    state.pendingApprovals.length > 0 ||
+    isRunning;
+  const showInspectorToggle = activeView === "chat" && hasSessionContent;
 
   return (
     <div className="coco-ambient-canvas flex h-dvh overflow-hidden text-foreground">
@@ -479,11 +486,7 @@ export function ChatView({
 
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Window-level file drop zone */}
       <div
-        className={cn(
-          "relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background transition-[margin] duration-200 ease-out",
-          "md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border/80 md:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]",
-          sidebarPrefs.collapsed && "md:ml-2",
-        )}
+        className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background"
         onDragEnter={handleDragEnter}
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes("Files")) e.preventDefault();
@@ -498,6 +501,8 @@ export function ChatView({
           connected={state.connected}
           sidebarCollapsed={sidebarPrefs.collapsed}
           inspectorOpen={inspectorOpen}
+          showInspectorToggle={showInspectorToggle}
+          showSessionTitle={activeView !== "chat" || hasSessionContent}
           backgroundActivity={backgroundActivity}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
           onExpandSidebar={() => handleChangeSidebarPrefs({ ...sidebarPrefs, collapsed: false })}

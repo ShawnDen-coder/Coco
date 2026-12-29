@@ -1,13 +1,4 @@
-import {
-  Blocks,
-  Clock,
-  Database,
-  MessageSquare,
-  Pin,
-  Search,
-  ShieldCheck,
-  SquarePen,
-} from "lucide-react";
+import { Blocks, Clock, MessageSquare, Pin, Search, SquarePen } from "lucide-react";
 import { lazy, useState } from "react";
 import { DEFAULT_VISIBLE_SESSIONS_LIMIT } from "@/lib/constants";
 import type { SessionSummary } from "@/lib/orpc";
@@ -15,14 +6,8 @@ import { registerSidebarNavItem, registerSidebarSection } from "./registry";
 import { SessionRow } from "./SessionRow";
 import type { SidebarContextValue } from "./types";
 
-const DatasetsPanel = lazy(() =>
-  import("@/components/panels/DatasetsPanel").then((m) => ({ default: m.DatasetsPanel })),
-);
 const SchedulesPanel = lazy(() =>
   import("@/components/panels/SchedulesPanel").then((m) => ({ default: m.SchedulesPanel })),
-);
-const GovernancePanel = lazy(() =>
-  import("@/components/panels/GovernancePanel").then((m) => ({ default: m.GovernancePanel })),
 );
 const ExtensionsPanel = lazy(() =>
   import("@/components/panels/ExtensionsPanel").then((m) => ({ default: m.ExtensionsPanel })),
@@ -114,22 +99,6 @@ export function ensureBuiltInSidebarModules(): void {
   });
 
   registerSidebarNavItem({
-    id: "datasets",
-    label: "数据集",
-    description: "查看连接器健康状态、数据集新鲜度与快照预览",
-    icon: Database,
-    defaultVisible: true,
-    order: 15,
-    ownerId: "builtin",
-    renderView: () => <DatasetsPanel />,
-    isActive: (ctx) => ctx.activeView === "datasets",
-    onSelect: (ctx) => {
-      ctx.onSelectView?.("datasets");
-      ctx.closeMobileDrawer();
-    },
-  });
-
-  registerSidebarNavItem({
     id: "schedules",
     label: "定时任务",
     description: "管理任务调度触发器、启停状态与运行记录",
@@ -141,22 +110,6 @@ export function ensureBuiltInSidebarModules(): void {
     isActive: (ctx) => ctx.activeView === "schedules",
     onSelect: (ctx) => {
       ctx.onSelectView?.("schedules");
-      ctx.closeMobileDrawer();
-    },
-  });
-
-  registerSidebarNavItem({
-    id: "governance",
-    label: "治理",
-    description: "查看持久化审批、变更单核验与预授权策略",
-    icon: ShieldCheck,
-    defaultVisible: true,
-    order: 19,
-    ownerId: "builtin",
-    renderView: () => <GovernancePanel />,
-    isActive: (ctx) => ctx.activeView === "governance",
-    onSelect: (ctx) => {
-      ctx.onSelectView?.("governance");
       ctx.closeMobileDrawer();
     },
   });

@@ -1,4 +1,5 @@
 import { DEFAULT_THEME_COLORS, STORAGE_KEYS } from "@/lib/constants";
+import { notifyDesktopTheme } from "@/lib/desktop";
 import { readStorageString, writeStorageString } from "@/lib/storage";
 
 export type ThemePreference = "light" | "dark" | "system";
@@ -27,6 +28,7 @@ export function applyThemePreference(pref: ThemePreference): ResolvedTheme {
   if (meta) {
     meta.setAttribute("content", DEFAULT_THEME_COLORS[resolved]);
   }
+  notifyDesktopTheme(resolved);
   writeStorageString(STORAGE_KEYS.theme, pref);
   return resolved;
 }

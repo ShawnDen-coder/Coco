@@ -1,13 +1,54 @@
 import { AlertOctagon, Blocks, Package, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { PanelEmptyState, PanelShell, PanelTabs } from "@/components/PanelLayout";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAsyncPanel } from "@/hooks/useAsyncPanel";
 import { DEFAULT_FINDING_LIST_LIMIT } from "@/lib/constants";
 import { type ExtensionRevisionDto, type FindingDto, orpc, type PluginListDto } from "@/lib/orpc";
+import { cn } from "@/lib/utils";
 
 type ExtensionsTab = "revisions" | "plugins" | "findings";
+
+const REVISION_STATUS_META: Record<string, { label: string; dot: string }> = {
+  active: { label: "已启用", dot: "bg-emerald-500" },
+  validated: { label: "已校验", dot: "bg-zinc-400 dark:bg-zinc-500" },
+  disabled: { label: "已停用", dot: "bg-zinc-300 dark:bg-zinc-600" },
+  invalid: { label: "校验失败", dot: "bg-red-500" },
+};
+
+const FINDING_STATUS_LABEL: Record<FindingDto["status"], string> = {
+  open: "待处理",
+  ack: "已知悉",
+  resolved: "已解决",
+  ignored: "已忽略",
+};
+
+const FINDING_SEVERITY_META: Record<FindingDto["severity"], { label: string; dot: string }> = {
+  critical: { label: "严重", dot: "bg-red-500" },
+  warning: { label: "警告", dot: "bg-amber-400" },
+  info: { label: "提示", dot: "bg-zinc-400 dark:bg-zinc-500" },
+};
+
+const ISSUE_REASON_LABEL: Record<string, string> = {
+  disabled: "已禁用",
+  untrusted: "未受信任",
+  invalid_manifest: "清单无效",
+  load_error: "加载失败",
+  version_mismatch: "版本不匹配",
+};
+
+function StatusDot({ dot, label }: { dot: string; label: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+      <span className={cn("h-1.5 w-1.5 rounded-full", dot)} aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function InsetDivider() {
+  return <div className="mx-4 h-px bg-border/60" aria-hidden="true" />;
+}
 
 export function ExtensionsPanel() {
   const [tab, setTab] = useState<ExtensionsTab>("revisions");
@@ -74,87 +115,91 @@ export function ExtensionsPanel() {
     );
 
   return (
-    <PanelShell
-      title="扩展"
-      description="管理声明式扩展包版本（校验 / 启用 / 回滚）以及通用巡检发现队列。"
-      loading={loading}
-      onRefresh={() => void load()}
-      error={error}
-    >
+    <PanelShell title="扩展" loading={loading} onRefresh={() => void load()} error={error}>
       <PanelTabs
         activeTab={tab}
         onSelect={setTab}
         tabs={[
-          { id: "revisions", label: `扩展版本 (${revisions.length})`, icon: Blocks },
-          {
-            id: "plugins",
-            label: `代码插件 (${plugins.active.length})`,
-            icon: Package,
-          },
-          { id: "findings", label: `异常发现 (${findings.length})`, icon: AlertOctagon },
+          { id: "revisions", label: "扩展版本", count: revisions.length, icon: Blocks },
+          { id: "plugins", label: "代码插件", count: plugins.active.length, icon: Package },
+          { id: "findings", label: "异常发现", count: findings.length, icon: AlertOctagon },
         ]}
       />
 
       {tab === "revisions" &&
         (revisions.length === 0 ? (
-          <PanelEmptyState description="暂无扩展包版本记录。" />
+          <PanelEmptyState
+            icon={Blocks}
+            title="暂无声明式扩展版本"
+            description="安装或校验扩展包后，可在此启用、停用或回滚至历史版本。"
+          />
         ) : (
-          <div className="coco-surface-card divide-y divide-border/60 rounded-2xl">
-            {revisions.map((rev) => {
+          <div className="coco-surface-card rounded-2xl py-1">
+            {revisions.map((rev, index) => {
               const key = `${rev.extensionId}@${rev.version}`;
+              const statusMeta = REVISION_STATUS_META[rev.status] ?? {
+                label: rev.status,
+                dot: "bg-zinc-400",
+              };
               return (
-                <div
-                  key={key}
-                  className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-xs"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-foreground">
-                        {rev.extensionId} v{rev.version}
-                      </span>
-                      <Badge tone={rev.status === "active" ? "success" : "neutral"}>
-                        {rev.status}
-                      </Badge>
-                      <Badge tone="info">{rev.scope}</Badge>
-                    </div>
-                    {rev.validationErrors.length > 0 && (
-                      <div className="text-red-600 dark:text-red-300" data-text-selectable>
-                        {rev.validationErrors.join("; ")}
+                <div key={key}>
+                  {index > 0 && <InsetDivider />}
+                  <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-muted/35">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="text-[13px] font-medium text-foreground">
+                          {rev.extensionId}
+                        </span>
+                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                          v{rev.version}
+                        </span>
+                        <StatusDot dot={statusMeta.dot} label={statusMeta.label} />
+                        <span className="rounded-md bg-muted/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                          {rev.scope}
+                        </span>
                       </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {rev.status === "validated" && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={busyId === key}
-                        onClick={() => void handleActivate(rev)}
-                      >
-                        启用
-                      </Button>
-                    )}
-                    {rev.status === "disabled" && rev.validationErrors.length === 0 && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busyId === key}
-                        onClick={() => void handleRollback(rev)}
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        回滚至此版
-                      </Button>
-                    )}
-                    {rev.status === "active" && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busyId === rev.extensionId}
-                        onClick={() => void handleDisable(rev.extensionId)}
-                      >
-                        停用
-                      </Button>
-                    )}
+                      {rev.validationErrors.length > 0 && (
+                        <div
+                          className="text-[12px] text-red-600 dark:text-red-300"
+                          data-text-selectable
+                        >
+                          {rev.validationErrors.join("; ")}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {rev.status === "validated" && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={busyId === key}
+                          onClick={() => void handleActivate(rev)}
+                        >
+                          启用
+                        </Button>
+                      )}
+                      {rev.status === "disabled" && rev.validationErrors.length === 0 && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busyId === key}
+                          onClick={() => void handleRollback(rev)}
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          回滚
+                        </Button>
+                      )}
+                      {rev.status === "active" && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busyId === rev.extensionId}
+                          onClick={() => void handleDisable(rev.extensionId)}
+                        >
+                          停用
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -164,112 +209,136 @@ export function ExtensionsPanel() {
 
       {tab === "plugins" &&
         (plugins.active.length === 0 && plugins.issues.length === 0 ? (
-          <PanelEmptyState description="暂未通过 plugins.lock.json 启用代码插件。" />
+          <PanelEmptyState
+            icon={Package}
+            title="未启用代码插件"
+            description="通过 plugins.lock.json 声明并校验插件后，将在此展示运行中的能力计数与加载异常。"
+          />
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-6">
             {plugins.active.length > 0 && (
-              <div className="coco-surface-card divide-y divide-border/60 rounded-2xl">
-                {plugins.active.map((plugin) => (
-                  <div
-                    key={`${plugin.name}@${plugin.version}`}
-                    className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-xs"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-foreground">{plugin.title}</span>
-                        <span className="font-mono text-muted-foreground">
-                          {plugin.name}@{plugin.version}
-                        </span>
-                        <Badge tone="success">active</Badge>
+              <div className="coco-surface-card rounded-2xl py-1">
+                {plugins.active.map((plugin, index) => (
+                  <div key={`${plugin.name}@${plugin.version}`}>
+                    {index > 0 && <InsetDivider />}
+                    <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-muted/35">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted/80 text-muted-foreground">
+                          <Package className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13px] font-medium text-foreground">
+                              {plugin.title}
+                            </span>
+                            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                              {plugin.name}@{plugin.version}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground tabular-nums">
+                            <span>操作 {plugin.operationCount}</span>
+                            <span>连接器 {plugin.connectorCount}</span>
+                            <span>UI 动作 {plugin.uiActionCount}</span>
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-muted-foreground">
-                        Operations: {plugin.operationCount} · Connectors: {plugin.connectorCount} ·
-                        UI Actions: {plugin.uiActionCount}
-                      </div>
+                      <StatusDot dot="bg-emerald-500" label="运行中" />
                     </div>
                   </div>
                 ))}
               </div>
             )}
             {plugins.issues.length > 0 && (
-              <div className="coco-surface-card divide-y divide-border/60 rounded-2xl border-amber-500/30">
-                {plugins.issues.map((issue) => (
-                  <div
-                    key={`${issue.name}:${issue.reason}`}
-                    className="space-y-1 px-4 py-3 text-xs"
-                    data-text-selectable
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-medium text-foreground">
-                        {issue.name}@{issue.version}
-                      </span>
-                      <Badge tone={issue.reason === "disabled" ? "neutral" : "warning"}>
-                        {issue.reason}
-                      </Badge>
+              <section className="space-y-2">
+                <h2 className="px-1 text-[11px] font-medium text-muted-foreground">
+                  加载异常 ({plugins.issues.length})
+                </h2>
+                <div className="coco-surface-card rounded-2xl py-1">
+                  {plugins.issues.map((issue, index) => (
+                    <div key={`${issue.name}:${issue.reason}`}>
+                      {index > 0 && <InsetDivider />}
+                      <div className="space-y-1 px-4 py-3.5 text-xs" data-text-selectable>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[12px] font-medium text-foreground">
+                            {issue.name}@{issue.version}
+                          </span>
+                          <StatusDot
+                            dot={
+                              issue.reason === "disabled"
+                                ? "bg-zinc-400 dark:bg-zinc-500"
+                                : "bg-amber-400"
+                            }
+                            label={ISSUE_REASON_LABEL[issue.reason] ?? issue.reason}
+                          />
+                        </div>
+                        <div className="text-[12px] leading-relaxed text-muted-foreground">
+                          {issue.message}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-muted-foreground">{issue.message}</div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              </section>
             )}
           </div>
         ))}
 
       {tab === "findings" &&
         (findings.length === 0 ? (
-          <PanelEmptyState description="暂无异常发现记录。" />
+          <PanelEmptyState
+            icon={AlertOctagon}
+            title="暂无异常发现"
+            description="扩展巡检产生的待核查事项会集中列在此处。"
+          />
         ) : (
-          <div className="coco-surface-card divide-y divide-border/60 rounded-2xl">
-            {findings.map((finding) => (
-              <div
-                key={finding.findingId}
-                className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-xs"
-              >
-                <div className="min-w-0 space-y-1" data-text-selectable>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge
-                      tone={
-                        finding.severity === "critical"
-                          ? "danger"
-                          : finding.severity === "warning"
-                            ? "warning"
-                            : "neutral"
-                      }
-                    >
-                      {finding.severity}
-                    </Badge>
-                    <span className="text-sm font-medium text-foreground">{finding.summary}</span>
-                    <Badge tone="neutral">{finding.status}</Badge>
-                  </div>
-                  <div className="text-muted-foreground">
-                    {finding.extensionId} · {finding.checkId}
-                    {finding.entityUri ? ` · ${finding.entityUri}` : ""}
+          <div className="coco-surface-card rounded-2xl py-1">
+            {findings.map((finding, index) => {
+              const severity = FINDING_SEVERITY_META[finding.severity];
+              return (
+                <div key={finding.findingId}>
+                  {index > 0 && <InsetDivider />}
+                  <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-muted/35">
+                    <div className="min-w-0 flex-1 space-y-1" data-text-selectable>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <StatusDot dot={severity.dot} label={severity.label} />
+                        <span className="text-[13px] font-medium text-foreground">
+                          {finding.summary}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground">
+                          {FINDING_STATUS_LABEL[finding.status]}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {finding.extensionId} · {finding.checkId}
+                        {finding.entityUri ? ` · ${finding.entityUri}` : ""}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {finding.status === "open" && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busyId === finding.findingId}
+                          onClick={() => void handleFindingStatus(finding.findingId, "ack")}
+                        >
+                          确认知悉
+                        </Button>
+                      )}
+                      {finding.status !== "resolved" && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={busyId === finding.findingId}
+                          onClick={() => void handleFindingStatus(finding.findingId, "resolved")}
+                        >
+                          标记已解决
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  {finding.status === "open" && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busyId === finding.findingId}
-                      onClick={() => void handleFindingStatus(finding.findingId, "ack")}
-                    >
-                      确认知悉
-                    </Button>
-                  )}
-                  {finding.status !== "resolved" && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={busyId === finding.findingId}
-                      onClick={() => void handleFindingStatus(finding.findingId, "resolved")}
-                    >
-                      标记已解决
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ))}
     </PanelShell>

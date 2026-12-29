@@ -9,6 +9,7 @@
     "includes": [
       "**",
       "!**/dist",
+      "!**/dist-electron",
       "!**/node_modules",
       "!**/.data",
       "!apps/server/src/env.ts",

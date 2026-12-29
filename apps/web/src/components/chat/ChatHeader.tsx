@@ -1,6 +1,7 @@
 import { PanelLeftOpen, PanelRightOpen, SquarePen } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { WindowControls } from "@/components/WindowControls";
 import type { SessionStatus } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 
@@ -11,6 +12,8 @@ export function ChatHeader({
   connected,
   sidebarCollapsed,
   inspectorOpen,
+  showInspectorToggle = true,
+  showSessionTitle = true,
   backgroundActivity,
   onOpenMobileSidebar,
   onExpandSidebar,
@@ -24,6 +27,8 @@ export function ChatHeader({
   connected: boolean;
   sidebarCollapsed: boolean;
   inspectorOpen: boolean;
+  showInspectorToggle?: boolean;
+  showSessionTitle?: boolean;
   backgroundActivity: { waiting: boolean; running: boolean; unread: boolean };
   onOpenMobileSidebar: () => void;
   onExpandSidebar: () => void;
@@ -60,101 +65,115 @@ export function ChatHeader({
     backgroundActivity.waiting || backgroundActivity.running || backgroundActivity.unread;
 
   return (
-    <header className="coco-glass-bar pointer-events-none absolute inset-x-0 top-0 z-20 flex h-16 shrink-0 items-start justify-between gap-2 px-3 pt-2 sm:px-4">
+    <header className="coco-glass-bar pointer-events-none absolute inset-x-0 top-0 z-20 flex h-16 shrink-0 items-start">
       <div
         className="coco-header-blur pointer-events-none absolute inset-0 -z-10"
         aria-hidden="true"
       />
-      <div className="pointer-events-auto flex min-w-0 items-center gap-1.5 h-8">
-        <button
-          type="button"
-          onClick={onOpenMobileSidebar}
-          aria-label="打开侧边栏"
-          className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:hidden cursor-pointer"
-        >
-          <PanelLeftOpen className="h-4 w-4" />
-          {hasBgDot && (
-            <span
-              className={cn(
-                "absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full",
-                backgroundActivity.waiting ? "bg-amber-400 animate-pulse" : "bg-indicator",
-              )}
-            />
+      <div className="flex h-11 w-full min-w-0 items-center justify-between gap-2 pl-3 pr-3 sm:pl-4 sm:pr-4">
+        <div
+          className={cn(
+            "coco-no-drag pointer-events-auto flex min-w-0 items-center gap-1.5",
+            sidebarCollapsed && "coco-header-left-pad",
           )}
-        </button>
+        >
+          <button
+            type="button"
+            onClick={onOpenMobileSidebar}
+            aria-label="打开侧边栏"
+            className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:hidden cursor-pointer"
+          >
+            <PanelLeftOpen className="h-[15px] w-[15px]" />
+            {hasBgDot && (
+              <span
+                className={cn(
+                  "absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full",
+                  backgroundActivity.waiting ? "bg-amber-400 animate-pulse" : "bg-indicator",
+                )}
+              />
+            )}
+          </button>
 
-        {sidebarCollapsed && (
-          <div className="hidden items-center gap-0.5 md:flex">
-            <button
-              type="button"
-              onClick={onExpandSidebar}
-              title="展开侧边栏 (⌘B)"
-              aria-label="展开侧边栏"
-              className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
-            >
-              <PanelLeftOpen className="h-4 w-4" />
-              {hasBgDot && (
-                <span
-                  className={cn(
-                    "absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full",
-                    backgroundActivity.waiting ? "bg-amber-400 animate-pulse" : "bg-indicator",
-                  )}
+          {sidebarCollapsed && (
+            <div className="hidden items-center gap-0.5 md:flex">
+              <button
+                type="button"
+                onClick={onExpandSidebar}
+                title="展开侧边栏 (⌘B)"
+                aria-label="展开侧边栏"
+                className="relative inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+              >
+                <PanelLeftOpen className="h-[15px] w-[15px]" />
+                {hasBgDot && (
+                  <span
+                    className={cn(
+                      "absolute right-1 top-1 h-1.5 w-1.5 rounded-full",
+                      backgroundActivity.waiting ? "bg-amber-400 animate-pulse" : "bg-indicator",
+                    )}
+                  />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void onCreateSession()}
+                title="新对话"
+                aria-label="新对话"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+              >
+                <SquarePen className="h-[15px] w-[15px]" />
+              </button>
+            </div>
+          )}
+
+          {showSessionTitle &&
+            (editingTitle ? (
+              <form onSubmit={(e) => void commitTitleRename(e)} className="min-w-0 flex-1">
+                <input
+                  ref={titleInputRef}
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onBlur={() => void commitTitleRename()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setEditingTitle(false);
+                  }}
+                  className="h-7 w-56 max-w-full rounded-md border border-border bg-muted/60 px-2 text-[13px] font-medium outline-none focus:ring-2 focus:ring-ring"
                 />
-              )}
-            </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onDoubleClick={() => setEditingTitle(true)}
+                title="双击重命名对话"
+                className="min-w-0 truncate rounded-md px-1.5 py-0.5 text-[13px] font-medium text-foreground/90 transition-colors hover:bg-muted/60 cursor-text"
+              >
+                {sessionTitle || "新对话"}
+              </button>
+            ))}
+
+          {status === "waiting_approval" && <Badge tone="warning">待审批</Badge>}
+          {status === "running" && <Badge tone="info">运行中</Badge>}
+          {!connected && <Badge tone="warning">重连中...</Badge>}
+        </div>
+
+        <div
+          className="coco-drag-region pointer-events-auto h-full min-w-4 flex-1"
+          aria-hidden="true"
+        />
+
+        <div className="coco-no-drag pointer-events-auto flex h-full shrink-0 items-center gap-0.5">
+          {showInspectorToggle && !inspectorOpen && (
             <button
               type="button"
-              onClick={() => void onCreateSession()}
-              title="新对话"
-              aria-label="新对话"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+              onClick={onOpenInspector}
+              title="会话详情"
+              aria-label="打开会话详情面板"
+              className="hidden h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:inline-flex cursor-pointer"
             >
-              <SquarePen className="h-4 w-4" />
+              <PanelRightOpen className="h-[15px] w-[15px]" />
             </button>
-          </div>
-        )}
-
-        {editingTitle ? (
-          <form onSubmit={(e) => void commitTitleRename(e)} className="min-w-0 flex-1">
-            <input
-              ref={titleInputRef}
-              value={titleDraft}
-              onChange={(e) => setTitleDraft(e.target.value)}
-              onBlur={() => void commitTitleRename()}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setEditingTitle(false);
-              }}
-              className="h-7 w-56 max-w-full rounded-lg border border-border bg-muted/60 px-2.5 text-[13px] font-medium outline-none focus:ring-2 focus:ring-ring"
-            />
-          </form>
-        ) : (
-          <button
-            type="button"
-            onDoubleClick={() => setEditingTitle(true)}
-            title="双击重命名对话"
-            className="min-w-0 truncate rounded-md px-1.5 py-0.5 text-[13px] font-medium text-foreground/90 transition-colors hover:bg-muted/60 cursor-text"
-          >
-            {sessionTitle || "新对话"}
-          </button>
-        )}
-
-        {status === "waiting_approval" && <Badge tone="warning">待审批</Badge>}
-        {status === "running" && <Badge tone="info">运行中</Badge>}
-        {!connected && <Badge tone="warning">重连中...</Badge>}
-      </div>
-
-      <div className="pointer-events-auto flex shrink-0 items-center gap-1 h-8">
-        {!inspectorOpen && (
-          <button
-            type="button"
-            onClick={onOpenInspector}
-            title="会话详情"
-            aria-label="打开会话详情面板"
-            className="hidden h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:inline-flex cursor-pointer"
-          >
-            <PanelRightOpen className="h-4 w-4" />
-          </button>
-        )}
+          )}
+          {!inspectorOpen && <WindowControls withDivider={showInspectorToggle} />}
+        </div>
       </div>
     </header>
   );

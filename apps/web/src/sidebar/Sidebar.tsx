@@ -108,9 +108,12 @@ export function Sidebar({
   };
 
   const sidebarBody = (
-    <aside className="coco-glass-sidebar flex h-full w-[256px] shrink-0 flex-col text-sidebar-foreground select-none md:bg-transparent">
-      {/* Minimal Lody-style top bar: collapse control only */}
-      <div className="flex h-11 shrink-0 items-center justify-end px-2">
+    <aside className="coco-glass-sidebar flex h-full w-[256px] shrink-0 flex-col border-r border-sidebar-border text-sidebar-foreground select-none">
+      {/* Lody-style single-row sidebar header: brand mark on left, compact toggle on right */}
+      <div className="coco-sidebar-topbar coco-drag-region flex h-11 shrink-0 items-center justify-between px-3">
+        <span className="coco-sidebar-brand text-[14px] font-semibold tracking-[-0.02em] text-sidebar-foreground">
+          Coco
+        </span>
         <button
           type="button"
           title="收起侧边栏 (⌘B)"
@@ -122,9 +125,9 @@ export function Sidebar({
               onChangePrefs({ ...prefs, collapsed: true });
             }
           }}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-foreground md:h-8 md:w-8 cursor-pointer"
+          className="coco-no-drag inline-flex h-10 w-10 items-center justify-center rounded-md text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-foreground md:h-7 md:w-7 cursor-pointer"
         >
-          <PanelLeftClose className="h-4 w-4" />
+          <PanelLeftClose className="h-[15px] w-[15px]" />
         </button>
       </div>
 

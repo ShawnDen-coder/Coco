@@ -3,6 +3,7 @@ import { ChatView } from "@/components/ChatView";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { WindowControls } from "@/components/WindowControls";
 import { useCoco } from "@/hooks/useCoco";
 import { getErrorMessage } from "@/lib/errors";
 
@@ -33,6 +34,9 @@ function LoginScreen({
 
   return (
     <div className="coco-ambient-canvas flex min-h-dvh items-center justify-center p-4">
+      <div className="coco-drag-region fixed inset-x-0 top-0 flex h-11 items-center justify-end px-3">
+        <WindowControls />
+      </div>
       <Card className="coco-glass-sheet w-full max-w-sm rounded-3xl p-6">
         <div className="mb-5 flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]">
@@ -67,6 +71,9 @@ export function App() {
   if (!coco.state.authChecked) {
     return (
       <div className="coco-ambient-canvas flex min-h-dvh items-center justify-center text-sm text-muted-foreground">
+        <div className="coco-drag-region fixed inset-x-0 top-0 flex h-11 items-center justify-end px-3">
+          <WindowControls />
+        </div>
         正在连接 Coco...
       </div>
     );
