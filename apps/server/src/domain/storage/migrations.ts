@@ -143,6 +143,139 @@ export const MIGRATIONS: readonly Migration[] = [
         ON job_runs (status, lease_expires_at);
     `,
   },
+  {
+    version: 3,
+    name: "slice3_4_approvals_changesets_extensions_snapshots",
+    sql: `
+      CREATE TABLE IF NOT EXISTS standing_grants (
+        grant_id TEXT PRIMARY KEY,
+        owner_actor_id TEXT NOT NULL,
+        allowed_operations_json TEXT NOT NULL,
+        allowed_scopes_json TEXT NOT NULL,
+        max_risk_level TEXT NOT NULL,
+        max_affected_rows INTEGER NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS approvals (
+        approval_id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        status TEXT NOT NULL,
+        requester_actor_id TEXT NOT NULL,
+        owner_actor_id TEXT,
+        target_scope TEXT NOT NULL,
+        session_id TEXT,
+        job_run_id TEXT,
+        changeset_id TEXT,
+        entity_uris_json TEXT NOT NULL,
+        risk_level TEXT NOT NULL,
+        canonical_args_hash TEXT NOT NULL,
+        preimage_hash TEXT,
+        diff_json TEXT NOT NULL,
+        required_role TEXT NOT NULL,
+        title TEXT,
+        message TEXT,
+        expires_at TEXT NOT NULL,
+        decided_by_actor_id TEXT,
+        decided_at TEXT,
+        decision_reason TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_approvals_status_expires
+        ON approvals (status, expires_at);
+      CREATE INDEX IF NOT EXISTS idx_approvals_scope
+        ON approvals (target_scope, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS changesets (
+        changeset_id TEXT PRIMARY KEY,
+        operation_id TEXT NOT NULL,
+        requester_actor_id TEXT NOT NULL,
+        owner_actor_id TEXT,
+        target_scope TEXT NOT NULL,
+        status TEXT NOT NULL,
+        preimage_hash TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS changeset_steps (
+        changeset_id TEXT NOT NULL,
+        step_id TEXT NOT NULL,
+        depends_on_json TEXT NOT NULL,
+        operation_id TEXT NOT NULL,
+        target_uri TEXT NOT NULL,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        canonical_args_hash TEXT NOT NULL,
+        expected_preimage_hash TEXT,
+        before_json TEXT,
+        after_json TEXT,
+        outcome TEXT NOT NULL,
+        recovery_hint TEXT,
+        error_message TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (changeset_id, step_id),
+        FOREIGN KEY (changeset_id) REFERENCES changesets (changeset_id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_changeset_steps_outcome
+        ON changeset_steps (outcome);
+
+      CREATE TABLE IF NOT EXISTS findings (
+        finding_id TEXT PRIMARY KEY,
+        extension_id TEXT NOT NULL,
+        check_id TEXT NOT NULL,
+        entity_uri TEXT,
+        severity TEXT NOT NULL,
+        status TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        dedupe_key TEXT NOT NULL UNIQUE,
+        job_run_id TEXT,
+        detail_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_findings_status_sev
+        ON findings (status, severity, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS data_snapshots (
+        data_ref TEXT PRIMARY KEY,
+        session_id TEXT,
+        tool_call_id TEXT,
+        payload_path TEXT NOT NULL,
+        byte_size INTEGER NOT NULL,
+        row_count INTEGER,
+        preview_json TEXT,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_data_snapshots_expires
+        ON data_snapshots (expires_at);
+
+      CREATE TABLE IF NOT EXISTS extension_revisions (
+        extension_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        owner_actor_id TEXT NOT NULL,
+        manifest_json TEXT NOT NULL,
+        checksum TEXT NOT NULL,
+        validation_errors_json TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (extension_id, version)
+      );
+
+      CREATE TABLE IF NOT EXISTS ui_action_states (
+        session_id TEXT NOT NULL,
+        action_id TEXT NOT NULL,
+        action_type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        result_json TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (session_id, action_id)
+      );
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

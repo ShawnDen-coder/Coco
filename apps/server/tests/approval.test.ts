@@ -155,4 +155,28 @@ describe("createApprovalController", () => {
     controller.resolve(rec10.approvalId, "deny");
     expect(await bashAuth).toMatchObject({ block: true });
   });
+
+  it("fails closed on unknown custom tools unless explicitly allowlisted read-only", async () => {
+    const { controller, trigger, onRequired } = setup();
+    const pending = trigger({
+      type: "tool_call",
+      toolCallId: "tc-custom",
+      toolName: "custom_mutation_tool",
+      input: { id: 42 },
+    } as ToolCallEvent);
+
+    expect(onRequired).toHaveBeenCalledOnce();
+    const rec = onRequired.mock.calls[0]?.[0];
+    expect(rec.riskLevel).toBe("medium");
+    controller.resolve(rec.approvalId, "deny");
+    expect(await pending).toMatchObject({ block: true });
+
+    const safeSearch = await trigger({
+      type: "tool_call",
+      toolCallId: "tc-grep",
+      toolName: "grep",
+      input: { pattern: "foo" },
+    } as ToolCallEvent);
+    expect(safeSearch).toBeUndefined();
+  });
 });
