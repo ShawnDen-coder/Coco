@@ -1,13 +1,17 @@
-import { createParser } from "@openuidev/react-lang";
+import { createParser, defineComponent } from "@openuidev/react-lang";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { z } from "zod/v4";
 import { filterUnreferencedPinnedTools } from "../src/components/chat/MessageTranscript";
 import { deriveCardActionId } from "../src/genui/card-context";
 import {
   COCO_OPENUI_SYSTEM_PROMPT,
   cocoOpenUILibrary,
+  getActiveOpenUILibrary,
+  listOpenUIComponentNamesByOwner,
   registerOpenUIComponent,
+  unregisterOpenUIByOwner,
 } from "../src/genui/library";
 import type { ToolCallView } from "../src/lib/orpc";
 import {
@@ -79,6 +83,48 @@ describe("cocoOpenUILibrary", () => {
       ),
     ).toThrow(/Cannot override built-in OpenUI component/);
   });
+
+  it("extends active library with composable plugin OpenUI components and tracks owners", () => {
+    const owner = "test.weather";
+    registerOpenUIComponent(
+      defineComponent({
+        name: "TestWeatherHero",
+        description: "Hero temperature card",
+        props: z.object({ city: z.string(), compact: z.boolean().optional() }),
+        component: ({ props }) => createElement("div", null, props.city),
+      }),
+      { ownerId: owner },
+    );
+    registerOpenUIComponent(
+      defineComponent({
+        name: "TestWeatherHourly",
+        description: "Hourly forecast strip",
+        props: z.object({ city: z.string(), hours: z.number().optional() }),
+        component: ({ props }) => createElement("div", null, props.city),
+      }),
+      { ownerId: owner },
+    );
+    try {
+      expect(listOpenUIComponentNamesByOwner(owner)).toEqual([
+        "TestWeatherHero",
+        "TestWeatherHourly",
+      ]);
+      const lib = getActiveOpenUILibrary();
+      const parser = createParser(lib.toJSONSchema(), lib.root);
+      const result = parser.parse(
+        [
+          'root = Card("深圳天气", null, [], null, null, [hero, hourly])',
+          'hero = TestWeatherHero("深圳", false)',
+          'hourly = TestWeatherHourly("深圳", 12)',
+        ].join("\n"),
+      );
+      expect(result.meta.errors).toEqual([]);
+      expect(result.root).toBeTruthy();
+    } finally {
+      unregisterOpenUIByOwner(owner);
+      expect(listOpenUIComponentNamesByOwner(owner)).toEqual([]);
+    }
+  });
 });
 
 describe("OpenUI helpers and collision safety", () => {
@@ -139,6 +185,28 @@ describe("OpenUI helpers and collision safety", () => {
       (opId) => opId === "studio.weather.current",
     );
     expect(filtered.map((t) => t.toolCallId)).toEqual(["t2", "t3", "t4", "t5"]);
+
+    // When the Agent composes bespoke OpenUI widget(s) owned by `hint.system`, hide the monolithic fallback card.
+    const composedSegments = splitMessageSegments(
+      '```openui\nroot = Card("深圳天气", null, [], null, null, [hero])\nhero = WeatherHero("深圳", false)\n```',
+    );
+    const composedFiltered = filterUnreferencedPinnedTools(
+      [
+        {
+          ...makeTool("t5", "record", "ref_1", "studio.weather.current"),
+          uiHint: {
+            view: "record",
+            pinned: true,
+            system: "studio.weather",
+            operationId: "studio.weather.current",
+          },
+        },
+      ],
+      composedSegments,
+      (opId) => opId === "studio.weather.current",
+      (owner) => (owner === "studio.weather" ? ["WeatherHero", "WeatherHourly"] : []),
+    );
+    expect(composedFiltered).toEqual([]);
   });
 
   it("maps Chinese and English status labels to semantic badge tones", () => {

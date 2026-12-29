@@ -11,6 +11,60 @@ export const OP_DELETE_ALERT = "studio.weather.delete_alert";
 
 export const WEATHER_BLOCK_LANG = "weather-card";
 
+/**
+ * Shared composable OpenUI component catalog (single source of truth for
+ * server-side prompt generation in `server.js` and runtime registration in `web.js`).
+ */
+export const WEATHER_OPENUI_COMPONENTS = [
+  {
+    name: "WeatherHero",
+    description:
+      "iOS 风格实时天气主视觉卡片（大字温度、昼夜天空渐变、天气图标、最高/最低温与体感）。当用户询问某城市当前天气、气温或冷暖时使用。",
+    args: [
+      { name: "city", type: "string", required: true, description: "城市名，如 深圳 / Tokyo" },
+      { name: "compact", type: "boolean", description: "是否紧凑高度（可选）" },
+    ],
+    example: [
+      'root = Card("深圳 · 实时天气", null, [], null, null, [hero, hourly])',
+      'hero = WeatherHero("深圳", false)',
+      'hourly = WeatherHourly("深圳", 12)',
+    ].join("\n"),
+  },
+  {
+    name: "WeatherHourly",
+    description:
+      "未来 12–24 小时横向滚动预报条（时间、图标、降水概率、温度）。当用户询问逐时变化或接下来几点下雨时使用。",
+    args: [
+      { name: "city", type: "string", required: true, description: "城市名" },
+      { name: "hours", type: "number", description: "显示小时数，默认 12，最大 24" },
+    ],
+  },
+  {
+    name: "WeatherDaily",
+    description:
+      "多日天气预报列表，带整周对齐的渐变温度范围条与当前温度白点。当用户询问未来几天或本周天气时使用。",
+    args: [
+      { name: "city", type: "string", required: true, description: "城市名" },
+      { name: "days", type: "number", description: "显示天数，默认 7，范围 1–7" },
+    ],
+  },
+  {
+    name: "WeatherMetrics",
+    description:
+      "毛玻璃 Bento 天气指标磁贴（体感、湿度、风速风向、紫外线 UV 刻度、气压/降水、日出日落太阳弧线）。当用户询问风力、湿度、紫外线或日出日落时使用。",
+    args: [
+      { name: "city", type: "string", required: true, description: "城市名" },
+      { name: "compact", type: "boolean", description: "true 为 2 列，false 为 3 列" },
+    ],
+  },
+  {
+    name: "WeatherAlerts",
+    description:
+      "天气预警规则交互面板（查看实时触发状态、预览 Diff、新增/删除阈值规则）。当用户询问或管理天气预警时使用。",
+    args: [{ name: "city", type: "string", description: "可选默认城市名" }],
+  },
+];
+
 export const OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/";
 export const OPEN_METEO_GEOCODING_URL = "https://geocoding-api.open-meteo.com/";
 

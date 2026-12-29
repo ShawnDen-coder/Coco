@@ -1,6 +1,10 @@
+import { defineComponent } from "@openuidev/react-lang";
 import * as React from "react";
+import { z } from "zod/v4";
+import { useOpenUICardContext } from "@/genui/card-context";
 import { getErrorMessage } from "@/lib/errors";
 import { orpc, type WebPluginDescriptorDto } from "@/lib/orpc";
+import { useDataSnapshot } from "@/renderers/data-views";
 import {
   activateWebPlugin,
   deactivateWebPlugin,
@@ -138,6 +142,12 @@ export async function loadInstalledWebPlugins(options?: {
           orpc.dataRef.getPage({ dataRef, offset: opts?.offset, limit: opts?.limit }),
         copyText: async (text) => {
           await navigator.clipboard?.writeText(text);
+        },
+        openui: {
+          defineComponent,
+          z,
+          useOpenUICardContext,
+          useDataSnapshot,
         },
       });
       loadedEntryUrlByName.set(descriptor.name, descriptor.entryUrl);

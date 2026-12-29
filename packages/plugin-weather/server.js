@@ -15,6 +15,7 @@ import {
   PLUGIN_NAME,
   PLUGIN_VERSION,
   PRESET_CITIES,
+  WEATHER_OPENUI_COMPONENTS,
 } from "./contract.js";
 
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000;
@@ -304,6 +305,9 @@ export function createWeatherServerFacet(options = {}) {
     declare(builder) {
       builder.runsOf({ kind: "url", url: OPEN_METEO_FORECAST_URL });
       builder.runsOf({ kind: "url", url: OPEN_METEO_GEOCODING_URL });
+      for (const spec of WEATHER_OPENUI_COMPONENTS) {
+        builder.openuiComponent?.(spec);
+      }
 
       const resolvedStateDir = options.stateDir ?? builder.stateDir;
       const alertsFile = resolvedStateDir ? join(resolvedStateDir, "alerts.json") : null;

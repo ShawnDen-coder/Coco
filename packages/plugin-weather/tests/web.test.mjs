@@ -10,6 +10,7 @@ import {
   PLUGIN_VERSION,
   PRESET_CITIES,
   WEATHER_BLOCK_LANG,
+  WEATHER_OPENUI_COMPONENTS,
 } from "../contract.js";
 import {
   computeTempRangeBar,
@@ -122,6 +123,39 @@ describe("studio.weather webFacet registration", () => {
     const unclosed = blockRenderer({ closed: false, code: '{"city":"上海"' });
     assert.equal(unclosed.props.city, undefined);
     assert.equal(unclosed.props.initialTab, undefined);
+  });
+
+  it("registers all composable OpenUI widgets when host.openui is provided", () => {
+    const openuiRegistered = [];
+    const fakeReact = {
+      createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+    };
+    const fakeZ = {
+      object: (shape) => ({ shape }),
+      string: () => ({ optional: () => "string?" }),
+      number: () => ({ optional: () => "number?" }),
+      boolean: () => ({ optional: () => "boolean?" }),
+    };
+
+    webFacet.declare(
+      {
+        blockRenderer: () => {},
+        openuiComponent: (comp) => openuiRegistered.push(comp),
+      },
+      {
+        React: fakeReact,
+        invokeOperation: async () => ({ outcome: "confirmed", data: {} }),
+        openui: {
+          defineComponent: (def) => def,
+          z: fakeZ,
+        },
+      },
+    );
+
+    assert.deepEqual(
+      openuiRegistered.map((c) => c.name),
+      WEATHER_OPENUI_COMPONENTS.map((c) => c.name),
+    );
   });
 });
 

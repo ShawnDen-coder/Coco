@@ -1,6 +1,11 @@
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import { memo, type RefObject, useMemo, useState, useSyncExternalStore } from "react";
 import { CocoLogo } from "@/components/CocoLogo";
+import {
+  getOpenUILibraryVersion,
+  listOpenUIComponentNamesByOwner,
+  subscribeOpenUILibrary,
+} from "@/genui/library";
 import type { CocoState } from "@/hooks/useCoco";
 import type { ChatMessage, ToolCallView, UiActionStateDto } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
@@ -29,6 +34,7 @@ export function filterUnreferencedPinnedTools(
   segments: MessageSegment[],
   hasCustomRenderer: (operationId: string) => boolean = (opId) =>
     Boolean(getToolCardRenderer(opId)),
+  getOwnerOpenUIComponents: (ownerId: string) => string[] = listOpenUIComponentNamesByOwner,
 ): ToolCallView[] {
   if (!toolCalls || toolCalls.length === 0) return [];
   const openuiCode = segments
@@ -40,11 +46,18 @@ export function filterUnreferencedPinnedTools(
     const escaped = dataRef.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`(?:^|[^A-Za-z0-9_-])${escaped}(?:$|[^A-Za-z0-9_-])`).test(openuiCode);
   };
+  const usesPluginOpenUIComponent = (system: string | undefined): boolean => {
+    if (!system || !openuiCode) return false;
+    const names = getOwnerOpenUIComponents(system);
+    return names.some((name) => new RegExp(`\\b${name}\\s*\\(`).test(openuiCode));
+  };
   return toolCalls.filter((tool) => {
     const hint = tool.uiHint;
     if (!hint?.pinned) return false;
     if (hint.view === "recovery" || hint.view === "auth") return true;
-    // Always keep plugin-owned custom widgets visible even if the model echoed `dataRef` in OpenUI.
+    // If the Agent explicitly composed bespoke OpenUI component(s) from this plugin, avoid duplicating the full fallback card.
+    if (usesPluginOpenUIComponent(hint.system)) return false;
+    // Otherwise keep plugin-owned custom widgets visible even if the model echoed `dataRef` in generic OpenUI.
     if (
       hint.operationId &&
       tool.status !== "error" &&
@@ -164,14 +177,20 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
     getToolCardRegistryVersion,
     getToolCardRegistryVersion,
   );
+  const libraryVersion = useSyncExternalStore(
+    subscribeOpenUILibrary,
+    getOpenUILibraryVersion,
+    getOpenUILibraryVersion,
+  );
   const segments = useMemo(
     () => (msg.role === "assistant" && msg.text ? splitMessageSegments(msg.text) : []),
     [msg.role, msg.text],
   );
   const pinnedTools = useMemo(() => {
     void registryVersion;
+    void libraryVersion;
     return filterUnreferencedPinnedTools(msg.toolCalls, segments);
-  }, [msg.toolCalls, segments, registryVersion]);
+  }, [msg.toolCalls, segments, registryVersion, libraryVersion]);
 
   if (msg.role === "user") {
     return (
