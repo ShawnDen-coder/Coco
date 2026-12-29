@@ -9,9 +9,7 @@ import type { SessionSummary } from "@/lib/orpc";
  */
 export const BUILT_IN_WORKSPACE_VIEWS = {
   chat: "chat",
-  datasets: "datasets",
   schedules: "schedules",
-  governance: "governance",
   extensions: "extensions",
 } as const;
 

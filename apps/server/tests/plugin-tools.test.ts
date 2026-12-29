@@ -8,6 +8,7 @@ import {
   buildReadOnlyPluginTools,
   sanitizePluginToolName,
 } from "../src/bridge/plugin-tools.js";
+import { createPersistentApprovalStore } from "../src/domain/approvals.js";
 import { createAuditLogger } from "../src/domain/audit.js";
 import { createDataSnapshotStore } from "../src/domain/data-snapshots.js";
 import { createOperationRegistry } from "../src/domain/operations.js";
@@ -272,6 +273,8 @@ describe("buildReadOnlyPluginTools", () => {
         {} as never,
       );
       const prevRes = JSON.parse((prevOut.content[0] as { type: "text"; text: string }).text);
+      expect(prevRes.dataRef).toBeTruthy();
+      expect(Array.isArray(prevRes.preview)).toBe(true);
       expect(prevRes.uiHint).toMatchObject({
         view: "diff",
         pinned: true,
@@ -291,6 +294,93 @@ describe("buildReadOnlyPluginTools", () => {
       expect(blockedWrite.outcome).toBe("rejected");
 
       expect(audit.listRecent(10).some((row) => row.dataRef === receipt.dataRef)).toBe(true);
+    } finally {
+      db.close();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves plugin recovery uiHint metadata on cli_call unknown outcome", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "coco-plugin-tools-recovery-"));
+    const db = await openDomainDb({ dbPath: ":memory:" });
+    try {
+      const approvals = createPersistentApprovalStore(db);
+      const dataSnapshots = createDataSnapshotStore(db, { snapshotsDir: tmp });
+      const operations = createOperationRegistry();
+      const host = createPluginHost({ operations });
+      host.activate(
+        {
+          name: "studio.weather-test",
+          version: "0.1.0",
+          title: "Weather Test",
+          description: "Test recovery hint propagation",
+          capabilities: { server: "./server.js" },
+          permissions: { commands: [], toolsets: [] },
+        },
+        {
+          name: "studio.weather-test",
+          version: "0.1.0",
+          declare(builder) {
+            builder.operation({
+              operationId: "studio.weather-test.set_alert",
+              description: "Set alert",
+              system: "studio.weather-test",
+              declaredRiskLevel: "prod_write",
+              hasWrites: true,
+              inputSchema: z.object({ city: z.string() }),
+              preview: async (input) => ({
+                targetUris: [`coco:studio.weather-test:alert/${input.city}`],
+                preimageHash: "h1",
+                diffs: [{ targetUri: "alert", field: "max", before: 35, after: 36 }],
+                affectedRows: 1,
+              }),
+              execute: async (input) => ({
+                outcome: "unknown",
+                errorMessage: "Simulated exit 7",
+                recoveryHint: "Verify read-only first.",
+                details: {
+                  recovery: { command: ["weather", "alerts", "--city", input.city, "--json"] },
+                  uiHint: {
+                    view: "recovery",
+                    pinned: true,
+                    title: `Verify ${input.city}`,
+                    system: "studio.weather-test",
+                    operationId: "studio.weather-test.alerts",
+                    targetUri: `coco:studio.weather-test:alert/${input.city}`,
+                    recoveryCommand: ["weather", "alerts", "--city", input.city, "--json"],
+                  },
+                },
+              }),
+            });
+          },
+        },
+      );
+
+      const metaTools = buildCliMetaTools(operations, host, {
+        approvals,
+        dataSnapshots,
+        uiBridge: { confirm: async () => true } as never,
+        sessionId: "sess-rec",
+      });
+      const call = metaTools.find((t) => t.name === "cli_call");
+      if (!call) throw new Error("Expected cli_call meta-tool");
+
+      const out = await call.execute(
+        "tc-rec",
+        { operationId: "studio.weather-test.set_alert", params: { city: "Shanghai" } },
+        undefined,
+        undefined,
+        {} as never,
+      );
+      const res = JSON.parse((out.content[0] as { type: "text"; text: string }).text);
+      expect(res.outcome).toBe("unknown");
+      expect(res.uiHint).toMatchObject({
+        view: "recovery",
+        pinned: true,
+        operationId: "studio.weather-test.alerts",
+        targetUri: "coco:studio.weather-test:alert/Shanghai",
+        recoveryCommand: ["weather", "alerts", "--city", "Shanghai", "--json"],
+      });
     } finally {
       db.close();
       rmSync(tmp, { recursive: true, force: true });

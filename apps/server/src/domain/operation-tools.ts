@@ -14,6 +14,7 @@ export interface OperationToolInvocationResult {
   recoveryHint?: string;
   approvalId?: string;
   deferredToApproval?: boolean;
+  details?: Record<string, unknown>;
 }
 
 /**
@@ -166,5 +167,6 @@ export async function invokeGuardedOperation(options: {
     dataRef,
     hasMore,
     recoveryHint: execRes.recoveryHint,
+    ...(execRes.details ? { details: execRes.details } : {}),
   };
 }

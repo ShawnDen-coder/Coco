@@ -1,4 +1,4 @@
-import { Clock, Database, MessageSquare, Pin, Search, SquarePen } from "lucide-react";
+import { Clock, MessageSquare, Pin, Search, SquarePen } from "lucide-react";
 import { lazy, useState } from "react";
 import { DEFAULT_VISIBLE_SESSIONS_LIMIT } from "@/lib/constants";
 import type { SessionSummary } from "@/lib/orpc";
@@ -8,9 +8,6 @@ import type { SidebarContextValue } from "./types";
 
 const SchedulesPanel = lazy(() =>
   import("@/components/panels/SchedulesPanel").then((m) => ({ default: m.SchedulesPanel })),
-);
-const DatasetsPanel = lazy(() =>
-  import("@/components/panels/DatasetsPanel").then((m) => ({ default: m.DatasetsPanel })),
 );
 
 function filterSessions(sessions: SessionSummary[], query: string): SessionSummary[] {
@@ -110,22 +107,6 @@ export function ensureBuiltInSidebarModules(): void {
     isActive: (ctx) => ctx.activeView === "schedules",
     onSelect: (ctx) => {
       ctx.onSelectView?.("schedules");
-      ctx.closeMobileDrawer();
-    },
-  });
-
-  registerSidebarNavItem({
-    id: "datasets",
-    label: "数据集",
-    description: "查看连接器健康状态与本地原子快照",
-    icon: Database,
-    defaultVisible: true,
-    order: 18.5,
-    ownerId: "builtin",
-    renderView: () => <DatasetsPanel />,
-    isActive: (ctx) => ctx.activeView === "datasets",
-    onSelect: (ctx) => {
-      ctx.onSelectView?.("datasets");
       ctx.closeMobileDrawer();
     },
   });

@@ -1,12 +1,4 @@
-import type { ConnectorHealthDto, JobRunSummaryDto, JobSummaryDto } from "@/lib/orpc";
-
-export const CONNECTOR_STATE_LABEL: Record<ConnectorHealthDto["state"], string> = {
-  healthy: "正常",
-  degraded_rate_limit: "限流降级",
-  degraded_auth_required: "凭证待重授",
-  circuit_open: "熔断中",
-  unavailable_in_mode: "当前模式不可用",
-};
+import type { JobRunSummaryDto, JobSummaryDto } from "@/lib/orpc";
 
 export const RUN_STATUS_LABEL: Record<JobRunSummaryDto["status"], string> = {
   pending: "排队中",
@@ -17,12 +9,6 @@ export const RUN_STATUS_LABEL: Record<JobRunSummaryDto["status"], string> = {
   aborted: "已中止",
   interrupted_unknown: "中断待核验",
 };
-
-export function riskTone(risk: string): "neutral" | "warning" | "danger" {
-  if (risk === "destructive" || risk === "prod_write") return "danger";
-  if (risk === "draft_write") return "warning";
-  return "neutral";
-}
 
 export function formatTrigger(trigger: JobSummaryDto["trigger"]): string {
   switch (trigger.type) {

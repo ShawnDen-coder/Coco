@@ -131,25 +131,6 @@ export function DataTableSkeleton({ rows = 4 }: { rows?: number }) {
   );
 }
 
-export function DatasetsPanelSkeleton() {
-  return (
-    <div className="space-y-6" role="status" aria-label="正在加载数据集">
-      <div className="space-y-2">
-        <Skeleton className="h-3 w-24" />
-        <PanelListSkeleton rows={2} />
-      </div>
-      <div className="space-y-2">
-        <Skeleton className="h-3 w-24" />
-        <PanelListSkeleton rows={2} />
-      </div>
-      <div className="space-y-2">
-        <Skeleton className="h-3 w-36" />
-        <DataTableSkeleton rows={3} />
-      </div>
-    </div>
-  );
-}
-
 export function SchedulesPanelSkeleton() {
   return (
     <div className="space-y-6" role="status" aria-label="正在加载定时任务">
@@ -161,29 +142,6 @@ export function SchedulesPanelSkeleton() {
         <Skeleton className="h-3 w-24" />
         <DataTableSkeleton rows={3} />
       </div>
-    </div>
-  );
-}
-
-export function GovernancePanelSkeleton() {
-  return (
-    <div className="space-y-3" role="status" aria-label="正在加载治理记录">
-      {SHORT_ROW_KEYS.map((key) => (
-        <div key={key} className="coco-surface-card space-y-2.5 rounded-2xl p-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-4 w-32" />
-              <Skeleton className="h-5 w-14 rounded-full" />
-              <Skeleton className="h-5 w-14 rounded-full" />
-            </div>
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-7 w-14 rounded-full" />
-              <Skeleton className="h-7 w-14 rounded-full" />
-            </div>
-          </div>
-          <Skeleton className="h-3 w-72 max-w-full" />
-        </div>
-      ))}
     </div>
   );
 }
