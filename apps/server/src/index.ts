@@ -22,6 +22,11 @@ import { createExtensionRegistry } from "./domain/extensions.js";
 import { createFindingStore } from "./domain/findings.js";
 import { createMaintenanceWorker } from "./domain/maintenance.js";
 import { createOperationRegistry } from "./domain/operations.js";
+import {
+  discoverAndActivatePlugins,
+  type PluginDiscoveryIssue,
+} from "./domain/plugin-discovery.js";
+import { createPluginHost, type PluginHost } from "./domain/plugin-loader.js";
 import { createScheduler } from "./domain/scheduler.js";
 import { openDomainDb } from "./domain/storage/db.js";
 import { acquireInstanceLock } from "./domain/storage/lock.js";
@@ -43,6 +48,7 @@ async function ensureDataLayout(dataDir: string) {
   const toolsBinDir = join(dataDir, "tools", "bin");
   const backupsDir = join(dataDir, "backups");
   const snapshotsDir = join(dataDir, "snapshots");
+  const pluginsDir = join(dataDir, "plugins");
   // Keep OAuth auth.json outside brain/ so backups of brain/ never include tokens.
   const secretsDir = join(dataDir, "secrets");
 
@@ -55,6 +61,7 @@ async function ensureDataLayout(dataDir: string) {
     mkdir(toolsBinDir, { recursive: true }),
     mkdir(backupsDir, { recursive: true }),
     mkdir(snapshotsDir, { recursive: true }),
+    mkdir(pluginsDir, { recursive: true }),
     mkdir(secretsDir, { recursive: true, mode: 0o700 }),
   ]);
   await chmod(secretsDir, 0o700).catch(() => {});
@@ -89,6 +96,7 @@ async function ensureDataLayout(dataDir: string) {
     inboxDir,
     backupsDir,
     snapshotsDir,
+    pluginsDir,
     secretsDir,
   };
 }
@@ -99,6 +107,8 @@ async function main() {
   const instanceLock = acquireInstanceLock(config.dataDir);
 
   let domainDb: Awaited<ReturnType<typeof openDomainDb>> | undefined;
+  let pluginHost: PluginHost | undefined;
+  let pluginIssues: PluginDiscoveryIssue[] = [];
   let scheduler: ReturnType<typeof createScheduler> | undefined;
   let maintenance: ReturnType<typeof createMaintenanceWorker> | undefined;
   let bridge: CocoBridge | undefined;
@@ -142,6 +152,16 @@ async function main() {
     });
     // Keep entity link store instantiated as part of the L2 kernel foundation.
     createEntityLinkStore(domainDb);
+    pluginHost = createPluginHost({ operations, connectors, uiActions, audit });
+    const discovered = await discoverAndActivatePlugins({
+      dataDir: config.dataDir,
+      pluginsRootDir: dirs.pluginsDir,
+      host: pluginHost,
+    });
+    pluginIssues = discovered.issues;
+    if (discovered.loaded.length > 0 || discovered.issues.length > 0) {
+      logInfo(`plugins loaded=${discovered.loaded.length}, issues=${discovered.issues.length}`);
+    }
     scheduler = createScheduler({ domainDb, audit });
     maintenance = createMaintenanceWorker({ domainDb, approvals, dataSnapshots });
 
@@ -212,6 +232,8 @@ async function main() {
       changesets,
       findings,
       extensions,
+      pluginHost,
+      pluginIssues,
       dataSnapshots,
       uiActions,
       isDraining: () => draining,
@@ -271,7 +293,10 @@ async function main() {
       }
       server.close(() => resolveClose());
     });
-    // Stage 3: dispose controllers and session runtime.
+    // Stage 3: dispose controllers, plugins, and session runtime.
+    for (const activePlugin of pluginHost?.listActivated() ?? []) {
+      pluginHost?.deactivate(activePlugin.name);
+    }
     providers?.dispose();
     await bridge?.dispose();
     // Stage 4: checkpoint WAL, close SQLite, and release exclusive instance lock.

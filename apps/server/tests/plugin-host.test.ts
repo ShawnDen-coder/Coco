@@ -1,0 +1,174 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { createAuditLogger } from "../src/domain/audit.js";
+import { createConnectorRegistry } from "../src/domain/connector-registry.js";
+import { createServerSecretCredentialPort } from "../src/domain/credentials.js";
+import { createOperationRegistry } from "../src/domain/operations.js";
+import { createPluginHost } from "../src/domain/plugin-loader.js";
+import {
+  derivePluginToolName,
+  evaluateRunPolicy,
+  isReservedPluginName,
+  parseSecretRef,
+} from "../src/domain/plugin-manifest.js";
+import { openDomainDb } from "../src/domain/storage/db.js";
+import { createUiActionRegistry } from "../src/domain/ui-actions.js";
+
+describe("plugin manifest helpers", () => {
+  it("validates reserved names, derives agent tool names, parses secret refs, and evaluates run policies", () => {
+    expect(isReservedPluginName("coco.core")).toBe(true);
+    expect(isReservedPluginName("builtin")).toBe(true);
+    expect(isReservedPluginName("acme.tasks")).toBe(false);
+
+    expect(derivePluginToolName("acme.reading-list", "item", "update")).toBe(
+      "acme__reading_list__item__update",
+    );
+
+    expect(parseSecretRef("$MY_API_TOKEN")).toEqual({ kind: "env", name: "MY_API_TOKEN" });
+    expect(parseSecretRef("!cat /run/secrets/tok")).toEqual({
+      kind: "command",
+      command: "cat /run/secrets/tok",
+    });
+    expect(() => parseSecretRef("sk-plaintext-secret")).toThrow(/reference/i);
+    expect(() => parseSecretRef("$lowercase")).toThrow(/UPPER_SNAKE_CASE/i);
+
+    const policy = {
+      allow: [{ urlPrefix: "https://api.internal/" }, { command: "safe-cli" }],
+      deny: [{ urlPrefix: "https://api.internal/admin/" }],
+    };
+    expect(evaluateRunPolicy({ kind: "url", url: "https://api.internal/v1" }, policy).allowed).toBe(
+      true,
+    );
+    expect(
+      evaluateRunPolicy({ kind: "url", url: "https://api.internal/admin/x" }, policy).allowed,
+    ).toBe(false);
+    expect(evaluateRunPolicy({ kind: "url", url: "https://evil.example/" }, policy).allowed).toBe(
+      false,
+    );
+    expect(evaluateRunPolicy({ kind: "command", executable: "safe-cli" }, policy).allowed).toBe(
+      true,
+    );
+    expect(evaluateRunPolicy({ kind: "command", executable: "rm" }, policy).allowed).toBe(false);
+  });
+});
+
+describe("PluginHost server facet lifecycle", () => {
+  it("loads plugin.json statically, enforces policy, activates atomically, and cleans up on deactivate", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coco-plugin-host-"));
+    const db = await openDomainDb({ dbPath: ":memory:" });
+    try {
+      writeFileSync(
+        join(dir, "plugin.json"),
+        JSON.stringify({
+          name: "acme.demo",
+          version: "0.1.0",
+          title: "Acme Demo",
+          description: "Demo vertical plugin",
+          permissions: { outboundUrls: ["https://api.internal/"] },
+        }),
+      );
+
+      const operations = createOperationRegistry();
+      const connectors = createConnectorRegistry({
+        credentialPort: createServerSecretCredentialPort(new Map()),
+      });
+      const uiActions = createUiActionRegistry(db, { operations });
+      const audit = createAuditLogger(db);
+
+      const host = createPluginHost({
+        operations,
+        connectors,
+        uiActions,
+        audit,
+        policy: { allow: [{ urlPrefix: "https://api.internal/" }] },
+      });
+
+      const manifest = host.loadManifestFromDir(dir);
+      const onDispose = vi.fn();
+
+      // Policy denies unauthorized runsOf declared by facet before mutating any registry.
+      expect(() =>
+        host.activate(manifest, {
+          name: "acme.demo",
+          version: "0.1.0",
+          declare: (b) => {
+            b.runsOf({ kind: "url", url: "https://blocked.example/" });
+            b.operation({
+              operationId: "acme.demo.read",
+              description: "read",
+              system: "acme",
+              declaredRiskLevel: "read",
+              hasWrites: false,
+              inputSchema: z.object({}),
+              preview: async () => ({
+                targetUris: [],
+                preimageHash: "h",
+                diffs: [],
+                affectedRows: 0,
+              }),
+              execute: async () => ({ outcome: "confirmed" }),
+            });
+          },
+        }),
+      ).toThrow(/allowlist/i);
+      expect(operations.get("acme.demo.read")).toBeUndefined();
+
+      // Valid activation registers connector + operation + uiAction together.
+      const activated = host.activate(manifest, {
+        name: "acme.demo",
+        version: "0.1.0",
+        declare: (b) => {
+          b.connector({
+            system: "acme",
+            credentialMode: "server_secret",
+            supportedScopes: ["default"],
+            maxConcurrency: 2,
+            rateLimitPerMinute: 60,
+            requestTimeoutMs: 5_000,
+          });
+          b.operation({
+            operationId: "acme.demo.read",
+            description: "read",
+            system: "acme",
+            declaredRiskLevel: "read",
+            hasWrites: false,
+            inputSchema: z.object({}),
+            preview: async () => ({
+              targetUris: [],
+              preimageHash: "h",
+              diffs: [],
+              affectedRows: 0,
+            }),
+            execute: async () => ({ outcome: "confirmed" }),
+          });
+          b.uiAction({
+            actionType: "acme.demo.ping",
+            paramsSchema: z.object({}),
+            execute: async () => ({ pong: true }),
+          });
+          b.onDispose(onDispose);
+        },
+      });
+      expect(activated.operationCount).toBe(1);
+      expect(activated.connectorCount).toBe(1);
+      expect(activated.uiActionCount).toBe(1);
+      expect(operations.get("acme.demo.read")).toBeDefined();
+      expect(connectors.getHealth("acme")).not.toBeNull();
+      expect(uiActions.has("acme.demo.ping")).toBe(true);
+
+      // Deactivating removes every owned registration and invokes disposers.
+      expect(host.deactivate("acme.demo")).toBe(true);
+      expect(host.listActivated()).toEqual([]);
+      expect(operations.get("acme.demo.read")).toBeUndefined();
+      expect(connectors.getHealth("acme")).toBeNull();
+      expect(uiActions.has("acme.demo.ping")).toBe(false);
+      expect(onDispose).toHaveBeenCalledTimes(1);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

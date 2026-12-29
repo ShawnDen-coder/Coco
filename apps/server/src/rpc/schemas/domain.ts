@@ -207,6 +207,28 @@ export const UiActionStateDtoSchema = z.object({
   updatedAt: z.string(),
 });
 
+export const PluginSummaryDtoSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+  title: z.string(),
+  operationCount: z.number(),
+  connectorCount: z.number(),
+  uiActionCount: z.number(),
+  activatedAt: z.string(),
+});
+
+export const PluginIssueDtoSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+  reason: z.string(),
+  message: z.string(),
+});
+
+export const PluginListDtoSchema = z.object({
+  active: z.array(PluginSummaryDtoSchema),
+  issues: z.array(PluginIssueDtoSchema),
+});
+
 export type ConnectorHealthDto = z.infer<typeof ConnectorHealthSchema>;
 export type DatasetSummaryDto = z.infer<typeof DatasetSummarySchema>;
 export type DatasetRowsPageDto = z.infer<typeof DatasetRowsPageSchema>;
@@ -219,3 +241,6 @@ export type FindingDto = z.infer<typeof FindingDtoSchema>;
 export type ExtensionRevisionDto = z.infer<typeof ExtensionRevisionDtoSchema>;
 export type DataSnapshotPageDto = z.infer<typeof DataSnapshotPageDtoSchema>;
 export type UiActionStateDto = z.infer<typeof UiActionStateDtoSchema>;
+export type PluginSummaryDto = z.infer<typeof PluginSummaryDtoSchema>;
+export type PluginIssueDto = z.infer<typeof PluginIssueDtoSchema>;
+export type PluginListDto = z.infer<typeof PluginListDtoSchema>;

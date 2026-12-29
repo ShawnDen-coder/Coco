@@ -199,6 +199,10 @@ async function main() {
       assert.deepEqual((await res.json()).json, []);
     }
 
+    const pluginListRes = await rpc(baseUrl, "plugin/list", {}, { cookie: cookiePair });
+    assert.equal(pluginListRes.status, 200, "Expected 200 for plugin/list");
+    assert.deepEqual((await pluginListRes.json()).json, { active: [], issues: [] });
+
     const resetRes = await rpc(baseUrl, "chat/reset", {}, { cookie: cookiePair });
     assert.equal(resetRes.status, 200);
     const resetData = (await resetRes.json()).json;

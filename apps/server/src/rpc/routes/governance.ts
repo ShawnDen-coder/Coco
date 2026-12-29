@@ -174,3 +174,18 @@ export const extensionRouter = {
       ),
     })),
 };
+
+export const pluginRouter = {
+  list: authed.handler(({ context }) => ({
+    active: (context.pluginHost?.listActivated() ?? []).map((p) => ({
+      name: p.name,
+      version: p.version,
+      title: p.title,
+      operationCount: p.operationCount,
+      connectorCount: p.connectorCount,
+      uiActionCount: p.uiActionCount,
+      activatedAt: p.activatedAt,
+    })),
+    issues: context.pluginIssues ?? [],
+  })),
+};

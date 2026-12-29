@@ -13,6 +13,7 @@ import {
   extensionRouter,
   findingRouter,
   grantRouter,
+  pluginRouter,
 } from "./routes/governance.js";
 import { modelRouter, providerRouter } from "./routes/model.js";
 import { sessionRouter } from "./routes/session.js";
@@ -34,6 +35,7 @@ export const appRouter = {
   changeset: changesetRouter,
   finding: findingRouter,
   extension: extensionRouter,
+  plugin: pluginRouter,
   dataRef: dataRefRouter,
 };
 
@@ -64,6 +66,9 @@ export type {
   ModelInfo,
   PersistentApprovalDto,
   PinSessionInput,
+  PluginIssueDto,
+  PluginListDto,
+  PluginSummaryDto,
   PrincipalSummary,
   ProviderInfo,
   QueuedMessage,
