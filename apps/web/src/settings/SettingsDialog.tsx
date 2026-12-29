@@ -113,9 +113,9 @@ export function SettingsDialog({
 
       <div
         ref={dialogRef}
-        className="coco-glass-sheet relative z-10 flex h-[min(640px,90dvh)] w-full max-w-[820px] flex-col overflow-hidden rounded-xl sm:h-[min(640px,86dvh)] sm:flex-row"
+        className="coco-glass-sheet relative z-10 flex h-[min(860px,92dvh)] w-[min(1160px,95vw)] flex-col overflow-hidden rounded-xl sm:h-[min(860px,90dvh)] sm:flex-row"
       >
-        <nav className="flex shrink-0 flex-row items-center gap-2 overflow-x-auto border-b border-sidebar-border bg-sidebar/55 p-2.5 sm:w-[200px] sm:flex-col sm:items-stretch sm:border-b-0 sm:border-r sm:p-2.5">
+        <nav className="flex shrink-0 flex-row items-center gap-2 overflow-x-auto border-b border-sidebar-border bg-sidebar/55 p-2.5 sm:w-[216px] sm:flex-col sm:items-stretch sm:border-b-0 sm:border-r sm:p-3 lg:w-[236px]">
           <div className="hidden items-center gap-2 px-2 py-1 sm:mb-3 sm:flex">
             <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
               C
@@ -185,7 +185,7 @@ export function SettingsDialog({
             </button>
           </div>
 
-          <div className="coco-scroll-fade-top min-h-0 flex-1 overflow-y-auto px-6 pb-8 pt-4 sm:px-10">
+          <div className="coco-scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 pb-8 pt-3 sm:px-8 lg:px-10">
             {activeTab === "preferences" && (
               <PreferencesPane
                 theme={theme}

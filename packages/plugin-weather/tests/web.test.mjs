@@ -14,6 +14,7 @@ import {
 } from "../contract.js";
 import {
   computeTempRangeBar,
+  createSharedWidgetLoader,
   extractCityFromTool,
   getWeatherTheme,
   parseWidgetFromResult,
@@ -249,5 +250,56 @@ describe("studio.weather iOS widget helpers", () => {
     );
     assert.equal(extractCityFromTool({ output: '{"preview":{"城市":"北京 (中国)"}}' }), "北京");
     assert.equal(extractCityFromTool({ argsSummary: "{bad", output: "plain" }), undefined);
+  });
+
+  it("deduplicates concurrent shared loader calls and respects TTL expiry and errors", async () => {
+    let clock = 10_000;
+    let calls = 0;
+    let shouldFail = false;
+    const load = createSharedWidgetLoader(
+      async (_opId, input) => {
+        calls += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        if (shouldFail) return { outcome: "rejected", errorMessage: "offline" };
+        return {
+          outcome: "confirmed",
+          details: { weatherWidget: { label: input.city, tempC: calls * 10 } },
+        };
+      },
+      { ttlMs: 1_000, now: () => clock },
+    );
+
+    // 4 sibling OpenUI widgets mounting together fire ONE single RPC call and receive identical data.
+    const [a, b, c, d] = await Promise.all([
+      load("深圳"),
+      load("深圳"),
+      load(" 深圳 "),
+      load("深圳"),
+    ]);
+    assert.equal(calls, 1);
+    assert.deepEqual(a, { label: "深圳", tempC: 10 });
+    assert.equal(b, a);
+    assert.equal(c, a);
+    assert.equal(d, a);
+
+    // Within TTL: served from cache.
+    const cached = await load("深圳");
+    assert.equal(calls, 1);
+    assert.equal(cached.tempC, 10);
+
+    // After TTL expires: refetches cleanly.
+    clock += 1_500;
+    const fresh = await load("深圳");
+    assert.equal(calls, 2);
+    assert.equal(fresh.tempC, 20);
+
+    // Errors are returned cleanly and never cached.
+    shouldFail = true;
+    const errRes = await load("东京");
+    assert.deepEqual(errRes, { ok: false, error: "offline" });
+    shouldFail = false;
+    const recovered = await load("东京");
+    assert.equal(recovered.label, "东京");
+    assert.equal(calls, 4);
   });
 });
