@@ -1,6 +1,16 @@
+import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  screen,
+  shell,
+} from "electron";
 import { createRendererHangWatchdog } from "./renderer-hang-watchdog.js";
 import { normalizeServerUrl, type ServerHandle, startOrConnectServer } from "./server-manager.js";
 import {
@@ -16,6 +26,13 @@ const WEB_ROOT = resolve(__dirname, "..");
 const SERVER_DIR = resolve(WEB_ROOT, "..", "server");
 const WEB_DIST_DIR = join(WEB_ROOT, "dist");
 const PRELOAD_PATH = join(__dirname, "preload.cjs");
+const APP_USER_MODEL_ID = "dev.coco.app";
+
+function resolveAppIconPath(platform: NodeJS.Platform = process.platform): string | undefined {
+  const iconFile = platform === "win32" ? "coco-icon.ico" : "coco-icon.png";
+  const candidates = [join(WEB_DIST_DIR, iconFile), join(WEB_ROOT, "public", iconFile)];
+  return candidates.find((candidate) => existsSync(candidate));
+}
 
 const THEME_BG_COLORS = {
   dark: "#101010",
@@ -87,7 +104,11 @@ function captureWindowBounds(win: BrowserWindow): void {
   scheduleSaveWindowState();
 }
 
-function createMainWindow(startUrl: string, allowedOrigins: Set<string>): BrowserWindow {
+function createMainWindow(
+  startUrl: string,
+  allowedOrigins: Set<string>,
+  iconPath?: string,
+): BrowserWindow {
   const initialTheme: ResolvedTheme = resolveInitialWindowTheme(
     persistedState.theme,
     nativeTheme.shouldUseDarkColors,
@@ -104,6 +125,7 @@ function createMainWindow(startUrl: string, allowedOrigins: Set<string>): Browse
     minHeight: 640,
     show: false,
     title: "Coco",
+    ...(iconPath ? { icon: iconPath } : {}),
     backgroundColor: THEME_BG_COLORS[initialTheme],
     // Use hidden titlebar without titleBarOverlay on Windows/Linux so custom
     // caption controls match Coco's graphite hover palette while preserving native window corners.
@@ -291,6 +313,17 @@ if (!hasSingleInstanceLock) {
   void app
     .whenReady()
     .then(async () => {
+      if (process.platform === "win32") {
+        app.setAppUserModelId(APP_USER_MODEL_ID);
+      }
+
+      const rawIconPath = resolveAppIconPath();
+      const loadedIcon = rawIconPath ? nativeImage.createFromPath(rawIconPath) : null;
+      const appIconPath = loadedIcon && !loadedIcon.isEmpty() ? rawIconPath : undefined;
+      if (process.platform === "darwin" && loadedIcon && !loadedIcon.isEmpty()) {
+        app.dock?.setIcon(loadedIcon);
+      }
+
       windowStateFilePath = join(app.getPath("userData"), "window-state.json");
       persistedState = loadWindowState(windowStateFilePath);
 
@@ -315,11 +348,11 @@ if (!hasSingleInstanceLock) {
         rendererUrl ? [rendererUrl, handle.url] : [handle.url],
       );
 
-      mainWindow = createMainWindow(startUrl, allowedOrigins);
+      mainWindow = createMainWindow(startUrl, allowedOrigins, appIconPath);
 
       app.on("activate", () => {
         if (BrowserWindow.getAllWindows().length === 0) {
-          mainWindow = createMainWindow(startUrl, allowedOrigins);
+          mainWindow = createMainWindow(startUrl, allowedOrigins, appIconPath);
         }
       });
     })
