@@ -18,6 +18,12 @@
 - Container files live under `container/` (`container/Dockerfile`, `container/compose.yml`) targeting Podman.
 - High-risk tool calls are intercepted by `apps/server/src/approval.ts` with mandatory timeout auto-denial.
 
+## UI & GenUI Conventions
+
+- **Panel toggle icons**: use `SquarePaddingLeft` for left sidebar collapse/expand and `SquarePaddingRight` for right inspector open/close (`lucide-react`); do not reintroduce `PanelLeftOpen/Close` or `PanelRightOpen/Close`.
+- **OpenUI Lang prompts**: arguments are strictly positional (no `name=value` named args or single `{...}` object wrapper; pass `null` to skip optional slots). Keep `apps/server/src/genui/catalog.ts` and `apps/web/src/genui/library.tsx` in sync (`scripts/check-openui-catalog.test.ts`).
+- **Draft sessions**: hide unsent empty sessions (`messageCount === 0 && status === "idle"`) from sidebar lists and `CommandSearchDialog` via `hasStartedSession`.
+
 ## Verification
 
 Before committing or opening a PR, run:
