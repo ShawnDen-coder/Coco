@@ -26,6 +26,7 @@ import { openDomainDb } from "./domain/storage/db.js";
 import { acquireInstanceLock } from "./domain/storage/lock.js";
 import { createUiActionRegistry } from "./domain/ui-actions.js";
 import { ENV } from "./env.server.js";
+import { logError, logInfo } from "./logger.js";
 import { ALLOWED_PROVIDER_ID, createProviderController } from "./providers.js";
 import { createHttpApp } from "./server.js";
 
@@ -147,8 +148,8 @@ async function main() {
       swept.expiredApprovals > 0 ||
       swept.cleanedSnapshots > 0
     ) {
-      console.log(
-        `[coco] recovered staging=${abortedStaging}, abortedReadOnly=${recoveredRuns.abortedReadOnly}, interruptedUnknown=${recoveredRuns.interruptedUnknown}, unknownSteps=${recoveredChangeSets.unknownSteps}, expiredApprovals=${swept.expiredApprovals}, cleanedSnapshots=${swept.cleanedSnapshots}`,
+      logInfo(
+        `recovered staging=${abortedStaging}, abortedReadOnly=${recoveredRuns.abortedReadOnly}, interruptedUnknown=${recoveredRuns.interruptedUnknown}, unknownSteps=${recoveredChangeSets.unknownSteps}, expiredApprovals=${swept.expiredApprovals}, cleanedSnapshots=${swept.cleanedSnapshots}`,
       );
     }
 
@@ -209,16 +210,16 @@ async function main() {
     const hostname = config.authMode === "local" && !config.accessToken ? "127.0.0.1" : undefined;
     server = serve({ fetch: app.fetch, port: config.port, hostname }, (info) => {
       const displayHost = hostname ?? "localhost";
-      console.log(`[coco] server listening on http://${displayHost}:${info.port}`);
-      console.log(`[coco] auth mode: ${authPort.mode}`);
+      logInfo(`server listening on http://${displayHost}:${info.port}`);
+      logInfo(`auth mode: ${authPort.mode}`);
       if (config.authMode === "local" && !config.accessToken) {
-        console.log(
-          `[coco] auth disabled (${config.nodeEnv} mode, bound to 127.0.0.1; set COCO_ACCESS_TOKEN to enable)`,
+        logInfo(
+          `auth disabled (${config.nodeEnv} mode, bound to 127.0.0.1; set COCO_ACCESS_TOKEN to enable)`,
         );
       }
-      console.log(`[coco] data dir: ${config.dataDir}`);
+      logInfo(`data dir: ${config.dataDir}`);
       const configured = modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID);
-      console.log(`[coco] configured providers: ${configured ? ALLOWED_PROVIDER_ID : "none"}`);
+      logInfo(`configured providers: ${configured ? ALLOWED_PROVIDER_ID : "none"}`);
     });
     scheduler.start();
     maintenance.start();
@@ -237,9 +238,9 @@ async function main() {
     if (shuttingDown) return;
     shuttingDown = true;
     draining = true;
-    console.log(`[coco] received ${signal}, draining and shutting down...`);
+    logInfo(`received ${signal}, draining and shutting down...`);
     const forceTimer = setTimeout(() => {
-      console.error("[coco] shutdown timed out, forcing exit");
+      logError("shutdown timed out, forcing exit");
       domainDb?.close();
       instanceLock.release();
       process.exit(1);
@@ -272,6 +273,6 @@ async function main() {
 }
 
 main().catch((err: unknown) => {
-  console.error("[coco] fatal startup error:", err);
+  logError("fatal startup error:", err);
   process.exit(1);
 });
