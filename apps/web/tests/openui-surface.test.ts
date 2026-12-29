@@ -108,11 +108,12 @@ describe("OpenUI helpers and collision safety", () => {
     ).toBe("custom-id");
   });
 
-  it("deduplicates pinned tool cards only on exact dataRef matches and preserves recovery/auth", () => {
+  it("deduplicates pinned tool cards only on exact dataRef matches and preserves recovery/auth/custom widgets", () => {
     const makeTool = (
       id: string,
       view: NonNullable<ToolCallView["uiHint"]>["view"],
       dataRef?: string,
+      operationId?: string,
     ): ToolCallView => ({
       toolCallId: id,
       toolName: "studio.weather.forecast",
@@ -120,7 +121,7 @@ describe("OpenUI helpers and collision safety", () => {
       output: "{}",
       status: "completed",
       dataRef,
-      uiHint: { view, pinned: true },
+      uiHint: { view, pinned: true, operationId },
     });
 
     const segments = splitMessageSegments(
@@ -132,10 +133,12 @@ describe("OpenUI helpers and collision safety", () => {
         makeTool("t2", "table", "ref_10"),
         makeTool("t3", "recovery", "ref_1"),
         makeTool("t4", "auth", "ref_1"),
+        makeTool("t5", "record", "ref_1", "studio.weather.current"),
       ],
       segments,
+      (opId) => opId === "studio.weather.current",
     );
-    expect(filtered.map((t) => t.toolCallId)).toEqual(["t2", "t3", "t4"]);
+    expect(filtered.map((t) => t.toolCallId)).toEqual(["t2", "t3", "t4", "t5"]);
   });
 
   it("maps Chinese and English status labels to semantic badge tones", () => {
