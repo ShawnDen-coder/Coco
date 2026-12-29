@@ -15,7 +15,14 @@ export default defineConfig({
   lang: "zh",
   route: {
     localeRedirect: "never",
-    exclude: ["dist/**", "pages.mjs", "check-build.mjs", "rspress.config.ts", "research/**"],
+    exclude: [
+      "dist/**",
+      "pages.mjs",
+      "check-build.mjs",
+      "rspress.config.ts",
+      "research/**",
+      "rfc/**",
+    ],
   },
   title: "Coco",
   description: "基于 Pi 生态的极简自托管个人 Agent 文档。",
