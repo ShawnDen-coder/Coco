@@ -10,6 +10,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { WindowControls } from "@/components/WindowControls";
 import type { CocoState } from "@/hooks/useCoco";
 import { formatRelativeTime } from "@/lib/presentation";
 
@@ -36,18 +37,21 @@ export function InspectorPanel({
   const totalTools = completedToolCount + state.activeTools.length;
 
   return (
-    <aside className="coco-glass-inspector hidden h-full w-[268px] shrink-0 flex-col overflow-hidden text-[13px] md:my-2 md:mr-2 md:h-[calc(100%-1rem)] md:rounded-2xl md:border md:border-border/80 lg:flex">
-      <div className="flex h-12 shrink-0 items-center justify-between px-3.5">
-        <span className="text-[13px] font-medium text-foreground">会话详情</span>
-        <button
-          type="button"
-          onClick={onClose}
-          title="收起面板"
-          aria-label="收起会话详情面板"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
-        >
-          <PanelRightClose className="h-4 w-4" />
-        </button>
+    <aside className="coco-glass-inspector hidden h-full w-[268px] shrink-0 flex-col overflow-hidden border-l border-border text-[13px] lg:flex">
+      <div className="coco-drag-region flex h-11 shrink-0 items-center justify-between gap-1 pl-3.5 pr-3">
+        <span className="truncate text-[13px] font-medium text-foreground">会话详情</span>
+        <div className="coco-no-drag flex h-full shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={onClose}
+            title="收起面板"
+            aria-label="收起会话详情面板"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+          >
+            <PanelRightClose className="h-[15px] w-[15px]" />
+          </button>
+          <WindowControls withDivider />
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3.5 pb-4 pt-1">

@@ -10,7 +10,10 @@
     "dev": "pnpm --parallel --filter \"./apps/*\" dev",
     "dev:server": "pnpm --filter @coco/server dev",
     "dev:web": "pnpm --filter @coco/web dev",
+    "dev:electron": "pnpm --filter @coco/web dev:electron",
     "build": "pnpm --filter @coco/web build && pnpm --filter @coco/server build",
+    "build:electron": "pnpm --filter @coco/web build:electron",
+    "start:electron": "pnpm --filter @coco/web start:electron",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -51,7 +54,8 @@
     "onlyBuiltDependencies": [
       "esbuild",
       "@earendil-works/pi-coding-agent",
-      "node-pty"
+      "node-pty",
+      "electron"
     ]
   }
 }

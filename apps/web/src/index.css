@@ -35,117 +35,164 @@
   --radius-lg: 0.875rem;
   --radius-xl: 1.125rem;
   --radius-2xl: 1.375rem;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration-regular: 180ms;
+  --duration-slow: 320ms;
 }
 
-/* Light theme — Lody/Linear neutral frame + lifted white workspace sheet */
+/* Light theme — Lody zero-saturation neutral frame + lifted contact-shadow ladder */
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --background: #ffffff;
-  --foreground: rgba(24, 24, 27, 0.94);
-  --sidebar: #ececef;
-  --sidebar-hover: rgba(24, 24, 27, 0.055);
-  --sidebar-active: rgba(255, 255, 255, 0.92);
-  --sidebar-border: rgba(24, 24, 27, 0.08);
-  --sidebar-foreground: rgba(24, 24, 27, 0.9);
-  --sidebar-muted: rgba(63, 63, 70, 0.62);
-  --card: #f8f8fa;
-  --card-foreground: rgba(24, 24, 27, 0.94);
-  --muted: rgba(24, 24, 27, 0.05);
-  --muted-foreground: rgba(82, 82, 91, 0.74);
-  --accent: rgba(24, 24, 27, 0.075);
-  --accent-foreground: rgba(24, 24, 27, 0.96);
-  --primary: #18181b;
-  --primary-foreground: #fafafa;
-  --destructive: #dc2626;
-  --destructive-foreground: #fafafa;
-  --border: rgba(24, 24, 27, 0.085);
-  --ring: rgba(24, 24, 27, 0.22);
-  --indicator: #3f3f46;
+  --ui-font-size: 14px;
+  --focus-ring-width: 2px;
+  --background: hsl(0 0% 100%);
+  --foreground: hsl(0 0% 11%);
+  --sidebar: hsl(0 0% 97.5%);
+  --sidebar-hover: hsl(0 0% 94.9%);
+  --sidebar-active: hsl(0 0% 92.4%);
+  --sidebar-border: hsl(0 0% 91.6%);
+  --sidebar-foreground: hsl(0 0% 11%);
+  --sidebar-muted: hsl(0 0% 46%);
+  --card: hsl(0 0% 100%);
+  --card-foreground: hsl(0 0% 11%);
+  --muted: hsl(0 0% 94.9%);
+  --muted-foreground: hsl(0 0% 46%);
+  --accent: hsl(0 0% 92.4%);
+  --accent-foreground: hsl(0 0% 11%);
+  --primary: hsl(0 0% 11%);
+  --primary-foreground: hsl(0 0% 100%);
+  --destructive: hsl(356 72% 47%);
+  --destructive-foreground: hsl(0 0% 100%);
+  --border: hsl(0 0% 91.6%);
+  --ring: hsl(0 0% 11% / 0.28);
+  --indicator: hsl(0 0% 34%);
 
-  --glass-bg-sidebar: #ececef;
-  --glass-bg-inspector: rgba(248, 248, 250, 0.94);
-  --glass-bg-bar: rgba(255, 255, 255, 0.8);
-  --glass-bg-card: #f8f8fa;
-  --glass-bg-composer: rgba(255, 255, 255, 0.88);
-  --glass-bg-sheet: rgba(252, 252, 253, 0.9);
-  --glass-bg-popover: rgba(252, 252, 253, 0.94);
-  --glass-bg-bubble: rgba(24, 24, 27, 0.055);
-  --glass-fg-bubble: rgba(24, 24, 27, 0.94);
-  --glass-border: rgba(24, 24, 27, 0.085);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --glass-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03);
-  --glass-shadow-floating: 0 10px 30px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
-  --glass-shadow-active-pill:
-    0 1px 2px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.96);
-  --canvas-gradient: linear-gradient(180deg, #ececef 0%, #e7e7eb 100%);
+  --well-bg: hsl(0 0% 11% / 0.05);
+  --shadow-inset:
+    inset 0 1px 1.5px hsl(0 0% 11% / 0.08), inset 0 0 0 1px hsl(0 0% 11% / 0.06),
+    0 1px 0 hsl(0 0% 100% / 0.8);
+  --shadow-raised:
+    0 0 0 0.5px hsl(0 0% 11% / 0.16), 0 1px 1px hsl(0 0% 11% / 0.06),
+    0 2px 4px -1px hsl(0 0% 11% / 0.07);
+  --shadow-card:
+    0 0 0 0.5px hsl(0 0% 11% / 0.1), 0 1px 1.5px hsl(0 0% 11% / 0.04),
+    0 2px 6px -2px hsl(0 0% 11% / 0.04);
+  --shadow-popover:
+    0 0 0 0.5px hsl(0 0% 11% / 0.11), 0 2px 4px -1px hsl(0 0% 11% / 0.06),
+    0 12px 32px -6px hsl(0 0% 11% / 0.16);
+  --shadow-large:
+    0 0 0 0.5px hsl(0 0% 11% / 0.08), 0 2px 6px -2px hsl(0 0% 11% / 0.08),
+    0 24px 56px -12px hsl(0 0% 11% / 0.28);
+
+  --glass-bg-sidebar: hsl(0 0% 97.5%);
+  --glass-bg-inspector: hsl(0 0% 97.5%);
+  --glass-bg-bar: hsl(0 0% 100% / 0.84);
+  --glass-bg-card: hsl(0 0% 100%);
+  --glass-bg-composer: hsl(0 0% 100% / 0.9);
+  --glass-bg-sheet: hsl(0 0% 100% / 0.94);
+  --glass-bg-popover: hsl(0 0% 100% / 0.96);
+  --glass-bg-bubble: hsl(0 0% 11% / 0.05);
+  --glass-fg-bubble: hsl(0 0% 11%);
+  --glass-border: hsl(0 0% 11% / 0.08);
+  --glass-highlight: inset 0 1px 0 hsl(0 0% 100% / 0.9);
+  --glass-shadow-card: var(--shadow-card);
+  --glass-shadow-floating: var(--shadow-popover);
+  --glass-shadow-active-pill: var(--shadow-raised);
+  --canvas-gradient: linear-gradient(180deg, hsl(0 0% 97.5%) 0%, hsl(0 0% 96%) 100%);
   --header-fade: linear-gradient(
     to bottom,
-    rgba(255, 255, 255, 0.96) 26%,
-    rgba(255, 255, 255, 0.72) 66%,
-    rgba(255, 255, 255, 0) 100%
+    hsl(0 0% 100% / 0.96) 26%,
+    hsl(0 0% 100% / 0.72) 66%,
+    hsl(0 0% 100% / 0) 100%
   );
   --composer-fade: linear-gradient(
     to top,
-    rgba(255, 255, 255, 0.96) 22%,
-    rgba(255, 255, 255, 0.68) 62%,
-    rgba(255, 255, 255, 0) 100%
+    hsl(0 0% 100% / 0.96) 22%,
+    hsl(0 0% 100% / 0.68) 62%,
+    hsl(0 0% 100% / 0) 100%
   );
 }
 
-/* Dark theme — Lody/Linear deep graphite frame + lifted rounded workspace sheet */
+/* Dark theme — Lody zero-saturation graphite luminance ladder */
 [data-theme="dark"] {
   color-scheme: dark;
-  --background: #18181a;
-  --foreground: rgba(242, 242, 244, 0.93);
-  --sidebar: #111113;
-  --sidebar-hover: rgba(255, 255, 255, 0.055);
-  --sidebar-active: rgba(255, 255, 255, 0.1);
-  --sidebar-border: rgba(255, 255, 255, 0.075);
-  --sidebar-foreground: rgba(240, 240, 242, 0.9);
-  --sidebar-muted: rgba(161, 161, 170, 0.72);
-  --card: #1e1e21;
-  --card-foreground: rgba(242, 242, 244, 0.93);
-  --muted: rgba(255, 255, 255, 0.06);
-  --muted-foreground: rgba(161, 161, 170, 0.76);
-  --accent: rgba(255, 255, 255, 0.09);
-  --accent-foreground: rgba(250, 250, 250, 0.96);
-  --primary: #ededef;
-  --primary-foreground: #141416;
-  --destructive: #e5484d;
-  --destructive-foreground: #ffffff;
-  --border: rgba(255, 255, 255, 0.08);
-  --ring: rgba(255, 255, 255, 0.22);
-  --indicator: #d4d4d8;
+  --ui-font-size: 14px;
+  --focus-ring-width: 2px;
+  --background: hsl(0 0% 8.6%);
+  --foreground: hsl(0 0% 96%);
+  --sidebar: hsl(0 0% 6.3%);
+  --sidebar-hover: hsl(0 0% 100% / 0.055);
+  --sidebar-active: hsl(0 0% 13.7%);
+  --sidebar-border: hsl(0 0% 15.7%);
+  --sidebar-foreground: hsl(0 0% 92%);
+  --sidebar-muted: hsl(0 0% 62.7%);
+  --card: hsl(0 0% 10.6%);
+  --card-foreground: hsl(0 0% 96%);
+  --muted: hsl(0 0% 15.7%);
+  --muted-foreground: hsl(0 0% 62.7%);
+  --accent: hsl(0 0% 13.7%);
+  --accent-foreground: hsl(0 0% 100%);
+  --primary: hsl(0 0% 94%);
+  --primary-foreground: hsl(0 0% 6.3%);
+  --destructive: hsl(0 100% 75%);
+  --destructive-foreground: hsl(0 0% 0%);
+  --border: hsl(0 0% 15.7%);
+  --ring: hsl(0 0% 100% / 0.24);
+  --indicator: hsl(0 0% 80%);
 
-  --glass-bg-sidebar: #111113;
-  --glass-bg-inspector: #18181a;
-  --glass-bg-bar: rgba(24, 24, 26, 0.8);
-  --glass-bg-card: #1f1f22;
-  --glass-bg-composer: rgba(28, 28, 31, 0.82);
-  --glass-bg-sheet: rgba(24, 24, 27, 0.9);
-  --glass-bg-popover: rgba(30, 30, 33, 0.94);
-  --glass-bg-bubble: rgba(255, 255, 255, 0.075);
-  --glass-fg-bubble: rgba(244, 244, 245, 0.94);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  --glass-shadow-card: 0 2px 8px rgba(0, 0, 0, 0.18);
-  --glass-shadow-floating: 0 14px 40px rgba(0, 0, 0, 0.44), 0 1px 2px rgba(0, 0, 0, 0.28);
-  --glass-shadow-active-pill:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 1px 2px rgba(0, 0, 0, 0.22);
-  --canvas-gradient: linear-gradient(180deg, #111113 0%, #0e0e10 100%);
+  --well-bg: hsl(0 0% 0% / 0.28);
+  --shadow-inset:
+    inset 0 1px 2px hsl(0 0% 0% / 0.4), inset 0 0 0 1px hsl(0 0% 100% / 0.06),
+    0 1px 0 hsl(0 0% 100% / 0.04);
+  --shadow-raised:
+    inset 0 1px 0 hsl(0 0% 100% / 0.08), 0 0 0 0.5px hsl(0 0% 0% / 0.7),
+    0 1px 2px hsl(0 0% 0% / 0.5);
+  --shadow-card:
+    inset 0 1px 0 hsl(0 0% 100% / 0.04), 0 0 0 0.5px hsl(0 0% 100% / 0.07),
+    0 1px 2px hsl(0 0% 0% / 0.35);
+  --shadow-popover:
+    inset 0 1px 0 hsl(0 0% 100% / 0.07), 0 0 0 0.5px hsl(0 0% 100% / 0.08),
+    0 12px 32px -4px hsl(0 0% 0% / 0.6);
+  --shadow-large:
+    inset 0 1px 0 hsl(0 0% 100% / 0.06), 0 0 0 0.5px hsl(0 0% 100% / 0.08),
+    0 24px 56px -8px hsl(0 0% 0% / 0.7);
+
+  --glass-bg-sidebar: hsl(0 0% 6.3%);
+  --glass-bg-inspector: hsl(0 0% 8.6%);
+  --glass-bg-bar: hsl(0 0% 8.6% / 0.84);
+  --glass-bg-card: hsl(0 0% 10.6%);
+  --glass-bg-composer: hsl(0 0% 11.4% / 0.88);
+  --glass-bg-sheet: hsl(0 0% 10.6% / 0.94);
+  --glass-bg-popover: hsl(0 0% 13.7% / 0.96);
+  --glass-bg-bubble: hsl(0 0% 100% / 0.07);
+  --glass-fg-bubble: hsl(0 0% 96%);
+  --glass-border: hsl(0 0% 100% / 0.075);
+  --glass-highlight: inset 0 1px 0 hsl(0 0% 100% / 0.045);
+  --glass-shadow-card: var(--shadow-card);
+  --glass-shadow-floating: var(--shadow-popover);
+  --glass-shadow-active-pill: var(--shadow-raised);
+  --canvas-gradient: linear-gradient(180deg, hsl(0 0% 6.3%) 0%, hsl(0 0% 5.2%) 100%);
   --header-fade: linear-gradient(
     to bottom,
-    rgba(24, 24, 26, 0.96) 26%,
-    rgba(24, 24, 26, 0.72) 66%,
-    rgba(24, 24, 26, 0) 100%
+    hsl(0 0% 8.6% / 0.96) 26%,
+    hsl(0 0% 8.6% / 0.72) 66%,
+    hsl(0 0% 8.6% / 0) 100%
   );
   --composer-fade: linear-gradient(
     to top,
-    rgba(24, 24, 26, 0.96) 22%,
-    rgba(24, 24, 26, 0.68) 62%,
-    rgba(24, 24, 26, 0) 100%
+    hsl(0 0% 8.6% / 0.96) 22%,
+    hsl(0 0% 8.6% / 0.68) 62%,
+    hsl(0 0% 8.6% / 0) 100%
   );
+}
+
+[data-font-size="compact"] {
+  --ui-font-size: 13px;
+}
+[data-font-size="large"] {
+  --ui-font-size: 15px;
 }
 
 html,
@@ -161,10 +208,13 @@ body,
   -webkit-user-select: none;
 }
 
-/* Subtle Apple-style scrollbars */
+/* Scrollbars hidden at rest; revealed only while actively scrolling (Lody pattern) */
 * {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 24%, transparent) transparent;
+  scrollbar-color: transparent transparent;
+}
+*[data-coco-scrolling="true"] {
+  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 32%, transparent) transparent;
 }
 *::-webkit-scrollbar {
   width: 6px;
@@ -174,11 +224,20 @@ body,
   background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  background-color: color-mix(in srgb, var(--muted-foreground) 22%, transparent);
+  background-color: transparent;
   border-radius: 9999px;
+  transition: background-color var(--duration-regular) var(--ease-standard);
 }
-*::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--muted-foreground) 42%, transparent);
+*[data-coco-scrolling="true"]::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--muted-foreground) 30%, transparent);
+}
+*[data-coco-scrolling="true"]::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--muted-foreground) 48%, transparent);
+}
+
+/* Restrained, unified Lucide stroke weight across all icons (overrides default 2px) */
+svg.lucide {
+  stroke-width: 1.6;
 }
 
 /* Native desktop feel: only reading surfaces & form inputs are selectable (Lody pattern) */
@@ -219,22 +278,21 @@ textarea,
 /* Quiet lifted in-flow card (no nested backdrop blur — Lody material contract) */
 .coco-surface-card {
   background: var(--card);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--glass-shadow-card);
+  border: none;
+  box-shadow: var(--shadow-card);
 }
 
-/* Unified recessed field well (focus ring lives on the well, inner input stays bare) */
+/* Unified recessed field well (flat 1px neutral edge, single owner focus ring — Lody pattern) */
 .coco-field-well {
-  background: color-mix(in srgb, var(--foreground) 4%, transparent);
-  border: 1px solid var(--glass-border);
+  background: var(--well-bg);
+  border: none;
+  box-shadow: 0 0 0 1px var(--glass-border);
   transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease,
-    background-color 150ms ease;
+    box-shadow var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
 }
 .coco-field-well:focus-within {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 45%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 32%, transparent);
 }
 
 /* Edge-to-edge macOS frosted vibrancy sidebar */
@@ -273,8 +331,8 @@ textarea,
 /* Subtle glass card (tool calls, thinking, code blocks, approval) */
 .coco-glass-card {
   background: var(--glass-bg-card);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--glass-shadow-card);
+  border: none;
+  box-shadow: var(--shadow-card);
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
 }
@@ -282,24 +340,24 @@ textarea,
 /* PopAgent-style integrated frosted composer */
 .coco-glass-composer {
   background: var(--glass-bg-composer);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--glass-shadow-floating);
+  border: none;
+  box-shadow: var(--shadow-popover);
   backdrop-filter: blur(34px) saturate(190%);
   -webkit-backdrop-filter: blur(34px) saturate(190%);
 }
 
 .coco-glass-sheet {
   background: var(--glass-bg-sheet);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--glass-shadow-floating);
+  border: none;
+  box-shadow: var(--shadow-large);
   backdrop-filter: blur(40px) saturate(190%);
   -webkit-backdrop-filter: blur(40px) saturate(190%);
 }
 
 .coco-glass-popover {
   background: var(--glass-bg-popover);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--glass-shadow-floating);
+  border: none;
+  box-shadow: var(--shadow-popover);
   backdrop-filter: blur(32px) saturate(190%);
   -webkit-backdrop-filter: blur(32px) saturate(190%);
 }
@@ -450,4 +508,38 @@ textarea,
 .coco-prose th {
   background: var(--muted);
   font-weight: 600;
+}
+
+/* Electron desktop shell: window drag regions & native titlebar clearance */
+[data-desktop] .coco-drag-region {
+  -webkit-app-region: drag;
+}
+[data-desktop] .coco-no-drag {
+  -webkit-app-region: no-drag;
+}
+[data-desktop="darwin"] .coco-sidebar-topbar {
+  padding-left: 72px;
+}
+[data-desktop="darwin"] .coco-sidebar-brand {
+  display: none;
+}
+[data-desktop="darwin"] .coco-header-left-pad {
+  padding-left: 68px;
+}
+
+/* Zero pointer-mode focus rings so closing dialogs never leaves a stray outline (Lody pattern) */
+[data-focus-modality="pointer"] {
+  --focus-ring-width: 0px;
+}
+[data-focus-modality="pointer"] button:focus-visible,
+[data-focus-modality="pointer"] a:focus-visible,
+[data-focus-modality="pointer"] [role="button"]:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+[data-focus-modality="keyboard"] button:focus-visible,
+[data-focus-modality="keyboard"] a:focus-visible,
+[data-focus-modality="keyboard"] [role="button"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 var(--focus-ring-width) var(--ring);
 }

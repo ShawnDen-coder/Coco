@@ -62,10 +62,13 @@ export function useCoco() {
   const serverEpochRef = useRef<number | null>(null);
   const activeSessionIdRef = useRef<string>("");
   const streamAbortRef = useRef<AbortController | null>(null);
+  const creatingSessionRef = useRef(false);
+  const stateRef = useRef<CocoState>(state);
 
   useEffect(() => {
     activeSessionIdRef.current = state.sessionId;
-  }, [state.sessionId]);
+    stateRef.current = state;
+  }, [state]);
 
   const syncCursorFromSnapshot = useCallback((snapshot: CocoSnapshot) => {
     const incomingEpoch = snapshot.serverEpoch ?? 0;
@@ -226,23 +229,6 @@ export function useCoco() {
     [],
   );
 
-  const createSession = useCallback(async () => {
-    const res = await runAction(() => orpc.session.create({}), "创建新对话失败");
-    if (!res) return;
-    activeSessionIdRef.current = res.sessionId;
-    const snapshot = await runAction(
-      () => orpc.chat.getSnapshot({ sessionId: res.sessionId }),
-      "加载新对话失败",
-    );
-    if (snapshot) {
-      setState((prev) => ({
-        ...applySnapshotToState(prev, snapshot),
-        uiActionStates: {},
-        sessions: upsertSession(prev.sessions, res.session),
-      }));
-    }
-  }, [runAction]);
-
   const selectSession = useCallback(
     async (sessionId: string) => {
       if (sessionId === activeSessionIdRef.current) return;
@@ -263,6 +249,54 @@ export function useCoco() {
     },
     [runAction, syncCursorFromSnapshot],
   );
+
+  const createSession = useCallback(async () => {
+    if (creatingSessionRef.current) return;
+    const current = stateRef.current;
+    const isCurrentEmpty =
+      Boolean(current.sessionId) &&
+      current.status === "idle" &&
+      current.messages.length === 0 &&
+      current.activeTurnText.length === 0 &&
+      current.activeTools.length === 0 &&
+      current.pendingApprovals.length === 0 &&
+      current.queuedMessages.length === 0;
+    if (isCurrentEmpty) return;
+
+    const existingEmpty = current.sessions.find(
+      (s) =>
+        !s.archived &&
+        !s.pinned &&
+        s.status === "idle" &&
+        !s.unread &&
+        s.messageCount === 0 &&
+        s.title === "新对话",
+    );
+    if (existingEmpty) {
+      await selectSession(existingEmpty.sessionId);
+      return;
+    }
+
+    creatingSessionRef.current = true;
+    try {
+      const res = await runAction(() => orpc.session.create({}), "创建新对话失败");
+      if (!res) return;
+      activeSessionIdRef.current = res.sessionId;
+      const snapshot = await runAction(
+        () => orpc.chat.getSnapshot({ sessionId: res.sessionId }),
+        "加载新对话失败",
+      );
+      if (snapshot) {
+        setState((prev) => ({
+          ...applySnapshotToState(prev, snapshot),
+          uiActionStates: {},
+          sessions: upsertSession(prev.sessions, res.session),
+        }));
+      }
+    } finally {
+      creatingSessionRef.current = false;
+    }
+  }, [runAction, selectSession]);
 
   const renameSession = useCallback(
     async (sessionId: string, title: string) => {
