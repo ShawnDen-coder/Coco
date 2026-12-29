@@ -21,11 +21,18 @@ export type OpenUIComponentArgSpec = z.infer<typeof OpenUIComponentArgSchema>;
 export const OpenUIComponentSpecSchema = z.object({
   name: z.string().trim().regex(OPENUI_COMPONENT_NAME_RE, "Component name must be PascalCase"),
   description: z.string().trim().min(1).max(280),
+  group: z.string().trim().min(1).max(60).optional(),
   args: z.array(OpenUIComponentArgSchema).max(16),
   example: z.string().trim().min(1).max(400).optional(),
   ownerId: z.string().trim().min(1).max(120).optional(),
 });
 export type OpenUIComponentCatalogEntry = z.infer<typeof OpenUIComponentSpecSchema>;
+
+export interface OpenUIComponentGroup {
+  name: string;
+  components: string[];
+  notes?: string[];
+}
 
 export const OPENUI_CORE_ROOT = "Card";
 
@@ -58,6 +65,44 @@ export const OPENUI_CORE_COMPONENTS: Readonly<Record<string, readonly string[]>>
 };
 
 export const OPENUI_CORE_ACTIONS: readonly string[] = ["coco_rpc", "coco_agent"];
+
+/**
+ * Mirrors `@openuidev/lang-core` `ComponentGroup[]` format so server prompts and
+ * client `library.prompt({ componentGroups })` share identical contrastive guidance.
+ */
+export const OPENUI_CORE_COMPONENT_GROUPS: readonly OpenUIComponentGroup[] = [
+  {
+    name: "容器与布局",
+    components: ["Card", "ActionBar", "Callout"],
+    notes: [
+      "`Card` is always the top-level root statement; attach authoritative `entityUris` / `sourceDataRef` / `expectedPreimageHash` when present.",
+      "Use `Callout` for concise warnings or status notices, and `ActionBar` to group buttons horizontally.",
+    ],
+  },
+  {
+    name: "数据展示",
+    components: ["KvList", "DataTable", "SummaryChart"],
+    notes: [
+      "Use `KvList` for single records, `DataTable` for multi-row tabular snapshots, and `SummaryChart` for numeric comparisons.",
+      "Never pass `null, null` for both `items` and `dataRef` in `SummaryChart`.",
+    ],
+  },
+  {
+    name: "变更与恢复",
+    components: ["DiffCard", "RecoveryCard"],
+    notes: [
+      "Use `DiffCard` for dry-run field diffs locked by `preimageHash`.",
+      "Use `RecoveryCard` for exit-7 unknown write outcomes — never auto-retry writes.",
+    ],
+  },
+  {
+    name: "交互表单",
+    components: ["SchemaForm", "Form", "TextField", "SelectField", "ActionButton"],
+    notes: [
+      "Prefer `SchemaForm` for two-step preview+commit writes driven by operation schemas; use `Form` with `TextField`/`SelectField` + `ActionButton` for custom layouts.",
+    ],
+  },
+];
 
 const OPENUI_CORE_SIGNATURES: Readonly<Record<string, string>> = {
   Card: "Card(title*: string, subtitle: string, entityUris: array<string>, sourceDataRef: string, expectedPreimageHash: string, children: array)",
@@ -103,32 +148,57 @@ export function formatOpenUIComponentSignature(entry: OpenUIComponentCatalogEntr
   return `${entry.name}(${args})`;
 }
 
+function formatPluginComponentGroups(
+  extensionComponents: readonly OpenUIComponentCatalogEntry[],
+): string[] {
+  if (extensionComponents.length === 0) return [];
+  const byOwnerAndGroup = new Map<string, OpenUIComponentCatalogEntry[]>();
+  for (const entry of extensionComponents) {
+    const owner = entry.ownerId ?? "plugin";
+    const group = entry.group ?? "通用部件";
+    const key = `${owner} · ${group}`;
+    const list = byOwnerAndGroup.get(key) ?? [];
+    list.push(entry);
+    byOwnerAndGroup.set(key, list);
+  }
+  const lines: string[] = [
+    "[Plugin OpenUI Components] Active plugins contribute these strictly positional composable widgets grouped by plugin and purpose. When answering a question served by one of these plugins (also listed as `availableWidgets` in tool receipts), DO emit a focused ```openui block placing ONLY the minimal part(s) matching the user's question inside `Card(..., [...])` — e.g. pick 1–2 targeted widgets instead of dumping every panel. Write only 1–3 concise takeaway sentences in Markdown; do NOT reproduce the same rows as a Markdown table or bullet list, and do NOT re-call the same read tool with identical arguments in one turn:",
+  ];
+  for (const [groupLabel, entries] of byOwnerAndGroup.entries()) {
+    lines.push(`Group [${groupLabel}]:`);
+    for (const entry of entries) {
+      const argNotes = entry.args
+        .filter((arg) => Boolean(arg.description))
+        .map((arg) => `${arg.name}=${arg.description}`)
+        .join("; ");
+      const argSuffix = argNotes ? ` (args: ${argNotes})` : "";
+      lines.push(`- ${formatOpenUIComponentSignature(entry)} — ${entry.description}${argSuffix}`);
+    }
+  }
+  const examples = extensionComponents
+    .map((entry) => entry.example)
+    .filter((ex): ex is string => Boolean(ex))
+    .slice(0, 6);
+  if (examples.length > 0) {
+    lines.push(`Plugin positional examples:\n${examples.join("\n---\n")}`);
+  }
+  return lines;
+}
+
 export function formatCoreOpenUIPrompt(
   skillNote = "",
   extensionComponents: readonly OpenUIComponentCatalogEntry[] = [],
 ): string {
-  const signatureLines = Object.keys(OPENUI_CORE_COMPONENTS).map(
-    (name) =>
-      OPENUI_CORE_SIGNATURES[name] ?? `${name}(${OPENUI_CORE_COMPONENTS[name]?.join(", ")})`,
-  );
+  const coreGroupLines = OPENUI_CORE_COMPONENT_GROUPS.map((group) => {
+    const sigs = group.components.map(
+      (name) =>
+        OPENUI_CORE_SIGNATURES[name] ?? `${name}(${OPENUI_CORE_COMPONENTS[name]?.join(", ")})`,
+    );
+    const note = group.notes?.join(" ") ?? "";
+    return `${group.name}: ${sigs.join("; ")}.${note ? ` (${note})` : ""}`;
+  });
   const hasPluginWidgets = extensionComponents.length > 0;
-  const pluginLines = hasPluginWidgets
-    ? [
-        "[Plugin OpenUI Components] Active plugins contribute these strictly positional composable widgets. When answering a question served by one of these plugins (also listed as `availableWidgets` in tool receipts), DO emit a focused ```openui block placing ONLY the minimal part(s) matching the user's question inside `Card(..., [...])` — e.g. pick 1–2 targeted widgets instead of dumping every panel. Write only 1–3 concise takeaway sentences in Markdown; do NOT reproduce the same rows as a Markdown table or bullet list, and do NOT re-call the same read tool with identical arguments in one turn:",
-        ...extensionComponents.map((entry) => {
-          const ownerTag = entry.ownerId ? ` [${entry.ownerId}]` : "";
-          return `- ${formatOpenUIComponentSignature(entry)}${ownerTag} — ${entry.description}`;
-        }),
-        ...(() => {
-          const examples = extensionComponents
-            .map((entry) => entry.example)
-            .filter((ex): ex is string => Boolean(ex));
-          return examples.length > 0
-            ? [`Plugin positional examples:\n${examples.join("\n---\n")}`]
-            : [];
-        })(),
-      ]
-    : [];
+  const pluginLines = formatPluginComponentGroups(extensionComponents);
   const pinnedPolicyNote = hasPluginWidgets
     ? "Tool outputs with `availableWidgets` expect you to compose ONLY the relevant plugin OpenUI component(s) inside ```openui (the host suppresses the fallback widget once you do). For `uiHint.pinned=true` outputs with NO matching plugin OpenUI components, do NOT wrap the same `dataRef` in a redundant generic `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a cross-tool synthesis or write form."
     : "Note: tool outputs with `uiHint.pinned=true` already render automatically in the conversation — do NOT wrap the same `dataRef` in a redundant `openui` `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a new cross-tool synthesis or presenting a write form.";
@@ -136,7 +206,7 @@ export function formatCoreOpenUIPrompt(
     "[Client Capability] This client renders OpenUI Lang inside ```openui fenced blocks.",
     `Use Markdown for prose and \`\`\`openui when structured cards, tables, charts, diffs, schemas, forms, recovery cards, or plugin composable widgets add clear value. ${pinnedPolicyNote}`,
     "CRITICAL SYNTAX: Put ```openui alone on its own line, then write ONE OpenUI statement per line, then put the closing ``` alone on its own line (never inline after ```openui). Arguments are STRICTLY POSITIONAL (never use `name=value` named arguments and never wrap args in `{...}`). Use `null` to skip optional slots; `*` marks required fields that cannot be `null`; array fields like `entityUris` and `children` must be `[...]` or `null` (never a string).",
-    `Signatures: ${signatureLines.join("; ")}.`,
+    `Core Component Groups:\n${coreGroupLines.join("\n")}`,
     `Available custom actions: ${OPENUI_CORE_ACTIONS.join(", ")}.`,
     `Valid positional examples:\n${OPENUI_CORE_PROMPT_EXAMPLES.join("\n---\n")}`,
     `Rules: root statement must assign \`root = ${OPENUI_CORE_ROOT}(...)\`; never copy large row arrays or fabricate \`expectedPreimageHash\` / \`sourceDataRef\` — pass authoritative \`dataRef\` / \`operationId\` from tool outputs; in \`SummaryChart\`, never pass \`null, null\` for both \`items\` and \`dataRef\` (pass inline \`[{ label, value }, ...]\` when no \`dataRef\` exists); use \`KvList\` for single records, \`DiffCard\` for dry-run diffs, \`SchemaForm\` for two-step write forms, and \`RecoveryCard\` for exit-7 unknown outcomes (never auto-retry writes); write actions are always previewed and verified server-side.`,

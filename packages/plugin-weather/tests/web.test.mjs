@@ -89,7 +89,7 @@ describe("studio.weather webFacet registration", () => {
     assert.equal(typeof registered.settingsCard, "function");
     const settingsEl = registered.settingsCard();
     assert.equal(typeof settingsEl.type, "function");
-    assert.equal(settingsEl.props.compact, false);
+    assert.equal(settingsEl.type.name, "WeatherGalleryCard");
 
     // Pinned tool card renderer mounts lightweight standalone HeroPart (not the full 4-tab Workbench).
     const pinnedRenderer = registered.toolCards.get(OP_CURRENT);
@@ -135,8 +135,9 @@ describe("studio.weather webFacet registration", () => {
     assert.equal(unclosed.props.initialTab, undefined);
   });
 
-  it("registers all composable OpenUI widgets when host.openui is provided", () => {
+  it("registers all composable OpenUI widgets with group and example when host.openui is provided", () => {
     const openuiRegistered = [];
+    const openuiOpts = [];
     const fakeReact = {
       createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
     };
@@ -150,7 +151,10 @@ describe("studio.weather webFacet registration", () => {
     webFacet.declare(
       {
         blockRenderer: () => {},
-        openuiComponent: (comp) => openuiRegistered.push(comp),
+        openuiComponent: (comp, opts) => {
+          openuiRegistered.push(comp);
+          openuiOpts.push(opts);
+        },
       },
       {
         React: fakeReact,
@@ -167,6 +171,12 @@ describe("studio.weather webFacet registration", () => {
       WEATHER_OPENUI_COMPONENTS.map((c) => c.name),
     );
     assert.equal(openuiRegistered.length, 9);
+    assert.equal(
+      openuiOpts.every(
+        (opt) => opt?.selfFramed === true && Boolean(opt?.group) && Boolean(opt?.example),
+      ),
+      true,
+    );
   });
 
   it("renders fine-grained standalone wind, UV, sun, and atmosphere cards cleanly", () => {

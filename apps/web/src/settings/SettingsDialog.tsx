@@ -1,4 +1,4 @@
-import { Blocks, Cpu, Info, SlidersHorizontal, X } from "lucide-react";
+import { Blocks, Cpu, Info, LayoutGrid, SlidersHorizontal, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PanelListSkeleton } from "@/components/skeletons";
 import type { AppPreferences } from "@/lib/preferences";
@@ -6,6 +6,7 @@ import type { ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import type { SidebarPreferences } from "@/sidebar/types";
 import { AboutPane } from "./AboutPane";
+import { GenUIGalleryPane } from "./GenUIGalleryPane";
 import { PreferencesPane } from "./PreferencesPane";
 import { ProvidersSettingsPane } from "./ProvidersPane";
 
@@ -13,7 +14,7 @@ const ExtensionsPanel = lazy(() =>
   import("@/components/panels/ExtensionsPanel").then((m) => ({ default: m.ExtensionsPanel })),
 );
 
-export type SettingsTabId = "preferences" | "providers" | "extensions" | "about";
+export type SettingsTabId = "preferences" | "providers" | "extensions" | "genui" | "about";
 
 export function SettingsDialog({
   open,
@@ -63,6 +64,7 @@ export function SettingsDialog({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (e.defaultPrevented) return;
         onClose();
         return;
       }
@@ -155,6 +157,14 @@ export function SettingsDialog({
                 <Blocks className="h-4 w-4 text-sidebar-muted" />
                 扩展
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("genui")}
+                className={navButtonClass(activeTab === "genui")}
+              >
+                <LayoutGrid className="h-4 w-4 text-sidebar-muted" />
+                生成式 UI
+              </button>
             </div>
 
             <div className="flex flex-row items-center gap-1 sm:flex-col sm:items-stretch sm:space-y-1">
@@ -200,6 +210,7 @@ export function SettingsDialog({
                 <ExtensionsPanel embedded />
               </Suspense>
             )}
+            {activeTab === "genui" && <GenUIGalleryPane />}
             {activeTab === "about" && <AboutPane />}
           </div>
         </div>
