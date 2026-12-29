@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
-import { memo, type RefObject, useMemo, useState } from "react";
+import { memo, type RefObject, useMemo, useState, useSyncExternalStore } from "react";
 import { CocoLogo } from "@/components/CocoLogo";
 import type { CocoState } from "@/hooks/useCoco";
 import type { ChatMessage, ToolCallView, UiActionStateDto } from "@/lib/orpc";
@@ -10,7 +10,14 @@ import {
   MessageSegmentsView,
 } from "@/renderers/BlockRegistry";
 import { type MessageSegment, splitMessageSegments } from "@/renderers/splitter";
-import { ApprovalCard, PinnedToolOutputCard, ToolCard } from "@/renderers/ToolCardRegistry";
+import {
+  ApprovalCard,
+  getToolCardRegistryVersion,
+  getToolCardRenderer,
+  PinnedToolOutputCard,
+  subscribeToolCardRegistry,
+  ToolCard,
+} from "@/renderers/ToolCardRegistry";
 
 /**
  * Filter pinned tool output cards so a completed assistant turn does not duplicate
@@ -20,6 +27,8 @@ import { ApprovalCard, PinnedToolOutputCard, ToolCard } from "@/renderers/ToolCa
 export function filterUnreferencedPinnedTools(
   toolCalls: ToolCallView[] | undefined,
   segments: MessageSegment[],
+  hasCustomRenderer: (operationId: string) => boolean = (opId) =>
+    Boolean(getToolCardRenderer(opId)),
 ): ToolCallView[] {
   if (!toolCalls || toolCalls.length === 0) return [];
   const openuiCode = segments
@@ -35,6 +44,16 @@ export function filterUnreferencedPinnedTools(
     const hint = tool.uiHint;
     if (!hint?.pinned) return false;
     if (hint.view === "recovery" || hint.view === "auth") return true;
+    // Always keep plugin-owned custom widgets visible even if the model echoed `dataRef` in OpenUI.
+    if (
+      hint.operationId &&
+      tool.status !== "error" &&
+      tool.outcome !== "rejected" &&
+      tool.outcome !== "unknown" &&
+      hasCustomRenderer(hint.operationId)
+    ) {
+      return true;
+    }
     if (tool.dataRef && hasExactRef(tool.dataRef)) return false;
     return true;
   });
@@ -140,14 +159,19 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
   invalidatedEntities: Record<string, InvalidatedEntityInfo>;
   onAction: (action: CocoUIAction) => void;
 }) {
+  const registryVersion = useSyncExternalStore(
+    subscribeToolCardRegistry,
+    getToolCardRegistryVersion,
+    getToolCardRegistryVersion,
+  );
   const segments = useMemo(
     () => (msg.role === "assistant" && msg.text ? splitMessageSegments(msg.text) : []),
     [msg.role, msg.text],
   );
-  const pinnedTools = useMemo(
-    () => filterUnreferencedPinnedTools(msg.toolCalls, segments),
-    [msg.toolCalls, segments],
-  );
+  const pinnedTools = useMemo(() => {
+    void registryVersion;
+    return filterUnreferencedPinnedTools(msg.toolCalls, segments);
+  }, [msg.toolCalls, segments, registryVersion]);
 
   if (msg.role === "user") {
     return (
