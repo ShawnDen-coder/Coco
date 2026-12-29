@@ -24,9 +24,16 @@ const HIGH_RISK_SHELL_PATTERNS: RegExp[] = [
 const SENSITIVE_ENV_PATH_RE = /(?:^|[\\/])\.env(?:\.(?!example$|schema$)[^\\/\s]+)?$/i;
 const SENSITIVE_SECRET_PATH_RE = /(?:^|[\\/])secrets([\\/]|$)|(?:^|[\\/])auth\.json$/i;
 
+const SAFE_BUILTIN_TOOLS = new Set(["grep", "find", "ls"]);
+
 function classifyToolCall(
   event: ToolCallEvent,
+  trustedReadTools?: ReadonlySet<string>,
 ): { riskLevel: "medium" | "high"; preview: string } | null {
+  if (SAFE_BUILTIN_TOOLS.has(event.toolName) || trustedReadTools?.has(event.toolName)) {
+    return null;
+  }
+
   if (event.toolName === "bash" || event.toolName === "powershell") {
     const command = String(event.input.command ?? "");
     if (HIGH_RISK_SHELL_PATTERNS.some((re) => re.test(command))) {
@@ -65,7 +72,14 @@ function classifyToolCall(
     return null;
   }
 
-  return null;
+  // Fail closed: unknown custom tools require approval unless explicitly declared read-only.
+  let argPreview = "";
+  try {
+    argPreview = JSON.stringify(event.input ?? {}).slice(0, 500);
+  } catch {
+    argPreview = "[unserializable input]";
+  }
+  return { riskLevel: "medium", preview: `${event.toolName} ${argPreview}` };
 }
 
 export interface ApprovalController {
@@ -78,6 +92,7 @@ export interface ApprovalController {
 export function createApprovalController(options: {
   timeoutMs: number;
   getActiveTurnId: () => string;
+  trustedReadTools?: ReadonlySet<string>;
   onRequired: (record: ApprovalRecord) => void;
   onResolved: (approvalId: string, decision: ApprovalDecision) => void;
 }): ApprovalController {
@@ -124,7 +139,7 @@ export function createApprovalController(options: {
 
   const extension: ExtensionFactory = (pi) => {
     pi.on("tool_call", async (event) => {
-      const risk = classifyToolCall(event);
+      const risk = classifyToolCall(event, options.trustedReadTools);
       if (!risk) return undefined;
 
       const decision = await requestApproval(
