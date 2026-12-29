@@ -1,5 +1,5 @@
 --------------------------- MODULE SchedulerLease ---------------------------
-EXTENDS TLC
+EXTENDS Naturals, TLC
 
 VARIABLES
   currentToken,
@@ -48,12 +48,17 @@ StaleSettleNoop(tok) ==
   /\ tok < currentToken
   /\ UNCHANGED vars
 
+Done ==
+  /\ status = "settled"
+  /\ UNCHANGED vars
+
 Next ==
   \/ Enqueue
   \/ Claim
   \/ TakeoverAfterExpiry
   \/ \E tok \in 1..3 : Settle(tok)
   \/ \E tok \in 0..2 : StaleSettleNoop(tok)
+  \/ Done
 
 TypeOK ==
   /\ currentToken \in 0..3

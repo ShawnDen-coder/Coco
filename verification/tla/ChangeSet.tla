@@ -1,5 +1,5 @@
 ----------------------------- MODULE ChangeSet ------------------------------
-EXTENDS TLC
+EXTENDS Naturals, TLC
 
 VARIABLES
   step1,
@@ -66,6 +66,10 @@ VerifyUnknownStep1(o) ==
   /\ csStatus' = IF o = "confirmed" THEN "running" ELSE "partial_failed"
   /\ UNCHANGED <<step2, step1Dispatches>>
 
+Done ==
+  /\ csStatus \in {"completed", "partial_failed", "blocked_unknown"}
+  /\ UNCHANGED vars
+
 Next ==
   \/ DispatchStep1
   \/ \E o \in {"confirmed", "rejected", "unknown"} : CompleteStep1(o)
@@ -73,6 +77,7 @@ Next ==
   \/ DispatchStep2
   \/ \E o \in {"confirmed", "rejected", "unknown"} : CompleteStep2(o)
   \/ \E o \in {"confirmed", "rejected"} : VerifyUnknownStep1(o)
+  \/ Done
 
 TypeOK ==
   /\ step1 \in StepOutcomes

@@ -15,7 +15,9 @@ inductive Outcome where
   deriving Repr, DecidableEq
 
 def canDispatchDependent (dep : Outcome) : Bool :=
-  dep == .confirmed
+  match dep with
+  | .confirmed => true
+  | _ => false
 
 def canAutoRetry (o : Outcome) : Bool :=
   match o with

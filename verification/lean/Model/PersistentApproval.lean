@@ -22,7 +22,7 @@ structure Approval where
   deriving Repr, DecidableEq
 
 def resolve (a : Approval) (callerScope callerHash : Nat) (approve : Bool) : Approval :=
-  if a.status == .pending && callerScope == a.scope && callerHash == a.argsHash then
+  if a.status = .pending ∧ callerScope = a.scope ∧ callerHash = a.argsHash then
     { a with status := if approve then .approved else .denied }
   else
     a
@@ -33,26 +33,40 @@ def supersedeOnDrift (a : Approval) : Approval :=
   | _ => a
 
 def canExecute (a : Approval) : Bool :=
-  a.status == .approved && a.preimageFresh
+  match a.status with
+  | .approved => a.preimageFresh
+  | _ => false
 
 theorem mismatch_scope_never_approves (a : Approval) (s h : Nat) (ne : s ≠ a.scope)
     (pend : a.status = .pending) :
     (resolve a s h true).status = .pending := by
-  have hne : (s == a.scope) = false := beq_false_of_ne ne
-  simp [resolve, pend, hne]
+  unfold resolve
+  have hcond : ¬(a.status = .pending ∧ s = a.scope ∧ h = a.argsHash) := by
+    intro ⟨_, hs, _⟩
+    exact ne hs
+  rw [ite_eq_right hcond]
+  exact pend
 
 theorem mismatch_hash_never_approves (a : Approval) (s h : Nat) (ne : h ≠ a.argsHash)
     (pend : a.status = .pending) :
     (resolve a s h true).status = .pending := by
-  have hne : (h == a.argsHash) = false := beq_false_of_ne ne
-  simp [resolve, pend, hne]
+  unfold resolve
+  have hcond : ¬(a.status = .pending ∧ s = a.scope ∧ h = a.argsHash) := by
+    intro ⟨_, _, hh⟩
+    exact ne hh
+  rw [ite_eq_right hcond]
+  exact pend
 
 theorem drift_blocks_execution (a : Approval) :
     canExecute (supersedeOnDrift a) = false := by
-  cases hs : a.status <;> simp [supersedeOnDrift, canExecute, hs]
+  cases a with
+  | mk s sc h pf =>
+    cases s <;> rfl
 
 theorem only_approved_fresh_executes (a : Approval) :
     canExecute a = true ↔ a.status = .approved ∧ a.preimageFresh = true := by
-  simp [canExecute]
+  cases a with
+  | mk s sc h pf =>
+    cases s <;> simp [canExecute]
 
 end Coco.PersistentApproval
