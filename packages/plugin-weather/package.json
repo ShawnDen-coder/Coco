@@ -1,11 +1,15 @@
 {
   "name": "@coco/plugin-weather",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
+  "description": "Real-time weather plugin powered by Open-Meteo (no API key required) with geocoding, 7-day forecasts, city comparisons, and persistent threshold alerts.",
   "exports": {
     "./contract": "./contract.js",
     "./server": "./server.js",
     "./web": "./web.js"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
   }
 }

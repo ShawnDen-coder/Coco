@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  DEFAULT_COMPARE_CITIES,
+  PLUGIN_NAME,
+  PLUGIN_VERSION,
+  PRESET_CITIES,
+  WEATHER_BLOCK_LANG,
+} from "../contract.js";
+import { computeTempRangeBar, getWeatherTheme, parseWidgetFromResult, webFacet } from "../web.js";
+
+const pluginDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+describe("studio.weather contract and manifest parity", () => {
+  it("matches plugin.json and package.json metadata and keeps valid preset coordinates", () => {
+    const manifest = JSON.parse(readFileSync(join(pluginDir, "plugin.json"), "utf8"));
+    const pkg = JSON.parse(readFileSync(join(pluginDir, "package.json"), "utf8"));
+
+    assert.equal(manifest.name, PLUGIN_NAME);
+    assert.equal(manifest.version, PLUGIN_VERSION);
+    assert.equal(pkg.version, PLUGIN_VERSION);
+    assert.equal(pkg.type, "module");
+
+    const seenCities = new Set();
+    const seenLabels = new Set();
+    for (const entry of PRESET_CITIES) {
+      assert.equal(entry.lat >= -90 && entry.lat <= 90, true, entry.city);
+      assert.equal(entry.lon >= -180 && entry.lon <= 180, true, entry.city);
+      assert.equal(seenCities.has(entry.city.toLowerCase()), false, entry.city);
+      assert.equal(seenLabels.has(entry.label), false, entry.label);
+      seenCities.add(entry.city.toLowerCase());
+      seenLabels.add(entry.label);
+    }
+
+    for (const city of DEFAULT_COMPARE_CITIES) {
+      assert.equal(seenCities.has(city.toLowerCase()), true, `Missing default city ${city}`);
+    }
+  });
+});
+
+describe("studio.weather webFacet registration", () => {
+  it("registers settingsCard and weather-card blockRenderer parsing optional JSON safely", () => {
+    assert.equal(webFacet.name, PLUGIN_NAME);
+    assert.equal(webFacet.version, PLUGIN_VERSION);
+
+    const registered = { settingsCard: null, blocks: new Map() };
+    const fakeReact = {
+      createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+    };
+
+    webFacet.declare(
+      {
+        settingsCard: (fn) => {
+          registered.settingsCard = fn;
+        },
+        blockRenderer: (lang, fn) => {
+          registered.blocks.set(lang, fn);
+        },
+      },
+      {
+        React: fakeReact,
+        invokeOperation: async () => ({ outcome: "confirmed", data: {} }),
+      },
+    );
+
+    assert.equal(typeof registered.settingsCard, "function");
+    const settingsEl = registered.settingsCard();
+    assert.equal(typeof settingsEl.type, "function");
+    assert.equal(settingsEl.props.compact, false);
+
+    const blockRenderer = registered.blocks.get(WEATHER_BLOCK_LANG);
+    assert.equal(typeof blockRenderer, "function");
+
+    // Valid closed JSON spec forwards city & tab props and defaults to compact widget mode.
+    const valid = blockRenderer({
+      closed: true,
+      code: JSON.stringify({ city: "东京", tab: "forecast" }),
+    });
+    assert.equal(valid.props.city, "东京");
+    assert.equal(valid.props.initialTab, "forecast");
+    assert.equal(valid.props.compact, true);
+
+    // Explicit compact=false opts into full workbench view inside chat.
+    const expanded = blockRenderer({
+      closed: true,
+      code: JSON.stringify({ city: "上海", compact: false }),
+    });
+    assert.equal(expanded.props.compact, false);
+
+    // Invalid JSON, empty code, and streaming unclosed blocks degrade gracefully.
+    const invalid = blockRenderer({ closed: true, code: "{bad json" });
+    assert.equal(invalid.props.city, undefined);
+    assert.equal(invalid.props.initialTab, undefined);
+    assert.equal(invalid.props.compact, true);
+
+    const unclosed = blockRenderer({ closed: false, code: '{"city":"上海"' });
+    assert.equal(unclosed.props.city, undefined);
+    assert.equal(unclosed.props.initialTab, undefined);
+  });
+});
+
+describe("studio.weather iOS widget helpers", () => {
+  it("maps weather codes and day/night state into distinct sky palettes", () => {
+    const clearDay = getWeatherTheme(0, true);
+    const clearNight = getWeatherTheme(0, false);
+    assert.equal(clearDay.kind, "clear");
+    assert.equal(clearNight.kind, "clear");
+    assert.notEqual(clearDay.background, clearNight.background);
+
+    assert.equal(getWeatherTheme(2, true).kind, "partly_cloudy");
+    assert.equal(getWeatherTheme(3, false).kind, "cloudy");
+    assert.equal(getWeatherTheme(45, true).kind, "fog");
+    assert.equal(getWeatherTheme(61, true).kind, "rain");
+    assert.equal(getWeatherTheme(73, true).kind, "snow");
+    assert.equal(getWeatherTheme(95, false).kind, "thunder");
+  });
+
+  it("computes clamped iOS temperature range bars and current-temperature dot safely", () => {
+    const bar = computeTempRangeBar(10, 20, 0, 40, 15);
+    assert.equal(bar.leftPct, 25);
+    assert.equal(bar.widthPct, 25);
+    assert.equal(bar.dotPct, 37.5);
+
+    // Tiny span keeps minimum visible width of 8% and clamps dot to 0..100.
+    const narrow = computeTempRangeBar(10, 10, 10, 10, 99);
+    assert.equal(narrow.widthPct, 8);
+    assert.equal(narrow.leftPct, 0);
+    assert.equal(narrow.dotPct, 100);
+
+    // Clamps dot below weekMin to 0 and keeps bar within bounds.
+    const cold = computeTempRangeBar(5, 8, 10, 20, -5);
+    assert.equal(cold.leftPct, 0);
+    assert.equal(cold.widthPct, 8);
+    assert.equal(cold.dotPct, 0);
+  });
+
+  it("prefers structured weatherWidget payload and falls back to Chinese display keys", () => {
+    const structured = { label: "上海", tempC: 12, hourly: [{ hour: "现在" }] };
+    assert.equal(
+      parseWidgetFromResult({
+        data: { 城市: "忽略" },
+        details: { weatherWidget: structured },
+      }),
+      structured,
+    );
+
+    const fallback = parseWidgetFromResult({
+      data: {
+        id: "Shanghai",
+        城市: "上海 (中国)",
+        温度: "-3.5℃",
+        体感温度: "-7℃",
+        天气: "小雨",
+        湿度: "82%",
+        风速: "14 km/h",
+        降水量: "1.2 mm",
+        气压: "1018 hPa",
+        今日温差: "-5–4℃",
+        降水概率: "65%",
+        日出日落: "06:51 / 16:59",
+        观测时间: "2026-12-29T23:00",
+        数据源: "Open-Meteo (live)",
+      },
+    });
+    assert.equal(fallback.label, "上海");
+    assert.equal(fallback.tempC, -3.5);
+    assert.equal(fallback.apparentTempC, -7);
+    assert.equal(fallback.weatherCode, 61);
+    assert.equal(fallback.humidity, 82);
+    assert.equal(fallback.lowC, -5);
+    assert.equal(fallback.highC, 4);
+    assert.equal(fallback.sunrise, "06:51");
+    assert.equal(fallback.sunset, "16:59");
+    assert.deepEqual(fallback.hourly, []);
+
+    const bothNegative = parseWidgetFromResult({ data: { 城市: "哈尔滨", 今日温差: "-18–-7℃" } });
+    assert.equal(bothNegative.lowC, -18);
+    assert.equal(bothNegative.highC, -7);
+  });
+});

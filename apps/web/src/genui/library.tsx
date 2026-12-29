@@ -9,23 +9,26 @@ import {
   useIsStreaming,
   useRenderNode,
 } from "@openuidev/react-lang";
-import {
-  AlertTriangle,
-  BarChart3,
-  CheckCircle2,
-  Info,
-  Loader2,
-  RefreshCw,
-  XCircle,
-} from "lucide-react";
-import { useContext, useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
+import { useContext, useEffect } from "react";
 import { z } from "zod/v4";
-import { getErrorMessage } from "@/lib/errors";
-import { type DataSnapshotPageDto, orpc } from "@/lib/orpc";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NON_REENTRANT_STATUSES } from "@/lib/actions";
+import { createVersionedNotifier } from "@/lib/owner-registry";
 import { cn } from "@/lib/utils";
+import {
+  asRecordArray,
+  BarChartView,
+  DataTableView,
+  DiffListView,
+  formatCell,
+  KvListView,
+  RecoveryCardView,
+  SnapshotStatusNotice,
+  useDataSnapshot,
+} from "@/renderers/data-views";
 import { deriveCardActionId, useOpenUICardContext } from "./card-context";
-
-const NON_REENTRANT_STATUSES = new Set(["pending", "in_flight", "applied", "unknown"]);
 
 const STATUS_BADGE_MAP: Record<string, { label: string; className: string }> = {
   pending: { label: "处理中", className: "bg-muted text-muted-foreground" },
@@ -124,27 +127,20 @@ const KvList = defineComponent({
   }),
   component: ({ props }) => {
     const ctx = useOpenUICardContext();
-    const [loaded, setLoaded] = useState<Record<string, unknown> | null>(null);
     const activeDataRef = props.dataRef ?? (props.items?.length ? undefined : ctx.sourceDataRef);
-
-    useEffect(() => {
-      if (!activeDataRef) return;
-      let cancelled = false;
-      orpc.dataRef
-        .getPage({ dataRef: activeDataRef, offset: 0, limit: 1 })
-        .then((res) => {
-          if (cancelled) return;
-          if (res.data && typeof res.data === "object" && !Array.isArray(res.data)) {
-            setLoaded(res.data as Record<string, unknown>);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) ctx.markExpired();
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [activeDataRef, ctx.markExpired]);
+    const {
+      page,
+      loading,
+      error: loadError,
+    } = useDataSnapshot(activeDataRef, {
+      limit: 1,
+      expiredMessage: "数据快照已过期（只读）",
+      onExpired: ctx.markExpired,
+    });
+    const loaded =
+      page?.data && typeof page.data === "object" && !Array.isArray(page.data)
+        ? (page.data as Record<string, unknown>)
+        : null;
 
     const items =
       props.items && props.items.length > 0
@@ -152,24 +148,14 @@ const KvList = defineComponent({
         : loaded
           ? Object.entries(loaded)
               .slice(0, 24)
-              .map(([label, val]) => ({ label, value: formatCellValue(val) }))
+              .map(([label, val]) => ({ label, value: formatCell(val) }))
           : [];
 
-    const seen = new Map<string, number>();
     return (
-      <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-muted/35 p-3 text-[12px]">
-        {items.map((item) => {
-          const base = `${item.label}:${item.value}`;
-          const count = (seen.get(base) ?? 0) + 1;
-          seen.set(base, count);
-          return (
-            <div key={`${base}#${count}`} className="contents">
-              <dt className="text-muted-foreground">{item.label}</dt>
-              <dd className="min-w-0 break-words font-medium text-foreground">{item.value}</dd>
-            </div>
-          );
-        })}
-      </dl>
+      <div className="space-y-2">
+        <SnapshotStatusNotice loading={loading} error={loadError} />
+        <KvListView items={items} />
+      </div>
     );
   },
 });
@@ -191,129 +177,33 @@ const DataTable = defineComponent({
   }),
   component: ({ props }) => {
     const ctx = useOpenUICardContext();
-    const [page, setPage] = useState<DataSnapshotPageDto | null>(null);
-    const [loading, setLoading] = useState(false);
-    const [loadError, setLoadError] = useState<string | null>(null);
-    const [offset, setOffset] = useState(0);
     const limit = props.pageSize ?? 20;
     const activeDataRef = props.dataRef ?? ctx.sourceDataRef;
-
-    useEffect(() => {
-      if (!activeDataRef) return;
-      let cancelled = false;
-      setLoading(true);
-      setLoadError(null);
-      orpc.dataRef
-        .getPage({ dataRef: activeDataRef, offset, limit })
-        .then((res) => {
-          if (!cancelled) setPage(res);
-        })
-        .catch((err) => {
-          if (cancelled) return;
-          const msg = getErrorMessage(err, "加载数据失败");
-          if (/not found|expired/i.test(msg)) {
-            ctx.markExpired();
-            setLoadError("数据快照已过期（只读）");
-          } else {
-            setLoadError(msg);
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [activeDataRef, offset, limit, ctx.markExpired]);
-
-    const resolvedRows = (() => {
-      if (page && Array.isArray(page.data)) {
-        return page.data as Array<Record<string, unknown>>;
-      }
-      return props.rows ?? [];
-    })();
+    const {
+      page,
+      loading,
+      error: loadError,
+      offset,
+      setOffset,
+    } = useDataSnapshot(activeDataRef, {
+      limit,
+      expiredMessage: "数据快照已过期（只读）",
+      onExpired: ctx.markExpired,
+    });
+    const resolvedRows =
+      page && Array.isArray(page.data) ? asRecordArray(page.data) : (props.rows ?? []);
 
     return (
-      <div className="space-y-2">
-        {loading && (
-          <div className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            正在读取快照...
-          </div>
-        )}
-        {loadError && (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
-            {loadError}
-          </div>
-        )}
-        <div className="overflow-x-auto rounded-lg border border-border/70">
-          <table className="w-full border-collapse text-left text-[12px]">
-            <thead className="bg-muted/45 text-muted-foreground">
-              <tr>
-                {props.columns.map((col) => (
-                  <th key={col.key} className="whitespace-nowrap px-3 py-2 font-medium">
-                    {col.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {resolvedRows.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={Math.max(1, props.columns.length)}
-                    className="px-3 py-4 text-center text-muted-foreground"
-                  >
-                    暂无数据
-                  </td>
-                </tr>
-              ) : (
-                resolvedRows.map((row, rowIdx) => {
-                  const rowKey =
-                    typeof row.id === "string" || typeof row.id === "number"
-                      ? `id:${row.id}:${rowIdx}`
-                      : `${props.columns.map((c) => formatCellValue(row[c.key])).join("|")}:${rowIdx}`;
-                  return (
-                    <tr key={rowKey} className="hover:bg-muted/25">
-                      {props.columns.map((col) => (
-                        <td key={col.key} className="px-3 py-2 align-top text-foreground">
-                          {formatCellValue(row[col.key])}
-                        </td>
-                      ))}
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-        {page && page.totalRows !== null && page.totalRows > limit && (
-          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>
-              第 {page.offset + 1}–{Math.min(page.offset + limit, page.totalRows)} 条，共{" "}
-              {page.totalRows} 条
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={offset <= 0 || loading}
-                onClick={() => setOffset((prev) => Math.max(0, prev - limit))}
-                className="rounded border border-border px-2 py-0.5 hover:bg-muted disabled:opacity-40 cursor-pointer"
-              >
-                上一页
-              </button>
-              <button
-                type="button"
-                disabled={!page.hasMore || loading}
-                onClick={() => setOffset((prev) => prev + limit)}
-                className="rounded border border-border px-2 py-0.5 hover:bg-muted disabled:opacity-40 cursor-pointer"
-              >
-                下一页
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      <DataTableView
+        columns={props.columns}
+        rows={resolvedRows}
+        page={page}
+        limit={limit}
+        offset={offset}
+        loading={loading}
+        error={loadError}
+        onOffsetChange={setOffset}
+      />
     );
   },
 });
@@ -357,18 +247,22 @@ const TextField = defineComponent({
     const raw = ctx.getField(fieldKey);
     const value = typeof raw === "string" ? raw : (props.defaultValue ?? "");
 
+    const inputId = `tf-${ctx.cardId}-${fieldKey}`;
     return (
-      <label className="block space-y-1 text-[12px]">
-        <span className="font-medium text-foreground/90">{props.label}</span>
-        <input
+      <div className="block space-y-1 text-[12px]">
+        <label htmlFor={inputId} className="block font-medium text-foreground/90">
+          {props.label}
+        </label>
+        <Input
+          id={inputId}
           type="text"
           value={value}
           placeholder={props.placeholder}
           disabled={isStreaming || !ctx.closed}
           onChange={(e) => ctx.setField(fieldKey, e.target.value)}
-          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12px] text-foreground outline-none focus:border-ring disabled:opacity-50"
+          className="h-8 text-[12px]"
         />
-      </label>
+      </div>
     );
   },
 });
@@ -518,18 +412,19 @@ const ActionButton = defineComponent({
     };
 
     return (
-      <button
+      <Button
         type="button"
+        size="sm"
+        variant={
+          props.variant === "primary"
+            ? "primary"
+            : props.variant === "danger"
+              ? "destructive"
+              : "outline"
+        }
         disabled={disabled}
         onClick={handleClick}
-        className={cn(
-          "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
-          props.variant === "primary"
-            ? "border-foreground/10 bg-foreground text-background hover:bg-foreground/90"
-            : props.variant === "danger"
-              ? "border-red-500/30 bg-red-500/10 text-red-700 hover:bg-red-500/20 dark:text-red-300"
-              : "border-border bg-background text-foreground hover:bg-muted",
-        )}
+        className="text-[12px]"
       >
         {(currentState?.status === "pending" || currentState?.status === "in_flight") && (
           <Loader2 className="h-3 w-3 animate-spin" />
@@ -540,7 +435,7 @@ const ActionButton = defineComponent({
             {badge.label}
           </span>
         )}
-      </button>
+      </Button>
     );
   },
 });
@@ -566,87 +461,41 @@ const SummaryChart = defineComponent({
   }),
   component: ({ props }) => {
     const ctx = useOpenUICardContext();
-    const [remoteItems, setRemoteItems] = useState<Array<{ label: string; value: number }> | null>(
-      null,
-    );
     const activeDataRef = props.dataRef ?? (props.items?.length ? undefined : ctx.sourceDataRef);
-
-    useEffect(() => {
-      if (!activeDataRef) return;
-      let cancelled = false;
-      orpc.dataRef
-        .getPage({ dataRef: activeDataRef, offset: 0, limit: 50 })
-        .then((res) => {
-          if (cancelled || !Array.isArray(res.data)) return;
-          const mapped = res.data
-            .filter((row): row is Record<string, unknown> =>
-              Boolean(row && typeof row === "object" && !Array.isArray(row)),
-            )
-            .map((row) => {
-              const lKey = props.labelField ?? Object.keys(row)[0] ?? "label";
-              const vKey =
-                props.valueField ??
-                Object.keys(row).find((k) => typeof row[k] === "number") ??
-                "value";
-              return { label: formatCellValue(row[lKey]), value: Number(row[vKey] ?? 0) || 0 };
-            });
-          setRemoteItems(mapped);
-        })
-        .catch(() => {
-          if (!cancelled) ctx.markExpired();
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [activeDataRef, props.labelField, props.valueField, ctx.markExpired]);
-
-    const items = props.items && props.items.length > 0 ? props.items : (remoteItems ?? []);
-    const maxVal = Math.max(1, ...items.map((item) => item.value));
+    const {
+      page,
+      loading,
+      error: loadError,
+    } = useDataSnapshot(activeDataRef, {
+      limit: 50,
+      expiredMessage: "数据快照已过期（只读）",
+      onExpired: ctx.markExpired,
+    });
+    const remoteItems = asRecordArray(page?.data).map((row) => {
+      const lKey = props.labelField ?? Object.keys(row)[0] ?? "label";
+      const vKey =
+        props.valueField ?? Object.keys(row).find((k) => typeof row[k] === "number") ?? "value";
+      return { label: formatCell(row[lKey]), value: Number(row[vKey] ?? 0) || 0 };
+    });
+    const items = props.items && props.items.length > 0 ? props.items : remoteItems;
 
     return (
-      <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-[12px]">
-        {props.title && (
-          <div className="flex items-center gap-1.5 font-medium text-foreground">
-            <BarChart3 className="h-3.5 w-3.5 text-muted-foreground" />
-            <span>{props.title}</span>
-          </div>
-        )}
-        {items.length === 0 ? (
-          <div className="text-muted-foreground">暂无聚合数据</div>
-        ) : (
-          <div className="space-y-2">
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() =>
-                  ctx.dispatchAction({
-                    layer: "agent",
-                    id: `${ctx.cardId}:chart:${item.label}`,
-                    actionType: "cli_drill_group",
-                    label: `查看 ${item.label}`,
-                    params: { label: item.label, value: item.value },
-                  })
-                }
-                className="block w-full text-left hover:opacity-85 cursor-pointer"
-              >
-                <div className="mb-0.5 flex items-center justify-between gap-2">
-                  <span className="truncate text-foreground">{item.label}</span>
-                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                    {item.value}
-                    {props.unit ? ` ${props.unit}` : ""}
-                  </span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary transition-all"
-                    style={{ width: `${Math.max(2, (item.value / maxVal) * 100)}%` }}
-                  />
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
+      <div className="space-y-2">
+        <SnapshotStatusNotice loading={loading} error={loadError} />
+        <BarChartView
+          title={props.title}
+          items={items}
+          unit={props.unit}
+          onSelectItem={(item) =>
+            ctx.dispatchAction({
+              layer: "agent",
+              id: `${ctx.cardId}:chart:${item.label}`,
+              actionType: "cli_drill_group",
+              label: `查看 ${item.label}`,
+              params: { label: item.label, value: item.value },
+            })
+          }
+        />
       </div>
     );
   },
@@ -676,71 +525,29 @@ const DiffCard = defineComponent({
   }),
   component: ({ props }) => {
     const ctx = useOpenUICardContext();
-    const [remoteChanges, setRemoteChanges] = useState<Array<Record<string, unknown>> | null>(null);
     const activeDataRef = props.dataRef ?? (props.changes?.length ? undefined : ctx.sourceDataRef);
-
-    useEffect(() => {
-      if (!activeDataRef) return;
-      let cancelled = false;
-      orpc.dataRef
-        .getPage({ dataRef: activeDataRef, offset: 0, limit: 50 })
-        .then((res) => {
-          if (cancelled || !Array.isArray(res.data)) return;
-          setRemoteChanges(
-            res.data.filter((item): item is Record<string, unknown> =>
-              Boolean(item && typeof item === "object" && !Array.isArray(item)),
-            ),
-          );
-        })
-        .catch(() => {
-          if (!cancelled) ctx.markExpired();
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [activeDataRef, ctx.markExpired]);
-
+    const {
+      page,
+      loading,
+      error: loadError,
+    } = useDataSnapshot(activeDataRef, {
+      limit: 50,
+      expiredMessage: "数据快照已过期（只读）",
+      onExpired: ctx.markExpired,
+    });
     const rows =
       props.changes && props.changes.length > 0
         ? (props.changes as Array<Record<string, unknown>>)
-        : (remoteChanges ?? []);
-    const hash = props.preimageHash ?? ctx.expectedPreimageHash;
+        : asRecordArray(page?.data);
 
     return (
-      <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-[12px]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-medium text-foreground">
-            {props.title ?? props.targetUri ?? "变更预览"}
-          </span>
-          {hash && (
-            <span className="font-mono text-[10px] text-muted-foreground">
-              hash: {hash.slice(0, 12)}
-            </span>
-          )}
-        </div>
-        {rows.length === 0 ? (
-          <div className="text-muted-foreground">无字段变更</div>
-        ) : (
-          <div className="space-y-1 rounded-md bg-background/75 p-2 font-mono text-[11px]">
-            {rows.map((entry, idx) => {
-              const field = formatCellValue(entry.field ?? entry.path ?? `#${idx + 1}`);
-              const op = typeof entry.operation === "string" ? `[${entry.operation}] ` : "";
-              const before = entry.before ?? entry.observed;
-              const after = entry.after ?? entry.proposed;
-              return (
-                <div key={`${field}:${op}${formatCellValue(after)}`} className="break-all">
-                  <span className="text-muted-foreground">
-                    {op}
-                    {field}:{" "}
-                  </span>
-                  <span className="line-through opacity-60">{formatCellValue(before)}</span>
-                  {" → "}
-                  <span className="font-semibold text-foreground">{formatCellValue(after)}</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
+      <div className="space-y-2">
+        <SnapshotStatusNotice loading={loading} error={loadError} />
+        <DiffListView
+          title={props.title ?? props.targetUri ?? "变更预览"}
+          hash={props.preimageHash ?? ctx.expectedPreimageHash}
+          rows={rows}
+        />
       </div>
     );
   },
@@ -759,54 +566,26 @@ const RecoveryCard = defineComponent({
   }),
   component: ({ props }) => {
     const ctx = useOpenUICardContext();
-    const cmdText = props.recoveryCommand?.join(" ") ?? "";
     return (
-      <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-[12px] text-amber-800 dark:text-amber-200">
-        <div className="flex items-center gap-1.5 font-medium">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>{props.title ?? "写入结果未知（禁止自动重试）"}</span>
-        </div>
-        <p className="opacity-90">{props.message}</p>
-        {cmdText && (
-          <pre
-            data-text-selectable
-            className="overflow-x-auto rounded border border-amber-500/25 bg-background/80 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
-          >
-            {cmdText}
-          </pre>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              ctx.dispatchAction({
-                layer: "agent",
-                id: `${ctx.cardId}:verify_unknown`,
-                actionType: "cli_verify_unknown",
-                label: "只读核实",
-                params: {
-                  operationId: props.operationId,
-                  targetUri: props.targetUri,
-                  recoveryCommand: props.recoveryCommand,
-                },
-              })
-            }
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer"
-          >
-            <RefreshCw className="h-3 w-3" />
-            只读核实
-          </button>
-          {cmdText && (
-            <button
-              type="button"
-              onClick={() => ctx.dispatchAction({ layer: "local", type: "copy", text: cmdText })}
-              className="rounded-lg px-2 py-1 text-[11px] text-foreground/80 hover:bg-muted cursor-pointer"
-            >
-              复制命令
-            </button>
-          )}
-        </div>
-      </div>
+      <RecoveryCardView
+        title={props.title ?? "写入结果未知（禁止自动重试）"}
+        message={props.message}
+        recoveryCommand={props.recoveryCommand}
+        onVerify={() =>
+          ctx.dispatchAction({
+            layer: "agent",
+            id: `${ctx.cardId}:verify_unknown`,
+            actionType: "cli_verify_unknown",
+            label: "只读核实",
+            params: {
+              operationId: props.operationId,
+              targetUri: props.targetUri,
+              recoveryCommand: props.recoveryCommand,
+            },
+          })
+        }
+        onCopy={(text) => ctx.dispatchAction({ layer: "local", type: "copy", text })}
+      />
     );
   },
 });
@@ -930,7 +709,7 @@ const SchemaForm = defineComponent({
                   ))}
                 </select>
               ) : (
-                <input
+                <Input
                   id={`sf-${ctx.cardId}-${field.name}`}
                   type={field.type === "number" ? "number" : "text"}
                   value={
@@ -946,29 +725,33 @@ const SchemaForm = defineComponent({
                       field.type === "number" ? Number(e.target.value) : e.target.value,
                     )
                   }
-                  className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12px] text-foreground outline-none focus:border-ring disabled:opacity-50"
+                  className="h-8 text-[12px]"
                 />
               )}
             </div>
           );
         })}
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant="outline"
             disabled={isStreaming || !ctx.closed}
             onClick={handlePreview}
-            className="rounded-lg border border-border bg-background px-3 py-1.5 text-[12px] font-medium text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
+            className="text-[12px]"
           >
             {props.previewLabel ?? "预览 Diff"}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            size="sm"
+            variant="primary"
             disabled={locked}
             onClick={handleSubmit}
-            className="rounded-lg bg-foreground px-3 py-1.5 text-[12px] font-medium text-background hover:bg-foreground/90 disabled:opacity-50 cursor-pointer"
+            className="text-[12px]"
           >
             {props.submitLabel ?? "提交变更"}
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -1015,14 +798,6 @@ const Callout = defineComponent({
   },
 });
 
-function formatCellValue(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-  return JSON.stringify(value);
-}
-
 export const cocoOpenUILibrary = createLibrary({
   root: "Card",
   components: [
@@ -1055,8 +830,7 @@ type ExtensionEntry = {
 
 const extraComponents = new Map<string, ExtensionEntry>();
 const extraActions = new Map<string, { action: ExtensionAction; ownerId?: string }>();
-const libraryListeners = new Set<() => void>();
-let libraryVersion = 0;
+const libraryNotifier = createVersionedNotifier();
 let activeLibrary: Library = cocoOpenUILibrary;
 
 function rebuildActiveLibrary(): void {
@@ -1071,8 +845,7 @@ function rebuildActiveLibrary(): void {
           ...(components.length > 0 ? { components: { add: components } } : {}),
           ...(actions.length > 0 ? { actions: { add: actions } } : {}),
         });
-  libraryVersion += 1;
-  for (const listener of libraryListeners) listener();
+  libraryNotifier.notify();
 }
 
 export function registerOpenUIComponent(
@@ -1124,12 +897,11 @@ export function getActiveOpenUILibrary(): Library {
 }
 
 export function subscribeOpenUILibrary(listener: () => void): () => void {
-  libraryListeners.add(listener);
-  return () => libraryListeners.delete(listener);
+  return libraryNotifier.subscribe(listener);
 }
 
 export function getOpenUILibraryVersion(): number {
-  return libraryVersion;
+  return libraryNotifier.getVersion();
 }
 
 export const COCO_OPENUI_SYSTEM_PROMPT = cocoOpenUILibrary.prompt({

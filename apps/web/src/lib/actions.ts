@@ -15,7 +15,7 @@ export interface ActionDispatcherDeps {
   rpcHandlers?: Record<string, RpcActionHandler>;
 }
 
-const NON_REENTRANT_STATUSES = new Set(["pending", "in_flight", "applied", "unknown"]);
+export const NON_REENTRANT_STATUSES = new Set(["pending", "in_flight", "applied", "unknown"]);
 
 /**
  * Three-layer action dispatcher shared by regular UI and OpenUI blocks:

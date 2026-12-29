@@ -151,8 +151,7 @@ export function Sidebar({
             const count = section.getCount?.(ctx);
             const isCollapsed = prefs.collapsedSectionIds.includes(section.id);
 
-            // Auto-hide empty pinned section so the sidebar stays calm.
-            if (section.id === "pinned_sessions" && (count ?? 0) === 0) {
+            if (section.hideWhenEmpty && (count ?? 0) === 0) {
               return null;
             }
 

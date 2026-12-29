@@ -1,43 +1,29 @@
 import type { ReactNode } from "react";
+import { createOwnerMapRegistry } from "@/lib/owner-registry";
 
 export type PluginSettingsCardRenderer = () => ReactNode;
 
-const cardsByOwner = new Map<string, PluginSettingsCardRenderer>();
-let version = 0;
-const listeners = new Set<() => void>();
-
-function notify(): void {
-  version += 1;
-  for (const listener of listeners) {
-    listener();
-  }
-}
+const settingsCardRegistry = createOwnerMapRegistry<PluginSettingsCardRenderer>();
 
 export function subscribePluginSettingsRegistry(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return settingsCardRegistry.subscribe(listener);
 }
 
 export function getPluginSettingsRegistryVersion(): number {
-  return version;
+  return settingsCardRegistry.getVersion();
 }
 
 export function registerPluginSettingsCard(
   ownerId: string,
   renderer: PluginSettingsCardRenderer,
 ): void {
-  cardsByOwner.set(ownerId, renderer);
-  notify();
+  settingsCardRegistry.set(ownerId, renderer, ownerId);
 }
 
 export function unregisterPluginSettingsCardByOwner(ownerId: string): void {
-  if (cardsByOwner.delete(ownerId)) {
-    notify();
-  }
+  settingsCardRegistry.unregisterByOwner(ownerId);
 }
 
 export function getPluginSettingsCard(ownerId: string): PluginSettingsCardRenderer | undefined {
-  return cardsByOwner.get(ownerId);
+  return settingsCardRegistry.get(ownerId);
 }

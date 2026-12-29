@@ -181,6 +181,7 @@ export const ToolUiHintSchema = z.object({
   statusField: z.string().optional(),
   labelField: z.string().optional(),
   valueFields: z.array(z.string()).optional(),
+  unit: z.string().optional(),
   columns: z.array(ToolUiColumnSchema).optional(),
   recoveryCommand: z.array(z.string()).optional(),
   retryReadParams: z.record(z.string(), z.unknown()).optional(),

@@ -21,7 +21,9 @@
     "format": "biome check --write .",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "plugin:check": "node scripts/check-plugin.mjs",
+    "plugin:check:all": "node scripts/check-plugin.mjs packages/plugin-shotgrid && node scripts/check-plugin.mjs packages/plugin-weather && node scripts/check-plugin.mjs examples/plugin-hello",
     "plugin:lock": "node scripts/plugin-lock.mjs",
+    "plugin:test": "node --test packages/*/tests/*.test.mjs",
     "check:commits": "cog check --ignore-merge-commits",
     "docs:dev": "rspress dev docs -c docs/rspress.config.ts --host 127.0.0.1",
     "docs:build": "rspress build docs -c docs/rspress.config.ts && node docs/check-build.mjs",
@@ -46,6 +48,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@coco/plugin-sdk": "workspace:*",
     "@rspress/core": "^2.2.1",
     "lefthook": "^2.2.2",
     "typescript": "^5.9.0",

@@ -134,6 +134,11 @@ export async function loadInstalledWebPlugins(options?: {
             operationId,
             input,
           }),
+        readSnapshotPage: (dataRef, opts) =>
+          orpc.dataRef.getPage({ dataRef, offset: opts?.offset, limit: opts?.limit }),
+        copyText: async (text) => {
+          await navigator.clipboard?.writeText(text);
+        },
       });
       loadedEntryUrlByName.set(descriptor.name, descriptor.entryUrl);
       loaded.push(descriptor.name);

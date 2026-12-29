@@ -1,0 +1,285 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import {
+  ALLOWED_CAPABILITY_KEYS,
+  ALLOWED_MANIFEST_KEYS,
+  ALLOWED_PERMISSION_KEYS,
+  HOST_ONLY_PACKAGES,
+  isReservedPluginName,
+  PLUGIN_NAME_RE,
+  SEMVER_RE,
+} from "./index.js";
+
+export const SKIP_COPY_NAMES = new Set(["node_modules", ".git", ".DS_Store", "Thumbs.db"]);
+
+export function isInsideRoot(rootDir, candidate) {
+  const resolvedRoot = resolve(rootDir);
+  const resolvedCandidate = resolve(candidate);
+  return resolvedCandidate === resolvedRoot || resolvedCandidate.startsWith(resolvedRoot + sep);
+}
+
+export function sha256Hex(input) {
+  return createHash("sha256").update(input, "utf8").digest("hex");
+}
+
+export function renameDirWithWinRetry(from, to) {
+  const maxAttempts = process.platform === "win32" ? 4 : 1;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (err) {
+      const code = err?.code;
+      const retryable = code === "EPERM" || code === "EBUSY" || code === "EACCES";
+      if (!retryable || attempt === maxAttempts) {
+        throw err;
+      }
+      // Brief synchronous pause for Windows file indexers/AV scanners releasing freshly copied dirs.
+      const until = Date.now() + 25 * attempt;
+      while (Date.now() < until) {
+        // bounded <= 100ms on win32 retry path only
+      }
+    }
+  }
+}
+
+export function assertNoSymlinks(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP_COPY_NAMES.has(entry.name)) continue;
+    const fullPath = join(dir, entry.name);
+    const stat = lstatSync(fullPath);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Plugin directory contains disallowed symlink: ${entry.name}`);
+    }
+    if (stat.isDirectory()) {
+      assertNoSymlinks(fullPath);
+    }
+  }
+}
+
+export function collectPluginFiles(rootDir, currentDir = rootDir, out = []) {
+  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+    if (SKIP_COPY_NAMES.has(entry.name)) continue;
+    const fullPath = join(currentDir, entry.name);
+    const stat = lstatSync(fullPath);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Plugin directory contains disallowed symlink: ${entry.name}`);
+    }
+    if (stat.isDirectory()) {
+      collectPluginFiles(rootDir, fullPath, out);
+    } else if (stat.isFile()) {
+      out.push(relative(rootDir, fullPath).replaceAll("\\", "/"));
+    }
+  }
+  return out;
+}
+
+/**
+ * Computes a deterministic SHA-256 checksum over ALL regular files in `pluginDir`
+ * (including helper modules and `skills/` content) and verifies declared entry files
+ * exist inside `pluginDir`. Rejects symlinks and path escapes.
+ */
+export function computePluginChecksum(pluginDir, manifest) {
+  const rootDir = resolve(pluginDir);
+  const declared = ["plugin.json"];
+  for (const rel of [
+    manifest.capabilities?.contract,
+    manifest.capabilities?.server,
+    manifest.capabilities?.web,
+    manifest.capabilities?.skills,
+  ]) {
+    if (rel) declared.push(rel);
+  }
+  for (const relPath of declared) {
+    const absPath = resolve(rootDir, relPath);
+    if (!isInsideRoot(rootDir, absPath)) {
+      throw new Error(`Declared plugin path "${relPath}" escapes plugin directory`);
+    }
+    if (!existsSync(absPath)) {
+      throw new Error(`Declared plugin path does not exist: "${relPath}"`);
+    }
+  }
+  const files = collectPluginFiles(rootDir, rootDir, []);
+  const uniqueSorted = [...new Set(files)].sort();
+  const chunks = [];
+  for (const relPath of uniqueSorted) {
+    const absPath = resolve(rootDir, relPath);
+    if (!isInsideRoot(rootDir, absPath)) {
+      throw new Error(`Plugin file "${relPath}" escapes plugin directory`);
+    }
+    chunks.push(`${relPath}\n${readFileSync(absPath).toString("base64")}`);
+  }
+  return sha256Hex(chunks.join("\n--\n"));
+}
+
+export function savePluginLock(lockPath, lock) {
+  mkdirSync(dirname(lockPath), { recursive: true });
+  const tempPath = `${lockPath}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(tempPath, `${JSON.stringify(lock, null, 2)}\n`, "utf8");
+  renameSync(tempPath, lockPath);
+}
+
+/**
+ * Atomically copies `sourceDir` into `targetDir` using a staging directory,
+ * Win32 retry semantics, and rollback to the previous directory on failure.
+ */
+export function copyPluginDirAtomically(sourceDir, targetDir, pluginsRootDir) {
+  assertNoSymlinks(sourceDir);
+  const stagingDir = resolve(pluginsRootDir, `.staging-${Date.now()}-${randomUUID().slice(0, 8)}`);
+  const backupDir = resolve(pluginsRootDir, `.backup-${Date.now()}-${randomUUID().slice(0, 8)}`);
+  let movedOld = false;
+  try {
+    cpSync(sourceDir, stagingDir, {
+      recursive: true,
+      filter: (src) => {
+        const rel = relative(sourceDir, src);
+        if (!rel) return true;
+        return !rel.split(sep).some((seg) => SKIP_COPY_NAMES.has(seg));
+      },
+    });
+    if (existsSync(targetDir)) {
+      renameDirWithWinRetry(targetDir, backupDir);
+      movedOld = true;
+    }
+    renameDirWithWinRetry(stagingDir, targetDir);
+    if (movedOld) {
+      rmSync(backupDir, { recursive: true, force: true });
+    }
+  } catch (err) {
+    if (movedOld && !existsSync(targetDir) && existsSync(backupDir)) {
+      try {
+        renameSync(backupDir, targetDir);
+      } catch {
+        // Best-effort rollback of previous plugin directory.
+      }
+    }
+    rmSync(stagingDir, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+function readJson(filePath, findings, label, required) {
+  if (!existsSync(filePath)) {
+    if (required) findings.push(`Missing ${label}: ${filePath}`);
+    return null;
+  }
+  try {
+    return JSON.parse(readFileSync(filePath, "utf8"));
+  } catch (err) {
+    findings.push(`Invalid JSON in ${label}: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+/**
+ * Pure static validator for Coco plugin package directories.
+ * Never imports or executes plugin code.
+ */
+export function checkPluginDirectory(pluginDir, options = {}) {
+  const rootDir = resolve(pluginDir);
+  const requirePackageJson = options.requirePackageJson !== false;
+  const findings = [];
+
+  const manifest = readJson(resolve(rootDir, "plugin.json"), findings, "plugin.json", true);
+  const pkg = readJson(
+    resolve(rootDir, "package.json"),
+    findings,
+    "package.json",
+    requirePackageJson,
+  );
+
+  if (manifest && typeof manifest === "object" && !Array.isArray(manifest)) {
+    for (const key of Object.keys(manifest)) {
+      if (!ALLOWED_MANIFEST_KEYS.has(key)) {
+        findings.push(`plugin.json contains disallowed key "${key}"`);
+      }
+    }
+    if (typeof manifest.name !== "string" || !PLUGIN_NAME_RE.test(manifest.name)) {
+      findings.push('plugin.json "name" must be dot-separated kebab-case');
+    } else if (!options.allowReserved && isReservedPluginName(manifest.name)) {
+      findings.push(`plugin.json "name" "${manifest.name}" uses a reserved prefix`);
+    }
+    if (typeof manifest.version !== "string" || !SEMVER_RE.test(manifest.version)) {
+      findings.push('plugin.json "version" must be valid semver');
+    }
+    if (typeof manifest.title !== "string" || !manifest.title.trim()) {
+      findings.push('plugin.json "title" is required');
+    }
+    if (typeof manifest.description !== "string" || !manifest.description.trim()) {
+      findings.push('plugin.json "description" is required');
+    }
+    if (manifest.capabilities && typeof manifest.capabilities === "object") {
+      for (const [key, val] of Object.entries(manifest.capabilities)) {
+        if (!ALLOWED_CAPABILITY_KEYS.has(key)) {
+          findings.push(`plugin.json capabilities contains disallowed key "${key}"`);
+          continue;
+        }
+        if (typeof val !== "string" || !val.trim()) {
+          findings.push(`plugin.json capabilities.${key} must be a non-empty relative path`);
+          continue;
+        }
+        if (!isInsideRoot(rootDir, resolve(rootDir, val))) {
+          findings.push(`plugin.json capabilities.${key} escapes plugin directory ("${val}")`);
+          continue;
+        }
+        if (!existsSync(resolve(rootDir, val))) {
+          findings.push(`plugin.json capabilities.${key} target does not exist ("${val}")`);
+        }
+      }
+    }
+    if (manifest.permissions && typeof manifest.permissions === "object") {
+      for (const key of Object.keys(manifest.permissions)) {
+        if (!ALLOWED_PERMISSION_KEYS.has(key)) {
+          findings.push(`plugin.json permissions contains disallowed key "${key}"`);
+        }
+      }
+    }
+  } else if (manifest !== null) {
+    findings.push("plugin.json root must be a JSON object");
+  }
+
+  if (pkg && typeof pkg === "object" && !Array.isArray(pkg)) {
+    if (pkg.type !== "module") {
+      findings.push('package.json must set "type": "module"');
+    }
+    if (manifest?.version && pkg.version !== manifest.version) {
+      findings.push(
+        `package.json version ("${pkg.version}") does not match plugin.json version ("${manifest.version}")`,
+      );
+    }
+    const deps = pkg.dependencies && typeof pkg.dependencies === "object" ? pkg.dependencies : {};
+    for (const depName of Object.keys(deps)) {
+      if (HOST_ONLY_PACKAGES.has(depName)) {
+        findings.push(
+          `Host package "${depName}" must be in peerDependencies/devDependencies, not dependencies`,
+        );
+      }
+    }
+    if (pkg.exports && typeof pkg.exports === "object") {
+      for (const [subpath, target] of Object.entries(pkg.exports)) {
+        const targetStr = typeof target === "string" ? target : JSON.stringify(target);
+        if (
+          /(?:^|\/)(?:own|internal)/i.test(subpath) ||
+          /(?:^|\/)(?:own|internal)/i.test(targetStr)
+        ) {
+          findings.push(`package.json exports must not expose private/internal path "${subpath}"`);
+        }
+      }
+    }
+  } else if (pkg !== null) {
+    findings.push("package.json root must be a JSON object");
+  }
+
+  return findings;
+}

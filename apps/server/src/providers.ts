@@ -11,48 +11,52 @@ export interface ProviderController {
   dispose(): void;
 }
 
-function assertAllowedProvider(
-  providerId: string,
-): asserts providerId is typeof ALLOWED_PROVIDER_ID {
-  if (providerId !== ALLOWED_PROVIDER_ID) {
-    throw new AppError("BAD_REQUEST", `Only the ${ALLOWED_PROVIDER_ID} provider is supported`);
-  }
-}
-
 export function createProviderController(options: {
   modelRuntime: ModelRuntime;
+  allowedProviderIds?: readonly string[];
   onProviderChanged?: (providerId: string) => Promise<void> | void;
 }): ProviderController {
   const { modelRuntime } = options;
+  const allowedIds = options.allowedProviderIds ?? [ALLOWED_PROVIDER_ID];
+  const allowedSet = new Set(allowedIds);
+
+  const assertAllowed = (providerId: string) => {
+    if (!allowedSet.has(providerId)) {
+      const expected = allowedIds.length === 1 ? `the ${allowedIds[0]}` : allowedIds.join("/");
+      throw new AppError("BAD_REQUEST", `Only ${expected} provider is supported`);
+    }
+  };
 
   const list = async (): Promise<ProviderInfo[]> => {
-    const provider = modelRuntime.getProvider(ALLOWED_PROVIDER_ID);
-    if (!provider) return [];
-    return [
-      {
-        providerId: ALLOWED_PROVIDER_ID,
-        name: provider.name || "DeepSeek",
-        configured: modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID),
-        modelCount: modelRuntime.getModels(ALLOWED_PROVIDER_ID).length,
-      },
-    ];
+    const out: ProviderInfo[] = [];
+    for (const id of allowedIds) {
+      const provider = modelRuntime.getProvider(id);
+      if (!provider) continue;
+      out.push({
+        providerId: id as ProviderInfo["providerId"],
+        name: provider.name || id,
+        configured: modelRuntime.hasConfiguredAuth(id),
+        modelCount: modelRuntime.getModels(id).length,
+      });
+    }
+    return out;
   };
 
   const setApiKey = async (providerId: string, apiKey: string): Promise<ProviderInfo[]> => {
-    assertAllowedProvider(providerId);
+    assertAllowed(providerId);
     const trimmed = apiKey.trim();
     if (!trimmed) {
-      throw new AppError("BAD_REQUEST", "DeepSeek API key must not be empty");
+      throw new AppError("BAD_REQUEST", `${providerId} API key must not be empty`);
     }
-    await modelRuntime.setRuntimeApiKey(ALLOWED_PROVIDER_ID, trimmed);
-    await options.onProviderChanged?.(ALLOWED_PROVIDER_ID);
+    await modelRuntime.setRuntimeApiKey(providerId, trimmed);
+    await options.onProviderChanged?.(providerId);
     return list();
   };
 
   const logout = async (providerId: string): Promise<ProviderInfo[]> => {
-    assertAllowedProvider(providerId);
-    await modelRuntime.logout(ALLOWED_PROVIDER_ID);
-    await options.onProviderChanged?.(ALLOWED_PROVIDER_ID);
+    assertAllowed(providerId);
+    await modelRuntime.logout(providerId);
+    await options.onProviderChanged?.(providerId);
     return list();
   };
 

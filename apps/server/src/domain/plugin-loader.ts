@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { ConnectorDescriptor } from "../connectors/types.js";
 import { AppError } from "../errors.js";
 import { nowIso } from "../utils.js";
@@ -21,6 +21,8 @@ import type { UiActionHandlerDef, UiActionRegistry } from "./ui-actions.js";
  * Plugins never mutate global registries directly.
  */
 export interface ServerPluginDeclarationBuilder {
+  /** Writable state directory outside the checksum-verified plugin directory, when provided by host. */
+  readonly stateDir?: string;
   operation<TInput, TOutput>(def: OperationDefinition<TInput, TOutput>): void;
   connector(descriptor: ConnectorDescriptor): void;
   uiAction<TParams>(def: UiActionHandlerDef<TParams>): void;
@@ -51,6 +53,8 @@ export interface PluginHostOptions {
   uiActions?: UiActionRegistry;
   policy?: RunPolicy;
   audit?: AuditLogger;
+  /** Optional writable root directory for plugin runtime state (kept outside `plugins/` checksums). */
+  pluginStateRootDir?: string;
 }
 
 export interface PluginHost {
@@ -143,7 +147,15 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       declared.runTargets.push({ kind: "command", executable });
     }
 
+    const pluginStateDir = options.pluginStateRootDir
+      ? resolve(options.pluginStateRootDir, manifest.name)
+      : undefined;
+    if (pluginStateDir) {
+      mkdirSync(pluginStateDir, { recursive: true });
+    }
+
     facet.declare({
+      stateDir: pluginStateDir,
       operation: (def) => declared.operations.push(def as OperationDefinition),
       connector: (descriptor) => declared.connectors.push(descriptor),
       uiAction: (def) => declared.uiActions.push(def as UiActionHandlerDef),

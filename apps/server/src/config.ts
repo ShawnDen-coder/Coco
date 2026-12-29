@@ -33,10 +33,16 @@ const STRIP_SECRET_ENV_NAMES = [
 
 export type AuthModeConfig = "local" | "team_trusted_header";
 
+export const DEFAULT_LOCAL_PLUGIN_ALLOWED_URLS = [
+  "https://api.open-meteo.com/",
+  "https://geocoding-api.open-meteo.com/",
+] as const;
+
 export type RawServerEnv = {
   NODE_ENV?: string;
   COCO_ACCESS_TOKEN?: string;
   COCO_PLUGIN_ALLOWED_COMMANDS?: string;
+  COCO_PLUGIN_ALLOWED_URLS?: string;
   COCO_PLUGIN_CATALOG_DIR?: string;
   AUTH_MODE?: string;
   AUTH_USER_HEADER?: string;
@@ -63,6 +69,7 @@ export interface ServerConfig {
   accessToken: string | null;
   providerApiKeys: Map<string, string>;
   pluginAllowedCommands: string[];
+  pluginAllowedUrls: string[];
   pluginCatalogDir: string | null;
 }
 
@@ -119,6 +126,17 @@ export function loadAndStripEnv(
       : authMode === "local"
         ? ["shotgrid"]
         : [];
+  const rawAllowedUrls =
+    source.COCO_PLUGIN_ALLOWED_URLS ?? targetProcessEnv.COCO_PLUGIN_ALLOWED_URLS;
+  const pluginAllowedUrls =
+    rawAllowedUrls !== undefined
+      ? rawAllowedUrls
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : authMode === "local"
+        ? [...DEFAULT_LOCAL_PLUGIN_ALLOWED_URLS]
+        : [];
   const rawCatalogDir =
     source.COCO_PLUGIN_CATALOG_DIR?.trim() || targetProcessEnv.COCO_PLUGIN_CATALOG_DIR?.trim();
 
@@ -136,6 +154,7 @@ export function loadAndStripEnv(
     accessToken: rawToken || null,
     providerApiKeys,
     pluginAllowedCommands,
+    pluginAllowedUrls,
     pluginCatalogDir: rawCatalogDir ? resolve(rawCatalogDir) : null,
   };
 }

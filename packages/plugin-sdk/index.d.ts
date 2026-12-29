@@ -1,0 +1,71 @@
+export const PLUGIN_NAME_RE: RegExp;
+export const SEMVER_RE: RegExp;
+export const ENV_SECRET_NAME_RE: RegExp;
+
+export const ALLOWED_MANIFEST_KEYS: ReadonlySet<string>;
+export const ALLOWED_CAPABILITY_KEYS: ReadonlySet<string>;
+export const ALLOWED_PERMISSION_KEYS: ReadonlySet<string>;
+export const HOST_ONLY_PACKAGES: ReadonlySet<string>;
+
+export interface PluginManifestCapabilities {
+  contract?: string;
+  server?: string;
+  web?: string;
+  skills?: string;
+}
+
+export interface PluginManifestPermissions {
+  outboundUrls?: string[];
+  commands?: string[];
+  toolsets?: string[];
+}
+
+export interface PluginManifestShape {
+  name: string;
+  version: string;
+  title: string;
+  description: string;
+  icon?: string;
+  capabilities?: PluginManifestCapabilities;
+  permissions?: PluginManifestPermissions;
+}
+
+export type RunTarget = { kind: "url"; url: string } | { kind: "command"; executable: string };
+
+export interface RunPolicyRule {
+  urlPrefix?: string;
+  command?: string;
+}
+
+export interface RunPolicy {
+  allow?: readonly RunPolicyRule[];
+  deny?: readonly RunPolicyRule[];
+}
+
+export function isReservedPluginName(name: string): boolean;
+export function derivePluginToolName(pluginName: string, resource: string, verb: string): string;
+export function sanitizePluginToolName(operationId: string): string;
+export function evaluateRunPolicy(
+  target: RunTarget,
+  policy: RunPolicy | undefined,
+): { allowed: boolean; reason?: string };
+
+export interface ObjectSchemaValidationSuccess<T> {
+  ok: true;
+  data: T;
+}
+
+export interface ObjectSchemaValidationFailure {
+  ok: false;
+  message: string;
+}
+
+export function objectSchema<T>(
+  validate: (
+    raw: Record<string, unknown>,
+  ) => ObjectSchemaValidationSuccess<T> | ObjectSchemaValidationFailure,
+): {
+  safeParse(
+    value: unknown,
+  ): { success: true; data: T } | { success: false; error: { message: string } };
+};

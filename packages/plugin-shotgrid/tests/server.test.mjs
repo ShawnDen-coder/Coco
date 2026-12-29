@@ -44,7 +44,7 @@ describe("studio.shotgrid serverFacet", () => {
     );
 
     const res = await ops.get(OP_AUTH_STATUS).execute({});
-    assert.equal(res.outcome, "applied");
+    assert.equal(res.outcome, "confirmed");
     assert.equal(res.data.authenticated, false);
     assert.equal(res.data.code, "AUTH_REQUIRED");
   });
@@ -107,7 +107,7 @@ describe("studio.shotgrid serverFacet", () => {
     const preview = await ops
       .get(OP_PREVIEW_CREATE)
       .execute({ entity: "Ticket", data: { title: "Test" }, returnFields: [] });
-    assert.equal(preview.outcome, "applied");
+    assert.equal(preview.outcome, "confirmed");
     assert.equal(preview.data.dryRun, true);
     assert.equal(typeof preview.data.previewToken, "string");
     assert.deepEqual(calls[0].args, ["create", "-f", "-", "-n", "--no-input", "--json"]);
@@ -181,7 +181,7 @@ describe("studio.shotgrid serverFacet", () => {
         { method: "session", baseUrl: "https://sg.example.com", sessionToken: "alice-tok" },
         alice,
       );
-    assert.equal(ok.outcome, "applied");
+    assert.equal(ok.outcome, "confirmed");
     assert.equal((await ops.get(OP_AUTH_STATUS).execute({}, alice)).data.authenticated, true);
     assert.equal((await ops.get(OP_AUTH_STATUS).execute({}, bob)).data.authenticated, false);
 
@@ -258,16 +258,16 @@ describe("studio.shotgrid serverFacet", () => {
     assert.equal(ops.get(OP_AUTH_USE).inputSchema.safeParse({ name: "studio_01" }).success, true);
 
     const listRes = await ops.get(OP_AUTH_LIST).execute({});
-    assert.equal(listRes.outcome, "applied");
+    assert.equal(listRes.outcome, "confirmed");
     assert.equal(listRes.data.current, "studio");
     assert.equal(listRes.data.profiles.length, 1);
 
     const useRes = await ops.get(OP_AUTH_USE).execute({ name: "studio_01" });
-    assert.equal(useRes.outcome, "applied");
+    assert.equal(useRes.outcome, "confirmed");
     assert.deepEqual(calls[1], ["auth", "use", "studio_01", "--json"]);
 
     const logoutRes = await ops.get(OP_AUTH_LOGOUT).execute({});
-    assert.equal(logoutRes.outcome, "applied");
+    assert.equal(logoutRes.outcome, "confirmed");
     assert.equal(logoutRes.data.removed, "studio");
     assert.deepEqual(calls[2], ["auth", "logout", "--json"]);
   });
@@ -337,7 +337,7 @@ describe("studio.shotgrid serverFacet", () => {
       scriptName: "coco_bot",
       scriptKey: "wrong-secret-value",
     });
-    assert.equal(failRes.outcome, "failed");
+    assert.equal(failRes.outcome, "rejected");
     assert.equal(failRes.errorMessage.includes("wrong-secret-value"), false);
     assert.match(failRes.errorMessage, /\[REDACTED\]/);
 
@@ -348,7 +348,7 @@ describe("studio.shotgrid serverFacet", () => {
       scriptName: "coco_bot",
       scriptKey: "super-secret-key",
     });
-    assert.equal(okRes.outcome, "applied");
+    assert.equal(okRes.outcome, "confirmed");
     assert.equal(okRes.data.authenticated, true);
     assert.equal(okRes.data.info.source, "memory");
     assert.equal(lastEnv.SHOTGRID_BIN, "/custom/shotgrid");
@@ -361,7 +361,7 @@ describe("studio.shotgrid serverFacet", () => {
 
     // Disconnect clears memory env.
     const disconnectRes = await ops.get(OP_AUTH_DISCONNECT).execute({});
-    assert.equal(disconnectRes.outcome, "applied");
+    assert.equal(disconnectRes.outcome, "confirmed");
     assert.equal(disconnectRes.data.cleared, true);
     const afterStatus = await ops.get(OP_AUTH_STATUS).execute({});
     assert.equal(afterStatus.data.authenticated, false);

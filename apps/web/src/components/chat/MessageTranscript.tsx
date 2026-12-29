@@ -9,8 +9,36 @@ import {
   type InvalidatedEntityInfo,
   MessageSegmentsView,
 } from "@/renderers/BlockRegistry";
-import { splitMessageSegments } from "@/renderers/splitter";
+import { type MessageSegment, splitMessageSegments } from "@/renderers/splitter";
 import { ApprovalCard, PinnedToolOutputCard, ToolCard } from "@/renderers/ToolCardRegistry";
+
+/**
+ * Filter pinned tool output cards so a completed assistant turn does not duplicate
+ * a `dataRef` snapshot already embedded in an OpenUI block of the same message.
+ * Safety-critical `recovery` and `auth` cards are always preserved.
+ */
+export function filterUnreferencedPinnedTools(
+  toolCalls: ToolCallView[] | undefined,
+  segments: MessageSegment[],
+): ToolCallView[] {
+  if (!toolCalls || toolCalls.length === 0) return [];
+  const openuiCode = segments
+    .flatMap((seg) =>
+      seg.type === "block" && seg.lang.toLowerCase() === "openui" ? [seg.code] : [],
+    )
+    .join("\n");
+  const hasExactRef = (dataRef: string): boolean => {
+    const escaped = dataRef.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:^|[^A-Za-z0-9_-])${escaped}(?:$|[^A-Za-z0-9_-])`).test(openuiCode);
+  };
+  return toolCalls.filter((tool) => {
+    const hint = tool.uiHint;
+    if (!hint?.pinned) return false;
+    if (hint.view === "recovery" || hint.view === "auth") return true;
+    if (tool.dataRef && hasExactRef(tool.dataRef)) return false;
+    return true;
+  });
+}
 
 const STARTER_PROMPTS = [
   "梳理我本周最重要的 3 件事",
@@ -100,7 +128,6 @@ function TurnProcessSummary({
 const CompletedMessageRow = memo(function CompletedMessageRow({
   msg,
   sessionId,
-  isRunning,
   foldCompletedTurns,
   actionStates,
   invalidatedEntities,
@@ -108,7 +135,6 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
 }: {
   msg: ChatMessage;
   sessionId: string;
-  isRunning: boolean;
   foldCompletedTurns: boolean;
   actionStates: Record<string, UiActionStateDto>;
   invalidatedEntities: Record<string, InvalidatedEntityInfo>;
@@ -117,6 +143,10 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
   const segments = useMemo(
     () => (msg.role === "assistant" && msg.text ? splitMessageSegments(msg.text) : []),
     [msg.role, msg.text],
+  );
+  const pinnedTools = useMemo(
+    () => filterUnreferencedPinnedTools(msg.toolCalls, segments),
+    [msg.toolCalls, segments],
   );
 
   if (msg.role === "user") {
@@ -156,18 +186,16 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
             messageId={msg.id}
             segments={segments}
             sessionId={sessionId}
-            isTurnStreaming={isRunning}
+            isTurnStreaming={false}
             actionStates={actionStates}
             invalidatedEntities={invalidatedEntities}
             onAction={onAction}
           />
         </div>
       )}
-      {msg.toolCalls
-        ?.filter((tool) => tool.uiHint?.pinned)
-        .map((tool) => (
-          <PinnedToolOutputCard key={`pin-${tool.toolCallId}`} tool={tool} onAction={onAction} />
-        ))}
+      {pinnedTools.map((tool) => (
+        <PinnedToolOutputCard key={`pin-${tool.toolCallId}`} tool={tool} onAction={onAction} />
+      ))}
     </div>
   );
 });
@@ -241,7 +269,6 @@ export function MessageTranscript({
             key={msg.id}
             msg={msg}
             sessionId={state.sessionId}
-            isRunning={isRunning}
             foldCompletedTurns={foldCompletedTurns}
             actionStates={state.uiActionStates}
             invalidatedEntities={state.invalidatedEntities}

@@ -3,7 +3,7 @@ import type { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
 import type { CanonicalUri, UiActionStatus } from "../types/primitives.js";
 import { nowIso, parseJsonOrNull } from "../utils.js";
-import type { PersistentApprovalStore } from "./approvals.js";
+import { assertApprovalUsable, type PersistentApprovalStore } from "./approvals.js";
 import { hasRole, type UserPrincipal } from "./auth.js";
 import { computeCanonicalArgsHash, isRiskAtMost } from "./canonical.js";
 import type { ChangeSetEngine } from "./changesets.js";
@@ -507,32 +507,11 @@ export function createUiActionRegistry(
       if (!options.approvals) {
         throw new AppError("UNAUTHORIZED", "Persistent approval store is unavailable");
       }
-      const approval = options.approvals.get(input.approvalId);
-      if (approval?.status !== "approved") {
-        throw new AppError(
-          "UNAUTHORIZED",
-          "Valid approved record is required to execute this action",
-        );
-      }
-      if (Date.parse(approval.expiresAt) <= Date.now()) {
-        options.approvals.expireOverdue();
-        throw new AppError("CONFLICT", "Approval has expired");
-      }
-      if (approval.targetScope !== targetScope) {
-        throw new AppError("UNAUTHORIZED", "Approval scope does not match UI action scope");
-      }
-      if (!hasRole(input.actor, approval.requiredRole)) {
-        throw new AppError(
-          "UNAUTHORIZED",
-          `Role "${approval.requiredRole}" is required to execute this action`,
-        );
-      }
-      if (approval.canonicalArgsHash !== preview.canonicalArgsHash) {
-        throw new AppError(
-          "CONFLICT",
-          "Action parameters changed after approval (canonicalArgsHash mismatch)",
-        );
-      }
+      const approval = assertApprovalUsable(options.approvals, input.approvalId, {
+        targetScope,
+        actor: input.actor,
+        canonicalArgsHash: preview.canonicalArgsHash,
+      });
       if (approval.preimageHash && preview.preimageHash !== approval.preimageHash) {
         options.approvals.markSuperseded(
           approval.approvalId,

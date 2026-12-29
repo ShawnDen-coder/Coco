@@ -7,9 +7,11 @@ import {
 } from "@openuidev/react-lang";
 import { AlertTriangle, Check, RefreshCw, ShieldAlert, X } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import { orpc, type UiActionStateDto } from "@/lib/orpc";
 import type { BlockRendererProps } from "@/renderers/BlockRegistry";
+import { DiffListView } from "@/renderers/data-views";
 import { sharedSurfaceState } from "@/renderers/surface-state";
 import { deriveCardActionId, OpenUICardContext, type OpenUICardContextValue } from "./card-context";
 import { getActiveOpenUILibrary, getOpenUILibraryVersion, subscribeOpenUILibrary } from "./library";
@@ -62,12 +64,6 @@ function isPendingApprovalPayload(value: unknown): value is PendingApprovalPaylo
     typeof candidate.canonicalArgsHash === "string" &&
     Array.isArray(candidate.serverComputedDiff)
   );
-}
-
-function formatDiffValue(value: unknown): string {
-  if (value === undefined || value === null) return "∅";
-  if (typeof value === "string") return value;
-  return JSON.stringify(value);
 }
 
 /**
@@ -392,52 +388,45 @@ export function OpenUIBlock({
                   服务端核验改动清单（{payload.riskLevel} · 需 {payload.requiredRole} 确认）
                 </span>
               </div>
-              <div className="mb-2 space-y-1 rounded-lg bg-background/80 p-2 font-mono text-[11px]">
-                {payload.serverComputedDiff.length === 0 ? (
-                  <div className="text-muted-foreground">无字段 diff（请核对操作参数指纹）</div>
-                ) : (
-                  payload.serverComputedDiff.map((entry) => (
-                    <div
-                      key={`${entry.targetUri}:${entry.field}:${formatDiffValue(entry.after)}`}
-                      className="break-all"
-                    >
-                      <span className="text-muted-foreground">
-                        {entry.targetUri} · {entry.field}:{" "}
-                      </span>
-                      <span className="line-through opacity-60">
-                        {formatDiffValue(entry.before)}
-                      </span>
-                      {" → "}
-                      <span className="font-semibold text-foreground">
-                        {formatDiffValue(entry.after)}
-                      </span>
-                    </div>
-                  ))
-                )}
+              <div className="mb-2">
+                <DiffListView
+                  title="字段变更明细"
+                  hash={payload.preimageHash ?? undefined}
+                  rows={payload.serverComputedDiff.map((entry) => ({
+                    targetUri: entry.targetUri,
+                    field: `${entry.targetUri} · ${entry.field}`,
+                    before: entry.before,
+                    after: entry.after,
+                  }))}
+                />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[10px] text-muted-foreground">
                   argsHash: {payload.canonicalArgsHash.slice(0, 12)}
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <button
+                  <Button
                     type="button"
+                    size="sm"
+                    variant="outline"
                     disabled={busy}
                     onClick={() => void handleResolveApproval(item, payload, "deny")}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 hover:bg-muted disabled:opacity-50 cursor-pointer"
+                    className="h-7 px-2.5 text-[12px]"
                   >
                     <X className="h-3 w-3" />
                     取消
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    size="sm"
+                    variant="primary"
                     disabled={busy}
                     onClick={() => void handleResolveApproval(item, payload, "approve")}
-                    className="inline-flex items-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-background hover:bg-foreground/90 disabled:opacity-50 cursor-pointer"
+                    className="h-7 px-2.5 text-[12px]"
                   >
                     <Check className="h-3 w-3" />
                     确认执行
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -464,15 +453,17 @@ export function OpenUIBlock({
                 执行结果不确定，已禁止自动重试。
                 {detail?.recoveryHint ? ` ${detail.recoveryHint}` : ""}
               </span>
-              <button
+              <Button
                 type="button"
+                size="sm"
+                variant="outline"
                 disabled={busyActionId === item.actionId || !sessionId}
                 onClick={() => void handleVerifyUnknown(item)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/40 bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-muted disabled:opacity-50 cursor-pointer"
+                className="h-7 shrink-0 border-amber-500/40 px-2.5 text-[11px]"
               >
                 <RefreshCw className="h-3 w-3" />
                 只读核实
-              </button>
+              </Button>
             </div>
           );
         })}

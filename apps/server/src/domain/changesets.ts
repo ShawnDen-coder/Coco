@@ -4,7 +4,7 @@ import { DEFAULT_RUN_LIST_LIMIT, MAX_RUN_LIST_LIMIT } from "../constants.js";
 import { AppError, toErrorMessage } from "../errors.js";
 import type { CanonicalUri, ChangeSetStatus, ChangeSetStepOutcome } from "../types/primitives.js";
 import { clampLimit, nowIso, parseJsonOrNull } from "../utils.js";
-import type { PersistentApprovalStore } from "./approvals.js";
+import { assertApprovalUsable, type PersistentApprovalStore } from "./approvals.js";
 import type { AuditLogger } from "./audit.js";
 import { hasRole, type Principal } from "./auth.js";
 import { computeCanonicalArgsHash } from "./canonical.js";
@@ -336,30 +336,15 @@ export function createChangeSetEngine(
       }
 
       if (approvalId && options.approvals) {
-        const approval = options.approvals.get(approvalId);
-        if (approval?.status !== "approved") {
-          throw new AppError(
-            "UNAUTHORIZED",
-            "Valid approved record is required to execute ChangeSet",
-          );
-        }
-        if (Date.parse(approval.expiresAt) <= now()) {
-          options.approvals.expireOverdue(now());
-          throw new AppError("CONFLICT", "Approval has expired");
-        }
-        if (approval.targetScope !== initial.targetScope) {
-          throw new AppError("UNAUTHORIZED", "Approval scope does not match ChangeSet scope");
-        }
-        if (approval.changesetId && approval.changesetId !== changesetId) {
-          throw new AppError("UNAUTHORIZED", "Approval is bound to a different ChangeSet");
-        }
-        if (
-          initial.steps.length === 1 &&
-          initial.steps[0] &&
-          approval.canonicalArgsHash !== initial.steps[0].canonicalArgsHash
-        ) {
-          throw new AppError("CONFLICT", "Approval canonicalArgsHash mismatch");
-        }
+        assertApprovalUsable(options.approvals, approvalId, {
+          targetScope: initial.targetScope,
+          changesetId,
+          canonicalArgsHash:
+            initial.steps.length === 1 && initial.steps[0]
+              ? initial.steps[0].canonicalArgsHash
+              : undefined,
+          nowMs: now(),
+        });
       }
 
       setStatus(changesetId, "running");

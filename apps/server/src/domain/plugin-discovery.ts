@@ -1,9 +1,12 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  computePluginChecksum as computeSdkPluginChecksum,
+  isInsideRoot,
+} from "@coco/plugin-sdk/node";
 import { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
-import { sha256Hex } from "./canonical.js";
 import type { ActivatedPluginRecord, PluginHost, ServerPluginFacet } from "./plugin-loader.js";
 import { PLUGIN_NAME_RE, type PluginManifest, SEMVER_RE } from "./plugin-manifest.js";
 
@@ -53,12 +56,6 @@ export interface PluginDiscoveryResult {
   skillPaths: string[];
 }
 
-function isInsideRoot(rootDir: string, candidate: string): boolean {
-  const resolvedRoot = resolve(rootDir);
-  const resolvedCandidate = resolve(candidate);
-  return resolvedCandidate === resolvedRoot || resolvedCandidate.startsWith(resolvedRoot + sep);
-}
-
 function isServerPluginFacet(value: unknown): value is ServerPluginFacet {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
@@ -69,66 +66,17 @@ function isServerPluginFacet(value: unknown): value is ServerPluginFacet {
   );
 }
 
-const CHECKSUM_SKIP_NAMES = new Set(["node_modules", ".git", ".DS_Store", "Thumbs.db"]);
-
-function collectPluginFiles(rootDir: string, currentDir: string, out: string[]): void {
-  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
-    if (CHECKSUM_SKIP_NAMES.has(entry.name)) continue;
-    const fullPath = join(currentDir, entry.name);
-    if (entry.isSymbolicLink()) {
-      throw new AppError(
-        "BAD_REQUEST",
-        `Plugin directory contains disallowed symlink: ${entry.name}`,
-      );
-    }
-    if (entry.isDirectory()) {
-      collectPluginFiles(rootDir, fullPath, out);
-    } else if (entry.isFile()) {
-      out.push(relative(rootDir, fullPath).replaceAll("\\", "/"));
-    }
-  }
-}
-
 /**
  * Computes a deterministic SHA-256 checksum over ALL regular files in `pluginDir`
  * (including helper modules and `skills/` content) and verifies declared entry files
  * exist inside `pluginDir`. Rejects symlinks and path escapes.
  */
 export function computePluginChecksum(pluginDir: string, manifest: PluginManifest): string {
-  const rootDir = resolve(pluginDir);
-  const declared = ["plugin.json"];
-  for (const rel of [
-    manifest.capabilities?.contract,
-    manifest.capabilities?.server,
-    manifest.capabilities?.web,
-    manifest.capabilities?.skills,
-  ]) {
-    if (rel) declared.push(rel);
+  try {
+    return computeSdkPluginChecksum(pluginDir, manifest);
+  } catch (err) {
+    throw new AppError("BAD_REQUEST", toErrorMessage(err));
   }
-  for (const relPath of declared) {
-    const absPath = resolve(rootDir, relPath);
-    if (!isInsideRoot(rootDir, absPath)) {
-      throw new AppError(
-        "BAD_REQUEST",
-        `Declared plugin path "${relPath}" escapes plugin directory`,
-      );
-    }
-    if (!existsSync(absPath)) {
-      throw new AppError("BAD_REQUEST", `Declared plugin path does not exist: "${relPath}"`);
-    }
-  }
-  const files: string[] = [];
-  collectPluginFiles(rootDir, rootDir, files);
-  const uniqueSorted = [...new Set(files)].sort();
-  const chunks: string[] = [];
-  for (const relPath of uniqueSorted) {
-    const absPath = resolve(rootDir, relPath);
-    if (!isInsideRoot(rootDir, absPath)) {
-      throw new AppError("BAD_REQUEST", `Plugin file "${relPath}" escapes plugin directory`);
-    }
-    chunks.push(`${relPath}\n${readFileSync(absPath).toString("base64")}`);
-  }
-  return sha256Hex(chunks.join("\n--\n"));
 }
 
 export function loadPluginLock(lockPath: string): PluginLockFile | null {

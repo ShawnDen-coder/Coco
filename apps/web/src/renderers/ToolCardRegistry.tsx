@@ -1,6 +1,4 @@
 import {
-  AlertTriangle,
-  BarChart3,
   ChevronDown,
   ChevronRight,
   Database,
@@ -14,68 +12,77 @@ import {
   Terminal,
   Wrench,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { getErrorMessage } from "@/lib/errors";
-import { type ApprovalRecord, type DataSnapshotPageDto, orpc, type ToolCallView } from "@/lib/orpc";
+import type { ApprovalRecord, ToolCallView } from "@/lib/orpc";
+import { createOwnerMapRegistry } from "@/lib/owner-registry";
 import type { CocoUIAction } from "./BlockRegistry";
+import {
+  asRecordArray,
+  BarChartView,
+  DataTableView,
+  DiffListView,
+  formatCell,
+  KvListView,
+  RecoveryCardView,
+  SnapshotStatusNotice,
+  useDataSnapshot,
+} from "./data-views";
+
+export function resolveStatusBadgeTone(
+  statusText: string,
+): "success" | "warning" | "danger" | "info" {
+  const s = statusText.trim().toLowerCase();
+  if (/失败|报错|异常|告警中|已拒绝|error|failed|rejected|blocked|critical/.test(s)) {
+    return "danger";
+  }
+  if (
+    /待确认|待核实|警告|超时|暂停|pending|warning|unknown|paused|needs_approval|conflict/.test(s)
+  ) {
+    return "warning";
+  }
+  if (
+    /正常|完成|已确认|已执行|成功|^晴$|ok|done|confirmed|applied|completed|approved|healthy|success/.test(
+      s,
+    )
+  ) {
+    return "success";
+  }
+  return "info";
+}
 
 export type ToolCardRenderer = (props: { tool: ToolCallView }) => ReactNode;
 
-interface ToolCardEntry {
-  renderer: ToolCardRenderer;
-  ownerId?: string;
-}
-
-const toolCardRegistry = new Map<string, ToolCardEntry>();
-const toolCardListeners = new Set<() => void>();
-let toolCardRegistryVersion = 0;
-
-function notifyToolCardListeners() {
-  toolCardRegistryVersion += 1;
-  for (const listener of toolCardListeners) listener();
-}
+const toolCardRegistry = createOwnerMapRegistry<ToolCardRenderer>();
 
 export function registerToolCardRenderer(
   toolName: string,
   renderer: ToolCardRenderer,
   options?: { ownerId?: string },
 ): void {
-  toolCardRegistry.set(toolName, { renderer, ownerId: options?.ownerId });
-  notifyToolCardListeners();
+  toolCardRegistry.set(toolName, renderer, options?.ownerId);
 }
 
 export function unregisterToolCardRenderer(toolName: string): boolean {
-  const removed = toolCardRegistry.delete(toolName);
-  if (removed) notifyToolCardListeners();
-  return removed;
+  return toolCardRegistry.delete(toolName);
 }
 
 export function unregisterToolCardsByOwner(ownerId: string): number {
-  let count = 0;
-  for (const [toolName, entry] of toolCardRegistry.entries()) {
-    if (entry.ownerId === ownerId) {
-      toolCardRegistry.delete(toolName);
-      count += 1;
-    }
-  }
-  if (count > 0) notifyToolCardListeners();
-  return count;
+  return toolCardRegistry.unregisterByOwner(ownerId);
 }
 
 export function getToolCardRenderer(toolName: string): ToolCardRenderer | undefined {
-  return toolCardRegistry.get(toolName)?.renderer;
+  return toolCardRegistry.get(toolName);
 }
 
 export function subscribeToolCardRegistry(listener: () => void): () => void {
-  toolCardListeners.add(listener);
-  return () => toolCardListeners.delete(listener);
+  return toolCardRegistry.subscribe(listener);
 }
 
 export function getToolCardRegistryVersion(): number {
-  return toolCardRegistryVersion;
+  return toolCardRegistry.getVersion();
 }
 
 const toolIcons: Record<string, typeof Terminal> = {
@@ -96,25 +103,6 @@ const outcomeBadge: Record<
 };
 
 const ENTITY_REF_RE = /^[A-Z][A-Za-z0-9_]*\/\d+$/;
-
-function formatCell(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-  if (typeof value === "object") {
-    const rec = value as Record<string, unknown>;
-    if (
-      typeof rec.type === "string" &&
-      (typeof rec.id === "number" || typeof rec.id === "string")
-    ) {
-      return `${rec.type}/${String(rec.id)}`;
-    }
-    if (typeof rec.name === "string") return rec.name;
-    if (typeof rec.code === "string") return rec.code;
-  }
-  return JSON.stringify(value);
-}
 
 function parseJsonObjectSafe(raw: string): Record<string, unknown> | null {
   if (!raw.trim()) return null;
@@ -236,48 +224,21 @@ export function PinnedToolOutputCard({
   onAction: (action: CocoUIAction) => void;
 }) {
   const hint = tool.uiHint;
-  const [page, setPage] = useState<DataSnapshotPageDto | null>(null);
-  const [offset, setOffset] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [expired, setExpired] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const limit = 15;
-
   const needsSnapshot =
     Boolean(tool.dataRef) &&
     (hint?.view === "table" ||
       hint?.view === "record" ||
       hint?.view === "chart" ||
       hint?.view === "diff");
-
-  useEffect(() => {
-    if (!needsSnapshot || !tool.dataRef) return;
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-    setExpired(false);
-    orpc.dataRef
-      .getPage({ dataRef: tool.dataRef, offset, limit })
-      .then((res) => {
-        if (!cancelled) setPage(res);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        const msg = getErrorMessage(err, "加载快照失败");
-        if (/not found|expired/i.test(msg)) {
-          setExpired(true);
-          setLoadError("数据快照已过期");
-        } else {
-          setLoadError(msg);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [needsSnapshot, tool.dataRef, offset]);
+  const {
+    page,
+    loading,
+    expired,
+    error: loadError,
+    offset,
+    setOffset,
+  } = useDataSnapshot(tool.dataRef, { enabled: needsSnapshot, limit });
 
   if (!hint) return null;
 
@@ -285,56 +246,29 @@ export function PinnedToolOutputCard({
   const title = hint.title || tool.toolName;
 
   if (hint.view === "recovery") {
-    const recoveryCmd = hint.recoveryCommand?.join(" ");
     return (
-      <Card className="my-2.5 border-amber-500/40 bg-amber-500/10 p-3.5 text-[12px]">
-        <div className="mb-1.5 flex items-center gap-2 font-medium text-amber-800 dark:text-amber-200">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>结果不确定（禁止自动重放）：{title}</span>
-        </div>
-        {tool.recoveryHint && (
-          <p className="mb-2 text-amber-800/90 dark:text-amber-200/90">{tool.recoveryHint}</p>
-        )}
-        {recoveryCmd && (
-          <pre
-            data-text-selectable
-            className="mb-2.5 overflow-x-auto rounded-lg border border-amber-500/25 bg-background/80 px-2.5 py-1.5 font-mono text-[11px]"
-          >
-            {recoveryCmd}
-          </pre>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              onAction({
-                layer: "agent",
-                id: `${tool.toolCallId}:verify`,
-                actionType: "cli_verify_unknown",
-                label: "只读核实",
-                params: {
-                  operationId: hint.operationId,
-                  recoveryCommand: hint.recoveryCommand,
-                  targetUri: hint.targetUri,
-                },
-              })
-            }
-          >
-            <RefreshCw className="mr-1 h-3 w-3" />
-            执行只读核实
-          </Button>
-          {recoveryCmd && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => onAction({ layer: "local", type: "copy", text: recoveryCmd })}
-            >
-              复制命令
-            </Button>
-          )}
-        </div>
-      </Card>
+      <div className="my-2.5">
+        <RecoveryCardView
+          title={`结果不确定（禁止自动重放）：${title}`}
+          message={tool.recoveryHint}
+          recoveryCommand={hint.recoveryCommand}
+          onVerify={() =>
+            onAction({
+              layer: "agent",
+              id: `${tool.toolCallId}:verify`,
+              actionType: "cli_verify_unknown",
+              label: "只读核实",
+              params: {
+                system: hint.system,
+                operationId: hint.operationId,
+                recoveryCommand: hint.recoveryCommand,
+                targetUri: hint.targetUri,
+              },
+            })
+          }
+          onCopy={(text) => onAction({ layer: "local", type: "copy", text })}
+        />
+      </div>
     );
   }
 
@@ -377,6 +311,7 @@ export function PinnedToolOutputCard({
             actionType: "cli_refresh_read",
             label: "重新拉取",
             params: {
+              system: hint.system,
               operationId: hint.operationId,
               params: hint.retryReadParams,
             },
@@ -389,11 +324,7 @@ export function PinnedToolOutputCard({
     ) : null;
 
   if (hint.view === "table") {
-    const rows = Array.isArray(rawData)
-      ? rawData.filter((item): item is Record<string, unknown> =>
-          Boolean(item && typeof item === "object" && !Array.isArray(item)),
-        )
-      : [];
+    const rows = asRecordArray(rawData);
     const columns =
       hint.columns && hint.columns.length > 0
         ? hint.columns
@@ -418,109 +349,51 @@ export function PinnedToolOutputCard({
           {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
           {renderRefreshButton()}
         </div>
-        {loadError && (
-          <div className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-            {loadError}
-          </div>
-        )}
-        <div className="overflow-x-auto rounded-lg border border-border/70">
-          <table className="w-full border-collapse text-left text-[12px]">
-            <thead className="bg-muted/45 text-muted-foreground">
-              <tr>
-                {columns.map((col) => (
-                  <th key={col.key} className="whitespace-nowrap px-3 py-1.5 font-medium">
-                    {col.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {rows.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={Math.max(1, columns.length)}
-                    className="px-3 py-4 text-center text-muted-foreground"
-                  >
-                    暂无数据
-                  </td>
-                </tr>
-              ) : (
-                rows.map((row, rowIdx) => {
-                  const rowKey =
-                    typeof row.id === "string" || typeof row.id === "number"
-                      ? `id:${String(row.type ?? "")}:${row.id}:${rowIdx}`
-                      : `${columns.map((c) => formatCell(row[c.key])).join("|")}:${rowIdx}`;
-                  const entityRef =
-                    typeof row.type === "string" &&
-                    (typeof row.id === "number" || typeof row.id === "string")
-                      ? `${row.type}/${String(row.id)}`
-                      : null;
-                  return (
-                    <tr key={rowKey} className="hover:bg-muted/25">
-                      {columns.map((col, colIdx) => {
-                        const text = formatCell(row[col.key]);
-                        const isStatus = hint.statusField === col.key;
-                        const isEntityLink =
-                          (colIdx === 0 && Boolean(entityRef) && ENTITY_REF_RE.test(text)) ||
-                          hint.entityRefField === col.key;
-                        return (
-                          <td key={col.key} className="px-3 py-1.5 align-top text-foreground">
-                            {isStatus && text !== "—" ? (
-                              <Badge tone="info">{text}</Badge>
-                            ) : isEntityLink && text !== "—" ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onAction({
-                                    layer: "agent",
-                                    id: `${tool.toolCallId}:inspect:${text}`,
-                                    actionType: "cli_inspect_entity",
-                                    label: `查看 ${text}`,
-                                    params: { system: hint.system, target: text },
-                                  })
-                                }
-                                className="font-mono text-primary underline-offset-2 hover:underline cursor-pointer"
-                              >
-                                {text}
-                              </button>
-                            ) : (
-                              text
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-        {page && page.totalRows !== null && page.totalRows > limit && (
-          <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-            <span className="tabular-nums">
-              {page.offset + 1}–{Math.min(page.offset + limit, page.totalRows)} / {page.totalRows}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={offset <= 0 || loading}
-                onClick={() => setOffset((prev) => Math.max(0, prev - limit))}
-              >
-                上一页
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!page.hasMore || loading}
-                onClick={() => setOffset((prev) => prev + limit)}
-              >
-                下一页
-              </Button>
-            </div>
-          </div>
-        )}
+        <DataTableView
+          columns={columns}
+          rows={rows}
+          page={page}
+          limit={limit}
+          offset={offset}
+          loading={loading}
+          error={loadError}
+          onOffsetChange={setOffset}
+          renderCell={(row, col, colIdx) => {
+            const text = formatCell(row[col.key]);
+            const entityRef =
+              typeof row.type === "string" &&
+              (typeof row.id === "number" || typeof row.id === "string")
+                ? `${row.type}/${String(row.id)}`
+                : null;
+            const isStatus = hint.statusField === col.key;
+            const isEntityLink =
+              (colIdx === 0 && Boolean(entityRef) && ENTITY_REF_RE.test(text)) ||
+              hint.entityRefField === col.key;
+            if (isStatus && text !== "—") {
+              return <Badge tone={resolveStatusBadgeTone(text)}>{text}</Badge>;
+            }
+            if (isEntityLink && text !== "—") {
+              return (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onAction({
+                      layer: "agent",
+                      id: `${tool.toolCallId}:inspect:${text}`,
+                      actionType: "cli_inspect_entity",
+                      label: `查看 ${text}`,
+                      params: { system: hint.system, target: text },
+                    })
+                  }
+                  className="font-mono text-primary underline-offset-2 hover:underline cursor-pointer"
+                >
+                  {text}
+                </button>
+              );
+            }
+            return text;
+          }}
+        />
       </Card>
     );
   }
@@ -530,7 +403,11 @@ export function PinnedToolOutputCard({
       rawData && typeof rawData === "object" && !Array.isArray(rawData)
         ? (rawData as Record<string, unknown>)
         : null;
-    const entries = record ? Object.entries(record).slice(0, 24) : [];
+    const items = record
+      ? Object.entries(record)
+          .slice(0, 24)
+          .map(([label, value]) => ({ label, value: formatCell(value) }))
+      : [];
     return (
       <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-[12px]">
         <div className="mb-2 flex items-center justify-between gap-2">
@@ -538,124 +415,57 @@ export function PinnedToolOutputCard({
           {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
           {renderRefreshButton()}
         </div>
-        {loadError && (
-          <div className="mb-2 text-[11px] text-amber-700 dark:text-amber-300">{loadError}</div>
-        )}
-        {entries.length === 0 ? (
-          <div className="text-muted-foreground">暂无字段数据</div>
-        ) : (
-          <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-muted/30 p-3">
-            {entries.map(([key, value]) => (
-              <div key={key} className="contents">
-                <dt className="font-mono text-muted-foreground">{key}</dt>
-                <dd className="min-w-0 break-words text-foreground">{formatCell(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
+        <div className="mb-2">
+          <SnapshotStatusNotice loading={loading} error={loadError} />
+        </div>
+        <KvListView items={items} monoKeys />
       </Card>
     );
   }
 
   if (hint.view === "chart") {
-    const items = Array.isArray(rawData)
-      ? rawData
-          .filter((item): item is Record<string, unknown> =>
-            Boolean(item && typeof item === "object" && !Array.isArray(item)),
-          )
-          .map((item) => {
-            const labelKey = hint.labelField ?? Object.keys(item)[0] ?? "label";
-            const valueKey =
-              hint.valueFields?.[0] ??
-              Object.keys(item).find((k) => typeof item[k] === "number") ??
-              "value";
-            return {
-              label: formatCell(item[labelKey]),
-              value: Number(item[valueKey] ?? 0) || 0,
-            };
-          })
-      : [];
-    const maxVal = Math.max(1, ...items.map((item) => item.value));
+    const items = asRecordArray(rawData).map((item) => {
+      const labelKey = hint.labelField ?? Object.keys(item)[0] ?? "label";
+      const valueKey =
+        hint.valueFields?.[0] ??
+        Object.keys(item).find((k) => typeof item[k] === "number") ??
+        "value";
+      return {
+        label: formatCell(item[labelKey]),
+        value: Number(item[valueKey] ?? 0) || 0,
+      };
+    });
     return (
       <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-[12px]">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-medium text-foreground">
-            <BarChart3 className="h-3.5 w-3.5 text-muted-foreground" />
-            <span>{title}</span>
-          </div>
-          {renderRefreshButton()}
+        <div className="mb-2 empty:hidden">
+          <SnapshotStatusNotice loading={loading} error={loadError} />
         </div>
-        <div className="space-y-2">
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              onClick={() =>
-                onAction({
-                  layer: "agent",
-                  id: `${tool.toolCallId}:group:${item.label}`,
-                  actionType: "cli_drill_group",
-                  label: `查看 ${item.label}`,
-                  params: { system: hint.system, label: item.label },
-                })
-              }
-              className="block w-full text-left hover:opacity-85 cursor-pointer"
-            >
-              <div className="mb-0.5 flex items-center justify-between gap-2">
-                <span className="truncate text-foreground">{item.label}</span>
-                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                  {item.value}
-                </span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-primary transition-all"
-                  style={{ width: `${Math.max(2, (item.value / maxVal) * 100)}%` }}
-                />
-              </div>
-            </button>
-          ))}
-        </div>
+        <BarChartView
+          title={title}
+          items={items}
+          unit={hint.unit}
+          headerAction={renderRefreshButton()}
+          onSelectItem={(item) =>
+            onAction({
+              layer: "agent",
+              id: `${tool.toolCallId}:group:${item.label}`,
+              actionType: "cli_drill_group",
+              label: `查看 ${item.label}`,
+              params: { system: hint.system, label: item.label },
+            })
+          }
+        />
       </Card>
     );
   }
 
   if (hint.view === "diff") {
-    const diffs = Array.isArray(rawData)
-      ? rawData.filter((item): item is Record<string, unknown> =>
-          Boolean(item && typeof item === "object" && !Array.isArray(item)),
-        )
-      : [];
     return (
       <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl border-amber-500/30 p-3.5 text-[12px]">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="font-medium text-foreground">{title}</span>
-          {hint.preimageHash && (
-            <span className="font-mono text-[10px] text-muted-foreground">
-              hash: {hint.preimageHash.slice(0, 12)}
-            </span>
-          )}
+        <div className="mb-2 empty:hidden">
+          <SnapshotStatusNotice loading={loading} error={loadError} />
         </div>
-        {diffs.length === 0 ? (
-          <div className="text-muted-foreground">无字段变更</div>
-        ) : (
-          <div className="space-y-1 rounded-lg bg-muted/35 p-2.5 font-mono text-[11px]">
-            {diffs.map((entry) => {
-              const field = formatCell(entry.field ?? entry.path ?? "field");
-              const before = entry.before ?? entry.observed;
-              const after = entry.after ?? entry.proposed;
-              const rowKey = `${formatCell(entry.targetUri ?? "")}:${field}:${formatCell(before)}:${formatCell(after)}`;
-              return (
-                <div key={rowKey} className="break-all">
-                  <span className="text-muted-foreground">{field}: </span>
-                  <span className="line-through opacity-60">{formatCell(before)}</span>
-                  {" → "}
-                  <span className="font-semibold text-foreground">{formatCell(after)}</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
+        <DiffListView title={title} hash={hint.preimageHash} rows={asRecordArray(rawData)} />
       </Card>
     );
   }

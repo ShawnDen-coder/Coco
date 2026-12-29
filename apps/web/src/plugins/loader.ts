@@ -47,6 +47,11 @@ export interface WebPluginDeclarationBuilder {
 export interface WebPluginHostApi {
   readonly React: typeof React;
   invokeOperation: (operationId: string, input?: unknown) => Promise<unknown>;
+  readSnapshotPage?: (
+    dataRef: string,
+    opts?: { offset?: number; limit?: number },
+  ) => Promise<unknown>;
+  copyText?: (text: string) => Promise<void>;
 }
 
 export interface WebPluginFacet {
