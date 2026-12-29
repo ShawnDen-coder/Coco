@@ -7,7 +7,7 @@ import type { SessionSummary } from "@/lib/orpc";
  * Future data sources (e.g. Memory / Daily Notes, Schedules, Workspaces, Artifacts)
  * can plug into the sidebar without modifying `Sidebar.tsx`.
  */
-export type WorkspaceView = "chat" | "datasets" | "schedules";
+export type WorkspaceView = "chat" | "datasets" | "schedules" | "governance" | "extensions";
 
 export interface SidebarContextValue {
   sessions: SessionSummary[];

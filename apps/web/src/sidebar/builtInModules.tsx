@@ -1,4 +1,13 @@
-import { Clock, Database, MessageSquare, Pin, Search, SquarePen } from "lucide-react";
+import {
+  Blocks,
+  Clock,
+  Database,
+  MessageSquare,
+  Pin,
+  Search,
+  ShieldCheck,
+  SquarePen,
+} from "lucide-react";
 import { useState } from "react";
 import type { SessionSummary } from "@/lib/orpc";
 import { registerSidebarNavItem, registerSidebarSection } from "./registry";
@@ -116,6 +125,34 @@ export function ensureBuiltInSidebarModules(): void {
     isActive: (ctx) => ctx.activeView === "schedules",
     onSelect: (ctx) => {
       ctx.onSelectView?.("schedules");
+      ctx.closeMobileDrawer();
+    },
+  });
+
+  registerSidebarNavItem({
+    id: "governance",
+    label: "治理",
+    description: "查看持久化审批、变更单核验与预授权策略",
+    icon: ShieldCheck,
+    defaultVisible: true,
+    order: 19,
+    isActive: (ctx) => ctx.activeView === "governance",
+    onSelect: (ctx) => {
+      ctx.onSelectView?.("governance");
+      ctx.closeMobileDrawer();
+    },
+  });
+
+  registerSidebarNavItem({
+    id: "extensions",
+    label: "扩展",
+    description: "管理声明式扩展包版本、回滚与异常发现队列",
+    icon: Blocks,
+    defaultVisible: true,
+    order: 19.5,
+    isActive: (ctx) => ctx.activeView === "extensions",
+    onSelect: (ctx) => {
+      ctx.onSelectView?.("extensions");
       ctx.closeMobileDrawer();
     },
   });
