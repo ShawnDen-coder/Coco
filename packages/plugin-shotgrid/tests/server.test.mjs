@@ -9,6 +9,8 @@ import {
   OP_AUTH_USE,
   OP_CREATE,
   OP_EXPLAIN,
+  OP_FIND,
+  OP_GET,
   OP_PREVIEW_CREATE,
   OP_RECENT_CREATES,
 } from "../contract.js";
@@ -107,11 +109,27 @@ describe("studio.shotgrid serverFacet", () => {
       .execute({ entity: "Ticket", data: { title: "Test" }, returnFields: [] });
     assert.equal(preview.outcome, "applied");
     assert.equal(preview.data.dryRun, true);
+    assert.equal(typeof preview.data.previewToken, "string");
     assert.deepEqual(calls[0].args, ["create", "-f", "-", "-n", "--no-input", "--json"]);
 
-    const createRes = await ops
-      .get(OP_CREATE)
-      .execute({ entity: "Ticket", data: { title: "Test" }, returnFields: [], confirmed: true });
+    // Rejects creates without a valid previewToken.
+    assert.equal(
+      ops.get(OP_CREATE).inputSchema.safeParse({
+        entity: "Ticket",
+        data: { title: "Test" },
+        returnFields: [],
+        confirmed: true,
+      }).success,
+      false,
+    );
+
+    const createRes = await ops.get(OP_CREATE).execute({
+      entity: "Ticket",
+      data: { title: "Test" },
+      returnFields: [],
+      confirmed: true,
+      previewToken: preview.data.previewToken,
+    });
     assert.equal(createRes.outcome, "unknown");
     assert.match(createRes.recoveryHint, /exit 7/);
     // Strictly one write invocation (no auto-retry).
@@ -120,6 +138,67 @@ describe("studio.shotgrid serverFacet", () => {
     const recent = await ops.get(OP_RECENT_CREATES).execute({});
     assert.equal(recent.data.items.length, 1);
     assert.equal(recent.data.items[0].status, "unknown");
+  });
+
+  it("isolates team-mode in-memory credentials per actor and keeps filters immutable", async () => {
+    const ops = collectOps(
+      createShotGridServerFacet({
+        runCli: async (args, opts) => {
+          if (args[0] === "auth" && args[1] === "status") {
+            if (opts?.env?.SHOTGRID_SESSION_TOKEN) {
+              return {
+                exitCode: 0,
+                stdout: JSON.stringify({
+                  ok: true,
+                  data: {
+                    source: "environment",
+                    site: opts.env.SHOTGRID_BASE_URL,
+                    method: "session",
+                  },
+                }),
+                stderr: "",
+              };
+            }
+            return {
+              exitCode: 3,
+              stdout: '{"ok":false,"error":{"code":"AUTH_REQUIRED"}}',
+              stderr: "",
+            };
+          }
+          if (args[0] === "find") {
+            return { exitCode: 0, stdout: '{"ok":true,"data":[]}', stderr: "" };
+          }
+          return { exitCode: 1, stdout: "", stderr: "unexpected" };
+        },
+      }),
+    );
+
+    const alice = { principal: { actorId: "alice", authMode: "team" } };
+    const bob = { principal: { actorId: "bob", authMode: "team" } };
+    const ok = await ops
+      .get(OP_AUTH_CONNECT)
+      .execute(
+        { method: "session", baseUrl: "https://sg.example.com", sessionToken: "alice-tok" },
+        alice,
+      );
+    assert.equal(ok.outcome, "applied");
+    assert.equal((await ops.get(OP_AUTH_STATUS).execute({}, alice)).data.authenticated, true);
+    assert.equal((await ops.get(OP_AUTH_STATUS).execute({}, bob)).data.authenticated, false);
+
+    // Reject invalid fields instead of silently dropping them, and keep filters immutable.
+    assert.equal(
+      ops.get(OP_FIND).inputSchema.safeParse({ entity: "Shot", fields: ["bad-field!"] }).success,
+      false,
+    );
+    const originalFilters = [["code", "is", "010"]];
+    const parsedFind = ops.get(OP_FIND).inputSchema.safeParse({
+      entity: "Shot",
+      projectId: 91,
+      filters: originalFilters,
+    });
+    assert.equal(parsedFind.success, true);
+    assert.equal(originalFilters.length, 1);
+    assert.equal(parsedFind.data.filters.length, 2);
   });
 
   it("lists, validates, switches, and logs out local auth profiles", async () => {
@@ -286,5 +365,85 @@ describe("studio.shotgrid serverFacet", () => {
     assert.equal(disconnectRes.data.cleared, true);
     const afterStatus = await ops.get(OP_AUTH_STATUS).execute({});
     assert.equal(afterStatus.data.authenticated, false);
+  });
+
+  it("emits pinned uiHint metadata for find/get/preview and recovery commands on exit 7", async () => {
+    const ops = collectOps(
+      createShotGridServerFacet({
+        runCli: async (args) => {
+          if (args[0] === "find") {
+            return {
+              exitCode: 0,
+              stdout: JSON.stringify({ ok: true, data: [{ type: "Task", id: 1 }] }),
+              stderr: "",
+            };
+          }
+          if (args[0] === "get") {
+            return {
+              exitCode: 0,
+              stdout: JSON.stringify({
+                ok: true,
+                data: { type: "Task", id: 1, content: "Layout" },
+              }),
+              stderr: "",
+            };
+          }
+          if (args[0] === "create" && args.includes("-n")) {
+            return {
+              exitCode: 0,
+              stdout: JSON.stringify({ ok: true, data: { dryRun: true } }),
+              stderr: "",
+            };
+          }
+          if (args[0] === "create" && args.includes("-y")) {
+            return {
+              exitCode: 7,
+              stdout: "",
+              stderr: JSON.stringify({
+                ok: false,
+                error: {
+                  code: "WRITE_OUTCOME_UNKNOWN",
+                  message: "connection lost",
+                  recovery: { command: ["shotgrid", "find", "Task", "-w", "content=Test"] },
+                },
+              }),
+            };
+          }
+          return { exitCode: 1, stdout: "", stderr: "unexpected" };
+        },
+      }),
+    );
+
+    const findRes = await ops
+      .get(OP_FIND)
+      .execute({ entity: "Task", fields: ["content"], filters: [], limit: 10, page: 1 });
+    assert.equal(findRes.details.uiHint.view, "table");
+    assert.equal(findRes.details.uiHint.pinned, true);
+
+    const getRes = await ops.get(OP_GET).execute({ entity: "Task", id: 1, fields: [] });
+    assert.equal(getRes.details.uiHint.view, "record");
+    assert.equal(getRes.details.uiHint.title, "Task/1");
+
+    const prevRes = await ops
+      .get(OP_PREVIEW_CREATE)
+      .execute({ entity: "Task", data: { content: "Test" }, returnFields: [] });
+    assert.equal(prevRes.details.uiHint.view, "diff");
+
+    const createUnknown = await ops.get(OP_CREATE).execute({
+      entity: "Task",
+      data: { content: "Test" },
+      returnFields: [],
+      confirmed: true,
+      previewToken: prevRes.data.previewToken,
+    });
+    assert.equal(createUnknown.outcome, "unknown");
+    assert.equal(createUnknown.details.uiHint.view, "recovery");
+    assert.deepEqual(createUnknown.details.uiHint.recoveryCommand, [
+      "shotgrid",
+      "find",
+      "Task",
+      "-w",
+      "content=Test",
+    ]);
   });
 });

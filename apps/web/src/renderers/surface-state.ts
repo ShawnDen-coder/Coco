@@ -98,6 +98,10 @@ export class SurfaceStateStore {
   clear(cardKey: string): void {
     this.cards.delete(cardKey);
   }
+
+  clearAll(): void {
+    this.cards.clear();
+  }
 }
 
 export const sharedSurfaceState = new SurfaceStateStore();

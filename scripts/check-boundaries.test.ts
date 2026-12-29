@@ -127,4 +127,21 @@ describe("checkBoundaries", () => {
       },
     );
   });
+
+  it("blocks domain importing outer server layers and detects circular dependencies", () => {
+    withTempRepo(
+      {
+        "apps/server/src/rpc/router.ts": "export const router = {};\n",
+        "apps/server/src/domain/bad.ts":
+          'import { router } from "../rpc/router.js";\nexport { router };\n',
+        "apps/web/src/a.ts": 'import { b } from "./b";\nexport const a = b;\n',
+        "apps/web/src/b.ts": 'import { a } from "./a";\nexport const b = a;\n',
+      },
+      (root) => {
+        const result = checkBoundaries(root);
+        expect(result.some((v) => v.includes("outer layer"))).toBe(true);
+        expect(result.some((v) => v.includes("circular dependency"))).toBe(true);
+      },
+    );
+  });
 });

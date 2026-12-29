@@ -7,28 +7,42 @@ import {
   SendInputSchema,
   WithdrawQueuedInputSchema,
 } from "../types.js";
-import { authed, requireDep } from "./shared.js";
+import { authed, operator, requireDep } from "./shared.js";
 
 export const chatRouter = {
   getSnapshot: authed
-    .input(z.object({ sessionId: z.string().min(1).optional() }).optional())
-    .handler(({ input, context }) => context.bridge.getSnapshot(input?.sessionId)),
-  send: authed.input(SendInputSchema).handler(({ input, context }) => context.bridge.send(input)),
-  withdrawQueued: authed
+    .input(z.object({ sessionId: z.string().min(1).max(128).optional() }).optional())
+    .handler(({ input, context }) =>
+      context.bridge.getSnapshotOrLoad
+        ? context.bridge.getSnapshotOrLoad(input?.sessionId, context.principal)
+        : context.bridge.getSnapshot(input?.sessionId),
+    ),
+  send: operator
+    .input(SendInputSchema)
+    .handler(({ input, context }) => context.bridge.send(input, undefined, context.principal)),
+  withdrawQueued: operator
     .input(WithdrawQueuedInputSchema)
-    .handler(({ input, context }) => context.bridge.withdrawQueued(input.sessionId, input.itemId)),
-  dispatchQueued: authed
+    .handler(({ input, context }) =>
+      context.bridge.withdrawQueued(input.sessionId, input.itemId, context.principal),
+    ),
+  dispatchQueued: operator
     .input(DispatchQueuedInputSchema)
     .handler(({ input, context }) =>
-      context.bridge.dispatchQueued(input.sessionId, input.itemId, input.mode, input.capabilities),
+      context.bridge.dispatchQueued(
+        input.sessionId,
+        input.itemId,
+        input.mode,
+        input.capabilities,
+        context.principal,
+      ),
     ),
-  stop: authed
-    .input(z.object({ sessionId: z.string().min(1).optional() }).optional())
+  stop: operator
+    .input(z.object({ sessionId: z.string().min(1).max(128).optional() }).optional())
     .handler(async ({ input, context }) => {
-      await context.bridge.stop(input?.sessionId);
+      await context.bridge.stop(input?.sessionId, context.principal);
       return { ok: true };
     }),
-  reset: authed.handler(async ({ context }) => {
+  reset: operator.handler(async ({ context }) => {
     const res = await context.bridge.reset(context.principal);
     context.audit?.record({
       actorId: context.principal.actorId,
@@ -42,7 +56,7 @@ export const chatRouter = {
     .input(
       z.object({
         afterSeq: z.number().int().nonnegative().optional(),
-        focusSessionId: z.string().min(1).optional(),
+        focusSessionId: z.string().min(1).max(128).optional(),
       }),
     )
     .output(eventIterator(CocoEventSchema))
@@ -52,7 +66,7 @@ export const chatRouter = {
 };
 
 export const actionRouter = {
-  submit: authed.input(ActionInputSchema).handler(async ({ input, context }) => {
+  submit: operator.input(ActionInputSchema).handler(async ({ input, context }) => {
     const res = await context.bridge.submitAction(input, context.principal);
     if (input.kind === "approval") {
       context.audit?.record({
@@ -65,18 +79,18 @@ export const actionRouter = {
     }
     return res;
   }),
-  runUi: authed
+  runUi: operator
     .input(
       z.object({
-        sessionId: z.string().min(1),
-        actionId: z.string().min(1),
-        actionType: z.string().min(1),
-        cardId: z.string().min(1).optional(),
-        operationId: z.string().min(1).optional(),
-        targetScope: z.string().min(1).optional(),
-        entityUris: z.array(z.string().min(1)).optional(),
-        expectedPreimageHash: z.string().min(1).optional(),
-        approvalId: z.string().min(1).optional(),
+        sessionId: z.string().min(1).max(128),
+        actionId: z.string().min(1).max(200),
+        actionType: z.string().min(1).max(200),
+        cardId: z.string().min(1).max(200).optional(),
+        operationId: z.string().min(1).max(200).optional(),
+        targetScope: z.string().min(1).max(200).optional(),
+        entityUris: z.array(z.string().min(1).max(300)).max(100).optional(),
+        expectedPreimageHash: z.string().min(1).max(128).optional(),
+        approvalId: z.string().min(1).max(128).optional(),
         label: z.string().max(200).optional(),
         params: z.record(z.string(), z.unknown()).optional(),
       }),
@@ -97,12 +111,12 @@ export const actionRouter = {
         actor: context.principal,
       }),
     ),
-  verifyUi: authed
+  verifyUi: operator
     .input(
       z.object({
-        sessionId: z.string().min(1),
-        actionId: z.string().min(1),
-        targetScope: z.string().min(1).optional(),
+        sessionId: z.string().min(1).max(128),
+        actionId: z.string().min(1).max(200),
+        targetScope: z.string().min(1).max(200).optional(),
       }),
     )
     .handler(({ input, context }) =>
@@ -114,6 +128,6 @@ export const actionRouter = {
       }),
     ),
   listUiStates: authed
-    .input(z.object({ sessionId: z.string().min(1) }))
+    .input(z.object({ sessionId: z.string().min(1).max(128) }))
     .handler(({ input, context }) => context.uiActions?.listStates(input.sessionId) ?? []),
 };

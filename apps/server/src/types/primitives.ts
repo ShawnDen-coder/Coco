@@ -144,3 +144,45 @@ export const UiActionStatusSchema = z.enum([
   "unknown",
 ]);
 export type UiActionStatus = z.infer<typeof UiActionStatusSchema>;
+
+export const ToolUiViewSchema = z.enum([
+  "table",
+  "record",
+  "chart",
+  "form",
+  "diff",
+  "recovery",
+  "auth",
+]);
+export type ToolUiView = z.infer<typeof ToolUiViewSchema>;
+
+export const ToolUiColumnSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+});
+export type ToolUiColumn = z.infer<typeof ToolUiColumnSchema>;
+
+/**
+ * Declarative rendering hint attached to structured CLI/plugin tool results so
+ * Coco's UI can deterministically render authoritative views from `dataRef` without
+ * forcing the LLM to re-type large JSON payloads.
+ */
+export const ToolUiHintSchema = z.object({
+  view: ToolUiViewSchema,
+  pinned: z.boolean().optional(),
+  title: z.string().optional(),
+  subtitle: z.string().optional(),
+  system: z.string().optional(),
+  command: z.string().optional(),
+  operationId: z.string().optional(),
+  targetUri: z.string().optional(),
+  preimageHash: z.string().optional(),
+  entityRefField: z.string().optional(),
+  statusField: z.string().optional(),
+  labelField: z.string().optional(),
+  valueFields: z.array(z.string()).optional(),
+  columns: z.array(ToolUiColumnSchema).optional(),
+  recoveryCommand: z.array(z.string()).optional(),
+  retryReadParams: z.record(z.string(), z.unknown()).optional(),
+});
+export type ToolUiHint = z.infer<typeof ToolUiHintSchema>;

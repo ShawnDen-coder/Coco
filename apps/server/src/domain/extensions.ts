@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, max } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { AppError, toErrorMessage } from "../errors.js";
 import type { ExtensionScope, ExtensionStatus, RiskLevel } from "../types/primitives.js";
 import { nowIso } from "../utils.js";
@@ -44,7 +44,11 @@ export interface ExtensionGlossaryEntry {
 }
 
 export interface ExtensionRegistry {
-  saveDraft(rawManifest: unknown, ownerActorId: string): ExtensionRevisionRecord;
+  saveDraft(
+    rawManifest: unknown,
+    ownerActorId: string,
+    actor?: UserPrincipal,
+  ): ExtensionRevisionRecord;
   validateDraft(extensionId: string, version: number): ExtensionRevisionRecord;
   diffRevisions(
     extensionId: string,
@@ -263,7 +267,7 @@ export function createExtensionRegistry(
   };
 
   return {
-    saveDraft: (rawManifest, ownerActorId) => {
+    saveDraft: (rawManifest, ownerActorId, actor) => {
       const parsed = ExtensionManifestSchema.safeParse(rawManifest);
       if (!parsed.success) {
         throw new AppError("BAD_REQUEST", `Invalid ExtensionManifest: ${parsed.error.message}`);
@@ -274,12 +278,17 @@ export function createExtensionRegistry(
       const createdAt = nowIso(now);
 
       return domainDb.runTransaction(() => {
-        const maxRow = domainDb.orm
-          .select({ maxVersion: max(extensionRevisions.version) })
+        const latestRow = domainDb.orm
+          .select()
           .from(extensionRevisions)
           .where(eq(extensionRevisions.extensionId, manifest.extensionId))
+          .orderBy(desc(extensionRevisions.version))
+          .limit(1)
           .get();
-        const version = Number(maxRow?.maxVersion ?? 0) + 1;
+        if (latestRow && actor) {
+          assertActorAuthorized(rowToRecord(latestRow), actor);
+        }
+        const version = Number(latestRow?.version ?? 0) + 1;
 
         domainDb.orm
           .insert(extensionRevisions)

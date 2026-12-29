@@ -60,12 +60,35 @@ export interface PluginHost {
     facet: ServerPluginFacet,
     options?: { allowReserved?: boolean },
   ): ActivatedPluginRecord;
+  registerLoaded(
+    manifest: PluginManifest,
+    facet: ServerPluginFacet,
+    options?: { allowReserved?: boolean; enabled?: boolean },
+  ): { loaded: true; activated: ActivatedPluginRecord | null };
+  setEnabled(pluginName: string, enabled: boolean): boolean;
+  unload(pluginName: string): boolean;
   deactivate(pluginName: string): boolean;
+  isLoaded(pluginName: string): boolean;
   listActivated(): ActivatedPluginRecord[];
   ownsOperation(pluginName: string, operationId: string): boolean;
 }
 
+interface LoadedPluginEntry {
+  manifest: PluginManifest;
+  facet: ServerPluginFacet;
+  allowReserved?: boolean;
+}
+
+interface DeclaredFacetItems {
+  operations: OperationDefinition[];
+  connectors: ConnectorDescriptor[];
+  uiActions: UiActionHandlerDef[];
+  runTargets: RunTarget[];
+  disposers: Array<() => void>;
+}
+
 export function createPluginHost(options: PluginHostOptions): PluginHost {
+  const loaded = new Map<string, LoadedPluginEntry>();
   const active = new Map<
     string,
     { record: ActivatedPluginRecord; operationIds: Set<string>; disposers: Array<() => void> }
@@ -82,6 +105,130 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
         // Dispose hooks run best-effort during rollback/teardown.
       }
     }
+  };
+
+  const validateAndCollect = (
+    manifestInput: PluginManifest,
+    facet: ServerPluginFacet,
+    actOpts?: { allowReserved?: boolean },
+  ): { manifest: PluginManifest; declared: DeclaredFacetItems } => {
+    const parsed = PluginManifestSchema.safeParse(manifestInput);
+    if (!parsed.success) {
+      throw new AppError("BAD_REQUEST", `Invalid PluginManifest: ${parsed.error.message}`);
+    }
+    const manifest = parsed.data;
+    if (!actOpts?.allowReserved && isReservedPluginName(manifest.name)) {
+      throw new AppError("BAD_REQUEST", `Plugin name "${manifest.name}" uses a reserved prefix`);
+    }
+    if (facet.name !== manifest.name || facet.version !== manifest.version) {
+      throw new AppError(
+        "CONFLICT",
+        `Plugin facet (${facet.name}@${facet.version}) does not match manifest (${manifest.name}@${manifest.version})`,
+      );
+    }
+
+    const declared: DeclaredFacetItems = {
+      operations: [],
+      connectors: [],
+      uiActions: [],
+      runTargets: [],
+      disposers: [],
+    };
+
+    // Collect manifest-declared permissions alongside facet-declared runtime targets.
+    for (const url of manifest.permissions?.outboundUrls ?? []) {
+      declared.runTargets.push({ kind: "url", url });
+    }
+    for (const executable of manifest.permissions?.commands ?? []) {
+      declared.runTargets.push({ kind: "command", executable });
+    }
+
+    facet.declare({
+      operation: (def) => declared.operations.push(def as OperationDefinition),
+      connector: (descriptor) => declared.connectors.push(descriptor),
+      uiAction: (def) => declared.uiActions.push(def as UiActionHandlerDef),
+      runsOf: (target) => declared.runTargets.push(target),
+      onDispose: (fn) => declared.disposers.push(fn),
+    });
+
+    for (const target of declared.runTargets) {
+      const check = evaluateRunPolicy(target, options.policy);
+      if (!check.allowed) {
+        throw new AppError("UNAUTHORIZED", check.reason ?? "Plugin run target denied");
+      }
+    }
+
+    if (declared.connectors.length > 0 && !options.connectors) {
+      throw new AppError("INTERNAL", "ConnectorRegistry is required to activate connectors");
+    }
+    if (declared.uiActions.length > 0 && !options.uiActions) {
+      throw new AppError("INTERNAL", "UiActionRegistry is required to activate UI actions");
+    }
+
+    return { manifest, declared };
+  };
+
+  const activateDeclared = (
+    manifest: PluginManifest,
+    declared: DeclaredFacetItems,
+  ): ActivatedPluginRecord => {
+    try {
+      for (const descriptor of declared.connectors) {
+        options.connectors?.register(descriptor, { ownerId: manifest.name });
+      }
+      for (const def of declared.operations) {
+        options.operations.register(def, { ownerId: manifest.name });
+      }
+      for (const def of declared.uiActions) {
+        options.uiActions?.register(def, { ownerId: manifest.name });
+      }
+    } catch (err) {
+      cleanupOwned(manifest.name, declared.disposers);
+      throw err;
+    }
+
+    const record: ActivatedPluginRecord = {
+      name: manifest.name,
+      version: manifest.version,
+      title: manifest.title,
+      operationCount: declared.operations.length,
+      connectorCount: declared.connectors.length,
+      uiActionCount: declared.uiActions.length,
+      runTargets: declared.runTargets,
+      activatedAt: nowIso(),
+    };
+    active.set(manifest.name, {
+      record,
+      operationIds: new Set(declared.operations.map((op) => op.operationId)),
+      disposers: declared.disposers,
+    });
+    options.audit?.record({
+      actorId: "system",
+      action: "plugin.activate",
+      targetUri: `coco:plugin:${manifest.name}`,
+      outcome: "ok",
+      detail: {
+        version: manifest.version,
+        operations: declared.operations.length,
+        connectors: declared.connectors.length,
+        uiActions: declared.uiActions.length,
+      },
+    });
+    return record;
+  };
+
+  const deactivateLive = (pluginName: string): boolean => {
+    const entry = active.get(pluginName);
+    if (!entry) return false;
+    cleanupOwned(pluginName, entry.disposers);
+    active.delete(pluginName);
+    options.audit?.record({
+      actorId: "system",
+      action: "plugin.deactivate",
+      targetUri: `coco:plugin:${pluginName}`,
+      outcome: "ok",
+    });
+    return true;
   };
 
   return {
@@ -110,119 +257,60 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     },
 
     activate: (manifestInput, facet, actOpts) => {
-      const parsed = PluginManifestSchema.safeParse(manifestInput);
-      if (!parsed.success) {
-        throw new AppError("BAD_REQUEST", `Invalid PluginManifest: ${parsed.error.message}`);
+      if (active.has(manifestInput.name)) {
+        throw new AppError("CONFLICT", `Plugin "${manifestInput.name}" is already active`);
       }
-      const manifest = parsed.data;
-      if (!actOpts?.allowReserved && isReservedPluginName(manifest.name)) {
-        throw new AppError("BAD_REQUEST", `Plugin name "${manifest.name}" uses a reserved prefix`);
-      }
-      if (facet.name !== manifest.name || facet.version !== manifest.version) {
-        throw new AppError(
-          "CONFLICT",
-          `Plugin facet (${facet.name}@${facet.version}) does not match manifest (${manifest.name}@${manifest.version})`,
-        );
-      }
-      if (active.has(manifest.name)) {
-        throw new AppError("CONFLICT", `Plugin "${manifest.name}" is already active`);
-      }
-
-      const operations: OperationDefinition[] = [];
-      const connectors: ConnectorDescriptor[] = [];
-      const uiActions: UiActionHandlerDef[] = [];
-      const runTargets: RunTarget[] = [];
-      const disposers: Array<() => void> = [];
-
-      // Collect manifest-declared permissions alongside facet-declared runtime targets.
-      for (const url of manifest.permissions?.outboundUrls ?? []) {
-        runTargets.push({ kind: "url", url });
-      }
-      for (const executable of manifest.permissions?.commands ?? []) {
-        runTargets.push({ kind: "command", executable });
-      }
-
-      facet.declare({
-        operation: (def) => operations.push(def as OperationDefinition),
-        connector: (descriptor) => connectors.push(descriptor),
-        uiAction: (def) => uiActions.push(def as UiActionHandlerDef),
-        runsOf: (target) => runTargets.push(target),
-        onDispose: (fn) => disposers.push(fn),
-      });
-
-      for (const target of runTargets) {
-        const check = evaluateRunPolicy(target, options.policy);
-        if (!check.allowed) {
-          throw new AppError("UNAUTHORIZED", check.reason ?? "Plugin run target denied");
-        }
-      }
-
-      if (connectors.length > 0 && !options.connectors) {
-        throw new AppError("INTERNAL", "ConnectorRegistry is required to activate connectors");
-      }
-      if (uiActions.length > 0 && !options.uiActions) {
-        throw new AppError("INTERNAL", "UiActionRegistry is required to activate UI actions");
-      }
-
-      try {
-        for (const descriptor of connectors) {
-          options.connectors?.register(descriptor, { ownerId: manifest.name });
-        }
-        for (const def of operations) {
-          options.operations.register(def, { ownerId: manifest.name });
-        }
-        for (const def of uiActions) {
-          options.uiActions?.register(def, { ownerId: manifest.name });
-        }
-      } catch (err) {
-        cleanupOwned(manifest.name, disposers);
-        throw err;
-      }
-
-      const record: ActivatedPluginRecord = {
-        name: manifest.name,
-        version: manifest.version,
-        title: manifest.title,
-        operationCount: operations.length,
-        connectorCount: connectors.length,
-        uiActionCount: uiActions.length,
-        runTargets,
-        activatedAt: nowIso(),
-      };
-      active.set(manifest.name, {
-        record,
-        operationIds: new Set(operations.map((op) => op.operationId)),
-        disposers,
-      });
-      options.audit?.record({
-        actorId: "system",
-        action: "plugin.activate",
-        targetUri: `coco:plugin:${manifest.name}`,
-        outcome: "ok",
-        detail: {
-          version: manifest.version,
-          operations: operations.length,
-          connectors: connectors.length,
-          uiActions: uiActions.length,
-        },
-      });
-      return record;
+      const { manifest, declared } = validateAndCollect(manifestInput, facet, actOpts);
+      loaded.set(manifest.name, { manifest, facet, allowReserved: actOpts?.allowReserved });
+      return activateDeclared(manifest, declared);
     },
 
-    deactivate: (pluginName) => {
-      const entry = active.get(pluginName);
-      if (!entry) return false;
-      cleanupOwned(pluginName, entry.disposers);
-      active.delete(pluginName);
-      options.audit?.record({
-        actorId: "system",
-        action: "plugin.deactivate",
-        targetUri: `coco:plugin:${pluginName}`,
-        outcome: "ok",
+    registerLoaded: (manifestInput, facet, regOpts) => {
+      const shouldEnable = regOpts?.enabled !== false;
+      const { manifest, declared } = validateAndCollect(manifestInput, facet, {
+        allowReserved: regOpts?.allowReserved,
       });
+      if (active.has(manifest.name)) {
+        deactivateLive(manifest.name);
+      }
+      loaded.set(manifest.name, { manifest, facet, allowReserved: regOpts?.allowReserved });
+      if (!shouldEnable) {
+        return { loaded: true, activated: null };
+      }
+      return { loaded: true, activated: activateDeclared(manifest, declared) };
+    },
+
+    setEnabled: (pluginName, enabled) => {
+      if (!enabled) {
+        if (active.has(pluginName)) {
+          deactivateLive(pluginName);
+          return true;
+        }
+        return loaded.has(pluginName);
+      }
+      if (active.has(pluginName)) return true;
+      const cached = loaded.get(pluginName);
+      if (!cached) return false;
+      const { manifest, declared } = validateAndCollect(cached.manifest, cached.facet, {
+        allowReserved: cached.allowReserved,
+      });
+      activateDeclared(manifest, declared);
       return true;
     },
 
+    unload: (pluginName) => {
+      const wasActive = deactivateLive(pluginName);
+      const wasLoaded = loaded.delete(pluginName);
+      return wasActive || wasLoaded;
+    },
+
+    deactivate: (pluginName) => {
+      const wasActive = deactivateLive(pluginName);
+      loaded.delete(pluginName);
+      return wasActive;
+    },
+
+    isLoaded: (pluginName) => loaded.has(pluginName) || active.has(pluginName),
     listActivated: () => [...active.values()].map((entry) => entry.record),
     ownsOperation: (pluginName, operationId) =>
       active.get(pluginName)?.operationIds.has(operationId) ?? false,

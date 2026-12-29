@@ -179,4 +179,26 @@ describe("createApprovalController", () => {
     } as ToolCallEvent);
     expect(safeSearch).toBeUndefined();
   });
+
+  it("blocks bash reads of .env files while allowing .env.example", async () => {
+    const { controller, trigger, onRequired } = setup();
+    const envRead = trigger({
+      type: "tool_call",
+      toolCallId: "tc-env-cat",
+      toolName: "bash",
+      input: { command: "cat apps/server/.env" },
+    } as ToolCallEvent);
+    const rec = onRequired.mock.calls[0]?.[0];
+    expect(rec.riskLevel).toBe("high");
+    controller.resolve(rec.approvalId, "deny");
+    expect(await envRead).toMatchObject({ block: true });
+
+    const exampleRead = await trigger({
+      type: "tool_call",
+      toolCallId: "tc-env-example",
+      toolName: "bash",
+      input: { command: "cat .env.example" },
+    } as ToolCallEvent);
+    expect(exampleRead).toBeUndefined();
+  });
 });

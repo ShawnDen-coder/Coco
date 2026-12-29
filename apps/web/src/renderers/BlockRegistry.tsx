@@ -175,17 +175,7 @@ class BlockErrorBoundary extends Component<
   }
 }
 
-function DefaultCodeBlock({
-  lang,
-  code,
-  closed,
-  onAction,
-}: {
-  lang: string;
-  code: string;
-  closed: boolean;
-  onAction: (action: CocoUIAction) => void;
-}) {
+function DefaultCodeBlock({ lang, code, closed }: { lang: string; code: string; closed: boolean }) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -197,10 +187,21 @@ function DefaultCodeBlock({
   );
 
   const handleCopy = () => {
-    onAction({ layer: "local", type: "copy", text: code });
-    setCopied(true);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
+    void Promise.resolve()
+      .then(() => {
+        if (!navigator.clipboard?.writeText) {
+          throw new Error("Clipboard API unavailable");
+        }
+        return navigator.clipboard.writeText(code);
+      })
+      .then(() => {
+        setCopied(true);
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
+      })
+      .catch(() => {
+        setCopied(false);
+      });
   };
 
   return (
@@ -286,7 +287,6 @@ export function MessageSegmentsView({
               lang={segment.lang}
               code={segment.code}
               closed={segment.closed}
-              onAction={onAction}
             />
           );
         }

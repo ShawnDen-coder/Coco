@@ -28,5 +28,19 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "react-vendor", test: /[\\/]node_modules[\\/](react|react-dom)[\\/]/ },
+            {
+              name: "markdown-vendor",
+              test: /[\\/]node_modules[\\/](react-markdown|remark-|unified|mdast-|micromark|hast-)/,
+            },
+            { name: "openui-vendor", test: /[\\/]node_modules[\\/]@openuidev[\\/]/ },
+          ],
+        },
+      },
+    },
   },
 });

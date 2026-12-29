@@ -46,6 +46,14 @@ function isWebPluginFacet(value: unknown): value is WebPluginFacet {
   );
 }
 
+export function resetWebPluginRuntime(): void {
+  for (const active of listActivatedWebPlugins()) {
+    deactivateWebPlugin(active.name);
+  }
+  loadedOnce = false;
+  emitIssues([]);
+}
+
 /**
  * Loads all enabled, checksum-verified web plugins from the backend and mounts
  * them into Coco's UI registries with per-plugin error isolation.
@@ -61,7 +69,6 @@ export async function loadInstalledWebPlugins(options?: {
       issues,
     };
   }
-  loadedOnce = true;
 
   const listPlugins = options?.listPlugins ?? (() => orpc.plugin.webList());
   const importModule =
@@ -78,6 +85,7 @@ export async function loadInstalledWebPlugins(options?: {
     emitIssues(nextIssues);
     return { loaded: [], issues: nextIssues };
   }
+  loadedOnce = true;
 
   const activeNames = new Set(listActivatedWebPlugins().map((p) => p.name));
   const wantedNames = new Set(descriptors.map((d) => d.name));

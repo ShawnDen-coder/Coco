@@ -22,7 +22,7 @@ describe("web presentation helpers", () => {
 
   it("handles invalid and recent timestamps in formatRelativeTime", () => {
     expect(formatRelativeTime("invalid")).toBe("");
-    expect(formatRelativeTime(new Date(Date.now() - 30_000).toISOString())).toBe("0m");
+    expect(formatRelativeTime(new Date(Date.now() - 30_000).toISOString())).toBe("刚刚");
     expect(formatRelativeTime(new Date(Date.now() - 5 * 60_000).toISOString())).toBe("5m");
   });
 });

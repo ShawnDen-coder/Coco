@@ -37,8 +37,8 @@ export function InspectorPanel({
   const totalTools = completedToolCount + state.activeTools.length;
 
   return (
-    <aside className="coco-glass-inspector hidden h-full w-[268px] shrink-0 flex-col overflow-hidden border-l border-border text-[13px] lg:flex">
-      <div className="coco-drag-region flex h-11 shrink-0 items-center justify-between gap-1 pl-3.5 pr-3">
+    <aside className="coco-glass-inspector hidden h-full w-[272px] shrink-0 flex-col overflow-hidden border-l border-border text-[13px] lg:flex">
+      <div className="coco-drag-region flex h-10 shrink-0 items-center justify-between gap-1 pl-3.5 pr-3">
         <span className="truncate text-[13px] font-medium text-foreground">会话详情</span>
         <div className="coco-no-drag flex h-full shrink-0 items-center gap-0.5">
           <button

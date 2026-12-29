@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -27,6 +28,8 @@ import {
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const MAX_RECENT_CREATES = 50;
+const PREVIEW_TTL_MS = 10 * 60_000;
+const MAX_ISSUED_PREVIEWS = 100;
 
 const SAFE_ENV_KEYS = [
   "PATH",
@@ -68,6 +71,42 @@ function redactSecrets(text, env = process.env) {
   return out;
 }
 
+function redactDeep(value, env = process.env, seen = new WeakSet()) {
+  if (typeof value === "string") return redactSecrets(value, env);
+  if (!value || typeof value !== "object") return value;
+  if (seen.has(value)) return "[Circular]";
+  seen.add(value);
+  if (Array.isArray(value)) return value.map((item) => redactDeep(item, env, seen));
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = redactDeep(v, env, seen);
+  }
+  return out;
+}
+
+function parseFieldPathList(raw, label) {
+  if (raw === undefined || raw === null) return { ok: true, data: [] };
+  if (!Array.isArray(raw)) return { ok: false, message: `${label} 必须是字符串数组` };
+  const result = [];
+  for (const item of raw) {
+    if (typeof item !== "string" || !FIELD_PATH_RE.test(item)) {
+      return { ok: false, message: `非法 ${label} 字段路径: "${String(item)}"` };
+    }
+    result.push(item);
+  }
+  return { ok: true, data: result };
+}
+
+function canonicalizeCreatePayload(entity, data) {
+  const sorted = {};
+  for (const key of Object.keys(data).sort()) {
+    sorted[key] = data[key];
+  }
+  return createHash("sha256")
+    .update(JSON.stringify({ entity, data: sorted }), "utf8")
+    .digest("hex");
+}
+
 function resolveShotGridCommand(env = process.env) {
   const override = env.SHOTGRID_BIN?.trim();
   if (override) {
@@ -86,7 +125,17 @@ function resolveShotGridCommand(env = process.env) {
 export function defaultRunCli(args, options = {}) {
   const env = options.env ?? process.env;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const signal = options.signal;
   const { command, prefixArgs } = resolveShotGridCommand(env);
+
+  if (signal?.aborted) {
+    return Promise.resolve({
+      exitCode: null,
+      stdout: "",
+      stderr: "CLI aborted before start",
+      aborted: true,
+    });
+  }
 
   return new Promise((resolve) => {
     let stdout = "";
@@ -95,10 +144,29 @@ export function defaultRunCli(args, options = {}) {
     let stderrBytes = 0;
     let settled = false;
 
+    const killChild = () => {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // Already exited.
+      }
+    };
+
+    const onAbort = () => {
+      killChild();
+      finish({
+        exitCode: 7,
+        stdout,
+        stderr: `${stderr}\nCLI aborted by caller signal`.trim(),
+        aborted: true,
+      });
+    };
+
     const finish = (result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener?.("abort", onAbort);
       resolve(result);
     };
 
@@ -109,11 +177,7 @@ export function defaultRunCli(args, options = {}) {
     });
 
     const timer = setTimeout(() => {
-      try {
-        child.kill("SIGTERM");
-      } catch {
-        // Already exited.
-      }
+      killChild();
       finish({
         exitCode: 7,
         stdout,
@@ -122,6 +186,7 @@ export function defaultRunCli(args, options = {}) {
       });
     }, timeoutMs);
     timer.unref?.();
+    signal?.addEventListener?.("abort", onAbort, { once: true });
 
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
@@ -251,20 +316,50 @@ function classifyError(result, isWrite, secretEnv = process.env) {
     `shotgrid CLI 退出异常 (code=${result.exitCode ?? "null"})`;
   const message = redactSecrets(rawMessage, secretEnv);
 
-  if (isWrite && (result.exitCode === 7 || result.timedOut || code === "WRITE_OUTCOME_UNKNOWN")) {
+  if (
+    isWrite &&
+    (result.exitCode === 7 || result.timedOut || result.aborted || code === "WRITE_OUTCOME_UNKNOWN")
+  ) {
+    const rawRecovery = envelope?.error?.recovery;
+    const recoveryCommand = Array.isArray(rawRecovery?.command)
+      ? rawRecovery.command.filter((part) => typeof part === "string")
+      : undefined;
     return {
       outcome: "unknown",
       errorMessage: message,
       recoveryHint:
         "写入结果不确定（exit 7）。请先使用 find/get 只读核实记录是否已创建，切勿盲目重试。",
-      details: { code: code ?? "WRITE_OUTCOME_UNKNOWN", exitCode: result.exitCode },
+      details: {
+        code: code ?? "WRITE_OUTCOME_UNKNOWN",
+        exitCode: result.exitCode,
+        ...(recoveryCommand?.length ? { recovery: { command: recoveryCommand } } : {}),
+        uiHint: {
+          view: "recovery",
+          pinned: true,
+          system: PLUGIN_NAME,
+          ...(recoveryCommand?.length ? { recoveryCommand } : {}),
+        },
+      },
     };
   }
 
   return {
     outcome: "failed",
     errorMessage: message,
-    details: { code: code ?? "CLI_ERROR", exitCode: result.exitCode },
+    details: {
+      code: code ?? "CLI_ERROR",
+      exitCode: result.exitCode,
+      ...(code === "AUTH_REQUIRED"
+        ? {
+            uiHint: {
+              view: "auth",
+              pinned: true,
+              title: "ShotGrid 需要登录",
+              system: PLUGIN_NAME,
+            },
+          }
+        : {}),
+    },
   };
 }
 
@@ -272,21 +367,65 @@ export function createShotGridServerFacet(options = {}) {
   const rawRunCli = options.runCli ?? defaultRunCli;
   const baseEnv = options.env ?? process.env;
   const recentCreates = [];
-  // In-memory only: never persisted to disk and never echoed back to clients.
-  let runtimeAuthEnv = null;
+  let recentSeq = 0;
+  // In-memory only: keyed per actor in team mode so credentials never leak across users.
+  const authEnvByActor = new Map();
+  const issuedPreviews = new Map();
 
-  const getActiveEnv = () => mergeShotGridEnv(baseEnv, runtimeAuthEnv);
+  const resolveActorKey = (ctx) =>
+    ctx?.principal?.authMode === "team" ? ctx.principal.actorId || "team-anonymous" : "local";
 
-  const runCli = (args, runOpts = {}) => {
-    const env = runOpts.env ?? getActiveEnv();
-    return rawRunCli(args, { ...runOpts, env });
+  const getActiveEnv = (ctx) =>
+    mergeShotGridEnv(baseEnv, authEnvByActor.get(resolveActorKey(ctx)) ?? null);
+
+  const runCli = (args, runOpts = {}, ctx = undefined) => {
+    const env = runOpts.env ?? getActiveEnv(ctx);
+    return rawRunCli(args, { ...runOpts, env, signal: runOpts.signal ?? ctx?.signal });
   };
 
   const pushRecent = (entry) => {
-    recentCreates.unshift(entry);
+    recentCreates.unshift({ seq: ++recentSeq, ...entry });
     if (recentCreates.length > MAX_RECENT_CREATES) {
       recentCreates.length = MAX_RECENT_CREATES;
     }
+  };
+
+  const recordPreviewToken = (actorKey, entity, data) => {
+    const now = Date.now();
+    for (const [token, entry] of issuedPreviews.entries()) {
+      if (entry.expiresAt <= now) issuedPreviews.delete(token);
+    }
+    if (issuedPreviews.size >= MAX_ISSUED_PREVIEWS) {
+      const oldestKey = issuedPreviews.keys().next().value;
+      if (oldestKey) issuedPreviews.delete(oldestKey);
+    }
+    const previewToken = randomUUID();
+    issuedPreviews.set(previewToken, {
+      actorKey,
+      hash: canonicalizeCreatePayload(entity, data),
+      expiresAt: now + PREVIEW_TTL_MS,
+    });
+    return previewToken;
+  };
+
+  const consumePreviewToken = (actorKey, previewToken, entity, data) => {
+    if (typeof previewToken !== "string" || !previewToken.trim()) {
+      return { ok: false, message: "请先执行预览变更再确认创建" };
+    }
+    const record = issuedPreviews.get(previewToken);
+    if (!record || record.expiresAt <= Date.now()) {
+      issuedPreviews.delete(previewToken);
+      return { ok: false, message: "预览令牌已过期或无效，请重新预览变更" };
+    }
+    if (record.actorKey !== actorKey) {
+      return { ok: false, message: "预览令牌与当前用户不匹配，请重新预览变更" };
+    }
+    const expectedHash = canonicalizeCreatePayload(entity, data);
+    if (record.hash !== expectedHash) {
+      return { ok: false, message: "字段内容已变更，请重新执行预览变更" };
+    }
+    issuedPreviews.delete(previewToken);
+    return { ok: true };
   };
 
   return {
@@ -297,7 +436,7 @@ export function createShotGridServerFacet(options = {}) {
         operationId: OP_AUTH_STATUS,
         description: "检查当前 ShotGrid CLI 登录状态",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R0",
+        declaredRiskLevel: "read",
         hasWrites: false,
         inputSchema: objectSchema(() => ({ ok: true, data: {} })),
         preview: async () => ({
@@ -306,13 +445,15 @@ export function createShotGridServerFacet(options = {}) {
           diffs: [],
           affectedRows: 0,
         }),
-        execute: async () => {
-          const activeEnv = getActiveEnv();
-          const result = await runCli(["auth", "status", "--json"], { env: activeEnv });
+        execute: async (_input, ctx) => {
+          const actorKey = resolveActorKey(ctx);
+          const hasMemoryAuth = authEnvByActor.has(actorKey);
+          const activeEnv = getActiveEnv(ctx);
+          const result = await runCli(["auth", "status", "--json"], { env: activeEnv }, ctx);
           const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
           if (result.exitCode === 0 && env?.ok === true) {
-            const info = env.data ? { ...env.data } : null;
-            if (info && runtimeAuthEnv) {
+            const info = env.data ? redactDeep({ ...env.data }, activeEnv) : null;
+            if (info && hasMemoryAuth) {
               info.source = "memory";
             }
             return {
@@ -336,7 +477,7 @@ export function createShotGridServerFacet(options = {}) {
         operationId: OP_AUTH_CONNECT,
         description: "使用环境变量凭据校验并连接到 ShotGrid（凭据仅驻留当前进程内存，不落盘）",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R1",
+        declaredRiskLevel: "draft_write",
         hasWrites: false,
         inputSchema: objectSchema((raw) => {
           const urlCheck = validateBaseUrl(raw.baseUrl);
@@ -393,14 +534,20 @@ export function createShotGridServerFacet(options = {}) {
           ],
           affectedRows: 0,
         }),
-        execute: async (input) => {
+        execute: async (input, ctx) => {
+          const actorKey = resolveActorKey(ctx);
           const candidateCreds = buildCredentialEnv(input);
           const candidateEnv = mergeShotGridEnv(baseEnv, candidateCreds);
-          const result = await rawRunCli(["auth", "status", "--json"], { env: candidateEnv });
+          const result = await rawRunCli(["auth", "status", "--json"], {
+            env: candidateEnv,
+            signal: ctx?.signal,
+          });
           const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
           if (result.exitCode === 0 && env?.ok === true) {
-            runtimeAuthEnv = candidateCreds;
-            const info = env.data ? { ...env.data, source: "memory" } : { source: "memory" };
+            authEnvByActor.set(actorKey, candidateCreds);
+            const info = env.data
+              ? { ...redactDeep(env.data, candidateEnv), source: "memory" }
+              : { source: "memory" };
             return {
               outcome: "applied",
               data: { authenticated: true, info },
@@ -414,7 +561,7 @@ export function createShotGridServerFacet(options = {}) {
         operationId: OP_AUTH_DISCONNECT,
         description: "清除当前进程内存中的 ShotGrid 凭据",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R1",
+        declaredRiskLevel: "draft_write",
         hasWrites: false,
         inputSchema: objectSchema(() => ({ ok: true, data: {} })),
         preview: async () => ({
@@ -423,8 +570,8 @@ export function createShotGridServerFacet(options = {}) {
           diffs: [],
           affectedRows: 0,
         }),
-        execute: async () => {
-          runtimeAuthEnv = null;
+        execute: async (_input, ctx) => {
+          authEnvByActor.delete(resolveActorKey(ctx));
           return { outcome: "applied", data: { cleared: true } };
         },
       });
@@ -433,7 +580,7 @@ export function createShotGridServerFacet(options = {}) {
         operationId: OP_AUTH_LIST,
         description: "列出本机保存的 shotgrid CLI 登录档案（不访问网络）",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R0",
+        declaredRiskLevel: "read",
         hasWrites: false,
         inputSchema: objectSchema(() => ({ ok: true, data: {} })),
         preview: async () => ({
@@ -442,19 +589,23 @@ export function createShotGridServerFacet(options = {}) {
           diffs: [],
           affectedRows: 0,
         }),
-        execute: async () => {
-          const result = await runCli(["auth", "list", "--json"]);
+        execute: async (_input, ctx) => {
+          const activeEnv = getActiveEnv(ctx);
+          const result = await runCli(["auth", "list", "--json"], { env: activeEnv }, ctx);
           const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
           if (result.exitCode === 0 && env?.ok === true) {
             return {
               outcome: "applied",
-              data: {
-                current: env.data?.current ?? null,
-                profiles: Array.isArray(env.data?.profiles) ? env.data.profiles : [],
-              },
+              data: redactDeep(
+                {
+                  current: env.data?.current ?? null,
+                  profiles: Array.isArray(env.data?.profiles) ? env.data.profiles : [],
+                },
+                activeEnv,
+              ),
             };
           }
-          return classifyError(result, false);
+          return classifyError(result, false, activeEnv);
         },
       });
 
@@ -462,7 +613,7 @@ export function createShotGridServerFacet(options = {}) {
         operationId: OP_AUTH_USE,
         description: "切换当前使用的本机 shotgrid CLI 登录档案",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R1",
+        declaredRiskLevel: "draft_write",
         hasWrites: false,
         inputSchema: objectSchema((raw) => {
           const name = typeof raw.name === "string" ? raw.name.trim() : "";
@@ -477,13 +628,21 @@ export function createShotGridServerFacet(options = {}) {
           diffs: [{ path: "currentProfile", before: null, after: input.name }],
           affectedRows: 1,
         }),
-        execute: async (input) => {
-          const result = await runCli(["auth", "use", input.name, "--json"]);
+        execute: async (input, ctx) => {
+          const activeEnv = getActiveEnv(ctx);
+          const result = await runCli(
+            ["auth", "use", input.name, "--json"],
+            { env: activeEnv },
+            ctx,
+          );
           const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
           if (result.exitCode === 0 && env?.ok === true) {
-            return { outcome: "applied", data: env.data ?? { name: input.name } };
+            return {
+              outcome: "applied",
+              data: redactDeep(env.data ?? { name: input.name }, activeEnv),
+            };
           }
-          return classifyError(result, false);
+          return classifyError(result, false, activeEnv);
         },
       });
 
@@ -491,7 +650,7 @@ export function createShotGridServerFacet(options = {}) {
         operationId: OP_AUTH_LOGOUT,
         description: "退出并移除当前本机 shotgrid CLI 登录档案（不影响环境变量与服务端会话）",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R1",
+        declaredRiskLevel: "draft_write",
         hasWrites: false,
         inputSchema: objectSchema(() => ({ ok: true, data: {} })),
         preview: async () => ({
@@ -500,8 +659,9 @@ export function createShotGridServerFacet(options = {}) {
           diffs: [],
           affectedRows: 1,
         }),
-        execute: async () => {
-          const result = await runCli(["auth", "logout", "--json"]);
+        execute: async (_input, ctx) => {
+          const activeEnv = getActiveEnv(ctx);
+          const result = await runCli(["auth", "logout", "--json"], { env: activeEnv }, ctx);
           const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
           if (result.exitCode === 0 && env?.ok === true) {
             return {
@@ -509,7 +669,7 @@ export function createShotGridServerFacet(options = {}) {
               data: { removed: env.data?.removed ?? null },
             };
           }
-          return classifyError(result, false);
+          return classifyError(result, false, activeEnv);
         },
       });
 
@@ -517,8 +677,9 @@ export function createShotGridServerFacet(options = {}) {
         operationId: OP_ENTITIES,
         description: "列出当前 ShotGrid 站点所有可用实体类型",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R0",
+        declaredRiskLevel: "read",
         hasWrites: false,
+        parameterSchema: { type: "object", properties: {}, additionalProperties: false },
         inputSchema: objectSchema(() => ({ ok: true, data: {} })),
         preview: async () => ({
           targetUris: ["coco:plugin:studio.shotgrid:entities"],
@@ -526,23 +687,39 @@ export function createShotGridServerFacet(options = {}) {
           diffs: [],
           affectedRows: 0,
         }),
-        execute: async () => {
-          const result = await runCli(["entities", "--json"]);
+        execute: async (_input, ctx) => {
+          const activeEnv = getActiveEnv(ctx);
+          const result = await runCli(["entities", "--json"], { env: activeEnv }, ctx);
           const env = parseEnvelope(result.stdout);
           if (result.exitCode === 0 && env?.ok === true) {
-            return { outcome: "applied", data: { entities: env.data ?? [] } };
+            return {
+              outcome: "applied",
+              data: { entities: redactDeep(env.data ?? [], activeEnv) },
+            };
           }
-          return classifyError(result, false);
+          return classifyError(result, false, activeEnv);
         },
       });
 
       builder.operation({
         operationId: OP_EXPLAIN,
-        description:
-          "查看任意 ShotGrid 实体字段或 Entity.field 候选值与约束。参数：{ target: 'Entity' | 'Entity.field', projectId?: number, editable?: boolean, required?: boolean, search?: string, limit?: number }",
+        description: "查看任意 ShotGrid 实体字段或 Entity.field 候选值与约束。",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R0",
+        declaredRiskLevel: "read",
         hasWrites: false,
+        parameterSchema: {
+          type: "object",
+          required: ["target"],
+          properties: {
+            target: { type: "string", description: "Entity 或 Entity.field" },
+            projectId: { type: "integer", description: "可选项目 ID" },
+            editable: { type: "boolean", description: "是否仅返回可编辑字段（默认 true）" },
+            required: { type: "boolean", description: "是否仅返回必填字段" },
+            search: { type: "string", description: "字段名搜索关键字" },
+            limit: { type: "integer", minimum: 1, maximum: 200 },
+          },
+          additionalProperties: false,
+        },
         inputSchema: objectSchema((raw) => {
           const target = typeof raw.target === "string" ? raw.target.trim() : "";
           if (!TARGET_RE.test(target)) {
@@ -578,7 +755,8 @@ export function createShotGridServerFacet(options = {}) {
           diffs: [],
           affectedRows: 0,
         }),
-        execute: async (input) => {
+        execute: async (input, ctx) => {
+          const activeEnv = getActiveEnv(ctx);
           const args = ["explain", input.target];
           if (input.projectId) args.push("-p", String(input.projectId));
           const isSingleField = input.target.includes(".");
@@ -590,31 +768,54 @@ export function createShotGridServerFacet(options = {}) {
           }
           args.push("--json");
 
-          const result = await runCli(args);
+          const result = await runCli(args, { env: activeEnv }, ctx);
           const env = parseEnvelope(result.stdout);
           if (result.exitCode === 0 && env?.ok === true) {
-            return { outcome: "applied", data: env.data };
+            return {
+              outcome: "applied",
+              data: redactDeep(env.data, activeEnv),
+              details: {
+                uiHint: {
+                  view: "record",
+                  pinned: true,
+                  title: `${input.entity}/${input.id}`,
+                  system: PLUGIN_NAME,
+                  operationId: OP_GET,
+                },
+              },
+            };
           }
-          return classifyError(result, false);
+          return classifyError(result, false, activeEnv);
         },
       });
 
       builder.operation({
         operationId: OP_FIND,
-        description:
-          "通用查询任意 ShotGrid 实体记录。参数：{ entity: string, projectId?: number, fields?: string[], filters?: Array, limit?: number, page?: number }",
+        description: "通用查询任意 ShotGrid 实体记录。",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R0",
+        declaredRiskLevel: "read",
         hasWrites: false,
+        parameterSchema: {
+          type: "object",
+          required: ["entity"],
+          properties: {
+            entity: { type: "string" },
+            projectId: { type: "integer" },
+            fields: { type: "array", items: { type: "string" } },
+            filters: { type: "array", items: {} },
+            limit: { type: "integer", minimum: 1, maximum: 100 },
+            page: { type: "integer", minimum: 1 },
+          },
+          additionalProperties: false,
+        },
         inputSchema: objectSchema((raw) => {
           const entity = typeof raw.entity === "string" ? raw.entity.trim() : "";
           if (!ENTITY_NAME_RE.test(entity)) {
             return { ok: false, message: `非法实体名: "${entity}"` };
           }
-          const fields = Array.isArray(raw.fields)
-            ? raw.fields.filter((f) => typeof f === "string" && FIELD_PATH_RE.test(f))
-            : [];
-          const filters = Array.isArray(raw.filters) ? raw.filters : [];
+          const fieldsCheck = parseFieldPathList(raw.fields, "fields");
+          if (!fieldsCheck.ok) return fieldsCheck;
+          const filters = Array.isArray(raw.filters) ? [...raw.filters] : [];
           if (isPositiveInt(raw.projectId)) {
             filters.push(["project", "is", { type: "Project", id: raw.projectId }]);
           }
@@ -622,7 +823,7 @@ export function createShotGridServerFacet(options = {}) {
           const page = isPositiveInt(raw.page) ? raw.page : 1;
           return {
             ok: true,
-            data: { entity, fields, filters, limit, page },
+            data: { entity, fields: fieldsCheck.data, filters, limit, page },
           };
         }),
         preview: async (input) => ({
@@ -631,7 +832,8 @@ export function createShotGridServerFacet(options = {}) {
           diffs: [],
           affectedRows: 0,
         }),
-        execute: async (input) => {
+        execute: async (input, ctx) => {
+          const activeEnv = getActiveEnv(ctx);
           const payload = JSON.stringify({
             entity: input.entity,
             fields: input.fields,
@@ -639,22 +841,49 @@ export function createShotGridServerFacet(options = {}) {
             limit: input.limit,
             page: input.page,
           });
-          const result = await runCli(["find", "-f", "-", "--json"], { stdin: payload });
+          const result = await runCli(
+            ["find", "-f", "-", "--json"],
+            { stdin: payload, env: activeEnv },
+            ctx,
+          );
           const env = parseEnvelope(result.stdout);
           if (result.exitCode === 0 && env?.ok === true) {
-            return { outcome: "applied", data: { records: env.data ?? [] } };
+            const records = redactDeep(env.data ?? [], activeEnv);
+            return {
+              outcome: "applied",
+              data: { records },
+              details: {
+                uiHint: {
+                  view: "table",
+                  pinned: true,
+                  title: `${input.entity} 查询`,
+                  system: PLUGIN_NAME,
+                  operationId: OP_FIND,
+                  statusField: "sg_status_list",
+                },
+              },
+            };
           }
-          return classifyError(result, false);
+          return classifyError(result, false, activeEnv);
         },
       });
 
       builder.operation({
         operationId: OP_GET,
-        description:
-          "按 Entity 与 ID 读取单条 ShotGrid 记录。参数：{ entity: string, id: number, fields?: string[] }",
+        description: "按 Entity 与 ID 读取单条 ShotGrid 记录。",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R0",
+        declaredRiskLevel: "read",
         hasWrites: false,
+        parameterSchema: {
+          type: "object",
+          required: ["entity", "id"],
+          properties: {
+            entity: { type: "string" },
+            id: { type: "integer", minimum: 1 },
+            fields: { type: "array", items: { type: "string" } },
+          },
+          additionalProperties: false,
+        },
         inputSchema: objectSchema((raw) => {
           const entity = typeof raw.entity === "string" ? raw.entity.trim() : "";
           if (!ENTITY_NAME_RE.test(entity)) {
@@ -663,10 +892,9 @@ export function createShotGridServerFacet(options = {}) {
           if (!isPositiveInt(raw.id)) {
             return { ok: false, message: "id 必须是正整数" };
           }
-          const fields = Array.isArray(raw.fields)
-            ? raw.fields.filter((f) => typeof f === "string" && FIELD_PATH_RE.test(f))
-            : [];
-          return { ok: true, data: { entity, id: raw.id, fields } };
+          const fieldsCheck = parseFieldPathList(raw.fields, "fields");
+          if (!fieldsCheck.ok) return fieldsCheck;
+          return { ok: true, data: { entity, id: raw.id, fields: fieldsCheck.data } };
         }),
         preview: async (input) => ({
           targetUris: [`shotgrid:${input.entity}:${input.id}`],
@@ -674,26 +902,48 @@ export function createShotGridServerFacet(options = {}) {
           diffs: [],
           affectedRows: 0,
         }),
-        execute: async (input) => {
+        execute: async (input, ctx) => {
+          const activeEnv = getActiveEnv(ctx);
           const args = ["get", `${input.entity}/${input.id}`];
           if (input.fields.length > 0) args.push("--fields", input.fields.join(","));
           args.push("--json");
-          const result = await runCli(args);
+          const result = await runCli(args, { env: activeEnv }, ctx);
           const env = parseEnvelope(result.stdout);
           if (result.exitCode === 0 && env?.ok === true) {
-            return { outcome: "applied", data: env.data };
+            return {
+              outcome: "applied",
+              data: redactDeep(env.data, activeEnv),
+              details: {
+                uiHint: {
+                  view: "record",
+                  pinned: true,
+                  title: `${input.entity}/${input.id}`,
+                  system: PLUGIN_NAME,
+                  operationId: OP_GET,
+                },
+              },
+            };
           }
-          return classifyError(result, false);
+          return classifyError(result, false, activeEnv);
         },
       });
 
       builder.operation({
         operationId: OP_PREVIEW_CREATE,
-        description:
-          "离线预览建单变更（shotgrid create -n --json），不写入远端。参数：{ entity: string, data: object, returnFields?: string[] }",
+        description: "离线预览建单变更（shotgrid create -n --json），不写入远端。",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R0",
+        declaredRiskLevel: "read",
         hasWrites: false,
+        parameterSchema: {
+          type: "object",
+          required: ["entity", "data"],
+          properties: {
+            entity: { type: "string" },
+            data: { type: "object", additionalProperties: true },
+            returnFields: { type: "array", items: { type: "string" } },
+          },
+          additionalProperties: false,
+        },
         inputSchema: objectSchema((raw) => {
           const entity = typeof raw.entity === "string" ? raw.entity.trim() : "";
           if (!ENTITY_NAME_RE.test(entity)) {
@@ -701,10 +951,12 @@ export function createShotGridServerFacet(options = {}) {
           }
           const dataCheck = normalizeFieldData(raw.data);
           if (!dataCheck.ok) return dataCheck;
-          const returnFields = Array.isArray(raw.returnFields)
-            ? raw.returnFields.filter((f) => typeof f === "string" && FIELD_PATH_RE.test(f))
-            : [];
-          return { ok: true, data: { entity, data: dataCheck.data, returnFields } };
+          const fieldsCheck = parseFieldPathList(raw.returnFields, "returnFields");
+          if (!fieldsCheck.ok) return fieldsCheck;
+          return {
+            ok: true,
+            data: { entity, data: dataCheck.data, returnFields: fieldsCheck.data },
+          };
         }),
         preview: async (input) => ({
           targetUris: [`shotgrid:create:${input.entity}`],
@@ -716,20 +968,41 @@ export function createShotGridServerFacet(options = {}) {
           })),
           affectedRows: 1,
         }),
-        execute: async (input) => {
+        execute: async (input, ctx) => {
+          const activeEnv = getActiveEnv(ctx);
           const payload = JSON.stringify({
             entity: input.entity,
             data: input.data,
             returnFields: input.returnFields,
           });
-          const result = await runCli(["create", "-f", "-", "-n", "--no-input", "--json"], {
-            stdin: payload,
-          });
+          const result = await runCli(
+            ["create", "-f", "-", "-n", "--no-input", "--json"],
+            { stdin: payload, env: activeEnv },
+            ctx,
+          );
           const env = parseEnvelope(result.stdout);
           if (result.exitCode === 0 && env?.ok === true) {
-            return { outcome: "applied", data: env.data };
+            const previewToken = recordPreviewToken(resolveActorKey(ctx), input.entity, input.data);
+            return {
+              outcome: "applied",
+              data: { ...redactDeep(env.data, activeEnv), previewToken },
+              details: {
+                diffs: Object.entries(input.data).map(([field, after]) => ({
+                  field,
+                  before: null,
+                  after,
+                })),
+                uiHint: {
+                  view: "diff",
+                  pinned: true,
+                  title: `预演创建 ${input.entity}`,
+                  system: PLUGIN_NAME,
+                  operationId: OP_PREVIEW_CREATE,
+                },
+              },
+            };
           }
-          return classifyError(result, false);
+          return classifyError(result, false, activeEnv);
         },
       });
 
@@ -737,7 +1010,7 @@ export function createShotGridServerFacet(options = {}) {
         operationId: OP_CREATE,
         description: "确认后创建一条任意 ShotGrid 实体记录（遇退出码 7 绝不重试）",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R2",
+        declaredRiskLevel: "prod_write",
         hasWrites: true,
         inputSchema: objectSchema((raw) => {
           if (raw.confirmed !== true) {
@@ -749,10 +1022,16 @@ export function createShotGridServerFacet(options = {}) {
           }
           const dataCheck = normalizeFieldData(raw.data);
           if (!dataCheck.ok) return dataCheck;
-          const returnFields = Array.isArray(raw.returnFields)
-            ? raw.returnFields.filter((f) => typeof f === "string" && FIELD_PATH_RE.test(f))
-            : [];
-          return { ok: true, data: { entity, data: dataCheck.data, returnFields } };
+          const fieldsCheck = parseFieldPathList(raw.returnFields, "returnFields");
+          if (!fieldsCheck.ok) return fieldsCheck;
+          const previewToken = typeof raw.previewToken === "string" ? raw.previewToken.trim() : "";
+          if (!previewToken) {
+            return { ok: false, message: "请先执行预览变更再确认创建" };
+          }
+          return {
+            ok: true,
+            data: { entity, data: dataCheck.data, returnFields: fieldsCheck.data, previewToken },
+          };
         }),
         preview: async (input) => ({
           targetUris: [`shotgrid:create:${input.entity}`],
@@ -764,19 +1043,36 @@ export function createShotGridServerFacet(options = {}) {
           })),
           affectedRows: 1,
         }),
-        execute: async (input) => {
+        execute: async (input, ctx) => {
+          const actorKey = resolveActorKey(ctx);
+          const tokenCheck = consumePreviewToken(
+            actorKey,
+            input.previewToken,
+            input.entity,
+            input.data,
+          );
+          if (!tokenCheck.ok) {
+            return {
+              outcome: "failed",
+              errorMessage: tokenCheck.message,
+              details: { code: "PREVIEW_REQUIRED" },
+            };
+          }
+          const activeEnv = getActiveEnv(ctx);
           const payload = JSON.stringify({
             entity: input.entity,
             data: input.data,
             returnFields: input.returnFields,
           });
-          const result = await runCli(["create", "-f", "-", "-y", "--no-input", "--json"], {
-            stdin: payload,
-          });
+          const result = await runCli(
+            ["create", "-f", "-", "-y", "--no-input", "--json"],
+            { stdin: payload, env: activeEnv },
+            ctx,
+          );
           const env = parseEnvelope(result.stdout);
           const at = new Date().toISOString();
           if (result.exitCode === 0 && env?.ok === true) {
-            const created = env.data;
+            const created = redactDeep(env.data, activeEnv);
             pushRecent({
               entity: created?.type ?? input.entity,
               id: created?.id ?? null,
@@ -786,7 +1082,7 @@ export function createShotGridServerFacet(options = {}) {
             });
             return { outcome: "applied", data: created };
           }
-          const errResult = classifyError(result, true);
+          const errResult = classifyError(result, true, activeEnv);
           pushRecent({
             entity: input.entity,
             id: null,
@@ -803,7 +1099,7 @@ export function createShotGridServerFacet(options = {}) {
         operationId: OP_RECENT_CREATES,
         description: "获取当前服务进程内的最近建单记录",
         system: PLUGIN_NAME,
-        declaredRiskLevel: "R0",
+        declaredRiskLevel: "read",
         hasWrites: false,
         inputSchema: objectSchema(() => ({ ok: true, data: {} })),
         preview: async () => ({

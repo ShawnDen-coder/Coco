@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import type { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
 import type { CanonicalUri, UiActionStatus } from "../types/primitives.js";
-import { nowIso } from "../utils.js";
+import { nowIso, parseJsonOrNull } from "../utils.js";
 import type { PersistentApprovalStore } from "./approvals.js";
 import { hasRole, type UserPrincipal } from "./auth.js";
 import { computeCanonicalArgsHash, isRiskAtMost } from "./canonical.js";
@@ -82,6 +82,7 @@ export interface UiActionRegistry {
     targetScope?: string;
     actor: UserPrincipal;
   }): Promise<UiActionStateRecord>;
+  markApprovalDenied(approvalId: string, reason?: string): number;
   listStates(sessionId: string): UiActionStateRecord[];
   recoverOnStartup(): number;
 }
@@ -89,13 +90,8 @@ export interface UiActionRegistry {
 type UiActionStateRow = typeof uiActionStates.$inferSelect;
 
 function parseEntityUris(raw: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
+  const parsed = parseJsonOrNull<unknown>(raw);
+  return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
 }
 
 function rowToState(row: UiActionStateRow): UiActionStateRecord {
@@ -110,7 +106,7 @@ function rowToState(row: UiActionStateRow): UiActionStateRecord {
     entityUris: parseEntityUris(row.entityUrisJson),
     expectedPreimageHash: row.expectedPreimageHash,
     status: row.status,
-    result: row.resultJson ? JSON.parse(row.resultJson) : null,
+    result: parseJsonOrNull<unknown>(row.resultJson),
     updatedAt: row.updatedAt,
   };
 }
@@ -275,38 +271,81 @@ export function createUiActionRegistry(
       expectedPreimageHash: input.expectedPreimageHash ?? null,
     });
 
-    const existingRow = getRow(input.sessionId, input.actionId);
-    if (existingRow) {
-      if (existingRow.requestHash && existingRow.requestHash !== requestHash) {
-        throw new AppError(
-          "CONFLICT",
-          `UI action "${input.actionId}" was already submitted with different parameters`,
-        );
-      }
-      if (existingRow.status === "needs_approval") {
-        if (!input.approvalId) {
-          return rowToState(existingRow);
+    // Atomically reserve `(sessionId, actionId)` before awaiting `preview()` to prevent
+    // concurrent double-click races from creating duplicate approvals or ChangeSets.
+    const reservation = domainDb.runTransaction(
+      (): { existing?: UiActionStateRecord; previousRow?: UiActionStateRow } => {
+        const currentRow = getRow(input.sessionId, input.actionId);
+        if (currentRow) {
+          if (currentRow.requestHash && currentRow.requestHash !== requestHash) {
+            throw new AppError(
+              "CONFLICT",
+              `UI action "${input.actionId}" was already submitted with different parameters`,
+            );
+          }
+          if (currentRow.status === "needs_approval") {
+            if (!input.approvalId) {
+              return { existing: rowToState(currentRow) };
+            }
+            if (currentRow.approvalId && currentRow.approvalId !== input.approvalId) {
+              throw new AppError(
+                "CONFLICT",
+                `Approval "${input.approvalId}" does not match pending UI action "${input.actionId}"`,
+              );
+            }
+          } else if (
+            currentRow.status === "pending" ||
+            currentRow.status === "in_flight" ||
+            currentRow.status === "applied" ||
+            currentRow.status === "unknown"
+          ) {
+            // Idempotent guard: never re-run active, completed, or ambiguous actions.
+            return { existing: rowToState(currentRow) };
+          }
         }
-        if (existingRow.approvalId && existingRow.approvalId !== input.approvalId) {
-          throw new AppError(
-            "CONFLICT",
-            `Approval "${input.approvalId}" does not match pending UI action "${input.actionId}"`,
-          );
-        }
-      } else if (
-        existingRow.status === "pending" ||
-        existingRow.status === "in_flight" ||
-        existingRow.status === "applied" ||
-        existingRow.status === "unknown"
-      ) {
-        // Idempotent guard: never re-run active, completed, or ambiguous actions.
-        return rowToState(existingRow);
-      }
+        upsertState({
+          sessionId: input.sessionId,
+          actionId: input.actionId,
+          actionType: input.actionType,
+          cardId: input.cardId,
+          operationId: opId,
+          requestHash,
+          approvalId: input.approvalId ?? currentRow?.approvalId,
+          entityUris: requestUris,
+          expectedPreimageHash: input.expectedPreimageHash ?? null,
+          status: "pending",
+          result: null,
+        });
+        return { previousRow: currentRow };
+      },
+    );
+
+    if (reservation.existing) {
+      return reservation.existing;
     }
+    const existingRow = reservation.previousRow;
 
     const targetScope = normalizeScope(input.targetScope, def.system);
     const callCtx = { principal: input.actor, scope: targetScope };
-    const preview = await operations.preview(opId, input.params ?? {}, callCtx);
+    let preview: Awaited<ReturnType<OperationRegistry["preview"]>>;
+    try {
+      preview = await operations.preview(opId, input.params ?? {}, callCtx);
+    } catch (err) {
+      upsertState({
+        sessionId: input.sessionId,
+        actionId: input.actionId,
+        actionType: input.actionType,
+        cardId: input.cardId,
+        operationId: opId,
+        requestHash,
+        approvalId: input.approvalId ?? existingRow?.approvalId,
+        entityUris: requestUris,
+        expectedPreimageHash: input.expectedPreimageHash ?? null,
+        status: "failed",
+        result: { error: toErrorMessage(err, String(err)) },
+      });
+      throw err;
+    }
     const resolvedEntityUris = [
       ...new Set([...requestUris, ...preview.targetUris.map((u) => String(u))]),
     ];
@@ -458,6 +497,7 @@ export function createUiActionRegistry(
           serverComputedDiff: approval.serverComputedDiff,
           affectedRows: preview.affectedRows,
           expiresAt: approval.expiresAt,
+          params: input.params ?? {},
         },
       });
     }
@@ -473,6 +513,10 @@ export function createUiActionRegistry(
           "UNAUTHORIZED",
           "Valid approved record is required to execute this action",
         );
+      }
+      if (Date.parse(approval.expiresAt) <= Date.now()) {
+        options.approvals.expireOverdue();
+        throw new AppError("CONFLICT", "Approval has expired");
       }
       if (approval.targetScope !== targetScope) {
         throw new AppError("UNAUTHORIZED", "Approval scope does not match UI action scope");
@@ -831,6 +875,9 @@ export function createUiActionRegistry(
     },
 
     verifyUnknown: async ({ sessionId, actionId, targetScope, actor }) => {
+      if (!hasRole(actor, "operator")) {
+        throw new AppError("UNAUTHORIZED", 'Role "operator" is required to verify unknown actions');
+      }
       const existingRow = getRow(sessionId, actionId);
       if (!existingRow) {
         throw new AppError("NOT_FOUND", `UI action not found: ${actionId}`);
@@ -859,9 +906,11 @@ export function createUiActionRegistry(
         return rowToState(existingRow);
       }
       if (existingRow.changesetId && options.changesets) {
+        const cs = options.changesets.get(existingRow.changesetId);
+        const unknownStepId = cs?.steps.find((s) => s.outcome === "unknown")?.stepId ?? "apply";
         options.changesets.settleUnknownStep({
           changesetId: existingRow.changesetId,
-          stepId: "apply",
+          stepId: unknownStepId,
           resolution: outcome,
           actorId: actor.actorId,
           note: `Settled via read-only verify (${outcome})`,
@@ -896,6 +945,36 @@ export function createUiActionRegistry(
         reason: `action_verified:${outcome}`,
       });
       return record;
+    },
+
+    markApprovalDenied: (approvalId, reason) => {
+      const rows = domainDb.orm
+        .select()
+        .from(uiActionStates)
+        .where(
+          and(
+            eq(uiActionStates.approvalId, approvalId),
+            eq(uiActionStates.status, "needs_approval"),
+          ),
+        )
+        .all();
+      for (const row of rows) {
+        upsertState({
+          sessionId: row.sessionId,
+          actionId: row.actionId,
+          actionType: row.actionType,
+          cardId: row.cardId,
+          operationId: row.operationId,
+          requestHash: row.requestHash,
+          changesetId: row.changesetId,
+          approvalId: row.approvalId,
+          entityUris: parseEntityUris(row.entityUrisJson),
+          expectedPreimageHash: row.expectedPreimageHash,
+          status: "rejected",
+          result: { outcome: "rejected", error: reason || "Approval denied" },
+        });
+      }
+      return rows.length;
     },
 
     listStates: (sessionId) => {

@@ -14,6 +14,7 @@ import type {
   ToolCallView,
 } from "../rpc/types.js";
 import type { SessionMetaStore } from "../session-meta.js";
+import { type ToolUiHint, ToolUiHintSchema } from "../types/primitives.js";
 import { nowIso } from "../utils.js";
 import type { RawEventPayload, SessionSlot, TrackedQueuedMessage } from "./types.js";
 
@@ -230,6 +231,7 @@ export function handlePiSessionEvent(
       let hasMore: boolean | undefined;
       let outcome: "confirmed" | "rejected" | "unknown" | undefined;
       let recoveryHint: string | undefined;
+      let uiHint: ToolUiHint | undefined;
       if (rawDetails && typeof rawDetails === "object") {
         if (
           rawDetails.outcome === "confirmed" ||
@@ -241,7 +243,14 @@ export function handlePiSessionEvent(
         if (typeof rawDetails.recoveryHint === "string") {
           recoveryHint = rawDetails.recoveryHint.slice(0, DEFAULT_INLINE_TEXT_LEN);
         }
-        if (rawDetails.data !== undefined && host.dataSnapshots) {
+        if (rawDetails.uiHint && typeof rawDetails.uiHint === "object") {
+          const parsedHint = ToolUiHintSchema.safeParse(rawDetails.uiHint);
+          if (parsedHint.success) uiHint = parsedHint.data;
+        }
+        if (typeof rawDetails.dataRef === "string") {
+          dataRef = rawDetails.dataRef;
+          if (typeof rawDetails.hasMore === "boolean") hasMore = rawDetails.hasMore;
+        } else if (rawDetails.data !== undefined && host.dataSnapshots) {
           try {
             const snap = host.dataSnapshots.put({
               sessionId,
@@ -264,6 +273,7 @@ export function handlePiSessionEvent(
         if (hasMore !== undefined) toolView.hasMore = hasMore;
         if (outcome) toolView.outcome = outcome;
         if (recoveryHint) toolView.recoveryHint = recoveryHint;
+        if (uiHint) toolView.uiHint = uiHint;
       }
       host.emit({
         type: "tool_end",
@@ -277,6 +287,7 @@ export function handlePiSessionEvent(
         ...(hasMore !== undefined ? { hasMore } : {}),
         ...(outcome ? { outcome } : {}),
         ...(recoveryHint ? { recoveryHint } : {}),
+        ...(uiHint ? { uiHint } : {}),
       });
       break;
     }

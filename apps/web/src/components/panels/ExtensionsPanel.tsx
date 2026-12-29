@@ -1,15 +1,28 @@
 import {
   AlertOctagon,
+  AlertTriangle,
   Blocks,
+  ChevronDown,
+  ChevronRight,
   FolderPlus,
+  Globe,
   Package,
   RefreshCw,
   RotateCcw,
+  Server,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PanelEmptyState, PanelErrorBanner, PanelShell, PanelTabs } from "@/components/PanelLayout";
+import { PanelListSkeleton } from "@/components/skeletons";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Frame, FrameHeader, FramePanel, FrameTitle } from "@/components/ui/frame";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { useAsyncPanel } from "@/hooks/useAsyncPanel";
 import { DEFAULT_FINDING_LIST_LIMIT } from "@/lib/constants";
 import { getDesktopBridge } from "@/lib/desktop";
@@ -21,7 +34,11 @@ import {
   type PluginListDto,
 } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
-import { getWebPluginIssues, subscribeWebPluginIssues } from "@/plugins/runtime";
+import {
+  getWebPluginIssues,
+  loadInstalledWebPlugins,
+  subscribeWebPluginIssues,
+} from "@/plugins/runtime";
 import {
   getPluginSettingsCard,
   getPluginSettingsRegistryVersion,
@@ -31,6 +48,7 @@ import {
 type ExtensionsTab = "plugins" | "revisions" | "findings";
 
 const REVISION_STATUS_META: Record<string, { label: string; dot: string }> = {
+  draft: { label: "草稿", dot: "bg-zinc-400 dark:bg-zinc-500" },
   active: { label: "已启用", dot: "bg-emerald-500" },
   validated: { label: "已校验", dot: "bg-zinc-400 dark:bg-zinc-500" },
   disabled: { label: "已停用", dot: "bg-zinc-300 dark:bg-zinc-600" },
@@ -76,11 +94,16 @@ function InsetDivider() {
 }
 
 function getInstalledStatus(plugin: InstalledPluginSummaryDto): { dot: string; label: string } {
-  if (!plugin.enabled) return { dot: "bg-zinc-400 dark:bg-zinc-500", label: "已停用" };
+  const isLoaded = plugin.loaded;
+  if (!plugin.enabled) {
+    return isLoaded
+      ? { dot: "bg-zinc-400 dark:bg-zinc-500", label: "已加载 · 已关闭" }
+      : { dot: "bg-zinc-400 dark:bg-zinc-500", label: "已停用" };
+  }
   if (plugin.activated || (!plugin.hasServer && plugin.enabled)) {
     return { dot: "bg-emerald-500", label: "运行中" };
   }
-  return { dot: "bg-amber-400", label: "待重启生效" };
+  return { dot: "bg-amber-400", label: "待重启加载" };
 }
 
 export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {}) {
@@ -96,8 +119,11 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
   });
   const [findings, setFindings] = useState<FindingDto[]>([]);
   const [manualDir, setManualDir] = useState("");
+  const [manualDirError, setManualDirError] = useState<string | null>(null);
   const [showManualInput, setShowManualInput] = useState(false);
   const [expandedPlugins, setExpandedPlugins] = useState<Record<string, boolean>>({});
+  const [findingFilter, setFindingFilter] = useState<"all" | FindingDto["status"]>("all");
+  const [removeTarget, setRemoveTarget] = useState<InstalledPluginSummaryDto | null>(null);
   const { loading, busyId, error, runLoad, runMutation } = useAsyncPanel();
   const webIssues = useSyncExternalStore(subscribeWebPluginIssues, getWebPluginIssues);
   useSyncExternalStore(subscribePluginSettingsRegistry, getPluginSettingsRegistryVersion);
@@ -126,8 +152,9 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
       async () => {
         await orpc.plugin.install({ dir });
         setManualDir("");
+        setManualDirError(null);
         setShowManualInput(false);
-        await load();
+        await Promise.all([load(), loadInstalledWebPlugins({ force: true })]);
       },
       "添加插件失败",
     );
@@ -139,33 +166,52 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
       return;
     }
     setShowManualInput((prev) => !prev);
+    setManualDirError(null);
   };
 
   const handleManualSubmit = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = manualDir.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      setManualDirError("请输入本地插件目录的绝对路径");
+      return;
+    }
+    setManualDirError(null);
     void installDir(trimmed);
   };
 
-  const handleTogglePlugin = (plugin: InstalledPluginSummaryDto) =>
+  const handleTogglePlugin = (plugin: InstalledPluginSummaryDto, nextEnabled: boolean) =>
     runMutation(
       plugin.name,
       async () => {
-        await orpc.plugin.setEnabled({ name: plugin.name, enabled: !plugin.enabled });
-        await load();
+        await orpc.plugin.setEnabled({ name: plugin.name, enabled: nextEnabled });
+        await Promise.all([load(), loadInstalledWebPlugins({ force: true })]);
       },
-      plugin.enabled ? "停用插件失败" : "启用插件失败",
+      nextEnabled ? "启用插件失败" : "停用插件失败",
     );
 
-  const handleRemovePlugin = (name: string) =>
-    runMutation(
-      name,
+  const handleConfirmRemovePlugin = async () => {
+    const target = removeTarget;
+    if (!target) return;
+    await runMutation(
+      target.name,
       async () => {
-        await orpc.plugin.remove({ name });
-        await load();
+        await orpc.plugin.remove({ name: target.name });
+        setRemoveTarget(null);
+        await Promise.all([load(), loadInstalledWebPlugins({ force: true })]);
       },
       "移除插件失败",
+    );
+  };
+
+  const handleValidate = (rev: ExtensionRevisionDto) =>
+    runMutation(
+      `${rev.extensionId}@${rev.version}`,
+      async () => {
+        await orpc.extension.validate({ extensionId: rev.extensionId, version: rev.version });
+        await load();
+      },
+      "校验扩展失败",
     );
 
   const handleActivate = (rev: ExtensionRevisionDto) =>
@@ -231,6 +277,10 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
     setExpandedPlugins((prev) => ({ ...prev, [name]: !current }));
   };
 
+  const isInitialPluginsLoading = loading && totalPluginCount === 0 && allIssues.length === 0;
+  const isInitialRevisionsLoading = loading && revisions.length === 0;
+  const isInitialFindingsLoading = loading && findings.length === 0;
+
   const content = (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -246,52 +296,84 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
         {tab === "plugins" && (
           <Button
             variant="ghost"
-            size="sm"
+            size="icon-sm"
+            title="添加本地插件"
+            aria-label="添加本地插件"
             disabled={busyId === "__install__"}
             onClick={() => void handleAddPlugin()}
             className="text-muted-foreground hover:text-foreground"
           >
-            <FolderPlus className="h-3.5 w-3.5" />
-            添加本地插件
+            <FolderPlus className="h-4 w-4" />
           </Button>
         )}
       </div>
 
       {tab === "plugins" && showManualInput && !desktop && (
-        <form onSubmit={handleManualSubmit} className="flex items-center gap-2">
-          <div className="coco-field-well flex flex-1 items-center rounded-lg px-3 py-1.5">
-            <input
-              value={manualDir}
-              onChange={(e) => setManualDir(e.target.value)}
-              placeholder="输入本地插件文件夹路径（如 /path/to/plugin-hello）"
-              className="w-full bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
-            />
-          </div>
-          <Button type="submit" size="sm" disabled={!manualDir.trim() || busyId === "__install__"}>
-            安装
-          </Button>
-        </form>
+        <Frame spacing="sm">
+          <FrameHeader>
+            <FrameTitle>本地目录安装</FrameTitle>
+          </FrameHeader>
+          <FramePanel>
+            <form onSubmit={handleManualSubmit} noValidate>
+              <Field data-invalid={Boolean(manualDirError)}>
+                <FieldLabel htmlFor="plugin-dir-input" className="sr-only">
+                  插件目录路径
+                </FieldLabel>
+                <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                  <Input
+                    id="plugin-dir-input"
+                    value={manualDir}
+                    aria-invalid={Boolean(manualDirError)}
+                    aria-describedby={manualDirError ? "plugin-dir-error" : undefined}
+                    onChange={(e) => {
+                      setManualDir(e.target.value);
+                      if (manualDirError) setManualDirError(null);
+                    }}
+                    placeholder="/path/to/plugin"
+                    className="h-8 font-mono text-[12px]"
+                  />
+                  <Button type="submit" size="sm" disabled={busyId === "__install__"}>
+                    {busyId === "__install__" ? "..." : "安装"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setShowManualInput(false);
+                      setManualDirError(null);
+                    }}
+                  >
+                    取消
+                  </Button>
+                </div>
+                {manualDirError && <FieldError id="plugin-dir-error">{manualDirError}</FieldError>}
+              </Field>
+            </form>
+          </FramePanel>
+        </Frame>
       )}
 
       {tab === "plugins" && plugins.restartRequired && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/12 px-4 py-2.5 text-[12px] text-amber-700 dark:text-amber-300">
-          <span>插件状态已变更，重启 Coco 后生效。</span>
+        <Alert variant="warning" className="py-2">
+          <AlertTriangle className="h-3.5 w-3.5" />
+          <AlertDescription className="text-[12px]">技能目录待重启同步</AlertDescription>
           {desktop && (
-            <Button variant="secondary" size="sm" onClick={() => desktop.relaunchApp()}>
-              <RotateCcw className="h-3 w-3" />
-              立即重启生效
-            </Button>
+            <AlertAction>
+              <Button variant="secondary" size="sm" onClick={() => desktop.relaunchApp()}>
+                <RotateCcw className="h-3 w-3" />
+                重启
+              </Button>
+            </AlertAction>
           )}
-        </div>
+        </Alert>
       )}
 
       {tab === "plugins" &&
-        (totalPluginCount === 0 && allIssues.length === 0 ? (
-          <PanelEmptyState
-            icon={Package}
-            title="暂无可用插件"
-            description="点击「添加本地插件」选择本地插件文件夹，或将插件放入仓库 packages/ 目录。"
-          />
+        (isInitialPluginsLoading ? (
+          <PanelListSkeleton rows={3} />
+        ) : totalPluginCount === 0 && allIssues.length === 0 ? (
+          <PanelEmptyState icon={Package} title="暂无插件" description="" />
         ) : (
           <div className="space-y-6">
             {totalPluginCount > 0 && (
@@ -302,77 +384,82 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
               >
                 {installedList.map((plugin, index) => {
                   const status = getInstalledStatus(plugin);
-                  const capabilities = [
-                    plugin.hasServer ? "后台" : null,
-                    plugin.hasWeb ? "界面" : null,
-                    plugin.hasSkills ? "技能" : null,
-                  ].filter(Boolean);
                   const SettingsCard = plugin.enabled
                     ? getPluginSettingsCard(plugin.name)
                     : undefined;
                   const expanded = isPluginExpanded(plugin.name, Boolean(SettingsCard));
                   return (
-                    <div key={plugin.name} className={embedded ? "py-3 first:pt-1" : undefined}>
+                    <div key={plugin.name} className={embedded ? "py-2.5 first:pt-0.5" : undefined}>
                       {!embedded && index > 0 && <InsetDivider />}
                       <div
                         className={cn(
-                          "flex flex-wrap items-center justify-between gap-4 transition-colors",
-                          embedded ? "py-1" : "px-4 py-3.5 hover:bg-muted/35",
+                          "flex flex-wrap items-center justify-between gap-3 transition-colors",
+                          embedded ? "py-1" : "px-4 py-3 hover:bg-muted/35",
                         )}
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-3">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-[13px] font-semibold text-foreground">
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-[12px] font-semibold text-foreground">
                             {plugin.title.slice(0, 1).toUpperCase()}
                           </div>
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[14px] font-medium text-foreground">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-[13px] font-medium text-foreground">
                                 {plugin.title}
                               </span>
                               <span
-                                className={cn("h-1.5 w-1.5 rounded-full", status.dot)}
-                                aria-hidden="true"
+                                role="img"
+                                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", status.dot)}
+                                title={status.label}
+                                aria-label={status.label}
                               />
-                              <span className="text-[11px] text-muted-foreground">
-                                {status.label}
+                              <span className="inline-flex items-center gap-1 text-muted-foreground/75">
+                                {plugin.hasServer && (
+                                  <Server className="h-3 w-3" aria-label="后台" />
+                                )}
+                                {plugin.hasWeb && <Globe className="h-3 w-3" aria-label="界面" />}
+                                {plugin.hasSkills && (
+                                  <Sparkles className="h-3 w-3" aria-label="技能" />
+                                )}
                               </span>
                             </div>
-                            <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground tabular-nums">
-                              <span className="truncate">
-                                {plugin.description ||
-                                  (capabilities.length > 0
-                                    ? `包含：${capabilities.join(" / ")}`
-                                    : `${plugin.name}@${plugin.version}`)}
-                              </span>
+                            <div className="truncate font-mono text-[11px] text-muted-foreground/80 tabular-nums">
+                              {plugin.name}@{plugin.version}
                             </div>
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           {SettingsCard && (
                             <Button
                               variant="ghost"
-                              size="sm"
+                              size="icon-sm"
+                              title={expanded ? "收起配置" : "展开配置"}
+                              aria-label={expanded ? "收起配置" : "展开配置"}
                               onClick={() => togglePluginExpanded(plugin.name, expanded)}
                               className="text-muted-foreground hover:text-foreground"
                             >
-                              {expanded ? "收起" : "配置"}
+                              {expanded ? (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5" />
+                              )}
                             </Button>
                           )}
-                          <Button
-                            variant="ghost"
+                          <Switch
                             size="sm"
+                            checked={plugin.enabled}
                             disabled={busyId === plugin.name}
-                            onClick={() => void handleTogglePlugin(plugin)}
-                          >
-                            {plugin.enabled ? "停用" : "启用"}
-                          </Button>
+                            aria-label={`${plugin.enabled ? "关闭" : "开启"} ${plugin.title}`}
+                            onCheckedChange={(checked) =>
+                              void handleTogglePlugin(plugin, Boolean(checked))
+                            }
+                          />
                           <Button
                             variant="ghost"
-                            size="sm"
-                            title="移除插件"
+                            size="icon-sm"
+                            title="移除"
                             aria-label={`移除 ${plugin.title}`}
                             disabled={busyId === plugin.name}
-                            onClick={() => void handleRemovePlugin(plugin.name)}
+                            onClick={() => setRemoveTarget(plugin)}
                             className="text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -380,7 +467,14 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
                         </div>
                       </div>
                       {SettingsCard && expanded && (
-                        <div className={cn("mt-2", embedded ? "pl-11" : "px-4 pb-3.5 pl-[60px]")}>
+                        <div
+                          className={cn(
+                            "mt-2",
+                            embedded
+                              ? "rounded-xl border border-border/60 bg-muted/25 px-3 py-2.5"
+                              : "px-4 pb-3 sm:pl-[56px]",
+                          )}
+                        >
                           <SettingsCard />
                         </div>
                       )}
@@ -390,42 +484,43 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
                 {catalogOnlyList.map((plugin, index) => {
                   const rowIndex = installedList.length + index;
                   return (
-                    <div key={plugin.name} className={embedded ? "py-3 first:pt-1" : undefined}>
+                    <div key={plugin.name} className={embedded ? "py-2.5 first:pt-0.5" : undefined}>
                       {!embedded && rowIndex > 0 && <InsetDivider />}
                       <div
                         className={cn(
-                          "flex flex-wrap items-center justify-between gap-4 transition-colors",
-                          embedded ? "py-1" : "px-4 py-3.5 hover:bg-muted/35",
+                          "flex flex-wrap items-center justify-between gap-3 transition-colors",
+                          embedded ? "py-1" : "px-4 py-3 hover:bg-muted/35",
                         )}
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-3">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-[13px] font-semibold text-foreground">
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-[12px] font-semibold text-foreground">
                             {plugin.title.slice(0, 1).toUpperCase()}
                           </div>
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[14px] font-medium text-foreground">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-[13px] font-medium text-foreground">
                                 {plugin.title}
                               </span>
-                              <StatusDot dot="bg-muted-foreground/40" label="未接入" />
+                              <span
+                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/35"
+                                title="未接入"
+                              />
                             </div>
-                            <div className="truncate text-[12px] text-muted-foreground">
-                              {plugin.description || `${plugin.name}@${plugin.version}`}
+                            <div className="truncate font-mono text-[11px] text-muted-foreground/80">
+                              {plugin.name}@{plugin.version}
                             </div>
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={busyId === `install:${plugin.name}`}
-                            onClick={() =>
-                              void installDir(plugin.sourceDir, `install:${plugin.name}`)
-                            }
-                          >
-                            {busyId === `install:${plugin.name}` ? "接入中..." : "接入"}
-                          </Button>
-                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={busyId === `install:${plugin.name}`}
+                          onClick={() =>
+                            void installDir(plugin.sourceDir, `install:${plugin.name}`)
+                          }
+                        >
+                          {busyId === `install:${plugin.name}` ? "..." : "接入"}
+                        </Button>
                       </div>
                     </div>
                   );
@@ -464,7 +559,9 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
         ))}
 
       {tab === "revisions" &&
-        (revisions.length === 0 ? (
+        (isInitialRevisionsLoading ? (
+          <PanelListSkeleton rows={3} />
+        ) : revisions.length === 0 ? (
           <PanelEmptyState
             icon={Blocks}
             title="暂无声明式扩展版本"
@@ -496,15 +593,22 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
                         </span>
                       </div>
                       {rev.validationErrors.length > 0 && (
-                        <div
-                          className="text-[12px] text-red-600 dark:text-red-300"
-                          data-text-selectable
-                        >
+                        <div className="text-[12px] text-destructive" data-text-selectable>
                           {rev.validationErrors.join("; ")}
                         </div>
                       )}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
+                      {rev.status === "draft" && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={busyId === key}
+                          onClick={() => void handleValidate(rev)}
+                        >
+                          校验
+                        </Button>
+                      )}
                       {rev.status === "validated" && (
                         <Button
                           variant="secondary"
@@ -545,76 +649,139 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
         ))}
 
       {tab === "findings" &&
-        (findings.length === 0 ? (
-          <PanelEmptyState
-            icon={AlertOctagon}
-            title="暂无异常发现"
-            description="扩展巡检产生的待核查事项会集中列在此处。"
-          />
-        ) : (
-          <div className="coco-surface-card rounded-2xl py-1">
-            {findings.map((finding, index) => {
-              const severity = FINDING_SEVERITY_META[finding.severity];
-              return (
-                <div key={finding.findingId}>
-                  {index > 0 && <InsetDivider />}
-                  <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-muted/35">
-                    <div className="min-w-0 flex-1 space-y-1" data-text-selectable>
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <StatusDot dot={severity.dot} label={severity.label} />
-                        <span className="text-[13px] font-medium text-foreground">
-                          {finding.summary}
-                        </span>
-                        <span className="text-[11px] text-muted-foreground">
-                          {FINDING_STATUS_LABEL[finding.status]}
-                        </span>
+        (() => {
+          const filteredFindings =
+            findingFilter === "all"
+              ? findings
+              : findings.filter((item) => item.status === findingFilter);
+          return (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {(["all", "open", "ack", "resolved", "ignored"] as const).map((statusKey) => (
+                  <button
+                    key={statusKey}
+                    type="button"
+                    onClick={() => setFindingFilter(statusKey)}
+                    className={cn(
+                      "rounded-full px-2.5 py-1 transition-colors cursor-pointer",
+                      findingFilter === statusKey
+                        ? "bg-muted font-medium text-foreground"
+                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                    )}
+                  >
+                    {statusKey === "all" ? "全部" : FINDING_STATUS_LABEL[statusKey]}
+                  </button>
+                ))}
+              </div>
+              {isInitialFindingsLoading ? (
+                <PanelListSkeleton rows={3} />
+              ) : filteredFindings.length === 0 ? (
+                <PanelEmptyState
+                  icon={AlertOctagon}
+                  title="暂无异常发现"
+                  description="扩展巡检产生的待核查事项会集中列在此处。"
+                />
+              ) : (
+                <div className="coco-surface-card rounded-2xl py-1">
+                  {filteredFindings.map((finding, index) => {
+                    const severity = FINDING_SEVERITY_META[finding.severity];
+                    return (
+                      <div key={finding.findingId}>
+                        {index > 0 && <InsetDivider />}
+                        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-muted/35">
+                          <div className="min-w-0 flex-1 space-y-1" data-text-selectable>
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <StatusDot dot={severity.dot} label={severity.label} />
+                              <span className="text-[13px] font-medium text-foreground">
+                                {finding.summary}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {FINDING_STATUS_LABEL[finding.status]}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              {finding.extensionId} · {finding.checkId}
+                              {finding.entityUri ? ` · ${finding.entityUri}` : ""}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {finding.status === "open" && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={busyId === finding.findingId}
+                                onClick={() => void handleFindingStatus(finding.findingId, "ack")}
+                              >
+                                确认知悉
+                              </Button>
+                            )}
+                            {(finding.status === "open" || finding.status === "ack") && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={busyId === finding.findingId}
+                                onClick={() =>
+                                  void handleFindingStatus(finding.findingId, "ignored")
+                                }
+                              >
+                                忽略
+                              </Button>
+                            )}
+                            {finding.status !== "resolved" && finding.status !== "ignored" && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={busyId === finding.findingId}
+                                onClick={() =>
+                                  void handleFindingStatus(finding.findingId, "resolved")
+                                }
+                              >
+                                标记已解决
+                              </Button>
+                            )}
+                            {(finding.status === "resolved" || finding.status === "ignored") && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={busyId === finding.findingId}
+                                onClick={() => void handleFindingStatus(finding.findingId, "open")}
+                              >
+                                重新打开
+                              </Button>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        {finding.extensionId} · {finding.checkId}
-                        {finding.entityUri ? ` · ${finding.entityUri}` : ""}
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {finding.status === "open" && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={busyId === finding.findingId}
-                          onClick={() => void handleFindingStatus(finding.findingId, "ack")}
-                        >
-                          确认知悉
-                        </Button>
-                      )}
-                      {finding.status !== "resolved" && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={busyId === finding.findingId}
-                          onClick={() => void handleFindingStatus(finding.findingId, "resolved")}
-                        >
-                          标记已解决
-                        </Button>
-                      )}
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
-        ))}
+              )}
+            </div>
+          );
+        })()}
     </>
+  );
+
+  const confirmModal = (
+    <ConfirmDialog
+      open={Boolean(removeTarget)}
+      onOpenChange={(open) => {
+        if (!open) setRemoveTarget(null);
+      }}
+      title="移除插件"
+      description={`确定移除插件「${removeTarget?.title ?? ""}」吗？相关文件和锁记录会被删除。`}
+      confirmLabel="移除"
+      destructive
+      busy={Boolean(removeTarget && busyId === removeTarget.name)}
+      onConfirm={handleConfirmRemovePlugin}
+    />
   );
 
   if (embedded) {
     return (
-      <div className="max-w-[600px] space-y-6">
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1">
-            <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.02em]">扩展</h2>
-            <p className="text-[12px] text-muted-foreground">
-              管理本地代码插件、声明式扩展版本与异常发现队列。
-            </p>
-          </div>
+      <div className="max-w-[540px] space-y-5">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.02em]">扩展</h2>
           <button
             type="button"
             onClick={() => void load()}
@@ -629,6 +796,7 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
 
         {error && <PanelErrorBanner message={error} />}
         {content}
+        {confirmModal}
       </div>
     );
   }
@@ -636,6 +804,7 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
   return (
     <PanelShell title="扩展" loading={loading} onRefresh={() => void load()} error={error}>
       {content}
+      {confirmModal}
     </PanelShell>
   );
 }

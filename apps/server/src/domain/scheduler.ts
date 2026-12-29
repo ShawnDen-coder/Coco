@@ -12,9 +12,10 @@ import {
 import { AppError, toErrorMessage } from "../errors.js";
 import { logWarn } from "../logger.js";
 import type { JobRunStatus, MisfirePolicy, ScheduleTrigger } from "../types/primitives.js";
-import { clampLimit, nowIso } from "../utils.js";
+import { clampLimit, nowIso, parseJsonOrNull } from "../utils.js";
 import type { AuditLogger } from "./audit.js";
 import { collectDueSlots, computeInitialNextRunAt, validateTrigger } from "./cron.js";
+import type { StandingGrantStore } from "./grants.js";
 import type { DomainDb } from "./storage/db.js";
 import { jobRuns, jobs } from "./storage/schema.js";
 
@@ -68,6 +69,7 @@ export interface RegisteredJobOperation {
 export interface SchedulerOptions {
   domainDb: DomainDb;
   audit?: AuditLogger;
+  grants?: StandingGrantStore;
   workerId?: string;
   leaseDurationMs?: number;
   maxConcurrentRuns?: number;
@@ -308,7 +310,26 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       return;
     }
 
+    if (job.grantId && options.grants) {
+      const grant = options.grants.get(job.grantId);
+      if (!grant || grant.revokedAt || Date.parse(grant.expiresAt) <= now()) {
+        const reason = !grant
+          ? `Standing grant "${job.grantId}" not found`
+          : grant.revokedAt
+            ? `Standing grant "${job.grantId}" has been revoked`
+            : `Standing grant "${job.grantId}" has expired`;
+        settleRun(run.runId, run.fencingToken, "failed", reason);
+        return;
+      }
+    }
+
     const controller = new AbortController();
+    const heartbeatMs = Math.max(1_000, Math.floor(leaseDurationMs / 3));
+    const heartbeat = setInterval(() => {
+      renewLease(run.runId, run.fencingToken);
+    }, heartbeatMs);
+    heartbeat.unref?.();
+
     const promise = (async () => {
       try {
         await op.execute({
@@ -331,6 +352,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           settleRun(run.runId, run.fencingToken, "failed", message);
         }
       } finally {
+        clearInterval(heartbeat);
         activeControllers.delete(run.runId);
       }
     })();
@@ -382,11 +404,18 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     },
 
     setEnabled: (jobId, enabled) => {
-      getJobRow(jobId);
+      const existing = getJobRow(jobId);
       const nowMs = now();
+      let nextRunAt = existing.nextRunAt;
+      if (enabled && !existing.enabled) {
+        const trigger = parseJsonOrNull<ScheduleTrigger>(existing.triggerJson);
+        if (trigger) {
+          nextRunAt = computeInitialNextRunAt(trigger, nowMs);
+        }
+      }
       domainDb.orm
         .update(jobs)
-        .set({ enabled, updatedAt: new Date(nowMs).toISOString() })
+        .set({ enabled, nextRunAt, updatedAt: new Date(nowMs).toISOString() })
         .where(eq(jobs.jobId, jobId))
         .run();
       return rowToJob(getJobRow(jobId), nowMs);

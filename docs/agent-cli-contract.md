@@ -1,0 +1,51 @@
+# Agent-CLI Contract v1 & GenUI Integration
+
+This specification defines how external Agent-friendly CLIs (modeled on `shotgrid-cli`) integrate with Coco's L1 connector, audit trail, progressive meta-tools, and dual-track Generative UI.
+
+## 1. CLI Contract v1
+
+Every compliant CLI binary must satisfy:
+
+- **Offline discovery**
+  - `commands --json` → `{ ok: true, data: CommandSummary[], meta }`
+  - `inspect <path...> --json` → `{ ok: true, data: { effect, inputSchema, outputSchema, ... } }`
+- **Strict JSON envelope separation (`--json`)**
+  - Success (`exit 0`): single UTF-8 JSON document on `stdout`; empty `stderr`.
+  - Failure (`exit != 0`): empty `stdout`; single `{ ok: false, error: { code, message, recovery? }, meta }` on `stderr`.
+- **Bounded structured stdin (`-f -`)**
+  - Max 1 MiB UTF-8, max depth 32, max 10,000 values (enforced by `serializeBoundedStdinJson` in `apps/server/src/connectors/cli-connector.ts`).
+- **Safety flags**
+  - `--no-input`: never block waiting for interactive TTY input.
+  - `--read-only`: reject remote mutations with exit code `4`.
+  - `--validate` / `-n --dry-run [--diff]` / `-y --yes`: explicit dry-run and confirmation semantics.
+- **Semantic exit codes**
+  - `0` ok, `2` invalid input, `3` auth required, `4` forbidden/read-only/confirmation required, `5` not found, `6` transient/timeout, `7` `WRITE_OUTCOME_UNKNOWN` (never auto-retry; attach read-only `error.recovery.command`).
+
+Verify a new CLI before onboarding with:
+
+```bash
+node scripts/verify-cli-contract.mjs <executable> [--write-cmd arg1,arg2]
+```
+
+## 2. Dual-Track GenUI (`dataRef` + `uiHint`)
+
+Structured CLI `--json` results never require the LLM to re-type large row arrays:
+
+1. **Snapshot persistence**: Structured outputs (`result.data`) are stored in `DataSnapshotStore` returning a bounded `dataRef`.
+2. **Compact LLM receipt**: The tool returns `{ ok, summary, dataRef, hasMore, uiHint, preview, meta }`.
+3. **Deterministic inline cards (`ToolUiHint`)**: Results with `uiHint.pinned = true` (`table`, `record`, `chart`, `diff`, `recovery`, `auth`) render directly outside the folded `TurnProcessSummary` row using `PinnedToolOutputCard` backed by `orpc.dataRef.getPage`.
+4. **OpenUI composition**: For custom multi-part workflows, LLMs emit compact ` ```openui ` blocks referencing `dataRef` / `operationId` using:
+   - `DataTable`, `KvList`, `SummaryChart`, `DiffCard`, `RecoveryCard`, `SchemaForm`.
+
+## 3. Progressive Meta-Tools
+
+To keep LLM context constant across dozens of CLIs, `buildCliMetaTools` provides:
+
+- `cli_catalog` — search/filter enabled operations by keyword, system, or effect.
+- `cli_inspect` — fetch one operation's full `parameterSchema` on demand.
+- `cli_preview` — compute authoritative server diffs, `preimageHash`, and `canonicalArgsHash`.
+- `cli_call` — run reads through `DataSnapshotStore` + `uiHint`, and gate writes through `invokeGuardedOperation` (approval + CAS).
+
+## 4. Audit & Correlation
+
+Schema migration v5 (`slice5_cli_audit_correlation`) extends `audit_logs` with `session_id`, `tool_call_id`, `changeset_id`, `approval_id`, `cli_name`, `cli_version`, `command_path`, `mode`, `exit_code`, `duration_ms`, and `data_ref`. `scrubSecretValues` applies both key-name redaction and value-level secret scrubbing (`Bearer`, URL userinfo, query token params, and active credentials).

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   cpSync,
   type Dirent,
@@ -15,6 +16,7 @@ import type { AuditLogger } from "./audit.js";
 import {
   computePluginChecksum,
   loadPluginLock,
+  loadServerPluginFacet,
   type PluginLockEntry,
   type PluginLockFile,
 } from "./plugin-discovery.js";
@@ -30,6 +32,7 @@ export interface InstalledPluginSummary {
   description: string;
   dir: string;
   enabled: boolean;
+  loaded: boolean;
   activated: boolean;
   hasServer: boolean;
   hasWeb: boolean;
@@ -70,12 +73,21 @@ export interface PluginManager {
   listInstalled(): InstalledPluginSummary[];
   listAvailable(): AvailablePluginSummary[];
   listWebPlugins(): WebPluginDescriptor[];
+  isPluginEnabled(name: string): boolean;
   installFromDir(
     sourceDir: string,
-    options?: { allowReserved?: boolean },
+    options?: { allowReserved?: boolean; actorId?: string },
   ): { entry: PluginLockEntry; requiresRestart: boolean };
-  setEnabled(name: string, enabled: boolean): { entry: PluginLockEntry; requiresRestart: boolean };
-  remove(name: string): { ok: true; requiresRestart: boolean };
+  hotInstallFromDir(
+    sourceDir: string,
+    options?: { allowReserved?: boolean; actorId?: string },
+  ): Promise<{ entry: PluginLockEntry; requiresRestart: boolean; hotLoaded: boolean }>;
+  setEnabled(
+    name: string,
+    enabled: boolean,
+    options?: { actorId?: string },
+  ): { entry: PluginLockEntry; requiresRestart: boolean };
+  remove(name: string, options?: { actorId?: string }): { ok: true; requiresRestart: boolean };
   resolvePluginAsset(name: string, relPath: string): ResolvedPluginAsset | null;
   isRestartRequired(): boolean;
 }
@@ -84,6 +96,27 @@ function isInsideRoot(rootDir: string, candidate: string): boolean {
   const resolvedRoot = resolve(rootDir);
   const resolvedCandidate = resolve(candidate);
   return resolvedCandidate === resolvedRoot || resolvedCandidate.startsWith(resolvedRoot + sep);
+}
+
+function renameDirWithWinRetry(from: string, to: string): void {
+  const maxAttempts = process.platform === "win32" ? 4 : 1;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      const retryable = code === "EPERM" || code === "EBUSY" || code === "EACCES";
+      if (!retryable || attempt === maxAttempts) {
+        throw err;
+      }
+      // Brief synchronous pause for Windows file indexers/AV scanners releasing freshly copied dirs.
+      const until = Date.now() + 25 * attempt;
+      while (Date.now() < until) {
+        // busy-wait bounded to <= 100ms on win32 retry path only
+      }
+    }
+  }
 }
 
 function assertNoEscapingSymlinks(rootDir: string, currentDir: string): void {
@@ -105,7 +138,7 @@ function assertNoEscapingSymlinks(rootDir: string, currentDir: string): void {
 
 export function savePluginLock(lockPath: string, lock: PluginLockFile): void {
   mkdirSync(dirname(lockPath), { recursive: true });
-  const tempPath = `${lockPath}.tmp`;
+  const tempPath = `${lockPath}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(tempPath, `${JSON.stringify(lock, null, 2)}\n`, "utf8");
   renameSync(tempPath, lockPath);
 }
@@ -134,6 +167,18 @@ export function createPluginManager(options: {
 
   const readLock = (): PluginLockFile => loadPluginLock(lockPath) ?? { version: 1, plugins: [] };
 
+  const loadEntryManifest = (entry: PluginLockEntry): PluginManifest | null => {
+    const pluginDir = resolve(pluginsRootDir, entry.dir);
+    if (!isInsideRoot(pluginsRootDir, pluginDir) || !existsSync(pluginDir)) return null;
+    try {
+      return options.host.loadManifestFromDir(pluginDir, {
+        allowReserved: options.allowReserved,
+      });
+    } catch {
+      return null;
+    }
+  };
+
   const readVerifiedEntry = (
     entry: PluginLockEntry,
   ): { pluginDir: string; manifest: PluginManifest } | null => {
@@ -153,23 +198,110 @@ export function createPluginManager(options: {
     }
   };
 
+  const installCore = (
+    sourceDir: string,
+    installOpts?: { allowReserved?: boolean; actorId?: string },
+  ): { entry: PluginLockEntry; targetDir: string; manifest: PluginManifest } => {
+    const resolvedSource = resolve(sourceDir);
+    if (!existsSync(resolvedSource)) {
+      throw new AppError("BAD_REQUEST", `Plugin directory not found: "${resolvedSource}"`);
+    }
+    const manifest = options.host.loadManifestFromDir(resolvedSource, {
+      allowReserved: installOpts?.allowReserved ?? options.allowReserved,
+    });
+
+    mkdirSync(pluginsRootDir, { recursive: true });
+    const alreadyInsideRoot =
+      isInsideRoot(pluginsRootDir, resolvedSource) && resolvedSource !== resolve(pluginsRootDir);
+    const targetDirName = alreadyInsideRoot
+      ? relative(pluginsRootDir, resolvedSource).replaceAll("\\", "/")
+      : manifest.name;
+    const targetDir = resolve(pluginsRootDir, targetDirName);
+
+    if (!isInsideRoot(pluginsRootDir, targetDir)) {
+      throw new AppError("BAD_REQUEST", `Plugin target directory escapes plugins root`);
+    }
+
+    assertNoEscapingSymlinks(resolvedSource, resolvedSource);
+    if (!alreadyInsideRoot) {
+      const stagingDir = resolve(
+        pluginsRootDir,
+        `.staging-${manifest.name}-${Date.now()}-${randomUUID().slice(0, 8)}`,
+      );
+      const backupDir = resolve(
+        pluginsRootDir,
+        `.backup-${manifest.name}-${Date.now()}-${randomUUID().slice(0, 8)}`,
+      );
+      let movedOld = false;
+      try {
+        cpSync(resolvedSource, stagingDir, {
+          recursive: true,
+          filter: (src) => {
+            const rel = relative(resolvedSource, src);
+            if (!rel) return true;
+            const segments = rel.split(sep);
+            return !segments.some((seg) => SKIP_COPY_NAMES.has(seg));
+          },
+        });
+        if (existsSync(targetDir)) {
+          renameDirWithWinRetry(targetDir, backupDir);
+          movedOld = true;
+        }
+        renameDirWithWinRetry(stagingDir, targetDir);
+        if (movedOld) {
+          rmSync(backupDir, { recursive: true, force: true });
+        }
+      } catch (err) {
+        if (movedOld && !existsSync(targetDir) && existsSync(backupDir)) {
+          try {
+            renameSync(backupDir, targetDir);
+          } catch {
+            // Best-effort rollback of previous plugin directory.
+          }
+        }
+        rmSync(stagingDir, { recursive: true, force: true });
+        throw new AppError("INTERNAL", `Failed to copy plugin: ${toErrorMessage(err)}`);
+      }
+    }
+
+    const checksum = computePluginChecksum(targetDir, manifest);
+    const entry: PluginLockEntry = {
+      name: manifest.name,
+      version: manifest.version,
+      dir: targetDirName,
+      enabled: true,
+      checksum,
+    };
+
+    const lock = readLock();
+    const idx = lock.plugins.findIndex((p) => p.name === manifest.name);
+    if (idx === -1) {
+      lock.plugins.push(entry);
+    } else {
+      lock.plugins[idx] = entry;
+    }
+    savePluginLock(lockPath, lock);
+
+    options.audit?.record({
+      actorId: installOpts?.actorId || "system",
+      action: "plugin.install",
+      targetUri: `coco:plugin:${manifest.name}`,
+      outcome: "ok",
+      detail: { version: manifest.version, dir: targetDirName },
+    });
+
+    return { entry, targetDir, manifest };
+  };
+
   return {
     listInstalled: () => {
       const lock = readLock();
       const activatedByName = new Map(options.host.listActivated().map((p) => [p.name, p]));
       return lock.plugins.map((entry) => {
-        const pluginDir = resolve(pluginsRootDir, entry.dir);
-        let manifest: PluginManifest | null = null;
-        if (isInsideRoot(pluginsRootDir, pluginDir) && existsSync(pluginDir)) {
-          try {
-            manifest = options.host.loadManifestFromDir(pluginDir, {
-              allowReserved: options.allowReserved,
-            });
-          } catch {
-            manifest = null;
-          }
-        }
+        const manifest = loadEntryManifest(entry);
         const active = activatedByName.get(entry.name);
+        const hasServer = Boolean(manifest?.capabilities?.server);
+        const loaded = !hasServer || options.host.isLoaded(entry.name);
         return {
           name: entry.name,
           version: entry.version,
@@ -177,8 +309,9 @@ export function createPluginManager(options: {
           description: manifest?.description ?? "",
           dir: entry.dir,
           enabled: entry.enabled,
+          loaded,
           activated: Boolean(active),
-          hasServer: Boolean(manifest?.capabilities?.server),
+          hasServer,
           hasWeb: Boolean(manifest?.capabilities?.web),
           hasSkills: Boolean(manifest?.capabilities?.skills),
           checksum: entry.checksum,
@@ -266,81 +399,44 @@ export function createPluginManager(options: {
       return result;
     },
 
-    installFromDir: (sourceDir, installOpts) => {
-      const resolvedSource = resolve(sourceDir);
-      if (!existsSync(resolvedSource)) {
-        throw new AppError("BAD_REQUEST", `Plugin directory not found: "${resolvedSource}"`);
-      }
-      const manifest = options.host.loadManifestFromDir(resolvedSource, {
-        allowReserved: installOpts?.allowReserved ?? options.allowReserved,
-      });
-
-      mkdirSync(pluginsRootDir, { recursive: true });
-      const alreadyInsideRoot =
-        isInsideRoot(pluginsRootDir, resolvedSource) && resolvedSource !== resolve(pluginsRootDir);
-      const targetDirName = alreadyInsideRoot
-        ? relative(pluginsRootDir, resolvedSource).replaceAll("\\", "/")
-        : manifest.name;
-      const targetDir = resolve(pluginsRootDir, targetDirName);
-
-      if (!isInsideRoot(pluginsRootDir, targetDir)) {
-        throw new AppError("BAD_REQUEST", `Plugin target directory escapes plugins root`);
-      }
-
-      if (!alreadyInsideRoot) {
-        assertNoEscapingSymlinks(resolvedSource, resolvedSource);
-        const stagingDir = resolve(pluginsRootDir, `.staging-${manifest.name}-${Date.now()}`);
-        try {
-          cpSync(resolvedSource, stagingDir, {
-            recursive: true,
-            filter: (src) => {
-              const rel = relative(resolvedSource, src);
-              if (!rel) return true;
-              const segments = rel.split(sep);
-              return !segments.some((seg) => SKIP_COPY_NAMES.has(seg));
-            },
-          });
-          if (existsSync(targetDir)) {
-            rmSync(targetDir, { recursive: true, force: true });
-          }
-          renameSync(stagingDir, targetDir);
-        } catch (err) {
-          rmSync(stagingDir, { recursive: true, force: true });
-          throw new AppError("INTERNAL", `Failed to copy plugin: ${toErrorMessage(err)}`);
-        }
-      }
-
-      const checksum = computePluginChecksum(targetDir, manifest);
-      const entry: PluginLockEntry = {
-        name: manifest.name,
-        version: manifest.version,
-        dir: targetDirName,
-        enabled: true,
-        checksum,
-      };
-
+    isPluginEnabled: (name) => {
       const lock = readLock();
-      const idx = lock.plugins.findIndex((p) => p.name === manifest.name);
-      if (idx === -1) {
-        lock.plugins.push(entry);
-      } else {
-        lock.plugins[idx] = entry;
-      }
-      savePluginLock(lockPath, lock);
+      return lock.plugins.find((p) => p.name === name)?.enabled ?? false;
+    },
+
+    installFromDir: (sourceDir, installOpts) => {
+      const { entry } = installCore(sourceDir, installOpts);
       restartRequired = true;
-
-      options.audit?.record({
-        actorId: "user",
-        action: "plugin.install",
-        targetUri: `coco:plugin:${manifest.name}`,
-        outcome: "ok",
-        detail: { version: manifest.version, dir: targetDirName },
-      });
-
       return { entry, requiresRestart: true };
     },
 
-    setEnabled: (name, enabled) => {
+    hotInstallFromDir: async (sourceDir, installOpts) => {
+      const { entry, targetDir, manifest } = installCore(sourceDir, installOpts);
+      let hotLoaded = true;
+      if (manifest.capabilities?.server) {
+        options.host.unload(manifest.name);
+        try {
+          const facet = await loadServerPluginFacet({
+            pluginDir: targetDir,
+            manifest,
+            cacheKey: entry.checksum.slice(0, 12),
+          });
+          options.host.registerLoaded(manifest, facet, {
+            allowReserved: installOpts?.allowReserved ?? options.allowReserved,
+            enabled: true,
+          });
+        } catch {
+          hotLoaded = false;
+        }
+      }
+      const needsRestart = !hotLoaded || Boolean(manifest.capabilities?.skills);
+      if (needsRestart) {
+        restartRequired = true;
+      }
+      return { entry, requiresRestart: needsRestart, hotLoaded };
+    },
+
+    setEnabled: (name, enabled, toggleOpts) => {
       const lock = readLock();
       const idx = lock.plugins.findIndex((p) => p.name === name);
       if (idx === -1) {
@@ -353,25 +449,39 @@ export function createPluginManager(options: {
       const updated: PluginLockEntry = { ...existing, enabled };
       lock.plugins[idx] = updated;
       savePluginLock(lockPath, lock);
-      restartRequired = true;
+
+      const manifest = loadEntryManifest(updated);
+      const hasServer = Boolean(manifest?.capabilities?.server);
+      const hasSkills = Boolean(manifest?.capabilities?.skills);
+      let hostToggled = true;
+      if (hasServer) {
+        hostToggled = options.host.setEnabled(name, enabled);
+      }
+      const needsRestart = (hasServer && !hostToggled) || hasSkills;
+      if (needsRestart) {
+        restartRequired = true;
+      }
 
       options.audit?.record({
-        actorId: "user",
+        actorId: toggleOpts?.actorId || "system",
         action: enabled ? "plugin.enable" : "plugin.disable",
         targetUri: `coco:plugin:${name}`,
         outcome: "ok",
+        detail: { hotToggled: hostToggled && !hasSkills },
       });
 
-      return { entry: updated, requiresRestart: true };
+      return { entry: updated, requiresRestart: needsRestart };
     },
 
-    remove: (name) => {
+    remove: (name, removeOpts) => {
       const lock = readLock();
       const idx = lock.plugins.findIndex((p) => p.name === name);
       if (idx === -1) {
         throw new AppError("NOT_FOUND", `Plugin not found in lockfile: "${name}"`);
       }
       const [removed] = lock.plugins.splice(idx, 1);
+      const hadSkills = removed ? Boolean(loadEntryManifest(removed)?.capabilities?.skills) : false;
+      options.host.unload(name);
       savePluginLock(lockPath, lock);
       if (removed) {
         const pluginDir = resolve(pluginsRootDir, removed.dir);
@@ -383,16 +493,18 @@ export function createPluginManager(options: {
           rmSync(pluginDir, { recursive: true, force: true });
         }
       }
-      restartRequired = true;
+      if (hadSkills) {
+        restartRequired = true;
+      }
 
       options.audit?.record({
-        actorId: "user",
+        actorId: removeOpts?.actorId || "system",
         action: "plugin.remove",
         targetUri: `coco:plugin:${name}`,
         outcome: "ok",
       });
 
-      return { ok: true, requiresRestart: true };
+      return { ok: true, requiresRestart: hadSkills };
     },
 
     resolvePluginAsset: (name, relPath) => {
@@ -402,12 +514,39 @@ export function createPluginManager(options: {
       const verified = readVerifiedEntry(entry);
       if (!verified) return null;
 
+      const webRel = verified.manifest.capabilities?.web;
+      if (!webRel) return null;
+
       const cleaned = relPath.replace(/^\/+/, "");
       if (!cleaned) return null;
+      // Reject dotfiles anywhere in the requested relative path.
+      if (cleaned.split("/").some((seg) => seg.startsWith("."))) return null;
+
       const absPath = resolve(verified.pluginDir, cleaned);
       if (!isInsideRoot(verified.pluginDir, absPath) || !existsSync(absPath)) {
         return null;
       }
+
+      // Never expose manifest or server entries to browser clients.
+      // Only allow the web entry (or its subdirectory) and the explicit contract file.
+      const forbidden = new Set(
+        ["plugin.json", verified.manifest.capabilities?.server]
+          .filter((p): p is string => Boolean(p))
+          .map((p) => resolve(verified.pluginDir, p)),
+      );
+      if (forbidden.has(absPath)) return null;
+
+      const absWebEntry = resolve(verified.pluginDir, webRel);
+      const absContractEntry = verified.manifest.capabilities?.contract
+        ? resolve(verified.pluginDir, verified.manifest.capabilities.contract)
+        : null;
+      const webParent = dirname(absWebEntry);
+      const inWebSubdir =
+        webParent !== resolve(verified.pluginDir) && isInsideRoot(webParent, absPath);
+      if (absPath !== absWebEntry && absPath !== absContractEntry && !inWebSubdir) {
+        return null;
+      }
+
       const stat = lstatSync(absPath);
       if (!stat.isFile()) return null;
       return { absPath, pluginName: entry.name };

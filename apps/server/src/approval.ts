@@ -16,12 +16,15 @@ const HIGH_RISK_SHELL_PATTERNS: RegExp[] = [
   /\bgit\s+push\b.*(--force|-f\b)/i,
   /\bgit\s+reset\s+--hard\b/i,
   /\b(mkfs|dd\s+if=|shutdown|reboot)\b/i,
-  /\bchmod\s+(-R\s+)?777\b/i,
-  /\bcurl\b.*(-X\s*(POST|PUT|DELETE|PATCH)|--data|-d\s)/i,
-  /\bwget\b.*--post-/i,
+  /\bchmod\s+(-R\s+)?(0?777|a\+rwx)\b/i,
+  /\bcurl\b.*(-X\s*(POST|PUT|DELETE|PATCH)|--data(?:-binary|-raw)?|-d\s|-F\s|--form\b|-T\s|--upload-file\b)/i,
+  /\bwget\b.*(--post-|--body-data|--body-file)/i,
 ];
 
 const SENSITIVE_ENV_PATH_RE = /(?:^|[\\/])\.env(?:\.(?!example$|schema$)[^\\/\s]+)?$/i;
+const SENSITIVE_ENV_COMMAND_RE =
+  /(?:^|[\s'"=/\\])\.env(?:\.(?!example\b|schema\b)[a-z0-9_.-]+)?(?=$|[\s'"`;|&)])/i;
+const ENV_DUMP_COMMAND_RE = /\bprintenv\b|Get-ChildItem\s+Env:|^\s*env\s*(?:\||$)/i;
 const SENSITIVE_SECRET_PATH_RE = /(?:^|[\\/])secrets([\\/]|$)|(?:^|[\\/])auth\.json$/i;
 
 const SAFE_BUILTIN_TOOLS = new Set(["grep", "find", "ls"]);
@@ -39,15 +42,10 @@ function classifyToolCall(
     if (HIGH_RISK_SHELL_PATTERNS.some((re) => re.test(command))) {
       return { riskLevel: "high", preview: command.slice(0, 600) };
     }
-    if (SENSITIVE_SECRET_PATH_RE.test(command)) {
+    if (SENSITIVE_SECRET_PATH_RE.test(command) || SENSITIVE_ENV_COMMAND_RE.test(command)) {
       return { riskLevel: "high", preview: command.slice(0, 600) };
     }
-    if (
-      /[\\/]\.pi([\\/]|$)/.test(command) ||
-      /(?:>|>>|tee\s+|cp\s+|mv\s+|rm\s+|sed\s+-i).*\.env(?:\.(?!example\b|schema\b)|\b)/i.test(
-        command,
-      )
-    ) {
+    if (/[\\/]\.pi([\\/]|$)/.test(command) || ENV_DUMP_COMMAND_RE.test(command)) {
       return { riskLevel: "medium", preview: command.slice(0, 600) };
     }
     return null;

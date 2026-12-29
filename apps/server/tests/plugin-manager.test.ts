@@ -101,6 +101,8 @@ describe("PluginManager & skillPaths discovery", () => {
       },
     ]);
     expect(manager.resolvePluginAsset("acme.demo", "web.js")?.pluginName).toBe("acme.demo");
+    expect(manager.resolvePluginAsset("acme.demo", "server.js")).toBeNull();
+    expect(manager.resolvePluginAsset("acme.demo", "plugin.json")).toBeNull();
     expect(manager.resolvePluginAsset("acme.demo", "../plugins.lock.json")).toBeNull();
 
     // Discovery activates server entry and collects verified skills directory.
@@ -124,5 +126,88 @@ describe("PluginManager & skillPaths discovery", () => {
     manager.remove("acme.demo");
     expect(manager.listInstalled()).toEqual([]);
     expect(existsSync(join(dataDir, "plugins", "acme.demo"))).toBe(false);
+  });
+
+  it("hot-installs and logically toggles server/web plugins without restart", async () => {
+    const root = mkdtempSync(join(tmpdir(), "coco-plugin-hot-"));
+    tempDirs.push(root);
+    const dataDir = join(root, "data");
+    const sourceDir = join(root, "source-hot");
+    mkdirSync(sourceDir, { recursive: true });
+    writeFileSync(
+      join(sourceDir, "plugin.json"),
+      JSON.stringify({
+        name: "acme.hot",
+        version: "0.1.0",
+        title: "Hot Demo",
+        description: "No restart plugin",
+        capabilities: {
+          contract: "./contract.js",
+          server: "./server.mjs",
+          web: "./web.js",
+        },
+      }),
+    );
+    writeFileSync(join(sourceDir, "contract.js"), 'export const PLUGIN_NAME = "acme.hot";\n');
+    writeFileSync(
+      join(sourceDir, "server.mjs"),
+      `export const serverFacet = {
+  name: "acme.hot",
+  version: "0.1.0",
+  declare(builder) {
+    builder.operation({
+      operationId: "acme.hot.ping",
+      description: "ping",
+      system: "acme.hot",
+      declaredRiskLevel: "R0",
+      hasWrites: false,
+      inputSchema: { safeParse: (v) => ({ success: true, data: v }) },
+      preview: async () => ({ targetUris: [], preimageHash: "0", diffs: [], affectedRows: 0 }),
+      execute: async () => ({ outcome: "applied", data: { ok: true } }),
+    });
+  },
+};\n`,
+    );
+    writeFileSync(
+      join(sourceDir, "web.js"),
+      "export default { name: 'acme.hot', version: '0.1.0', declare() {} };\n",
+    );
+
+    const operations = createOperationRegistry();
+    const host = createPluginHost({ operations });
+    const manager = createPluginManager({ dataDir, host });
+
+    const installed = await manager.hotInstallFromDir(sourceDir);
+    expect(installed.hotLoaded).toBe(true);
+    expect(installed.requiresRestart).toBe(false);
+    expect(manager.isRestartRequired()).toBe(false);
+    expect(host.isLoaded("acme.hot")).toBe(true);
+    expect(host.ownsOperation("acme.hot", "acme.hot.ping")).toBe(true);
+    expect(manager.resolvePluginAsset("acme.hot", "contract.js")?.pluginName).toBe("acme.hot");
+    expect(manager.resolvePluginAsset("acme.hot", "server.mjs")).toBeNull();
+    expect(manager.resolvePluginAsset("acme.hot", "plugin.json")).toBeNull();
+
+    // Logical disable suspends runtime registrations while keeping plugin preloaded.
+    const disabled = manager.setEnabled("acme.hot", false);
+    expect(disabled.requiresRestart).toBe(false);
+    expect(manager.isPluginEnabled("acme.hot")).toBe(false);
+    expect(host.isLoaded("acme.hot")).toBe(true);
+    expect(host.ownsOperation("acme.hot", "acme.hot.ping")).toBe(false);
+    expect(manager.listInstalled()[0]).toMatchObject({
+      name: "acme.hot",
+      enabled: false,
+      loaded: true,
+      activated: false,
+    });
+
+    // Re-enabling activates synchronously from cache with zero restart.
+    const reEnabled = manager.setEnabled("acme.hot", true);
+    expect(reEnabled.requiresRestart).toBe(false);
+    expect(manager.isPluginEnabled("acme.hot")).toBe(true);
+    expect(host.ownsOperation("acme.hot", "acme.hot.ping")).toBe(true);
+
+    const removed = manager.remove("acme.hot");
+    expect(removed.requiresRestart).toBe(false);
+    expect(host.isLoaded("acme.hot")).toBe(false);
   });
 });

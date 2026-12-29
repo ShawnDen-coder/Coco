@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, type SQL } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import type { CanonicalUri, FindingSeverity, FindingStatus } from "../types/primitives.js";
-import { clampLimit, nowIso } from "../utils.js";
+import { clampLimit, nowIso, parseJsonOrNull } from "../utils.js";
 import type { AuditLogger } from "./audit.js";
 import type { DomainDb } from "./storage/db.js";
 import { findings } from "./storage/schema.js";
@@ -49,6 +49,13 @@ export interface FindingStore {
 
 type FindingRow = typeof findings.$inferSelect;
 
+const ALLOWED_FINDING_TRANSITIONS: Readonly<Record<FindingStatus, ReadonlySet<FindingStatus>>> = {
+  open: new Set(["ack", "resolved", "ignored"]),
+  ack: new Set(["open", "resolved", "ignored"]),
+  resolved: new Set(["open"]),
+  ignored: new Set(["open"]),
+};
+
 function rowToFinding(row: FindingRow): FindingRecord {
   return {
     findingId: row.findingId,
@@ -60,7 +67,7 @@ function rowToFinding(row: FindingRow): FindingRecord {
     summary: row.summary,
     dedupeKey: row.dedupeKey,
     jobRunId: row.jobRunId,
-    detail: row.detailJson ? (JSON.parse(row.detailJson) as Record<string, unknown>) : null,
+    detail: parseJsonOrNull<Record<string, unknown>>(row.detailJson),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -137,6 +144,13 @@ export function createFindingStore(
     transitionStatus: ({ findingId, status, actorId }) => {
       const existing = getById(findingId);
       if (!existing) throw new AppError("NOT_FOUND", `Finding not found: ${findingId}`);
+      if (existing.status === status) return existing;
+      if (!ALLOWED_FINDING_TRANSITIONS[existing.status].has(status)) {
+        throw new AppError(
+          "CONFLICT",
+          `Invalid finding status transition: "${existing.status}" -> "${status}"`,
+        );
+      }
       domainDb.orm
         .update(findings)
         .set({ status, updatedAt: nowIso(now) })

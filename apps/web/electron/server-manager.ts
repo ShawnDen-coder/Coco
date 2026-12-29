@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 
 const DEFAULT_HEALTH_TIMEOUT_MS = 30_000;
 const DEFAULT_HEALTH_INTERVAL_MS = 150;
-const DEFAULT_STOP_TIMEOUT_MS = 5_000;
+const DEFAULT_STOP_TIMEOUT_MS = 15_000;
 const MAX_STDERR_LINES = 25;
 const MAX_PORT_ATTEMPTS = 10;
 

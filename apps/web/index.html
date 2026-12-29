@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#111113" />
+    <meta name="theme-color" content="#161616" />
+    <link rel="icon" type="image/svg+xml" href="/coco-logo.svg" />
     <title>Coco</title>
     <script>
       (() => {
@@ -21,7 +22,7 @@
           document.documentElement.dataset.theme = resolved;
           document.documentElement.classList.toggle("dark", resolved === "dark");
           meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", resolved === "dark" ? "#111113" : "#ececef");
+          if (meta) meta.setAttribute("content", resolved === "dark" ? "#161616" : "#ffffff");
         } catch (_e) {}
       })();
     </script>

@@ -36,6 +36,8 @@ export type AuthModeConfig = "local" | "team_trusted_header";
 export type RawServerEnv = {
   NODE_ENV?: string;
   COCO_ACCESS_TOKEN?: string;
+  COCO_PLUGIN_ALLOWED_COMMANDS?: string;
+  COCO_PLUGIN_CATALOG_DIR?: string;
   AUTH_MODE?: string;
   AUTH_USER_HEADER?: string;
   AUTH_NAME_HEADER?: string;
@@ -60,6 +62,8 @@ export interface ServerConfig {
   authRolesHeader: string;
   accessToken: string | null;
   providerApiKeys: Map<string, string>;
+  pluginAllowedCommands: string[];
+  pluginCatalogDir: string | null;
 }
 
 /**
@@ -104,6 +108,20 @@ export function loadAndStripEnv(
     delete targetProcessEnv[envName];
   }
 
+  const rawAllowedCommands =
+    source.COCO_PLUGIN_ALLOWED_COMMANDS ?? targetProcessEnv.COCO_PLUGIN_ALLOWED_COMMANDS;
+  const pluginAllowedCommands =
+    rawAllowedCommands !== undefined
+      ? rawAllowedCommands
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : authMode === "local"
+        ? ["shotgrid"]
+        : [];
+  const rawCatalogDir =
+    source.COCO_PLUGIN_CATALOG_DIR?.trim() || targetProcessEnv.COCO_PLUGIN_CATALOG_DIR?.trim();
+
   return {
     nodeEnv,
     port: Number(source.PORT ?? DEFAULT_PORT),
@@ -117,5 +135,7 @@ export function loadAndStripEnv(
     authRolesHeader: source.AUTH_ROLES_HEADER?.trim().toLowerCase() || DEFAULT_AUTH_ROLES_HEADER,
     accessToken: rawToken || null,
     providerApiKeys,
+    pluginAllowedCommands,
+    pluginCatalogDir: rawCatalogDir ? resolve(rawCatalogDir) : null,
   };
 }

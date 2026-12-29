@@ -1,4 +1,4 @@
-import { ArrowUp, LayoutTemplate, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, LayoutTemplate, Loader2, Paperclip, Square, X } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -37,10 +37,10 @@ export function Composer({
   configuredModels,
   activeModel,
   onSelectModel,
-  onOpenProviders,
   onUploadFiles,
   onStop,
   onSubmit,
+  onHeightChange,
   textareaRef,
   fileInputRef,
 }: {
@@ -60,15 +60,27 @@ export function Composer({
   configuredModels: ModelInfo[];
   activeModel: ActiveModel | null;
   onSelectModel: (provider: typeof DEFAULT_PROVIDER_ID, modelId: string) => Promise<void>;
-  onOpenProviders: () => void;
   onUploadFiles: (files: File[]) => Promise<void>;
   onStop: () => Promise<void>;
   onSubmit: (e?: FormEvent) => Promise<void>;
+  onHeightChange?: (height: number) => void;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   fileInputRef: RefObject<HTMLInputElement | null>;
 }) {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const templateMenuRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const el = footerRef.current;
+    if (!el || !onHeightChange || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const h = entries[0]?.contentRect.height;
+      if (h) onHeightChange(Math.ceil(h));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onHeightChange]);
 
   useEffect(() => {
     if (!templatesOpen) return;
@@ -82,11 +94,12 @@ export function Composer({
   }, [templatesOpen]);
 
   useEffect(() => {
+    void input;
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
-  });
+  }, [input, textareaRef]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -98,7 +111,10 @@ export function Composer({
   const activeModelValue = activeModel ? `${activeModel.provider}::${activeModel.modelId}` : "";
 
   return (
-    <footer className="coco-composer-fade pointer-events-none absolute inset-x-0 bottom-0 z-20 px-4 pt-8 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
+    <footer
+      ref={footerRef}
+      className="coco-composer-fade pointer-events-none absolute inset-x-0 bottom-0 z-20 px-4 pt-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8"
+    >
       <form
         onSubmit={(e) => void onSubmit(e)}
         className={cn(
@@ -123,6 +139,7 @@ export function Composer({
                 {att.name}
                 <button
                   type="button"
+                  aria-label={`移除附件 ${att.name}`}
                   onClick={() => onRemoveAttachment(att.attachmentId)}
                   className="text-muted-foreground hover:text-foreground cursor-pointer"
                 >
@@ -133,7 +150,7 @@ export function Composer({
           </div>
         )}
 
-        <div className="coco-glass-composer rounded-2xl transition-all focus-within:ring-2 focus-within:ring-ring">
+        <div className="coco-glass-composer rounded-xl transition-all focus-within:ring-2 focus-within:ring-ring">
           <textarea
             ref={textareaRef}
             value={input}
@@ -149,10 +166,10 @@ export function Composer({
                     : "输入以加入下一轮排队 (follow up)..."
                 : "给 Coco 发消息，或拖入文件..."
             }
-            className="max-h-44 min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground sm:text-[14px]"
+            className="max-h-40 min-h-[38px] w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-[14px] leading-[1.55] outline-none placeholder:text-muted-foreground sm:text-[13px]"
           />
 
-          <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
+          <div className="flex items-center justify-between gap-2 px-2 pb-2 pt-0.5">
             <div className="flex min-w-0 items-center gap-1">
               <input
                 ref={fileInputRef}
@@ -166,12 +183,16 @@ export function Composer({
               <button
                 type="button"
                 disabled={uploading}
-                title="上传附件"
-                aria-label="上传附件"
+                title={uploading ? "正在上传附件..." : "上传附件"}
+                aria-label={uploading ? "正在上传附件" : "上传附件"}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45 md:h-8 md:w-8 cursor-pointer"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45 md:h-7 md:w-7 cursor-pointer"
               >
-                <Paperclip className="h-4 w-4" />
+                {uploading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Paperclip className="h-3.5 w-3.5" />
+                )}
               </button>
 
               <div ref={templateMenuRef} className="relative">
@@ -181,13 +202,13 @@ export function Composer({
                   aria-label="快捷模板"
                   onClick={() => setTemplatesOpen((v) => !v)}
                   className={cn(
-                    "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors md:h-8 md:w-8 cursor-pointer",
+                    "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors md:h-7 md:w-7 cursor-pointer",
                     templatesOpen
                       ? "bg-muted text-foreground"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground",
                   )}
                 >
-                  <LayoutTemplate className="h-4 w-4" />
+                  <LayoutTemplate className="h-3.5 w-3.5" />
                 </button>
                 {templatesOpen && (
                   <div className="coco-glass-popover absolute bottom-10 left-0 z-40 w-44 overflow-hidden rounded-xl p-1 text-xs">
@@ -209,15 +230,7 @@ export function Composer({
                 )}
               </div>
 
-              {configuredModels.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={onOpenProviders}
-                  className="ml-1 inline-flex h-7 items-center rounded-full bg-amber-500/14 px-2.5 text-[11px] font-medium text-amber-600 transition-colors hover:bg-amber-500/20 dark:text-amber-300 cursor-pointer"
-                >
-                  配置 Key
-                </button>
-              ) : (
+              {configuredModels.length > 0 && (
                 <select
                   value={activeModelValue}
                   onChange={(e) => {
@@ -227,7 +240,7 @@ export function Composer({
                     }
                   }}
                   aria-label="选择模型"
-                  className="ml-0.5 h-7 max-w-40 truncate rounded-full bg-muted/70 px-2.5 text-[11px] font-medium text-foreground/85 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:max-w-52 cursor-pointer"
+                  className="ml-0.5 h-[26px] max-w-40 truncate rounded-md bg-muted/70 px-2 text-[11px] font-medium text-foreground/85 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:max-w-52 cursor-pointer"
                 >
                   {!activeModelValue && <option value="">选择模型</option>}
                   {configuredModels.map((m) => (
@@ -244,7 +257,7 @@ export function Composer({
 
             <div className="flex shrink-0 items-center gap-1.5">
               {isRunning && (
-                <div className="hidden items-center rounded-full border border-border bg-muted/60 p-0.5 text-[11px] sm:inline-flex">
+                <div className="inline-flex items-center rounded-full border border-border bg-muted/60 p-0.5 text-[11px]">
                   {(
                     [
                       ["steer", "纠偏"],
@@ -257,7 +270,7 @@ export function Composer({
                       type="button"
                       onClick={() => onChangeSendMode(mode)}
                       className={cn(
-                        "rounded-full px-2 py-0.5 transition-colors cursor-pointer",
+                        "rounded-full px-1.5 py-0.5 transition-colors sm:px-2 cursor-pointer",
                         sendMode === mode
                           ? "coco-glass-active-pill text-foreground font-medium"
                           : "text-muted-foreground hover:text-foreground",
@@ -275,9 +288,9 @@ export function Composer({
                   onClick={() => void onStop()}
                   title="停止并保留队列"
                   aria-label="停止生成"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-accent cursor-pointer"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-accent cursor-pointer"
                 >
-                  <Square className="h-3 w-3 fill-current" />
+                  <Square className="h-2.5 w-2.5 fill-current" />
                 </button>
               )}
 
@@ -295,13 +308,13 @@ export function Composer({
                 }
                 aria-label="发送消息"
                 className={cn(
-                  "inline-flex h-10 w-10 items-center justify-center rounded-full transition-all duration-150 active:scale-[0.95] md:h-8 md:w-8 cursor-pointer",
+                  "inline-flex h-9 w-9 items-center justify-center rounded-full transition-all duration-150 active:scale-[0.95] md:h-7 md:w-7 cursor-pointer",
                   input.trim() && !sending
                     ? "bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] hover:opacity-90"
                     : "bg-muted text-muted-foreground/60 cursor-not-allowed",
                 )}
               >
-                <ArrowUp className="h-4 w-4" />
+                <ArrowUp className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>

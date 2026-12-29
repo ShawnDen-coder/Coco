@@ -104,7 +104,7 @@ export function SessionRow({
   return (
     <div
       className={cn(
-        "group relative flex items-center gap-2 rounded-xl px-2.5 py-[7px] text-[13px] transition-all duration-150",
+        "group relative flex items-center gap-2 rounded-lg px-2.5 py-[5.5px] text-[13px] leading-[18px] transition-all duration-150",
         active
           ? "coco-glass-active-pill text-sidebar-foreground"
           : "text-sidebar-foreground/85 hover:bg-sidebar-hover hover:text-sidebar-foreground",
@@ -125,11 +125,11 @@ export function SessionRow({
         </span>
       </button>
 
-      {/* Live status / relative time (fades out on hover when action trigger shows) */}
+      {/* Live status / relative time (fades out on hover on desktop when action trigger shows) */}
       <div
         className={cn(
-          "flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-sidebar-muted",
-          menuOpen ? "opacity-0" : "group-hover:opacity-0",
+          "flex shrink-0 items-center gap-1.5 pr-6 text-[11px] tabular-nums text-sidebar-muted md:pr-0",
+          menuOpen ? "md:opacity-0" : "md:group-hover:opacity-0",
         )}
       >
         {session.status === "waiting_approval" ? (
@@ -145,12 +145,14 @@ export function SessionRow({
         <span>{formatRelativeTime(session.updatedAt)}</span>
       </div>
 
-      {/* Hover action trigger */}
+      {/* Action trigger (always accessible on touch devices, hover-revealed on desktop) */}
       <div
         ref={menuRef}
         className={cn(
           "absolute right-1.5 flex items-center",
-          menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+          menuOpen
+            ? "opacity-100"
+            : "opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100",
         )}
       >
         <button

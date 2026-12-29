@@ -5,38 +5,46 @@ import {
   PinSessionInputSchema,
   RenameSessionInputSchema,
 } from "../types.js";
-import { authed } from "./shared.js";
+import { authed, operator } from "./shared.js";
 
 export const sessionRouter = {
-  list: authed.handler(({ context }) => context.bridge.listSessions()),
-  create: authed.input(CreateSessionInputSchema.optional()).handler(async ({ input, context }) => {
-    const res = await context.bridge.createSession(input, context.principal);
-    context.audit?.record({
-      actorId: context.principal.actorId,
-      action: "session.create",
-      targetUri: `coco:session:${res.sessionId}`,
-      outcome: "ok",
-    });
-    return res;
-  }),
+  list: authed.handler(({ context }) => context.bridge.listSessions(context.principal)),
+  create: operator
+    .input(CreateSessionInputSchema.optional())
+    .handler(async ({ input, context }) => {
+      const res = await context.bridge.createSession(input, context.principal);
+      context.audit?.record({
+        actorId: context.principal.actorId,
+        action: "session.create",
+        targetUri: `coco:session:${res.sessionId}`,
+        outcome: "ok",
+      });
+      return res;
+    }),
   select: authed
     .input(z.object({ sessionId: z.string().min(1) }))
-    .handler(({ input, context }) => context.bridge.selectSession(input.sessionId)),
-  rename: authed
+    .handler(({ input, context }) =>
+      context.bridge.selectSession(input.sessionId, context.principal),
+    ),
+  rename: operator
     .input(RenameSessionInputSchema)
-    .handler(({ input, context }) => context.bridge.renameSession(input.sessionId, input.title)),
-  archive: authed
+    .handler(({ input, context }) =>
+      context.bridge.renameSession(input.sessionId, input.title, context.principal),
+    ),
+  archive: operator
     .input(ArchiveSessionInputSchema)
     .handler(({ input, context }) =>
-      context.bridge.archiveSession(input.sessionId, input.archived),
+      context.bridge.archiveSession(input.sessionId, input.archived, context.principal),
     ),
-  pin: authed
+  pin: operator
     .input(PinSessionInputSchema)
-    .handler(({ input, context }) => context.bridge.pinSession(input.sessionId, input.pinned)),
-  delete: authed
+    .handler(({ input, context }) =>
+      context.bridge.pinSession(input.sessionId, input.pinned, context.principal),
+    ),
+  delete: operator
     .input(z.object({ sessionId: z.string().min(1) }))
     .handler(async ({ input, context }) => {
-      const res = await context.bridge.deleteSession(input.sessionId);
+      const res = await context.bridge.deleteSession(input.sessionId, context.principal);
       context.audit?.record({
         actorId: context.principal.actorId,
         action: "session.delete",
@@ -47,5 +55,7 @@ export const sessionRouter = {
     }),
   markRead: authed
     .input(z.object({ sessionId: z.string().min(1) }))
-    .handler(({ input, context }) => context.bridge.markSessionRead(input.sessionId)),
+    .handler(({ input, context }) =>
+      context.bridge.markSessionRead(input.sessionId, context.principal),
+    ),
 };

@@ -1,12 +1,17 @@
-import type { InputHTMLAttributes } from "react";
+import { Input as InputPrimitive } from "@base-ui/react/input";
+import type * as React from "react";
 import { cn } from "@/lib/utils";
 
-export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+/** Adapted from shadcn base-nova Input keeping Coco's recessed field well. */
+function Input({ className, type, ...props }: React.ComponentProps<typeof InputPrimitive>) {
   return (
-    <input
+    <InputPrimitive
+      type={type}
+      data-slot="input"
       className={cn(
-        "coco-field-well flex h-10 w-full rounded-xl px-3.5 py-2 text-base sm:text-sm",
-        "placeholder:text-muted-foreground focus-visible:outline-none",
+        "coco-field-well flex h-9 w-full min-w-0 rounded-lg px-3 py-1.5 text-sm text-foreground",
+        "placeholder:text-muted-foreground/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+        "aria-invalid:ring-2 aria-invalid:ring-destructive/45",
         "disabled:cursor-not-allowed disabled:opacity-45",
         className,
       )}
@@ -14,3 +19,5 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
     />
   );
 }
+
+export { Input };

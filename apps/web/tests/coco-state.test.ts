@@ -362,4 +362,75 @@ describe("reduceCocoEvent", () => {
       reason: "action_applied",
     });
   });
+
+  it("ignores mismatched turnId deltas and clears orphaned streaming state on turn_failure", () => {
+    let state = { ...initialCocoState, authenticated: true, sessionId: "s-1" };
+    state = reduceCocoEvent(state, { seq: 1, ts, type: "turn_start", turnId: "t-current" });
+    state = reduceCocoEvent(state, {
+      seq: 2,
+      ts,
+      type: "text_delta",
+      turnId: "t-stale",
+      delta: "should ignore",
+    });
+    expect(state.activeTurnText).toBe("");
+
+    state = reduceCocoEvent(state, {
+      seq: 3,
+      ts,
+      type: "text_delta",
+      turnId: "t-current",
+      delta: "partial",
+    });
+    state = reduceCocoEvent(state, {
+      seq: 4,
+      ts,
+      type: "turn_failure",
+      failure: { reason: "prompt_failed", message: "boom", at: ts },
+    });
+    expect(state.activeTurnText).toBe("");
+    expect(state.activeTools).toEqual([]);
+    expect(state.status).toBe("idle");
+  });
+
+  it("preserves uiHint and dataRef across tool_end into completed messages", () => {
+    let state = { ...initialCocoState, authenticated: true, sessionId: "s-1" };
+    state = reduceCocoEvent(state, { seq: 1, ts, type: "turn_start", turnId: "t-ui" });
+    state = reduceCocoEvent(state, {
+      seq: 2,
+      ts,
+      type: "tool_start",
+      turnId: "t-ui",
+      toolCallId: "tc-1",
+      toolName: "cli_call",
+      argsSummary: '{"operationId":"studio.shotgrid.find"}',
+    });
+    state = reduceCocoEvent(state, {
+      seq: 3,
+      ts,
+      type: "tool_end",
+      turnId: "t-ui",
+      toolCallId: "tc-1",
+      isError: false,
+      resultSummary: '{"ok":true}',
+      dataRef: "ref_abc",
+      hasMore: true,
+      uiHint: { view: "table", pinned: true, title: "Task 查询", statusField: "sg_status_list" },
+    });
+    expect(state.activeTools[0]?.uiHint?.view).toBe("table");
+    expect(state.activeTools[0]?.dataRef).toBe("ref_abc");
+
+    state = reduceCocoEvent(state, {
+      seq: 4,
+      ts,
+      type: "turn_end",
+      turnId: "t-ui",
+      stopReason: "completed",
+    });
+    expect(state.messages[0]?.toolCalls?.[0]?.uiHint).toMatchObject({
+      view: "table",
+      pinned: true,
+      title: "Task 查询",
+    });
+  });
 });

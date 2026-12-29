@@ -9,8 +9,16 @@ import {
   useIsStreaming,
   useRenderNode,
 } from "@openuidev/react-lang";
-import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  Info,
+  Loader2,
+  RefreshCw,
+  XCircle,
+} from "lucide-react";
+import { useContext, useEffect, useState } from "react";
 import { z } from "zod/v4";
 import { getErrorMessage } from "@/lib/errors";
 import { type DataSnapshotPageDto, orpc } from "@/lib/orpc";
@@ -101,25 +109,69 @@ const Card = defineComponent({
 
 const KvList = defineComponent({
   name: "KvList",
-  description: "Compact key-value summary list for displaying entity attributes.",
+  description:
+    "Compact key-value summary list for displaying entity attributes, inline or loaded from an authoritative server dataRef snapshot.",
   props: z.object({
-    items: z.array(
-      z.object({
-        label: z.string(),
-        value: z.string(),
-      }),
-    ),
+    items: z
+      .array(
+        z.object({
+          label: z.string(),
+          value: z.string(),
+        }),
+      )
+      .optional(),
+    dataRef: z.string().optional(),
   }),
-  component: ({ props }) => (
-    <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-muted/35 p-3 text-[12px]">
-      {props.items.map((item) => (
-        <div key={`${item.label}:${item.value}`} className="contents">
-          <dt className="text-muted-foreground">{item.label}</dt>
-          <dd className="min-w-0 break-words font-medium text-foreground">{item.value}</dd>
-        </div>
-      ))}
-    </dl>
-  ),
+  component: ({ props }) => {
+    const ctx = useOpenUICardContext();
+    const [loaded, setLoaded] = useState<Record<string, unknown> | null>(null);
+    const activeDataRef = props.dataRef ?? (props.items?.length ? undefined : ctx.sourceDataRef);
+
+    useEffect(() => {
+      if (!activeDataRef) return;
+      let cancelled = false;
+      orpc.dataRef
+        .getPage({ dataRef: activeDataRef, offset: 0, limit: 1 })
+        .then((res) => {
+          if (cancelled) return;
+          if (res.data && typeof res.data === "object" && !Array.isArray(res.data)) {
+            setLoaded(res.data as Record<string, unknown>);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) ctx.markExpired();
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, [activeDataRef, ctx.markExpired]);
+
+    const items =
+      props.items && props.items.length > 0
+        ? props.items
+        : loaded
+          ? Object.entries(loaded)
+              .slice(0, 24)
+              .map(([label, val]) => ({ label, value: formatCellValue(val) }))
+          : [];
+
+    const seen = new Map<string, number>();
+    return (
+      <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-muted/35 p-3 text-[12px]">
+        {items.map((item) => {
+          const base = `${item.label}:${item.value}`;
+          const count = (seen.get(base) ?? 0) + 1;
+          seen.set(base, count);
+          return (
+            <div key={`${base}#${count}`} className="contents">
+              <dt className="text-muted-foreground">{item.label}</dt>
+              <dd className="min-w-0 break-words font-medium text-foreground">{item.value}</dd>
+            </div>
+          );
+        })}
+      </dl>
+    );
+  },
 });
 
 const DataTable = defineComponent({
@@ -216,11 +268,11 @@ const DataTable = defineComponent({
                   </td>
                 </tr>
               ) : (
-                resolvedRows.map((row) => {
+                resolvedRows.map((row, rowIdx) => {
                   const rowKey =
                     typeof row.id === "string" || typeof row.id === "number"
-                      ? `id:${row.id}`
-                      : props.columns.map((c) => formatCellValue(row[c.key])).join("|");
+                      ? `id:${row.id}:${rowIdx}`
+                      : `${props.columns.map((c) => formatCellValue(row[c.key])).join("|")}:${rowIdx}`;
                   return (
                     <tr key={rowKey} className="hover:bg-muted/25">
                       {props.columns.map((col) => (
@@ -296,11 +348,13 @@ const TextField = defineComponent({
   }),
   component: ({ props }) => {
     const ctx = useOpenUICardContext();
+    const formName = useContext(FormNameContext);
+    const fieldKey = formName ? `${formName}.${props.name}` : props.name;
     const isStreaming = useIsStreaming();
     useEffect(() => {
-      ctx.declareField(props.name, props.defaultValue ?? "");
-    }, [ctx.declareField, props.name, props.defaultValue]);
-    const raw = ctx.getField(props.name);
+      ctx.declareField(fieldKey, props.defaultValue ?? "");
+    }, [ctx.declareField, fieldKey, props.defaultValue]);
+    const raw = ctx.getField(fieldKey);
     const value = typeof raw === "string" ? raw : (props.defaultValue ?? "");
 
     return (
@@ -311,7 +365,7 @@ const TextField = defineComponent({
           value={value}
           placeholder={props.placeholder}
           disabled={isStreaming || !ctx.closed}
-          onChange={(e) => ctx.setField(props.name, e.target.value)}
+          onChange={(e) => ctx.setField(fieldKey, e.target.value)}
           className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12px] text-foreground outline-none focus:border-ring disabled:opacity-50"
         />
       </label>
@@ -335,12 +389,14 @@ const SelectField = defineComponent({
   }),
   component: ({ props }) => {
     const ctx = useOpenUICardContext();
+    const formName = useContext(FormNameContext);
+    const fieldKey = formName ? `${formName}.${props.name}` : props.name;
     const isStreaming = useIsStreaming();
     const fallback = props.defaultValue ?? props.options[0]?.value ?? "";
     useEffect(() => {
-      ctx.declareField(props.name, fallback);
-    }, [ctx.declareField, props.name, fallback]);
-    const raw = ctx.getField(props.name);
+      ctx.declareField(fieldKey, fallback);
+    }, [ctx.declareField, fieldKey, fallback]);
+    const raw = ctx.getField(fieldKey);
     const value = typeof raw === "string" ? raw : fallback;
 
     return (
@@ -349,7 +405,7 @@ const SelectField = defineComponent({
         <select
           value={value}
           disabled={isStreaming || !ctx.closed}
-          onChange={(e) => ctx.setField(props.name, e.target.value)}
+          onChange={(e) => ctx.setField(fieldKey, e.target.value)}
           className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12px] text-foreground outline-none focus:border-ring disabled:opacity-50"
         >
           {props.options.map((opt) => (
@@ -489,6 +545,436 @@ const ActionButton = defineComponent({
   },
 });
 
+const SummaryChart = defineComponent({
+  name: "SummaryChart",
+  description:
+    "Horizontal bar chart for grouped CLI/aggregate `--json` outputs (`summarize`), supporting inline items or an authoritative `dataRef` snapshot.",
+  props: z.object({
+    title: z.string().optional(),
+    items: z
+      .array(
+        z.object({
+          label: z.string(),
+          value: z.number(),
+        }),
+      )
+      .optional(),
+    dataRef: z.string().optional(),
+    labelField: z.string().optional(),
+    valueField: z.string().optional(),
+    unit: z.string().optional(),
+  }),
+  component: ({ props }) => {
+    const ctx = useOpenUICardContext();
+    const [remoteItems, setRemoteItems] = useState<Array<{ label: string; value: number }> | null>(
+      null,
+    );
+    const activeDataRef = props.dataRef ?? (props.items?.length ? undefined : ctx.sourceDataRef);
+
+    useEffect(() => {
+      if (!activeDataRef) return;
+      let cancelled = false;
+      orpc.dataRef
+        .getPage({ dataRef: activeDataRef, offset: 0, limit: 50 })
+        .then((res) => {
+          if (cancelled || !Array.isArray(res.data)) return;
+          const mapped = res.data
+            .filter((row): row is Record<string, unknown> =>
+              Boolean(row && typeof row === "object" && !Array.isArray(row)),
+            )
+            .map((row) => {
+              const lKey = props.labelField ?? Object.keys(row)[0] ?? "label";
+              const vKey =
+                props.valueField ??
+                Object.keys(row).find((k) => typeof row[k] === "number") ??
+                "value";
+              return { label: formatCellValue(row[lKey]), value: Number(row[vKey] ?? 0) || 0 };
+            });
+          setRemoteItems(mapped);
+        })
+        .catch(() => {
+          if (!cancelled) ctx.markExpired();
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, [activeDataRef, props.labelField, props.valueField, ctx.markExpired]);
+
+    const items = props.items && props.items.length > 0 ? props.items : (remoteItems ?? []);
+    const maxVal = Math.max(1, ...items.map((item) => item.value));
+
+    return (
+      <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-[12px]">
+        {props.title && (
+          <div className="flex items-center gap-1.5 font-medium text-foreground">
+            <BarChart3 className="h-3.5 w-3.5 text-muted-foreground" />
+            <span>{props.title}</span>
+          </div>
+        )}
+        {items.length === 0 ? (
+          <div className="text-muted-foreground">暂无聚合数据</div>
+        ) : (
+          <div className="space-y-2">
+            {items.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() =>
+                  ctx.dispatchAction({
+                    layer: "agent",
+                    id: `${ctx.cardId}:chart:${item.label}`,
+                    actionType: "cli_drill_group",
+                    label: `查看 ${item.label}`,
+                    params: { label: item.label, value: item.value },
+                  })
+                }
+                className="block w-full text-left hover:opacity-85 cursor-pointer"
+              >
+                <div className="mb-0.5 flex items-center justify-between gap-2">
+                  <span className="truncate text-foreground">{item.label}</span>
+                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {item.value}
+                    {props.unit ? ` ${props.unit}` : ""}
+                  </span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all"
+                    style={{ width: `${Math.max(2, (item.value / maxVal) * 100)}%` }}
+                  />
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  },
+});
+
+const DiffCard = defineComponent({
+  name: "DiffCard",
+  description:
+    "Server-computed field diff preview (`--dry-run --diff`), locked by `preimageHash` so humans verify exact before/after values before committing.",
+  props: z.object({
+    title: z.string().optional(),
+    targetUri: z.string().optional(),
+    preimageHash: z.string().optional(),
+    changes: z
+      .array(
+        z.object({
+          field: z.string(),
+          operation: z.string().optional(),
+          before: z.unknown().optional(),
+          after: z.unknown().optional(),
+          observed: z.unknown().optional(),
+          proposed: z.unknown().optional(),
+        }),
+      )
+      .optional(),
+    dataRef: z.string().optional(),
+  }),
+  component: ({ props }) => {
+    const ctx = useOpenUICardContext();
+    const [remoteChanges, setRemoteChanges] = useState<Array<Record<string, unknown>> | null>(null);
+    const activeDataRef = props.dataRef ?? (props.changes?.length ? undefined : ctx.sourceDataRef);
+
+    useEffect(() => {
+      if (!activeDataRef) return;
+      let cancelled = false;
+      orpc.dataRef
+        .getPage({ dataRef: activeDataRef, offset: 0, limit: 50 })
+        .then((res) => {
+          if (cancelled || !Array.isArray(res.data)) return;
+          setRemoteChanges(
+            res.data.filter((item): item is Record<string, unknown> =>
+              Boolean(item && typeof item === "object" && !Array.isArray(item)),
+            ),
+          );
+        })
+        .catch(() => {
+          if (!cancelled) ctx.markExpired();
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, [activeDataRef, ctx.markExpired]);
+
+    const rows =
+      props.changes && props.changes.length > 0
+        ? (props.changes as Array<Record<string, unknown>>)
+        : (remoteChanges ?? []);
+    const hash = props.preimageHash ?? ctx.expectedPreimageHash;
+
+    return (
+      <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-[12px]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium text-foreground">
+            {props.title ?? props.targetUri ?? "变更预览"}
+          </span>
+          {hash && (
+            <span className="font-mono text-[10px] text-muted-foreground">
+              hash: {hash.slice(0, 12)}
+            </span>
+          )}
+        </div>
+        {rows.length === 0 ? (
+          <div className="text-muted-foreground">无字段变更</div>
+        ) : (
+          <div className="space-y-1 rounded-md bg-background/75 p-2 font-mono text-[11px]">
+            {rows.map((entry, idx) => {
+              const field = formatCellValue(entry.field ?? entry.path ?? `#${idx + 1}`);
+              const op = typeof entry.operation === "string" ? `[${entry.operation}] ` : "";
+              const before = entry.before ?? entry.observed;
+              const after = entry.after ?? entry.proposed;
+              return (
+                <div key={`${field}:${op}${formatCellValue(after)}`} className="break-all">
+                  <span className="text-muted-foreground">
+                    {op}
+                    {field}:{" "}
+                  </span>
+                  <span className="line-through opacity-60">{formatCellValue(before)}</span>
+                  {" → "}
+                  <span className="font-semibold text-foreground">{formatCellValue(after)}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  },
+});
+
+const RecoveryCard = defineComponent({
+  name: "RecoveryCard",
+  description:
+    "Safety card for ambiguous write outcomes (CLI exit code 7 / `WRITE_OUTCOME_UNKNOWN`). Forbids automatic replay and exposes a one-click read-only verify button.",
+  props: z.object({
+    title: z.string().optional(),
+    message: z.string(),
+    recoveryCommand: z.array(z.string()).optional(),
+    operationId: z.string().optional(),
+    targetUri: z.string().optional(),
+  }),
+  component: ({ props }) => {
+    const ctx = useOpenUICardContext();
+    const cmdText = props.recoveryCommand?.join(" ") ?? "";
+    return (
+      <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-[12px] text-amber-800 dark:text-amber-200">
+        <div className="flex items-center gap-1.5 font-medium">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>{props.title ?? "写入结果未知（禁止自动重试）"}</span>
+        </div>
+        <p className="opacity-90">{props.message}</p>
+        {cmdText && (
+          <pre
+            data-text-selectable
+            className="overflow-x-auto rounded border border-amber-500/25 bg-background/80 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
+          >
+            {cmdText}
+          </pre>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              ctx.dispatchAction({
+                layer: "agent",
+                id: `${ctx.cardId}:verify_unknown`,
+                actionType: "cli_verify_unknown",
+                label: "只读核实",
+                params: {
+                  operationId: props.operationId,
+                  targetUri: props.targetUri,
+                  recoveryCommand: props.recoveryCommand,
+                },
+              })
+            }
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer"
+          >
+            <RefreshCw className="h-3 w-3" />
+            只读核实
+          </button>
+          {cmdText && (
+            <button
+              type="button"
+              onClick={() => ctx.dispatchAction({ layer: "local", type: "copy", text: cmdText })}
+              className="rounded-lg px-2 py-1 text-[11px] text-foreground/80 hover:bg-muted cursor-pointer"
+            >
+              复制命令
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  },
+});
+
+const SchemaForm = defineComponent({
+  name: "SchemaForm",
+  description:
+    "Contract-driven form generated from CLI `inspect` / `explain` field schemas. Supports scalar inputs, enums, booleans, and multi-entity mode selectors (`set`/`add`/`remove`/`clear`).",
+  props: z.object({
+    operationId: z.string(),
+    targetScope: z.string().optional(),
+    entityUri: z.string().optional(),
+    fields: z.array(
+      z.object({
+        name: z.string(),
+        label: z.string(),
+        type: z.enum(["string", "number", "boolean", "enum", "multi_entity"]),
+        required: z.boolean().optional(),
+        options: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
+        defaultValue: z.string().optional(),
+      }),
+    ),
+    previewLabel: z.string().optional(),
+    submitLabel: z.string().optional(),
+  }),
+  component: ({ props }) => {
+    const ctx = useOpenUICardContext();
+    const isStreaming = useIsStreaming();
+    const locked = isStreaming || !ctx.closed || ctx.stale || ctx.expired;
+
+    const handlePreview = () => {
+      if (isStreaming || !ctx.closed) return;
+      ctx.dispatchAction({
+        layer: "agent",
+        id: `${ctx.cardId}:preview:${props.operationId}`,
+        actionType: "cli_preview_form",
+        label: props.previewLabel ?? "预览 Diff",
+        params: { operationId: props.operationId, entityUri: props.entityUri },
+        formState: ctx.getDirtyFields(),
+      });
+    };
+
+    const handleSubmit = () => {
+      if (locked) return;
+      ctx.dispatchAction({
+        layer: "rpc",
+        type: "action.runUi",
+        actionId: deriveCardActionId({
+          cardId: ctx.cardId,
+          operationId: props.operationId,
+          actionType: props.operationId,
+          label: props.submitLabel ?? "提交变更",
+        }),
+        cardId: ctx.cardId,
+        operationId: props.operationId,
+        targetScope: props.targetScope,
+        entityUris: props.entityUri ? [props.entityUri, ...ctx.entityUris] : ctx.entityUris,
+        expectedPreimageHash: ctx.expectedPreimageHash,
+        label: props.submitLabel ?? "提交变更",
+        isWrite: true,
+        cardClosed: ctx.closed,
+        cardStale: ctx.stale,
+        cardExpired: ctx.expired,
+        params: ctx.getDirtyFields(),
+      });
+    };
+
+    return (
+      <div className="space-y-2.5 rounded-lg border border-border/60 bg-muted/20 p-3 text-[12px]">
+        {props.fields.map((field) => {
+          const val = ctx.getField(field.name);
+          const modeKey = `__mode:${field.name}`;
+          const modeVal = (ctx.getField(modeKey) as string | undefined) ?? "set";
+          return (
+            <div key={field.name} className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  className="font-medium text-foreground/90"
+                  htmlFor={`sf-${ctx.cardId}-${field.name}`}
+                >
+                  {field.label}
+                  {field.required ? <span className="ml-0.5 text-red-500">*</span> : null}
+                </label>
+                {field.type === "multi_entity" && (
+                  <select
+                    aria-label={`${field.label} 更新模式`}
+                    value={modeVal}
+                    disabled={locked}
+                    onChange={(e) => ctx.setField(modeKey, e.target.value)}
+                    className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground"
+                  >
+                    <option value="set">set</option>
+                    <option value="add">add</option>
+                    <option value="remove">remove</option>
+                    <option value="clear">clear</option>
+                  </select>
+                )}
+              </div>
+              {field.type === "boolean" ? (
+                <input
+                  id={`sf-${ctx.cardId}-${field.name}`}
+                  type="checkbox"
+                  checked={Boolean(val)}
+                  disabled={locked}
+                  onChange={(e) => ctx.setField(field.name, e.target.checked)}
+                  className="h-4 w-4 rounded border-border"
+                />
+              ) : field.type === "enum" ? (
+                <select
+                  id={`sf-${ctx.cardId}-${field.name}`}
+                  value={typeof val === "string" ? val : (field.defaultValue ?? "")}
+                  disabled={locked}
+                  onChange={(e) => ctx.setField(field.name, e.target.value)}
+                  className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12px] text-foreground outline-none focus:border-ring disabled:opacity-50"
+                >
+                  <option value="">请选择...</option>
+                  {(field.options ?? []).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id={`sf-${ctx.cardId}-${field.name}`}
+                  type={field.type === "number" ? "number" : "text"}
+                  value={
+                    typeof val === "string" || typeof val === "number"
+                      ? String(val)
+                      : (field.defaultValue ?? "")
+                  }
+                  placeholder={field.type === "multi_entity" ? "Type/ID, Type/ID" : undefined}
+                  disabled={locked || (field.type === "multi_entity" && modeVal === "clear")}
+                  onChange={(e) =>
+                    ctx.setField(
+                      field.name,
+                      field.type === "number" ? Number(e.target.value) : e.target.value,
+                    )
+                  }
+                  className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12px] text-foreground outline-none focus:border-ring disabled:opacity-50"
+                />
+              )}
+            </div>
+          );
+        })}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button
+            type="button"
+            disabled={isStreaming || !ctx.closed}
+            onClick={handlePreview}
+            className="rounded-lg border border-border bg-background px-3 py-1.5 text-[12px] font-medium text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
+          >
+            {props.previewLabel ?? "预览 Diff"}
+          </button>
+          <button
+            type="button"
+            disabled={locked}
+            onClick={handleSubmit}
+            className="rounded-lg bg-foreground px-3 py-1.5 text-[12px] font-medium text-background hover:bg-foreground/90 disabled:opacity-50 cursor-pointer"
+          >
+            {props.submitLabel ?? "提交变更"}
+          </button>
+        </div>
+      </div>
+    );
+  },
+});
+
 const Callout = defineComponent({
   name: "Callout",
   description: "Inline status notice banner.",
@@ -543,6 +1029,10 @@ export const cocoOpenUILibrary = createLibrary({
     Card,
     KvList,
     DataTable,
+    SummaryChart,
+    DiffCard,
+    RecoveryCard,
+    SchemaForm,
     Form,
     TextField,
     SelectField,
@@ -644,10 +1134,12 @@ export function getOpenUILibraryVersion(): number {
 
 export const COCO_OPENUI_SYSTEM_PROMPT = cocoOpenUILibrary.prompt({
   preamble:
-    "Emit structured UI inside ```openui fenced blocks only when tables, forms, cards, or action bars add clear value over Markdown.",
+    "Emit structured UI inside ```openui fenced blocks only when tables, charts, schemas, diffs, forms, or recovery cards add clear value over Markdown. Note: tool outputs with `uiHint.pinned=true` already render automatically from `dataRef`, so avoid re-typing raw rows.",
   additionalRules: [
     "Always assign the top-level card to `root = Card(...)`.",
-    "Never invent `expectedPreimageHash`, `sourceDataRef`, or entity URIs; copy them strictly from tool outputs.",
+    "Never copy large row arrays or invent `expectedPreimageHash`, `sourceDataRef`, or entity URIs; pass only authoritative `dataRef` / `operationId` values returned by tools.",
+    "For grouped aggregations use `SummaryChart(dataRef=...)`; for single records use `KvList(dataRef=...)`; for diffs use `DiffCard(...)`; for unknown write outcomes (exit 7) use `RecoveryCard(...)` and NEVER suggest auto-retrying the write.",
+    "Use `SchemaForm` for write inputs so edits follow a two-step preview (`-n --diff`) -> server-checked commit flow.",
     "All write actions are previewed, diffed, and CAS-checked on the server before committing.",
   ],
 });

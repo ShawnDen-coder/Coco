@@ -1,11 +1,16 @@
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
-import { type RefObject, useState } from "react";
+import { memo, type RefObject, useMemo, useState } from "react";
+import { CocoLogo } from "@/components/CocoLogo";
 import type { CocoState } from "@/hooks/useCoco";
-import type { ToolCallView } from "@/lib/orpc";
+import type { ChatMessage, ToolCallView, UiActionStateDto } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
-import { type CocoUIAction, MessageSegmentsView } from "@/renderers/BlockRegistry";
+import {
+  type CocoUIAction,
+  type InvalidatedEntityInfo,
+  MessageSegmentsView,
+} from "@/renderers/BlockRegistry";
 import { splitMessageSegments } from "@/renderers/splitter";
-import { ApprovalCard, ToolCard } from "@/renderers/ToolCardRegistry";
+import { ApprovalCard, PinnedToolOutputCard, ToolCard } from "@/renderers/ToolCardRegistry";
 
 const STARTER_PROMPTS = [
   "梳理我本周最重要的 3 件事",
@@ -92,11 +97,87 @@ function TurnProcessSummary({
   );
 }
 
+const CompletedMessageRow = memo(function CompletedMessageRow({
+  msg,
+  sessionId,
+  isRunning,
+  foldCompletedTurns,
+  actionStates,
+  invalidatedEntities,
+  onAction,
+}: {
+  msg: ChatMessage;
+  sessionId: string;
+  isRunning: boolean;
+  foldCompletedTurns: boolean;
+  actionStates: Record<string, UiActionStateDto>;
+  invalidatedEntities: Record<string, InvalidatedEntityInfo>;
+  onAction: (action: CocoUIAction) => void;
+}) {
+  const segments = useMemo(
+    () => (msg.role === "assistant" && msg.text ? splitMessageSegments(msg.text) : []),
+    [msg.role, msg.text],
+  );
+
+  if (msg.role === "user") {
+    return (
+      <div className="flex justify-end">
+        <div
+          data-text-selectable
+          className="coco-user-bubble max-w-[78%] rounded-xl px-3.5 py-2 text-[13.5px] leading-[1.58]"
+        >
+          {msg.uiAction && (
+            <div className="mb-1 text-[11px] text-muted-foreground">
+              动作回执：{msg.uiAction.label ?? msg.uiAction.actionType}
+            </div>
+          )}
+          <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-w-0">
+      {(msg.thinking || (msg.toolCalls && msg.toolCalls.length > 0)) &&
+        (foldCompletedTurns ? (
+          <TurnProcessSummary thinking={msg.thinking} toolCalls={msg.toolCalls} />
+        ) : (
+          <div className="mb-2 space-y-1.5">
+            {msg.thinking && <ThinkingBlock text={msg.thinking} />}
+            {msg.toolCalls?.map((tool) => (
+              <ToolCard key={tool.toolCallId} tool={tool} />
+            ))}
+          </div>
+        ))}
+      {msg.text && (
+        <div data-text-selectable>
+          <MessageSegmentsView
+            messageId={msg.id}
+            segments={segments}
+            sessionId={sessionId}
+            isTurnStreaming={isRunning}
+            actionStates={actionStates}
+            invalidatedEntities={invalidatedEntities}
+            onAction={onAction}
+          />
+        </div>
+      )}
+      {msg.toolCalls
+        ?.filter((tool) => tool.uiHint?.pinned)
+        .map((tool) => (
+          <PinnedToolOutputCard key={`pin-${tool.toolCallId}`} tool={tool} onAction={onAction} />
+        ))}
+    </div>
+  );
+});
+
 export function MessageTranscript({
   state,
   isRunning,
   fullWidth,
   foldCompletedTurns,
+  bottomPaddingPx = 120,
   scrollContainerRef,
   endRef,
   onScroll,
@@ -108,6 +189,7 @@ export function MessageTranscript({
   isRunning: boolean;
   fullWidth: boolean;
   foldCompletedTurns: boolean;
+  bottomPaddingPx?: number;
   scrollContainerRef: RefObject<HTMLElement | null>;
   endRef: RefObject<HTMLDivElement | null>;
   onScroll: () => void;
@@ -115,20 +197,27 @@ export function MessageTranscript({
   onResolveApproval: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
   onContinueAfterRestart: () => void;
 }) {
+  const activeSegments = useMemo(
+    () => (state.activeTurnText ? splitMessageSegments(state.activeTurnText) : []),
+    [state.activeTurnText],
+  );
+
   return (
     <main
       ref={scrollContainerRef}
       onScroll={onScroll}
-      className="min-h-0 flex-1 overflow-y-auto px-4 pt-16 pb-36 sm:px-6"
+      style={{ paddingBottom: `${bottomPaddingPx}px` }}
+      className="min-h-0 flex-1 overflow-y-auto px-4 pt-14 sm:px-8"
     >
       <div
         className={cn(
-          "mx-auto flex flex-col gap-6",
+          "mx-auto flex flex-col gap-5",
           fullWidth ? "coco-measure-wide" : "coco-measure",
         )}
       >
-        {state.messages.length === 0 && !isRunning && (
+        {state.messages.length === 0 && !isRunning && state.pendingApprovals.length === 0 && (
           <div className="flex flex-col items-center justify-center py-28 text-center">
+            <CocoLogo size={72} className="mb-4" />
             <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-foreground">
               有什么可以帮你？
             </h1>
@@ -147,56 +236,30 @@ export function MessageTranscript({
           </div>
         )}
 
-        {state.messages.map((msg) =>
-          msg.role === "user" ? (
-            <div key={msg.id} className="flex justify-end">
-              <div
-                data-text-selectable
-                className="coco-user-bubble max-w-[80%] rounded-2xl rounded-br-md px-4 py-2.5 text-[14px] leading-relaxed"
-              >
-                {msg.uiAction && (
-                  <div className="mb-1 text-[11px] text-muted-foreground">
-                    动作回执：{msg.uiAction.label ?? msg.uiAction.actionType}
-                  </div>
-                )}
-                <div className="whitespace-pre-wrap break-words">{msg.text}</div>
-              </div>
-            </div>
-          ) : (
-            <div key={msg.id} className="min-w-0">
-              {(msg.thinking || (msg.toolCalls && msg.toolCalls.length > 0)) &&
-                (foldCompletedTurns ? (
-                  <TurnProcessSummary thinking={msg.thinking} toolCalls={msg.toolCalls} />
-                ) : (
-                  <div className="mb-2 space-y-1.5">
-                    {msg.thinking && <ThinkingBlock text={msg.thinking} />}
-                    {msg.toolCalls?.map((tool) => (
-                      <ToolCard key={tool.toolCallId} tool={tool} />
-                    ))}
-                  </div>
-                ))}
-              {msg.text && (
-                <div data-text-selectable>
-                  <MessageSegmentsView
-                    messageId={msg.id}
-                    segments={splitMessageSegments(msg.text)}
-                    sessionId={state.sessionId}
-                    isTurnStreaming={isRunning}
-                    actionStates={state.uiActionStates}
-                    invalidatedEntities={state.invalidatedEntities}
-                    onAction={onAction}
-                  />
-                </div>
-              )}
-            </div>
-          ),
-        )}
+        {state.messages.map((msg) => (
+          <CompletedMessageRow
+            key={msg.id}
+            msg={msg}
+            sessionId={state.sessionId}
+            isRunning={isRunning}
+            foldCompletedTurns={foldCompletedTurns}
+            actionStates={state.uiActionStates}
+            invalidatedEntities={state.invalidatedEntities}
+            onAction={onAction}
+          />
+        ))}
 
-        {(isRunning || state.activeTurnText || state.activeTools.length > 0) && (
+        {(isRunning ||
+          state.activeTurnText ||
+          state.activeTools.length > 0 ||
+          state.pendingApprovals.length > 0) && (
           <div className="min-w-0">
             {state.activeTurnThinking && <ThinkingBlock text={state.activeTurnThinking} />}
             {state.activeTools.map((tool) => (
-              <ToolCard key={tool.toolCallId} tool={tool} />
+              <div key={tool.toolCallId}>
+                <ToolCard tool={tool} />
+                {tool.uiHint?.pinned && <PinnedToolOutputCard tool={tool} onAction={onAction} />}
+              </div>
             ))}
             {state.pendingApprovals.map((approval) => (
               <ApprovalCard
@@ -209,7 +272,7 @@ export function MessageTranscript({
               <div data-text-selectable>
                 <MessageSegmentsView
                   messageId={state.activeTurnId || "active-turn"}
-                  segments={splitMessageSegments(state.activeTurnText)}
+                  segments={activeSegments}
                   sessionId={state.sessionId}
                   isTurnStreaming={isRunning}
                   actionStates={state.uiActionStates}
@@ -229,7 +292,9 @@ export function MessageTranscript({
 
         {state.lastTurnFailure && !isRunning && (
           <div className="coco-surface-card flex items-center justify-between gap-3 rounded-xl border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
-            <span className="min-w-0 flex-1">{state.lastTurnFailure.message}</span>
+            <span data-text-selectable className="min-w-0 flex-1 break-words">
+              {state.lastTurnFailure.message}
+            </span>
             {state.lastTurnFailure.reason === "interrupted_by_restart" && (
               <button
                 type="button"

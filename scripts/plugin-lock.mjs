@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -25,23 +25,45 @@ function sha256Hex(input) {
   return createHash("sha256").update(input, "utf8").digest("hex");
 }
 
+function collectFiles(rootDir, currentDir, out) {
+  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+    if (SKIP_COPY_NAMES.has(entry.name)) continue;
+    const fullPath = join(currentDir, entry.name);
+    const stat = lstatSync(fullPath);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Plugin directory contains disallowed symlink: ${entry.name}`);
+    }
+    if (stat.isDirectory()) collectFiles(rootDir, fullPath, out);
+    else if (stat.isFile()) out.push(relative(rootDir, fullPath).replaceAll("\\", "/"));
+  }
+}
+
 function computeChecksum(pluginDir, manifest) {
   const rootDir = resolve(pluginDir);
-  const files = ["plugin.json"];
+  const declared = ["plugin.json"];
   for (const rel of [
     manifest.capabilities?.contract,
     manifest.capabilities?.server,
     manifest.capabilities?.web,
+    manifest.capabilities?.skills,
   ]) {
-    if (rel) files.push(rel);
+    if (rel) declared.push(rel);
   }
+  for (const relPath of declared) {
+    const absPath = resolve(rootDir, relPath);
+    if (!isInsideRoot(rootDir, absPath) || !existsSync(absPath)) {
+      throw new Error(`Invalid or missing declared plugin path: "${relPath}"`);
+    }
+  }
+  const files = [];
+  collectFiles(rootDir, rootDir, files);
   const chunks = [];
   for (const relPath of [...new Set(files)].sort()) {
     const absPath = resolve(rootDir, relPath);
-    if (!isInsideRoot(rootDir, absPath) || !existsSync(absPath)) {
-      throw new Error(`Invalid or missing declared plugin file: "${relPath}"`);
+    if (!isInsideRoot(rootDir, absPath)) {
+      throw new Error(`Plugin file escapes plugin directory: "${relPath}"`);
     }
-    chunks.push(`${relPath}\n${readFileSync(absPath, "utf8")}`);
+    chunks.push(`${relPath}\n${readFileSync(absPath).toString("base64")}`);
   }
   return sha256Hex(chunks.join("\n--\n"));
 }
@@ -65,7 +87,7 @@ function loadLock(lockPath) {
 
 function saveLock(lockPath, lock) {
   mkdirSync(dirname(lockPath), { recursive: true });
-  const tmp = `${lockPath}.tmp`;
+  const tmp = `${lockPath}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(lock, null, 2)}\n`, "utf8");
   renameSync(tmp, lockPath);
 }

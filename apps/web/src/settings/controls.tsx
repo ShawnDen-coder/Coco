@@ -1,7 +1,8 @@
+import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn } from "@/lib/utils";
+import { Switch } from "@/components/ui/switch";
 
-/** Clean Apple HIG / Lody toggle switch */
+/** Clean switch control backed by ReUI/Base UI Switch primitive. */
 export function ToggleSwitch({
   checked,
   onChange,
@@ -14,26 +15,12 @@ export function ToggleSwitch({
   disabled?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
+    <Switch
+      checked={checked}
+      onCheckedChange={(next) => onChange(Boolean(next))}
       aria-label={label}
       disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={cn(
-        "relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-150 cursor-pointer disabled:opacity-45",
-        checked ? "bg-primary" : "bg-muted-foreground/28",
-      )}
-    >
-      <span
-        className={cn(
-          "h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform duration-150 dark:bg-[#141416]",
-          checked ? "translate-x-[16px]" : "translate-x-0",
-          !checked && "dark:bg-white/85",
-        )}
-      />
-    </button>
+    />
   );
 }
 
@@ -43,29 +30,27 @@ export function ToggleSwitch({
  */
 export function SettingSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="space-y-1.5">
-      <h3 className="text-[13px] font-semibold text-foreground">{title}</h3>
+    <section className="space-y-1">
+      <h3 className="text-[11px] font-medium text-muted-foreground">{title}</h3>
       <div className="space-y-0.5">{children}</div>
     </section>
   );
 }
 
 export function SettingRow({
+  icon: Icon,
   label,
-  description,
   control,
 }: {
+  icon?: LucideIcon;
   label: string;
-  description?: string;
   control: ReactNode;
 }) {
   return (
-    <div className="flex min-h-[42px] items-center justify-between gap-4 py-1.5">
-      <div className="min-w-0 flex-1">
-        <div className="text-[13px] text-foreground/90">{label}</div>
-        {description && (
-          <div className="mt-0.5 text-[12px] text-muted-foreground">{description}</div>
-        )}
+    <div className="flex min-h-[38px] items-center justify-between gap-4 py-1">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+        <span className="truncate text-[13px] text-foreground/90">{label}</span>
       </div>
       <div className="shrink-0">{control}</div>
     </div>

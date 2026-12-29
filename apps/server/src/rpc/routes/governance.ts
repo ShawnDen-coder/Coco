@@ -5,6 +5,7 @@ import {
   MAX_LIST_LIMIT,
   MAX_RUN_LIST_LIMIT,
 } from "../../constants.js";
+import { hasRole } from "../../domain/auth.js";
 import { AppError } from "../../errors.js";
 import {
   ApprovalDecisionSchema,
@@ -12,7 +13,7 @@ import {
   FindingStatusSchema,
   PersistentApprovalStatusSchema,
 } from "../../types/primitives.js";
-import { authed, requireDep } from "./shared.js";
+import { admin, approver, authed, operator, requireDep } from "./shared.js";
 
 export const approvalRouter = {
   list: authed
@@ -36,17 +37,21 @@ export const approvalRouter = {
         reason: z.string().max(DEFAULT_MAX_NOTE_LENGTH).optional(),
       }),
     )
-    .handler(({ input, context }) =>
-      requireDep(context.approvals, "Persistent approval store").resolve({
+    .handler(({ input, context }) => {
+      const resolved = requireDep(context.approvals, "Persistent approval store").resolve({
         ...input,
         actor: context.principal,
-      }),
-    ),
+      });
+      if (resolved.status === "denied") {
+        context.uiActions?.markApprovalDenied?.(resolved.approvalId, input.reason);
+      }
+      return resolved;
+    }),
 };
 
 export const grantRouter = {
   list: authed.handler(({ context }) => context.grants?.list() ?? []),
-  create: authed
+  create: operator
     .input(
       z.object({
         allowedOperationIds: z.array(z.string().min(1)).min(1),
@@ -62,12 +67,15 @@ export const grantRouter = {
         ...input,
       }),
     ),
-  revoke: authed.input(z.object({ grantId: z.string().min(1) })).handler(({ input, context }) => ({
-    ok: requireDep(context.grants, "Standing grant store").revoke(
-      input.grantId,
-      context.principal.actorId,
-    ),
-  })),
+  revoke: operator
+    .input(z.object({ grantId: z.string().min(1) }))
+    .handler(({ input, context }) => ({
+      ok: requireDep(context.grants, "Standing grant store").revoke(
+        input.grantId,
+        context.principal.actorId,
+        context.principal,
+      ),
+    })),
 };
 
 export const changesetRouter = {
@@ -78,7 +86,7 @@ export const changesetRouter = {
         .optional(),
     )
     .handler(({ input, context }) => context.changesets?.list(input?.limit) ?? []),
-  settleUnknown: authed
+  settleUnknown: approver
     .input(
       z.object({
         changesetId: z.string().min(1),
@@ -91,6 +99,7 @@ export const changesetRouter = {
       requireDep(context.changesets, "ChangeSet engine").settleUnknownStep({
         ...input,
         actorId: context.principal.actorId,
+        actor: context.principal,
       }),
     ),
 };
@@ -109,7 +118,7 @@ export const findingRouter = {
         .optional(),
     )
     .handler(({ input, context }) => context.findings?.list(input) ?? []),
-  transitionStatus: authed
+  transitionStatus: operator
     .input(
       z.object({
         findingId: z.string().min(1),
@@ -129,15 +138,16 @@ export const extensionRouter = {
   listRevisions: authed
     .input(z.object({ extensionId: z.string().min(1).optional() }).optional())
     .handler(({ input, context }) => context.extensions?.listRevisions(input?.extensionId) ?? []),
-  saveDraft: authed
+  saveDraft: operator
     .input(z.object({ manifest: z.record(z.string(), z.unknown()) }))
     .handler(({ input, context }) =>
       requireDep(context.extensions, "Extension registry").saveDraft(
         input.manifest,
         context.principal.actorId,
+        context.principal,
       ),
     ),
-  validate: authed
+  validate: operator
     .input(z.object({ extensionId: z.string().min(1), version: z.number().int().positive() }))
     .handler(({ input, context }) =>
       requireDep(context.extensions, "Extension registry").validateDraft(
@@ -189,27 +199,42 @@ export const pluginRouter = {
     })),
     issues: context.pluginIssues ?? [],
     installed: context.pluginManager?.listInstalled() ?? [],
-    available: context.pluginManager?.listAvailable() ?? [],
+    available:
+      context.principal.authMode === "local" && hasRole(context.principal, "admin")
+        ? (context.pluginManager?.listAvailable() ?? [])
+        : [],
     webPlugins: context.pluginManager?.listWebPlugins() ?? [],
     restartRequired: context.pluginManager?.isRestartRequired() ?? false,
   })),
   webList: authed.handler(({ context }) => context.pluginManager?.listWebPlugins() ?? []),
-  install: authed
+  install: admin
     .input(z.object({ dir: z.string().trim().min(1).max(500) }))
-    .handler(({ input, context }) =>
-      requireDep(context.pluginManager, "PluginManager").installFromDir(input.dir),
-    ),
-  setEnabled: authed
+    .handler(async ({ input, context }) => {
+      if (context.principal.authMode === "team") {
+        throw new AppError(
+          "UNAUTHORIZED",
+          "Installing plugins from arbitrary server directories is disabled in team mode",
+        );
+      }
+      return requireDep(context.pluginManager, "PluginManager").hotInstallFromDir(input.dir, {
+        actorId: context.principal.actorId,
+      });
+    }),
+  setEnabled: admin
     .input(z.object({ name: z.string().trim().min(1).max(120), enabled: z.boolean() }))
     .handler(({ input, context }) =>
-      requireDep(context.pluginManager, "PluginManager").setEnabled(input.name, input.enabled),
+      requireDep(context.pluginManager, "PluginManager").setEnabled(input.name, input.enabled, {
+        actorId: context.principal.actorId,
+      }),
     ),
-  remove: authed
+  remove: admin
     .input(z.object({ name: z.string().trim().min(1).max(120) }))
     .handler(({ input, context }) =>
-      requireDep(context.pluginManager, "PluginManager").remove(input.name),
+      requireDep(context.pluginManager, "PluginManager").remove(input.name, {
+        actorId: context.principal.actorId,
+      }),
     ),
-  invokeOperation: authed
+  invokeOperation: operator
     .input(
       z.object({
         pluginName: z.string().trim().min(1).max(120),
@@ -220,6 +245,9 @@ export const pluginRouter = {
     .handler(async ({ input, context }) => {
       const host = requireDep(context.pluginHost, "PluginHost");
       const operations = requireDep(context.operations, "OperationRegistry");
+      if (context.pluginManager && !context.pluginManager.isPluginEnabled(input.pluginName)) {
+        throw new AppError("CONFLICT", `Plugin "${input.pluginName}" is currently disabled`);
+      }
       if (!host.ownsOperation(input.pluginName, input.operationId)) {
         throw new AppError(
           "UNAUTHORIZED",

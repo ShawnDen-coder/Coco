@@ -6,9 +6,12 @@ import {
   buildSanitizedChildEnv,
   createCliConnector,
   redactSecret,
+  serializeBoundedStdinJson,
 } from "../src/connectors/cli-connector.js";
+import { createAuditLogger, scrubSecretValues } from "../src/domain/audit.js";
 import { createConnectorRegistry } from "../src/domain/connector-registry.js";
 import { createServerSecretCredentialPort } from "../src/domain/credentials.js";
+import { openDomainDb } from "../src/domain/storage/db.js";
 import { isConnectorError } from "../src/errors.js";
 
 function makeFakeCli() {
@@ -41,6 +44,9 @@ if (cmd === "commands") {
 } else if (cmd === "mutate-secret-err") {
   console.error("bad auth token=" + (process.env.FAKE_CLI_TOKEN ?? ""));
   process.exit(1);
+} else if (cmd === "echo-stdin") {
+  const stdin = readFileSync(0, "utf8");
+  console.log(JSON.stringify({ args, stdin: JSON.parse(stdin) }));
 } else {
   console.error("unknown command");
   process.exit(2);
@@ -190,6 +196,78 @@ describe("CliConnector", () => {
       else process.env.COCO_ACCESS_TOKEN = prevAccess;
       if (prevDeepSeek === undefined) delete process.env.DEEPSEEK_API_KEY;
       else process.env.DEEPSEEK_API_KEY = prevDeepSeek;
+      rmSync(cliFixture.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("pipes bounded stdin JSON, injects --no-input/--read-only, and records scrubbed audit rows", async () => {
+    const cliFixture = makeFakeCli();
+    const db = await openDomainDb({ dbPath: ":memory:" });
+    try {
+      const audit = createAuditLogger(db);
+      expect(
+        scrubSecretValues(
+          "Authorization: Bearer tok_123 https://user:pw@example.com/api?token=abc&x=1",
+        ),
+      ).toBe(
+        "Authorization: Bearer [REDACTED] https://user:[REDACTED]@example.com/api?token=[REDACTED]&x=1",
+      );
+
+      // Reject overly nested stdin payloads before spawning.
+      let deep: unknown = 1;
+      for (let i = 0; i < 40; i += 1) deep = { nested: deep };
+      expect(() => serializeBoundedStdinJson("fake-cli", deep)).toThrow(/nesting depth/);
+
+      const creds = createServerSecretCredentialPort(
+        new Map([["fake-cli-audit:default", "super-secret-xyz"]]),
+      );
+      const registry = createConnectorRegistry({ credentialPort: creds, maxReadRetries: 0 });
+      const connector = createCliConnector({
+        system: "fake-cli-audit",
+        executable: process.execPath,
+        cliVersion: "1.2.3",
+        credentialMode: "server_secret",
+        credentialEnvName: "FAKE_CLI_TOKEN",
+        supportedScopes: ["default"],
+        forceNoInput: true,
+        enforceReadOnlyOnReads: true,
+        audit,
+        requestTimeoutMs: 5_000,
+      });
+      registry.register(connector.descriptor);
+
+      const res = await registry.runRead("fake-cli-audit", "default", (ctx) =>
+        connector.runReadJson<{ args: string[]; stdin: { entity: string; limit: number } }>(
+          ctx,
+          [cliFixture.scriptPath, "echo-stdin", "-f", "-"],
+          {
+            stdinJson: { entity: "Task", limit: 5 },
+            commandPath: "find",
+            mode: "execute",
+            sessionId: "sess-1",
+            toolCallId: "tc-1",
+          },
+        ),
+      );
+
+      expect(res.stdin).toEqual({ entity: "Task", limit: 5 });
+      expect(res.args).toContain("--no-input");
+      expect(res.args).toContain("--read-only");
+
+      const rows = audit.listRecent(10);
+      expect(rows[0]).toMatchObject({
+        cliName: "fake-cli-audit",
+        cliVersion: "1.2.3",
+        commandPath: "find",
+        mode: "execute",
+        exitCode: 0,
+        outcome: "ok",
+        sessionId: "sess-1",
+        toolCallId: "tc-1",
+      });
+      expect(rows[0]?.durationMs).toBeGreaterThanOrEqual(0);
+    } finally {
+      db.close();
       rmSync(cliFixture.dir, { recursive: true, force: true });
     }
   });
