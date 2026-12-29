@@ -12,7 +12,7 @@ import {
   Terminal,
   Wrench,
 } from "lucide-react";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { Component, type ErrorInfo, type ReactNode, useState, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -117,7 +117,11 @@ function parseJsonObjectSafe(raw: string): Record<string, unknown> | null {
 }
 
 export function ToolCard({ tool }: { tool: ToolCallView }) {
-  useSyncExternalStore(subscribeToolCardRegistry, getToolCardRegistryVersion);
+  useSyncExternalStore(
+    subscribeToolCardRegistry,
+    getToolCardRegistryVersion,
+    getToolCardRegistryVersion,
+  );
   const CustomRenderer = getToolCardRenderer(tool.toolName);
   if (CustomRenderer) {
     return <CustomRenderer tool={tool} />;
@@ -216,6 +220,32 @@ function DefaultToolCard({ tool }: { tool: ToolCallView }) {
  * and `uiHint` metadata — stays visible outside folded `TurnProcessSummary` rows so
  * tables, records, charts, diffs, and unknown-outcome recovery controls survive turn end.
  */
+class PinnedCardErrorBoundary extends Component<
+  { title: string; children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: "" };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error.message };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Isolate plugin widget render failures from the chat transcript.
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="my-2.5 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-[12px] text-red-700 dark:text-red-300">
+          渲染插件卡片 `{this.props.title}` 失败：{this.state.message}
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function PinnedToolOutputCard({
   tool,
   onAction,
@@ -223,9 +253,24 @@ export function PinnedToolOutputCard({
   tool: ToolCallView;
   onAction: (action: CocoUIAction) => void;
 }) {
+  useSyncExternalStore(
+    subscribeToolCardRegistry,
+    getToolCardRegistryVersion,
+    getToolCardRegistryVersion,
+  );
   const hint = tool.uiHint;
   const limit = 15;
+  const PinnedCustomRenderer =
+    hint?.operationId &&
+    tool.status !== "error" &&
+    tool.outcome !== "rejected" &&
+    tool.outcome !== "unknown" &&
+    hint.view !== "recovery" &&
+    hint.view !== "auth"
+      ? getToolCardRenderer(hint.operationId)
+      : undefined;
   const needsSnapshot =
+    !PinnedCustomRenderer &&
     Boolean(tool.dataRef) &&
     (hint?.view === "table" ||
       hint?.view === "record" ||
@@ -242,8 +287,17 @@ export function PinnedToolOutputCard({
 
   if (!hint) return null;
 
-  const receipt = parseJsonObjectSafe(tool.output);
   const title = hint.title || tool.toolName;
+
+  if (PinnedCustomRenderer) {
+    return (
+      <PinnedCardErrorBoundary title={title}>
+        <PinnedCustomRenderer tool={tool} />
+      </PinnedCardErrorBoundary>
+    );
+  }
+
+  const receipt = parseJsonObjectSafe(tool.output);
 
   if (hint.view === "recovery") {
     return (
