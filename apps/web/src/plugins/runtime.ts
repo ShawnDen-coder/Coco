@@ -1,4 +1,4 @@
-import { defineComponent } from "@openuidev/react-lang";
+import { defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import * as React from "react";
 import { z } from "zod/v4";
 import { useOpenUICardContext } from "@/genui/card-context";
@@ -148,6 +148,7 @@ export async function loadInstalledWebPlugins(options?: {
           z,
           useOpenUICardContext,
           useDataSnapshot,
+          useIsStreaming,
         },
       });
       loadedEntryUrlByName.set(descriptor.name, descriptor.entryUrl);

@@ -561,7 +561,7 @@ export function createWeatherServerFacet(options = {}) {
       builder.operation({
         operationId: OP_FORECAST,
         description:
-          "查询单城市 7 日预报（或省略 city 查看 5 个主要城市未来 5 日预报，支持 dataRef 分页）",
+          "查询单城市 7 日预报（含最高/最低温、降水概率、风速、紫外线 uvMax、日出日落；省略 city 查看 5 个主要城市未来 5 日预报，支持 dataRef 分页）",
         system: PLUGIN_NAME,
         declaredRiskLevel: "read",
         hasWrites: false,
@@ -609,6 +609,7 @@ export function createWeatherServerFacet(options = {}) {
                   highC: daily.temperature_2m_max?.[i] ?? null,
                   rainPct: daily.precipitation_probability_max?.[i] ?? null,
                   windMaxKmh: daily.wind_speed_10m_max?.[i] ?? null,
+                  uvMax: daily.uv_index_max?.[i] ?? null,
                   condition: wmoToLabel(daily.weather_code?.[i]),
                   sunrise: formatShortTime(daily.sunrise?.[i]),
                   sunset: formatShortTime(daily.sunset?.[i]),
@@ -641,6 +642,7 @@ export function createWeatherServerFacet(options = {}) {
                     { key: "highC", label: "最高℃" },
                     { key: "rainPct", label: "降水%" },
                     { key: "windMaxKmh", label: "风速" },
+                    { key: "uvMax", label: "UV" },
                     { key: "condition", label: "天气" },
                   ],
                 },

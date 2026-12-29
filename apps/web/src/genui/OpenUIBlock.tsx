@@ -38,6 +38,48 @@ interface PendingApprovalPayload {
   params?: Record<string, unknown>;
 }
 
+const ASSIGN_AFTER_PAREN_RE = /^\s+([A-Za-z_][A-Za-z0-9_]*\s*=)/;
+
+/**
+ * Splits multiple OpenUI Lang assignments packed onto a single line (e.g.
+ * `root = Card(...) uv = WeatherUv("深圳")`) while leaving quoted strings intact.
+ * Backend storage remains untouched and raw.
+ */
+export function normalizeOpenUIStatements(raw: string): string {
+  if (!raw || (!raw.includes(") ") && !raw.includes(")\t"))) return raw;
+  let out = "";
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    out += ch;
+    if (quote) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === ")") {
+      const rest = raw.slice(i + 1);
+      if (ASSIGN_AFTER_PAREN_RE.test(rest)) {
+        out += "\n";
+        while (i + 1 < raw.length && (raw[i + 1] === " " || raw[i + 1] === "\t")) {
+          i += 1;
+        }
+      }
+    }
+  }
+  return out;
+}
+
 function readStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === "string" && item.length > 0);
@@ -353,11 +395,13 @@ export function OpenUIBlock({
     ],
   );
 
+  const normalizedCode = useMemo(() => normalizeOpenUIStatements(code), [code]);
+
   return (
     <OpenUICardContext.Provider value={ctxValue}>
       <div className="space-y-2">
         <Renderer
-          response={code}
+          response={normalizedCode}
           library={activeLibrary}
           isStreaming={!closed || isTurnStreaming}
           initialState={sharedSurfaceState.getSnapshot(stateKey)}

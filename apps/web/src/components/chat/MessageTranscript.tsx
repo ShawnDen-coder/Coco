@@ -24,10 +24,25 @@ import {
   ToolCard,
 } from "@/renderers/ToolCardRegistry";
 
+function buildPinnedDedupKey(tool: ToolCallView): string | null {
+  const hint = tool.uiHint;
+  if (!hint) return null;
+  const opKey = hint.operationId ?? tool.toolName;
+  let paramKey = "";
+  if (hint.retryReadParams && typeof hint.retryReadParams === "object") {
+    const entries = Object.entries(hint.retryReadParams).sort(([a], [b]) => a.localeCompare(b));
+    paramKey = JSON.stringify(entries);
+  } else {
+    paramKey = tool.argsSummary.trim();
+  }
+  return `${opKey}:${paramKey}`;
+}
+
 /**
- * Filter pinned tool output cards so a completed assistant turn does not duplicate
- * a `dataRef` snapshot already embedded in an OpenUI block of the same message.
- * Safety-critical `recovery` and `auth` cards are always preserved.
+ * Filter pinned tool output cards so a turn does not duplicate a `dataRef` snapshot
+ * already embedded in an OpenUI block, repeat identical read-only tool outputs, or
+ * flash a plugin's fallback card while the model is still streaming its OpenUI block.
+ * Safety-critical `recovery` and `auth` cards are always preserved immediately.
  */
 export function filterUnreferencedPinnedTools(
   toolCalls: ToolCallView[] | undefined,
@@ -35,6 +50,7 @@ export function filterUnreferencedPinnedTools(
   hasCustomRenderer: (operationId: string) => boolean = (opId) =>
     Boolean(getToolCardRenderer(opId)),
   getOwnerOpenUIComponents: (ownerId: string) => string[] = listOpenUIComponentNamesByOwner,
+  options?: { deferPluginFallback?: boolean },
 ): ToolCallView[] {
   if (!toolCalls || toolCalls.length === 0) return [];
   const openuiCode = segments
@@ -51,12 +67,21 @@ export function filterUnreferencedPinnedTools(
     const names = getOwnerOpenUIComponents(system);
     return names.some((name) => new RegExp(`\\b${name}\\s*\\(`).test(openuiCode));
   };
-  return toolCalls.filter((tool) => {
+
+  const kept = toolCalls.filter((tool) => {
     const hint = tool.uiHint;
     if (!hint?.pinned) return false;
     if (hint.view === "recovery" || hint.view === "auth") return true;
-    // If the Agent explicitly composed bespoke OpenUI component(s) from this plugin, avoid duplicating the full fallback card.
+    // If the Agent explicitly composed bespoke OpenUI component(s) from this plugin, avoid duplicating the fallback card.
     if (usesPluginOpenUIComponent(hint.system)) return false;
+    // While streaming, defer fallback cards for plugins that own composable OpenUI widgets so they never flash and disappear.
+    if (
+      options?.deferPluginFallback &&
+      hint.system &&
+      getOwnerOpenUIComponents(hint.system).length > 0
+    ) {
+      return false;
+    }
     // Otherwise keep plugin-owned custom widgets visible even if the model echoed `dataRef` in generic OpenUI.
     if (
       hint.operationId &&
@@ -70,6 +95,24 @@ export function filterUnreferencedPinnedTools(
     if (tool.dataRef && hasExactRef(tool.dataRef)) return false;
     return true;
   });
+
+  // Deduplicate repeated identical read-only pinned tool calls (keeping the latest), never dropping recovery/auth.
+  const seenKeys = new Set<string>();
+  const reversed: ToolCallView[] = [];
+  for (let i = kept.length - 1; i >= 0; i -= 1) {
+    const tool = kept[i];
+    if (!tool) continue;
+    const hint = tool.uiHint;
+    if (hint?.view === "recovery" || hint?.view === "auth") {
+      reversed.push(tool);
+      continue;
+    }
+    const key = buildPinnedDedupKey(tool);
+    if (key && seenKeys.has(key)) continue;
+    if (key) seenKeys.add(key);
+    reversed.push(tool);
+  }
+  return reversed.reverse();
 }
 
 const STARTER_PROMPTS = [
@@ -268,10 +311,27 @@ export function MessageTranscript({
   onResolveApproval: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
   onContinueAfterRestart: () => void;
 }) {
+  const registryVersion = useSyncExternalStore(
+    subscribeToolCardRegistry,
+    getToolCardRegistryVersion,
+    getToolCardRegistryVersion,
+  );
+  const libraryVersion = useSyncExternalStore(
+    subscribeOpenUILibrary,
+    getOpenUILibraryVersion,
+    getOpenUILibraryVersion,
+  );
   const activeSegments = useMemo(
     () => (state.activeTurnText ? splitMessageSegments(state.activeTurnText) : []),
     [state.activeTurnText],
   );
+  const activePinnedTools = useMemo(() => {
+    void registryVersion;
+    void libraryVersion;
+    return filterUnreferencedPinnedTools(state.activeTools, activeSegments, undefined, undefined, {
+      deferPluginFallback: isRunning,
+    });
+  }, [state.activeTools, activeSegments, isRunning, registryVersion, libraryVersion]);
 
   return (
     <main
@@ -326,10 +386,7 @@ export function MessageTranscript({
           <div className="min-w-0">
             {state.activeTurnThinking && <ThinkingBlock text={state.activeTurnThinking} />}
             {state.activeTools.map((tool) => (
-              <div key={tool.toolCallId}>
-                <ToolCard tool={tool} />
-                {tool.uiHint?.pinned && <PinnedToolOutputCard tool={tool} onAction={onAction} />}
-              </div>
+              <ToolCard key={tool.toolCallId} tool={tool} />
             ))}
             {state.pendingApprovals.map((approval) => (
               <ApprovalCard
@@ -351,6 +408,13 @@ export function MessageTranscript({
                 />
               </div>
             )}
+            {activePinnedTools.map((tool) => (
+              <PinnedToolOutputCard
+                key={`pin-${tool.toolCallId}`}
+                tool={tool}
+                onAction={onAction}
+              />
+            ))}
             {state.status === "running" && !state.activeTurnText && (
               <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="h-1.5 w-1.5 rounded-full bg-indicator animate-pulse" />

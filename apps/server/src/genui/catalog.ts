@@ -114,7 +114,7 @@ export function formatCoreOpenUIPrompt(
   const hasPluginWidgets = extensionComponents.length > 0;
   const pluginLines = hasPluginWidgets
     ? [
-        "[Plugin OpenUI Components] Active plugins contribute these strictly positional composable widgets. When answering a question served by one of these plugins (also listed as `availableWidgets` in tool receipts), DO emit a focused ```openui block placing ONLY the minimal part(s) matching the user's question inside `Card(..., [...])` — e.g. pick 1–2 targeted widgets instead of dumping every panel, and keep accompanying Markdown brief without duplicating raw bullets:",
+        "[Plugin OpenUI Components] Active plugins contribute these strictly positional composable widgets. When answering a question served by one of these plugins (also listed as `availableWidgets` in tool receipts), DO emit a focused ```openui block placing ONLY the minimal part(s) matching the user's question inside `Card(..., [...])` — e.g. pick 1–2 targeted widgets instead of dumping every panel. Write only 1–3 concise takeaway sentences in Markdown; do NOT reproduce the same rows as a Markdown table or bullet list, and do NOT re-call the same read tool with identical arguments in one turn:",
         ...extensionComponents.map((entry) => {
           const ownerTag = entry.ownerId ? ` [${entry.ownerId}]` : "";
           return `- ${formatOpenUIComponentSignature(entry)}${ownerTag} — ${entry.description}`;
@@ -135,7 +135,7 @@ export function formatCoreOpenUIPrompt(
   return [
     "[Client Capability] This client renders OpenUI Lang inside ```openui fenced blocks.",
     `Use Markdown for prose and \`\`\`openui when structured cards, tables, charts, diffs, schemas, forms, recovery cards, or plugin composable widgets add clear value. ${pinnedPolicyNote}`,
-    "CRITICAL SYNTAX: OpenUI Lang arguments are STRICTLY POSITIONAL (never use `name=value` named arguments and never wrap args in `{...}`). Use `null` to skip optional slots; `*` marks required fields that cannot be `null`; array fields like `entityUris` and `children` must be `[...]` or `null` (never a string).",
+    "CRITICAL SYNTAX: Put ```openui alone on its own line, then write ONE OpenUI statement per line, then put the closing ``` alone on its own line (never inline after ```openui). Arguments are STRICTLY POSITIONAL (never use `name=value` named arguments and never wrap args in `{...}`). Use `null` to skip optional slots; `*` marks required fields that cannot be `null`; array fields like `entityUris` and `children` must be `[...]` or `null` (never a string).",
     `Signatures: ${signatureLines.join("; ")}.`,
     `Available custom actions: ${OPENUI_CORE_ACTIONS.join(", ")}.`,
     `Valid positional examples:\n${OPENUI_CORE_PROMPT_EXAMPLES.join("\n---\n")}`,

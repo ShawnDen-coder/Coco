@@ -14,6 +14,7 @@ import {
 } from "../contract.js";
 import {
   createSharedWidgetLoader,
+  createStandalonePart,
   renderAtmosphereCard,
   renderMetricsGrid,
   renderSunCard,
@@ -201,6 +202,31 @@ describe("studio.weather webFacet registration", () => {
     // Missing optional fields degrade to dashes without throwing.
     const emptyText = collectText(renderWindCard(h, { label: "北京" }));
     assert.match(emptyText, /北京.*风速.*—/);
+  });
+
+  it("skips RPC loading while OpenUI is still streaming partial arguments", () => {
+    let calls = 0;
+    let effectFn = null;
+    const fakeReact = {
+      createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+      useState: (init) => [init, () => {}],
+      useEffect: (fn) => {
+        effectFn = fn;
+      },
+    };
+    const Part = createStandalonePart(
+      fakeReact,
+      async () => {
+        calls += 1;
+        return null;
+      },
+      (h, widget) => h("span", null, widget.label),
+      () => true,
+    );
+    const tree = Part({ city: "深" });
+    effectFn?.();
+    assert.equal(calls, 0);
+    assert.equal(JSON.stringify(tree).includes("正在生成"), true);
   });
 });
 

@@ -1,4 +1,4 @@
-import { type DefinedComponent, defineComponent } from "@openuidev/react-lang";
+import { type DefinedComponent, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import * as React from "react";
 import { z } from "zod/v4";
 import { useOpenUICardContext } from "@/genui/card-context";
@@ -63,6 +63,7 @@ export interface WebPluginHostApi {
     z: typeof z;
     useOpenUICardContext: typeof useOpenUICardContext;
     useDataSnapshot: typeof useDataSnapshot;
+    useIsStreaming?: typeof useIsStreaming;
   };
 }
 
@@ -126,6 +127,7 @@ export function activateWebPlugin(
       z,
       useOpenUICardContext,
       useDataSnapshot,
+      useIsStreaming,
     },
   };
 

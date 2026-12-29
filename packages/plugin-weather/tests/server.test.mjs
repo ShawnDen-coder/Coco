@@ -338,6 +338,14 @@ describe("studio.weather current, forecast, and compare operations", () => {
       single.data.records.map((r) => r.condition),
       ["晴", "多云", "雾", "小毛毛雨", "小雨", "中雪", "雷阵雨"],
     );
+    assert.deepEqual(
+      single.data.records.map((r) => r.uvMax),
+      [4, 3, 2, 1, 3, 2, 5],
+    );
+    assert.equal(
+      single.details.uiHint.columns.some((col) => col.key === "uvMax"),
+      true,
+    );
 
     const multi = await ops.get(OP_FORECAST).execute({ city: undefined, days: 5 });
     assert.equal(multi.outcome, "confirmed");

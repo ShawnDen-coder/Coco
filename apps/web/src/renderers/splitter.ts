@@ -2,12 +2,24 @@ export type MessageSegment =
   | { id: string; type: "markdown"; text: string }
   | { id: string; type: "block"; lang: string; code: string; closed: boolean };
 
-const FENCE_OPEN_RE = /^(`{3,}|~{3,})([^\n]*)$/;
+const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([^\n]*)$/;
+
+function stripInlineClosingFence(text: string, marker: string): { code: string; closed: boolean } {
+  const ch = marker[0] ?? "`";
+  const escaped = ch === "`" ? "`" : "~";
+  const closeRe = new RegExp(`\\s*${escaped}{${marker.length},}\\s*$`);
+  if (closeRe.test(text)) {
+    return { code: text.replace(closeRe, "").trimEnd(), closed: true };
+  }
+  return { code: text, closed: false };
+}
 
 /**
  * Splits a streaming assistant message into ordered Markdown and fenced-block
  * segments. Unclosed fences are emitted with `closed: false` so generative UI
  * renderers (e.g. OpenUI) can progressively render while streaming.
+ * Tolerates 0–3 leading spaces (CommonMark) and inline ` ```openui ... ` payloads
+ * emitted by LLMs that forget the newline right after the language tag.
  */
 export function splitMessageSegments(input: string): MessageSegment[] {
   if (!input) return [];
@@ -33,11 +45,29 @@ export function splitMessageSegments(input: string): MessageSegment[] {
       const match = line.match(FENCE_OPEN_RE);
       if (match) {
         flushMarkdown();
-        inFence = true;
         fenceMarker = match[1] ?? "```";
         const info = (match[2] ?? "").trim();
-        fenceLang = (info.split(/\s+/)[0] ?? "").toLowerCase();
+        const firstSpace = info.search(/\s/);
+        fenceLang = (firstSpace === -1 ? info : info.slice(0, firstSpace)).toLowerCase();
+        const rest = firstSpace === -1 ? "" : info.slice(firstSpace).trim();
         codeLines = [];
+        if (fenceLang === "openui" && rest.length > 0) {
+          const inline = stripInlineClosingFence(rest, fenceMarker);
+          if (inline.closed) {
+            segments.push({
+              id: `blk-${segments.length}-openui`,
+              type: "block",
+              lang: "openui",
+              code: inline.code,
+              closed: true,
+            });
+            fenceMarker = "";
+            fenceLang = "";
+            continue;
+          }
+          codeLines.push(rest);
+        }
+        inFence = true;
         continue;
       }
       mdLines.push(line);

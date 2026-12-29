@@ -44,8 +44,10 @@ export const webFacet = {
     const h = host.React.createElement;
     const loadWidgetShared = createSharedWidgetLoader(host.invokeOperation);
     const Workbench = createWeatherWorkbench(host.React, host.invokeOperation, loadWidgetShared);
-    const HeroPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
-      renderHeroSection(ce, widget, Boolean(opts.compact)),
+    const FallbackHeroPart = createStandalonePart(
+      host.React,
+      loadWidgetShared,
+      (ce, widget, opts) => renderHeroSection(ce, widget, Boolean(opts.compact)),
     );
 
     builder.settingsCard?.(() => h(Workbench, { compact: false }));
@@ -54,7 +56,7 @@ export const webFacet = {
     // The full 4-tab Workbench lives in Extensions settings and explicit ```weather-card blocks.
     builder.toolCardRenderer?.(OP_CURRENT, ({ tool }) => {
       const city = extractCityFromTool(tool) || "上海";
-      return h(HeroPart, {
+      return h(FallbackHeroPart, {
         key: city,
         city,
         options: { compact: true },
@@ -80,27 +82,54 @@ export const webFacet = {
 
     // Composable OpenUI Lang widgets (schema shared with server prompt via `WEATHER_OPENUI_COMPONENTS`).
     if (host.openui?.defineComponent && host.openui?.z && builder.openuiComponent) {
-      const { defineComponent, z } = host.openui;
-      const HourlyPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
-        renderHourlyStrip(ce, widget, opts.hours ?? 12),
+      const { defineComponent, z, useIsStreaming } = host.openui;
+      const HeroPart = createStandalonePart(
+        host.React,
+        loadWidgetShared,
+        (ce, widget, opts) => renderHeroSection(ce, widget, Boolean(opts.compact)),
+        useIsStreaming,
       );
-      const DailyPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
-        renderDailyList(ce, widget, opts.days ?? 7),
+      const HourlyPart = createStandalonePart(
+        host.React,
+        loadWidgetShared,
+        (ce, widget, opts) => renderHourlyStrip(ce, widget, opts.hours ?? 12),
+        useIsStreaming,
       );
-      const WindPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget) =>
-        renderWindCard(ce, widget),
+      const DailyPart = createStandalonePart(
+        host.React,
+        loadWidgetShared,
+        (ce, widget, opts) => renderDailyList(ce, widget, opts.days ?? 7),
+        useIsStreaming,
       );
-      const UvPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget) =>
-        renderUvCard(ce, widget),
+      const WindPart = createStandalonePart(
+        host.React,
+        loadWidgetShared,
+        (ce, widget) => renderWindCard(ce, widget),
+        useIsStreaming,
       );
-      const SunPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget) =>
-        renderSunCard(ce, widget),
+      const UvPart = createStandalonePart(
+        host.React,
+        loadWidgetShared,
+        (ce, widget) => renderUvCard(ce, widget),
+        useIsStreaming,
       );
-      const AtmospherePart = createStandalonePart(host.React, loadWidgetShared, (ce, widget) =>
-        renderAtmosphereCard(ce, widget),
+      const SunPart = createStandalonePart(
+        host.React,
+        loadWidgetShared,
+        (ce, widget) => renderSunCard(ce, widget),
+        useIsStreaming,
       );
-      const MetricsPart = createStandalonePart(host.React, loadWidgetShared, (ce, widget, opts) =>
-        renderMetricsGrid(ce, widget, opts.compact !== false),
+      const AtmospherePart = createStandalonePart(
+        host.React,
+        loadWidgetShared,
+        (ce, widget) => renderAtmosphereCard(ce, widget),
+        useIsStreaming,
+      );
+      const MetricsPart = createStandalonePart(
+        host.React,
+        loadWidgetShared,
+        (ce, widget, opts) => renderMetricsGrid(ce, widget, opts.compact !== false),
+        useIsStreaming,
       );
 
       builder.openuiComponent(
