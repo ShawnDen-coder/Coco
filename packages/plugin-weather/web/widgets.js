@@ -616,18 +616,34 @@ export function renderSkyShell(h, widget, body, extraClass = "") {
   );
 }
 
-export function createStandalonePart(React, loadWidgetShared, renderContent) {
+const NOOP_USE_STREAMING = () => false;
+
+export function createStandalonePart(
+  React,
+  loadWidgetShared,
+  renderContent,
+  useIsStreamingHook = NOOP_USE_STREAMING,
+) {
   const h = React.createElement;
+  const useStreaming =
+    typeof useIsStreamingHook === "function" ? useIsStreamingHook : NOOP_USE_STREAMING;
   return function WeatherPart({ city, options = {} }) {
+    const isStreaming = Boolean(useStreaming());
     const [widget, setWidget] = React.useState(null);
     const [errorMsg, setErrorMsg] = React.useState("");
     const [loading, setLoading] = React.useState(true);
 
     React.useEffect(() => {
+      const targetCity = String(city ?? "").trim();
+      if (isStreaming || !targetCity) {
+        setLoading(true);
+        setErrorMsg("");
+        return undefined;
+      }
       let cancelled = false;
       setLoading(true);
       setErrorMsg("");
-      loadWidgetShared(city).then((res) => {
+      loadWidgetShared(targetCity).then((res) => {
         if (cancelled) return;
         if (res && typeof res === "object" && res.ok === false) {
           setErrorMsg(res.error || "获取天气失败");
@@ -639,7 +655,7 @@ export function createStandalonePart(React, loadWidgetShared, renderContent) {
       return () => {
         cancelled = true;
       };
-    }, [city]);
+    }, [city, isStreaming]);
 
     if (errorMsg) {
       return renderSkyShell(
@@ -654,8 +670,20 @@ export function createStandalonePart(React, loadWidgetShared, renderContent) {
         null,
         h(
           "div",
-          { className: "py-3 text-center text-[12px] text-white/80" },
-          loading ? `正在加载 ${city} 天气...` : "暂无数据",
+          { className: "flex items-center justify-between py-2.5 px-1 text-[12px] text-white/80" },
+          h(
+            "span",
+            null,
+            isStreaming
+              ? `正在生成 ${city || ""} 天气部件...`
+              : loading
+                ? `正在加载 ${city} 天气...`
+                : "暂无数据",
+          ),
+          h("span", {
+            className: "h-2.5 w-16 animate-pulse rounded-full",
+            style: { background: "rgba(255,255,255,0.22)" },
+          }),
         ),
       );
     }

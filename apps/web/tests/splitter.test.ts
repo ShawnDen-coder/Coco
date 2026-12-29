@@ -57,4 +57,37 @@ describe("splitMessageSegments", () => {
       { id: "blk-2-text", type: "block", lang: "", code: "plain", closed: true },
     ]);
   });
+
+  it("recovers inline openui payloads, single-line fences, and up to 3 leading spaces", () => {
+    const inlineInput = [
+      "我先查看实时紫外线。",
+      '  ```openui root = Card("深圳 · 紫外线", "实时指数", [], null, null, [uv]) uv = WeatherUv("深圳")',
+      "  ```",
+      "说明：今日紫外线中等。",
+    ].join("\n");
+
+    expect(splitMessageSegments(inlineInput)).toEqual([
+      { id: "md-0", type: "markdown", text: "我先查看实时紫外线。" },
+      {
+        id: "blk-1-openui",
+        type: "block",
+        lang: "openui",
+        code: 'root = Card("深圳 · 紫外线", "实时指数", [], null, null, [uv]) uv = WeatherUv("深圳")',
+        closed: true,
+      },
+      { id: "md-2", type: "markdown", text: "说明：今日紫外线中等。" },
+    ]);
+
+    const singleLine = '```openui root = Card("深圳") ```\n后续说明';
+    expect(splitMessageSegments(singleLine)).toEqual([
+      {
+        id: "blk-0-openui",
+        type: "block",
+        lang: "openui",
+        code: 'root = Card("深圳")',
+        closed: true,
+      },
+      { id: "md-1", type: "markdown", text: "后续说明" },
+    ]);
+  });
 });

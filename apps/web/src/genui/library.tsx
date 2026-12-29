@@ -945,7 +945,7 @@ export function getOpenUILibraryVersion(): number {
 
 export const COCO_OPENUI_SYSTEM_PROMPT = cocoOpenUILibrary.prompt({
   preamble:
-    "Emit structured UI inside ```openui fenced blocks when tables, charts, schemas, diffs, forms, recovery cards, or plugin composable widgets add clear value over Markdown. When a tool receipt lists `availableWidgets`, compose ONLY the minimal plugin widget(s) matching the user's question inside `Card(..., [...])` and avoid repeating raw field bullets. For `uiHint.pinned=true` outputs with no matching plugin OpenUI components, do NOT wrap the same `dataRef` in a redundant generic `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a cross-tool synthesis or write form.",
+    "Emit structured UI inside ```openui fenced blocks (put ```openui alone on its own line, one statement per line, closing ``` alone on its own line) when tables, charts, schemas, diffs, forms, recovery cards, or plugin composable widgets add clear value over Markdown. When a tool receipt lists `availableWidgets`, compose ONLY the minimal plugin widget(s) matching the user's question inside `Card(..., [...])` and keep Markdown to 1–3 concise takeaway sentences without duplicating a Markdown table or bullet list. For `uiHint.pinned=true` outputs with no matching plugin OpenUI components, do NOT wrap the same `dataRef` in a redundant generic `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a cross-tool synthesis or write form.",
   additionalRules: [
     "Always assign the top-level card to `root = Card(...)`.",
     "Never copy large row arrays or invent `expectedPreimageHash`, `sourceDataRef`, or entity URIs; pass only authoritative `dataRef` / `operationId` values returned by tools.",

@@ -13,6 +13,7 @@ import {
   registerOpenUIComponent,
   unregisterOpenUIByOwner,
 } from "../src/genui/library";
+import { normalizeOpenUIStatements } from "../src/genui/OpenUIBlock";
 import type { ToolCallView } from "../src/lib/orpc";
 import {
   BarChartView,
@@ -207,6 +208,76 @@ describe("OpenUI helpers and collision safety", () => {
       (owner) => (owner === "studio.weather" ? ["WeatherHero", "WeatherHourly"] : []),
     );
     expect(composedFiltered).toEqual([]);
+
+    // Deduplicate repeated identical read-only pinned calls (keep latest), never dropping recovery/auth.
+    const dupes = filterUnreferencedPinnedTools(
+      [
+        {
+          ...makeTool("old-f", "table", "ref_a", "studio.weather.forecast"),
+          uiHint: {
+            view: "table",
+            pinned: true,
+            system: "studio.weather",
+            operationId: "studio.weather.forecast",
+            retryReadParams: { days: 7, city: "深圳" },
+          },
+        },
+        {
+          ...makeTool("new-f", "table", "ref_b", "studio.weather.forecast"),
+          uiHint: {
+            view: "table",
+            pinned: true,
+            system: "studio.weather",
+            operationId: "studio.weather.forecast",
+            retryReadParams: { city: "深圳", days: 7 },
+          },
+        },
+        makeTool("rec-1", "recovery", "ref_c", "studio.weather.set_alert"),
+        makeTool("rec-2", "recovery", "ref_d", "studio.weather.set_alert"),
+      ],
+      [],
+      () => false,
+      () => [],
+    );
+    expect(dupes.map((t) => t.toolCallId)).toEqual(["new-f", "rec-1", "rec-2"]);
+
+    // While streaming, defer fallback cards for plugins that own composable OpenUI widgets.
+    const deferred = filterUnreferencedPinnedTools(
+      [
+        {
+          ...makeTool("w-1", "table", "ref_x", "studio.weather.forecast"),
+          uiHint: {
+            view: "table",
+            pinned: true,
+            system: "studio.weather",
+            operationId: "studio.weather.forecast",
+          },
+        },
+        {
+          ...makeTool("plain-1", "table", "ref_y", "studio.plain.list"),
+          uiHint: {
+            view: "table",
+            pinned: true,
+            system: "studio.plain",
+            operationId: "studio.plain.list",
+          },
+        },
+        makeTool("auth-1", "auth", "ref_z", "studio.weather.alerts"),
+      ],
+      [],
+      () => false,
+      (owner) => (owner === "studio.weather" ? ["WeatherDaily"] : []),
+      { deferPluginFallback: true },
+    );
+    expect(deferred.map((t) => t.toolCallId)).toEqual(["plain-1", "auth-1"]);
+  });
+
+  it("normalizes single-line packed OpenUI assignments without touching quoted strings", () => {
+    expect(
+      normalizeOpenUIStatements(
+        'root = Card("a) b = c", null, [], null, null, [uv]) uv = WeatherUv("深圳")',
+      ),
+    ).toBe('root = Card("a) b = c", null, [], null, null, [uv])\nuv = WeatherUv("深圳")');
   });
 
   it("maps Chinese and English status labels to semantic badge tones", () => {
