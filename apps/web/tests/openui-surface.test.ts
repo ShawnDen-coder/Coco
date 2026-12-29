@@ -1,7 +1,26 @@
 import { createParser } from "@openuidev/react-lang";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { COCO_OPENUI_SYSTEM_PROMPT, cocoOpenUILibrary } from "../src/genui/library";
+import { filterUnreferencedPinnedTools } from "../src/components/chat/MessageTranscript";
+import { deriveCardActionId } from "../src/genui/card-context";
+import {
+  COCO_OPENUI_SYSTEM_PROMPT,
+  cocoOpenUILibrary,
+  registerOpenUIComponent,
+} from "../src/genui/library";
+import type { ToolCallView } from "../src/lib/orpc";
+import {
+  BarChartView,
+  DataTableView,
+  DiffListView,
+  KvListView,
+  RecoveryCardView,
+  SnapshotStatusNotice,
+} from "../src/renderers/data-views";
+import { splitMessageSegments } from "../src/renderers/splitter";
 import { SurfaceStateStore } from "../src/renderers/surface-state";
+import { resolveStatusBadgeTone } from "../src/renderers/ToolCardRegistry";
 
 describe("SurfaceStateStore", () => {
   it("preserves user edits across re-declarations and tracks dirtySnapshot", () => {
@@ -22,17 +41,23 @@ describe("SurfaceStateStore", () => {
 });
 
 describe("cocoOpenUILibrary", () => {
-  it("generates a prompt and parses a valid OpenUI Lang program cleanly", () => {
+  it("parses all 13 built-in components cleanly using strict positional OpenUI Lang", () => {
     expect(COCO_OPENUI_SYSTEM_PROMPT).toContain("Card");
     expect(COCO_OPENUI_SYSTEM_PROMPT).toContain("expectedPreimageHash");
 
     const parser = createParser(cocoOpenUILibrary.toJSONSchema(), cocoOpenUILibrary.root);
     const program = [
-      'root = Card("Item #101", "Ready for review", ["sys-a:scope-a:Item/101"], "ref_abc", "hash123", [kv, tbl, form, bar])',
-      'kv = KvList([{ label: "Status", value: "pending" }])',
-      'tbl = DataTable([{ key: "id", label: "ID" }], [{ id: "101" }])',
-      'form = Form("edit", [noteField])',
+      'root = Card("Item #101", "Ready for review", ["sys-a:scope-a:Item/101"], "ref_abc", "hash123", [notice, kv, tbl, chart, diff, rec, sf, form, bar])',
+      'notice = Callout("warning", "Heads up", "Review diff before apply")',
+      'kv = KvList([{ label: "Status", value: "pending" }], null)',
+      'tbl = DataTable([{ key: "id", label: "ID" }], [{ id: "101" }], null, 10)',
+      'chart = SummaryChart("Temps", [{ label: "Beijing", value: -5 }, { label: "Shanghai", value: 8 }], null, "city", "value", "℃")',
+      'diff = DiffCard("Preview", "sys:scope:Item/101", "hash123", [{ field: "minTempC", before: 5, after: 2 }], null)',
+      'rec = RecoveryCard("Outcome unknown", "Do not auto-retry", ["weather", "alerts"], "studio.weather.alerts", "coco:studio.weather:alert/shanghai")',
+      'sf = SchemaForm("studio.weather.set_alert", "weather", "coco:studio.weather:alert/shanghai", [{ name: "minTempC", label: "低温", type: "number", required: true }], "预览", "保存")',
+      'form = Form("edit", [noteField, selField])',
       'noteField = TextField("note", "Note", "Optional note", "")',
+      'selField = SelectField("mode", "Mode", [{ label: "Safe", value: "safe" }], "safe")',
       "bar = ActionBar([btn])",
       'btn = ActionButton("Approve", "item.set_status", "m1:0:approve", "item.set_status", "scope-a", "rpc", "primary", true, ["sys-a:scope-a:Item/101"], "hash123", { id: "101" })',
     ].join("\n");
@@ -40,5 +65,168 @@ describe("cocoOpenUILibrary", () => {
     const result = parser.parse(program);
     expect(result.meta.errors).toEqual([]);
     expect(result.root).toBeTruthy();
+  });
+
+  it("refuses to override built-in OpenUI component names", () => {
+    expect(() =>
+      registerOpenUIComponent(
+        cocoOpenUILibrary.components.Card as Parameters<typeof registerOpenUIComponent>[0],
+      ),
+    ).toThrow(/Cannot override built-in OpenUI component/);
+  });
+});
+
+describe("OpenUI helpers and collision safety", () => {
+  it("prevents actionId collisions for non-ASCII labels sharing an operationId", () => {
+    const approveId = deriveCardActionId({
+      cardId: "m1:0",
+      operationId: "studio.weather.set_alert",
+      actionType: "run",
+      label: "批准",
+    });
+    const rejectId = deriveCardActionId({
+      cardId: "m1:0",
+      operationId: "studio.weather.set_alert",
+      actionType: "run",
+      label: "拒绝",
+    });
+    expect(approveId).not.toBe(rejectId);
+    expect(approveId.length).toBeLessThan(120);
+
+    expect(
+      deriveCardActionId({
+        cardId: "m1:0",
+        explicitId: "custom-id",
+        actionType: "run",
+        label: "忽略",
+      }),
+    ).toBe("custom-id");
+  });
+
+  it("deduplicates pinned tool cards only on exact dataRef matches and preserves recovery/auth", () => {
+    const makeTool = (
+      id: string,
+      view: NonNullable<ToolCallView["uiHint"]>["view"],
+      dataRef?: string,
+    ): ToolCallView => ({
+      toolCallId: id,
+      toolName: "studio.weather.forecast",
+      argsSummary: "{}",
+      output: "{}",
+      status: "completed",
+      dataRef,
+      uiHint: { view, pinned: true },
+    });
+
+    const segments = splitMessageSegments(
+      '```openui\nroot = Card("Forecast", null, [], "ref_1", null, [tbl])\n```',
+    );
+    const filtered = filterUnreferencedPinnedTools(
+      [
+        makeTool("t1", "table", "ref_1"),
+        makeTool("t2", "table", "ref_10"),
+        makeTool("t3", "recovery", "ref_1"),
+        makeTool("t4", "auth", "ref_1"),
+      ],
+      segments,
+    );
+    expect(filtered.map((t) => t.toolCallId)).toEqual(["t2", "t3", "t4"]);
+  });
+
+  it("maps Chinese and English status labels to semantic badge tones", () => {
+    expect(resolveStatusBadgeTone("告警中")).toBe("danger");
+    expect(resolveStatusBadgeTone("拉取失败")).toBe("danger");
+    expect(resolveStatusBadgeTone("failed")).toBe("danger");
+    expect(resolveStatusBadgeTone("待核实")).toBe("warning");
+    expect(resolveStatusBadgeTone("pending")).toBe("warning");
+    expect(resolveStatusBadgeTone("正常")).toBe("success");
+    expect(resolveStatusBadgeTone("晴")).toBe("success");
+    expect(resolveStatusBadgeTone("confirmed")).toBe("success");
+    expect(resolveStatusBadgeTone("多云")).toBe("info");
+  });
+});
+
+describe("data-views rendering", () => {
+  it("renders signed BarChartView with zero axis for negative values and omits button when static", () => {
+    const html = renderToStaticMarkup(
+      createElement(BarChartView, {
+        title: "实时气温",
+        unit: "℃",
+        items: [
+          { label: "哈尔滨", value: -10 },
+          { label: "上海", value: 10 },
+        ],
+      }),
+    );
+    expect(html).toContain("实时气温");
+    expect(html).toContain("-10 ℃");
+    expect(html).toContain("10 ℃");
+    expect(html).toContain("bg-sky-500/80");
+    // Zero-axis divider rendered at 50% between -10 and +10
+    expect(html).toContain("left:50%");
+    // Non-interactive mode must not emit clickable buttons or cursor-pointer
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain("cursor-pointer");
+
+    const interactiveHtml = renderToStaticMarkup(
+      createElement(BarChartView, {
+        items: [{ label: "上海", value: 10 }],
+        onSelectItem: () => {},
+      }),
+    );
+    expect(interactiveHtml).toContain("<button");
+  });
+
+  it("renders KvListView, DataTableView, DiffListView, RecoveryCardView, and SnapshotStatusNotice", () => {
+    expect(renderToStaticMarkup(createElement(SnapshotStatusNotice, {}))).toBe("");
+    const noticeHtml = renderToStaticMarkup(
+      createElement(SnapshotStatusNotice, { loading: true, error: "数据快照已过期（只读）" }),
+    );
+    expect(noticeHtml).toContain("正在读取快照...");
+    expect(noticeHtml).toContain("数据快照已过期（只读）");
+
+    const kvHtml = renderToStaticMarkup(
+      createElement(KvListView, { items: [{ label: "温度", value: "12℃" }], monoKeys: true }),
+    );
+    expect(kvHtml).toContain("温度");
+    expect(kvHtml).toContain("12℃");
+
+    const tblHtml = renderToStaticMarkup(
+      createElement(DataTableView, {
+        columns: [{ key: "city", label: "城市" }],
+        rows: [],
+        page: { dataRef: "r1", offset: 0, limit: 10, totalRows: 25, hasMore: true, data: [] },
+        limit: 10,
+        offset: 0,
+        loading: false,
+        error: null,
+        onOffsetChange: () => {},
+      }),
+    );
+    expect(tblHtml).toContain("暂无数据");
+    expect(tblHtml).toContain("1–10 / 25");
+
+    const diffHtml = renderToStaticMarkup(
+      createElement(DiffListView, {
+        title: "变更预览",
+        hash: "abcdef1234567890",
+        rows: [{ field: "minTempC", before: 5, after: 2 }],
+      }),
+    );
+    expect(diffHtml).toContain("hash: abcdef123456");
+    expect(diffHtml).toContain("minTempC");
+
+    const recHtml = renderToStaticMarkup(
+      createElement(RecoveryCardView, {
+        title: "待核实",
+        message: "禁止自动重放",
+        recoveryCommand: ["weather", "alerts", "--json"],
+        onVerify: () => {},
+        onCopy: () => {},
+      }),
+    );
+    expect(recHtml).toContain("weather alerts --json");
+    expect(recHtml).toContain("只读核实");
+    expect(recHtml).toContain("复制命令");
   });
 });

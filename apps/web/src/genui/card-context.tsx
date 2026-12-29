@@ -31,6 +31,15 @@ export function useOpenUICardContext(): OpenUICardContextValue {
   return ctx;
 }
 
+function hashShortFnv1a(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 export function deriveCardActionId(input: {
   cardId: string;
   explicitId?: string;
@@ -40,10 +49,15 @@ export function deriveCardActionId(input: {
 }): string {
   const explicit = input.explicitId?.trim();
   if (explicit) return explicit;
-  const slug = `${input.operationId ?? input.actionType}:${input.label}`
+  const raw = `${input.operationId ?? input.actionType}:${input.label}`.trim();
+  const slug = raw
     .toLowerCase()
     .replace(/[^a-z0-9:_-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64);
-  return `${input.cardId}:${slug || "action"}`;
+    .replace(/^-+|-+$/g, "");
+  const needsHash = slug !== raw.toLowerCase() || slug.length > 56;
+  const shortSlug = slug.slice(0, needsHash ? 48 : 64).replace(/-+$/g, "");
+  const suffix = needsHash
+    ? `${shortSlug ? `${shortSlug}-` : ""}${hashShortFnv1a(raw)}`
+    : shortSlug || "action";
+  return `${input.cardId}:${suffix}`;
 }
