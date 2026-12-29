@@ -69,8 +69,8 @@ export function PreferencesPane({
     list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
 
   return (
-    <div className="w-full max-w-[720px] space-y-5 pr-8">
-      <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.02em]">偏好设置</h2>
+    <div className="w-full space-y-5">
+      <h2 className="pr-10 text-[18px] font-semibold leading-6 tracking-[-0.02em]">偏好设置</h2>
 
       <SettingSection title="外观">
         <SettingRow

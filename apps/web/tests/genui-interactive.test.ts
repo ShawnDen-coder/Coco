@@ -412,7 +412,7 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
       expect(screen.getByText("GalleryDemoChip")).toBeTruthy();
 
       // Clicking thumbnail opens detail modal; Escape closes only the detail modal.
-      fireEvent.click(screen.getByText("GalleryDemoChip"));
+      fireEvent.click(screen.getByRole("button", { name: "查看 GalleryDemoChip 详情" }));
       expect(screen.getByRole("dialog", { name: "GalleryDemoChip 部件详情" })).toBeTruthy();
       expect(screen.getByText("GalleryDemoChip(label*: string)")).toBeTruthy();
       expect(screen.getByText("Display label")).toBeTruthy();
