@@ -1,119 +1,20 @@
 import { and, asc, desc, eq, max } from "drizzle-orm";
-import { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
-import {
-  type ExtensionScope,
-  ExtensionScopeSchema,
-  type ExtensionStatus,
-  FindingSeveritySchema,
-  type RiskLevel,
-} from "../types/primitives.js";
+import type { ExtensionScope, ExtensionStatus, RiskLevel } from "../types/primitives.js";
 import { nowIso } from "../utils.js";
 import type { AuditLogger } from "./audit.js";
 import { canonicalizeJson, maxRiskLevel, sha256Hex } from "./canonical.js";
 import type { DatasetStore } from "./datasets.js";
+import {
+  type ExtensionManifest,
+  ExtensionManifestSchema,
+  validateExtensionManifestRefs,
+} from "./extension-manifest.js";
 import type { OperationRegistry } from "./operations.js";
 import type { DomainDb } from "./storage/db.js";
 import { extensionRevisions } from "./storage/schema.js";
 
-/**
- * Strict declarative manifest schema for user-authored extensions.
- * Uses `.strict()` at every level so executable code keys (`script`, `eval`, etc.)
- * are rejected at parse time rather than silently ignored or evaluated.
- */
-export const ExtensionManifestSchema = z
-  .object({
-    extensionId: z
-      .string()
-      .trim()
-      .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
-    title: z.string().trim().min(1).max(120),
-    scope: ExtensionScopeSchema.default("personal"),
-    glossary: z
-      .array(
-        z
-          .object({
-            term: z.string().trim().min(1).max(80),
-            aliases: z.array(z.string().trim().min(1).max(80)).default([]),
-            definition: z.string().trim().min(1).max(1000),
-            skillRef: z.string().trim().max(200).optional(),
-          })
-          .strict(),
-      )
-      .optional(),
-    entityMappings: z
-      .array(
-        z
-          .object({
-            id: z.string().trim().min(1).max(64),
-            leftDatasetId: z.string().trim().min(1),
-            leftKeyField: z.string().trim().min(1),
-            rightDatasetId: z.string().trim().min(1),
-            rightKeyField: z.string().trim().min(1),
-            relation: z.string().trim().min(1).max(64),
-          })
-          .strict(),
-      )
-      .optional(),
-    checks: z
-      .array(
-        z
-          .object({
-            id: z.string().trim().min(1).max(64),
-            title: z.string().trim().min(1).max(120),
-            datasetId: z.string().trim().min(1),
-            severity: FindingSeveritySchema,
-            queryRef: z.string().trim().min(1).max(200),
-          })
-          .strict(),
-      )
-      .optional(),
-    workflows: z
-      .array(
-        z
-          .object({
-            id: z.string().trim().min(1).max(64),
-            steps: z
-              .array(
-                z
-                  .object({
-                    stepId: z.string().trim().min(1).max(64),
-                    operationId: z.string().trim().min(1),
-                    dependsOn: z.array(z.string().trim().min(1)).optional(),
-                    argsTemplate: z.record(z.string(), z.unknown()).default({}),
-                  })
-                  .strict(),
-              )
-              .min(1),
-          })
-          .strict(),
-      )
-      .optional(),
-    dashboards: z
-      .array(
-        z
-          .object({
-            id: z.string().trim().min(1).max(64),
-            title: z.string().trim().min(1).max(120),
-            datasetIds: z.array(z.string().trim().min(1)),
-            widgets: z.array(
-              z
-                .object({
-                  id: z.string().trim().min(1).max(64),
-                  type: z.enum(["kpi", "table", "findings"]),
-                  title: z.string().trim().min(1).max(120),
-                  config: z.record(z.string(), z.unknown()).default({}),
-                })
-                .strict(),
-            ),
-          })
-          .strict(),
-      )
-      .optional(),
-  })
-  .strict();
-
-export type ExtensionManifest = z.infer<typeof ExtensionManifestSchema>;
+export { type ExtensionManifest, ExtensionManifestSchema };
 
 export interface ExtensionRevisionRecord {
   extensionId: string;
@@ -155,29 +56,6 @@ export interface ExtensionRegistry {
 }
 
 type ExtensionRow = typeof extensionRevisions.$inferSelect;
-
-function hasCycle(steps: Array<{ stepId: string; dependsOn?: string[] }>): boolean {
-  const byId = new Map(steps.map((s) => [s.stepId, s.dependsOn ?? []]));
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-
-  const dfs = (id: string): boolean => {
-    if (visiting.has(id)) return true;
-    if (visited.has(id)) return false;
-    visiting.add(id);
-    for (const dep of byId.get(id) ?? []) {
-      if (byId.has(dep) && dfs(dep)) return true;
-    }
-    visiting.delete(id);
-    visited.add(id);
-    return false;
-  };
-
-  for (const s of steps) {
-    if (dfs(s.stepId)) return true;
-  }
-  return false;
-}
 
 /**
  * Declarative extension registry (`draft -> validated -> active -> disabled`) via Drizzle ORM,
@@ -358,62 +236,15 @@ export function createExtensionRegistry(
       if (!rec) {
         throw new AppError("NOT_FOUND", `Extension ${extensionId}@v${version} not found`);
       }
-      const errors: string[] = [];
       const registeredDatasets = new Set(
         (options.datasets?.listDatasets() ?? []).map((d) => d.datasetId),
       );
-
-      for (const mapping of rec.manifest.entityMappings ?? []) {
-        if (options.datasets && !registeredDatasets.has(mapping.leftDatasetId)) {
-          errors.push(
-            `entityMapping "${mapping.id}" references unknown dataset "${mapping.leftDatasetId}"`,
-          );
-        }
-        if (options.datasets && !registeredDatasets.has(mapping.rightDatasetId)) {
-          errors.push(
-            `entityMapping "${mapping.id}" references unknown dataset "${mapping.rightDatasetId}"`,
-          );
-        }
-      }
-
-      for (const check of rec.manifest.checks ?? []) {
-        if (options.datasets && !registeredDatasets.has(check.datasetId)) {
-          errors.push(`check "${check.id}" references unknown dataset "${check.datasetId}"`);
-        }
-      }
-
-      for (const dash of rec.manifest.dashboards ?? []) {
-        for (const dsId of dash.datasetIds) {
-          if (options.datasets && !registeredDatasets.has(dsId)) {
-            errors.push(`dashboard "${dash.id}" references unknown dataset "${dsId}"`);
-          }
-        }
-      }
-
-      for (const wf of rec.manifest.workflows ?? []) {
-        const ids = new Set<string>();
-        for (const step of wf.steps) {
-          if (ids.has(step.stepId)) {
-            errors.push(`workflow "${wf.id}" has duplicate stepId "${step.stepId}"`);
-          }
-          ids.add(step.stepId);
-          if (options.operations && !options.operations.get(step.operationId)) {
-            errors.push(`workflow "${wf.id}" references unknown operation "${step.operationId}"`);
-          }
-        }
-        for (const step of wf.steps) {
-          for (const dep of step.dependsOn ?? []) {
-            if (!ids.has(dep)) {
-              errors.push(
-                `workflow "${wf.id}" step "${step.stepId}" depends on unknown step "${dep}"`,
-              );
-            }
-          }
-        }
-        if (hasCycle(wf.steps)) {
-          errors.push(`workflow "${wf.id}" contains a dependency cycle`);
-        }
-      }
+      const errors = validateExtensionManifestRefs(rec.manifest, {
+        hasDatasetCheck: Boolean(options.datasets),
+        registeredDatasets,
+        hasOperationCheck: Boolean(options.operations),
+        hasOperation: (operationId) => Boolean(options.operations?.get(operationId)),
+      });
 
       const nextStatus: ExtensionStatus = errors.length === 0 ? "validated" : "draft";
       domainDb.orm

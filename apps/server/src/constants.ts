@@ -63,3 +63,9 @@ export const RATE_LIMIT_WINDOW_MS = MINUTE_MS;
 export const MAX_ATTACHMENT_NAME_LEN = 120;
 export const MAX_HEADER_VALUE_LEN = 128;
 export const DEFAULT_INLINE_TEXT_LEN = 500;
+
+export const EVENT_BUFFER_LIMIT = 4_000;
+export const CONTROL_BUFFER_LIMIT = 1_000;
+export const REQUEST_ID_LIMIT = 200;
+export const DEFAULT_START_TIMEOUT_MS = 30 * SECOND_MS;
+export const DEFAULT_SESSION_TITLE = "新对话";

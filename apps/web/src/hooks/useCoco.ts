@@ -6,7 +6,8 @@ import {
   sortSessions,
   upsertSession,
 } from "@/hooks/coco-state";
-import { type DEFAULT_PROVIDER_ID, SSE_INITIAL_RETRY_MS, SSE_MAX_RETRY_MS } from "@/lib/constants";
+import { useCocoStream } from "@/hooks/useCocoStream";
+import type { DEFAULT_PROVIDER_ID } from "@/lib/constants";
 import { getErrorMessage, isUnauthorizedError } from "@/lib/errors";
 import {
   type AttachmentRef,
@@ -161,73 +162,20 @@ export function useCoco() {
     };
   }, [loadSnapshotAndModels]);
 
-  // Multiplexed SSE stream across all concurrent sessions with automatic reconnect
-  useEffect(() => {
-    if (!state.authenticated) return;
-    // Reference streamGeneration so Biome recognizes the intentional reconnect trigger on epoch change.
-    void streamGeneration;
+  const handleConnectionChange = useCallback((connected: boolean) => {
+    setState((prev) => (prev.connected === connected ? prev : { ...prev, connected }));
+  }, []);
 
-    let cancelled = false;
-    let attempt = 0;
-
-    const connect = async () => {
-      while (!cancelled) {
-        const controller = new AbortController();
-        streamAbortRef.current = controller;
-        try {
-          const iterator = await orpc.chat.subscribe(
-            {
-              afterSeq: lastSeqRef.current,
-              focusSessionId: activeSessionIdRef.current || undefined,
-            },
-            { signal: controller.signal },
-          );
-          attempt = 0;
-          setState((prev) => ({ ...prev, connected: true }));
-
-          for await (const event of iterator) {
-            if (cancelled) break;
-            applyEvent(event);
-          }
-        } catch {
-          if (cancelled || controller.signal.aborted) break;
-        }
-
-        if (cancelled) break;
-        setState((prev) => ({ ...prev, connected: false }));
-        attempt += 1;
-        const delay = Math.min(SSE_INITIAL_RETRY_MS * 2 ** (attempt - 1), SSE_MAX_RETRY_MS);
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        if (!cancelled) {
-          try {
-            await loadSnapshotAndModels();
-          } catch {
-            // Keep retrying
-          }
-        }
-      }
-    };
-
-    void connect();
-
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        void loadSnapshotAndModels();
-        const sid = activeSessionIdRef.current;
-        if (sid) {
-          void orpc.session.markRead({ sessionId: sid }).catch(() => {});
-        }
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-
-    return () => {
-      cancelled = true;
-      streamAbortRef.current?.abort();
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-    // streamGeneration intentionally restarts the SSE loop cleanly when serverEpoch changes.
-  }, [state.authenticated, streamGeneration, applyEvent, loadSnapshotAndModels]);
+  useCocoStream({
+    authenticated: state.authenticated,
+    streamGeneration,
+    lastSeqRef,
+    activeSessionIdRef,
+    streamAbortRef,
+    applyEvent,
+    loadSnapshotAndModels,
+    onConnectionChange: handleConnectionChange,
+  });
 
   const login = useCallback(
     async (token: string) => {

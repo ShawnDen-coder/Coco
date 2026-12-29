@@ -1,0 +1,173 @@
+import { z } from "zod";
+import {
+  DEFAULT_MAX_GRANT_TTL_MS,
+  DEFAULT_MAX_NOTE_LENGTH,
+  MAX_LIST_LIMIT,
+  MAX_RUN_LIST_LIMIT,
+} from "../../constants.js";
+import {
+  ApprovalDecisionSchema,
+  FindingSeveritySchema,
+  FindingStatusSchema,
+  PersistentApprovalStatusSchema,
+} from "../../types/primitives.js";
+import { authed, requireDep } from "./shared.js";
+
+export const approvalRouter = {
+  list: authed
+    .input(
+      z
+        .object({
+          status: PersistentApprovalStatusSchema.optional(),
+          targetScope: z.string().min(1).optional(),
+          limit: z.number().int().positive().max(MAX_LIST_LIMIT).optional(),
+        })
+        .optional(),
+    )
+    .handler(({ input, context }) => context.approvals?.list(input) ?? []),
+  resolve: authed
+    .input(
+      z.object({
+        approvalId: z.string().min(1),
+        targetScope: z.string().min(1),
+        decision: ApprovalDecisionSchema,
+        expectedCanonicalArgsHash: z.string().min(1).optional(),
+        reason: z.string().max(DEFAULT_MAX_NOTE_LENGTH).optional(),
+      }),
+    )
+    .handler(({ input, context }) =>
+      requireDep(context.approvals, "Persistent approval store").resolve({
+        ...input,
+        actor: context.principal,
+      }),
+    ),
+};
+
+export const grantRouter = {
+  list: authed.handler(({ context }) => context.grants?.list() ?? []),
+  create: authed
+    .input(
+      z.object({
+        allowedOperationIds: z.array(z.string().min(1)).min(1),
+        allowedScopes: z.array(z.string().min(1)).min(1),
+        maxRiskLevel: z.enum(["read", "draft_write"]),
+        maxAffectedRows: z.number().int().nonnegative(),
+        ttlMs: z.number().int().positive().max(DEFAULT_MAX_GRANT_TTL_MS),
+      }),
+    )
+    .handler(({ input, context }) =>
+      requireDep(context.grants, "Standing grant store").create({
+        ownerActorId: context.principal.actorId,
+        ...input,
+      }),
+    ),
+  revoke: authed.input(z.object({ grantId: z.string().min(1) })).handler(({ input, context }) => ({
+    ok: requireDep(context.grants, "Standing grant store").revoke(
+      input.grantId,
+      context.principal.actorId,
+    ),
+  })),
+};
+
+export const changesetRouter = {
+  list: authed
+    .input(
+      z
+        .object({ limit: z.number().int().positive().max(MAX_RUN_LIST_LIMIT).optional() })
+        .optional(),
+    )
+    .handler(({ input, context }) => context.changesets?.list(input?.limit) ?? []),
+  settleUnknown: authed
+    .input(
+      z.object({
+        changesetId: z.string().min(1),
+        stepId: z.string().min(1),
+        resolution: z.enum(["confirmed", "rejected"]),
+        note: z.string().max(DEFAULT_MAX_NOTE_LENGTH).optional(),
+      }),
+    )
+    .handler(({ input, context }) =>
+      requireDep(context.changesets, "ChangeSet engine").settleUnknownStep({
+        ...input,
+        actorId: context.principal.actorId,
+      }),
+    ),
+};
+
+export const findingRouter = {
+  list: authed
+    .input(
+      z
+        .object({
+          status: FindingStatusSchema.optional(),
+          severity: FindingSeveritySchema.optional(),
+          entityUri: z.string().min(1).optional(),
+          extensionId: z.string().min(1).optional(),
+          limit: z.number().int().positive().max(MAX_LIST_LIMIT).optional(),
+        })
+        .optional(),
+    )
+    .handler(({ input, context }) => context.findings?.list(input) ?? []),
+  transitionStatus: authed
+    .input(
+      z.object({
+        findingId: z.string().min(1),
+        status: FindingStatusSchema,
+      }),
+    )
+    .handler(({ input, context }) =>
+      requireDep(context.findings, "Finding store").transitionStatus({
+        findingId: input.findingId,
+        status: input.status,
+        actorId: context.principal.actorId,
+      }),
+    ),
+};
+
+export const extensionRouter = {
+  listRevisions: authed
+    .input(z.object({ extensionId: z.string().min(1).optional() }).optional())
+    .handler(({ input, context }) => context.extensions?.listRevisions(input?.extensionId) ?? []),
+  saveDraft: authed
+    .input(z.object({ manifest: z.record(z.string(), z.unknown()) }))
+    .handler(({ input, context }) =>
+      requireDep(context.extensions, "Extension registry").saveDraft(
+        input.manifest,
+        context.principal.actorId,
+      ),
+    ),
+  validate: authed
+    .input(z.object({ extensionId: z.string().min(1), version: z.number().int().positive() }))
+    .handler(({ input, context }) =>
+      requireDep(context.extensions, "Extension registry").validateDraft(
+        input.extensionId,
+        input.version,
+      ),
+    ),
+  activate: authed
+    .input(z.object({ extensionId: z.string().min(1), version: z.number().int().positive() }))
+    .handler(({ input, context }) =>
+      requireDep(context.extensions, "Extension registry").activate(
+        input.extensionId,
+        input.version,
+        context.principal.actorId,
+      ),
+    ),
+  rollback: authed
+    .input(z.object({ extensionId: z.string().min(1), targetVersion: z.number().int().positive() }))
+    .handler(({ input, context }) =>
+      requireDep(context.extensions, "Extension registry").rollback(
+        input.extensionId,
+        input.targetVersion,
+        context.principal.actorId,
+      ),
+    ),
+  disable: authed
+    .input(z.object({ extensionId: z.string().min(1) }))
+    .handler(({ input, context }) => ({
+      ok: requireDep(context.extensions, "Extension registry").disable(
+        input.extensionId,
+        context.principal.actorId,
+      ),
+    })),
+};
