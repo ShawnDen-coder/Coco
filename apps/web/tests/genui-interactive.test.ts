@@ -1,0 +1,310 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createElement } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MessageTranscript } from "../src/components/chat/MessageTranscript";
+import { unregisterOpenUIByOwner } from "../src/genui/library";
+import { OpenUIBlock } from "../src/genui/OpenUIBlock";
+import type { CocoState } from "../src/hooks/useCoco";
+import { DEFAULT_APP_PREFERENCES } from "../src/lib/preferences";
+import { activateWebPlugin, deactivateWebPlugin } from "../src/plugins/loader";
+import {
+  registerPluginSettingsCard,
+  unregisterPluginSettingsCardByOwner,
+} from "../src/plugins/settings-registry";
+import { unregisterToolCardsByOwner } from "../src/renderers/ToolCardRegistry";
+import { SettingsDialog } from "../src/settings/SettingsDialog";
+import type { SidebarPreferences } from "../src/sidebar/types";
+
+const TEST_SIDEBAR_PREFS: SidebarPreferences = {
+  version: 1,
+  collapsed: false,
+  navOrder: [],
+  hiddenNavIds: [],
+  sectionOrder: [],
+  hiddenSectionIds: [],
+  collapsedSectionIds: [],
+};
+
+// Minimal mock for `orpc` calls triggered by ExtensionsPanel / dataRef fetches.
+vi.mock("../src/lib/orpc", () => ({
+  orpc: {
+    extension: { listRevisions: vi.fn(async () => []) },
+    finding: { list: vi.fn(async () => []) },
+    plugin: {
+      list: vi.fn(async () => ({
+        active: [{ name: "studio.weather", version: "0.2.0", title: "Weather" }],
+        issues: [],
+        installed: [
+          {
+            name: "studio.weather",
+            version: "0.2.0",
+            title: "Weather",
+            dir: "studio.weather",
+            enabled: true,
+            loaded: true,
+            activated: true,
+            hasServer: true,
+            hasWeb: true,
+            hasSkills: true,
+            checksum: "abc",
+          },
+        ],
+        available: [],
+        webPlugins: [],
+        restartRequired: false,
+      })),
+    },
+    approval: { resolve: vi.fn(async () => ({})) },
+    action: { verifyUi: vi.fn(async () => ({})) },
+    dataRef: {
+      getPage: vi.fn(async () => ({
+        dataRef: "r1",
+        offset: 0,
+        limit: 20,
+        totalRows: 0,
+        hasMore: false,
+        data: {},
+      })),
+    },
+  },
+}));
+
+afterEach(() => {
+  cleanup();
+  unregisterOpenUIByOwner("test.interactive");
+  unregisterToolCardsByOwner("test.interactive");
+  unregisterPluginSettingsCardByOwner("studio.weather");
+  deactivateWebPlugin("test.weather.live");
+});
+
+function makeBaseState(overrides?: Partial<CocoState>): CocoState {
+  return {
+    sessionId: "s1",
+    status: "idle",
+    activeTurnId: "",
+    activeTurnText: "",
+    activeTurnThinking: "",
+    activeTools: [],
+    pendingApprovals: [],
+    messages: [],
+    uiActionStates: {},
+    invalidatedEntities: {},
+    lastTurnFailure: null,
+    startingSince: null,
+    ...overrides,
+  } as CocoState;
+}
+
+describe("GenUI interactive tests (jsdom + RTL)", () => {
+  it("keeps historical OpenUI cards interactive while a new turn streams and preserves edited field state", async () => {
+    const onAction = vi.fn();
+    const openuiCode = [
+      'root = Card("审批卡片", null, [], null, null, [form, bar])',
+      'form = Form("edit", [noteField])',
+      'noteField = TextField("note", "备注", "填写原因", "初始值")',
+      "bar = ActionBar([btn])",
+      'btn = ActionButton("提交审批", "item.submit", "m1:0:submit", "item.submit", "scope-a", "rpc", "primary", true, [], null, {})',
+    ].join("\n");
+
+    const state = makeBaseState({
+      status: "running",
+      activeTurnText: "正在生成下一轮回复...",
+      messages: [
+        {
+          id: "m1",
+          role: "assistant",
+          text: `\`\`\`openui\n${openuiCode}\n\`\`\``,
+          timestamp: new Date().toISOString(),
+        },
+      ],
+    });
+
+    render(
+      createElement(MessageTranscript, {
+        state,
+        isRunning: true,
+        fullWidth: false,
+        foldCompletedTurns: true,
+        scrollContainerRef: { current: null },
+        endRef: { current: null },
+        onScroll: () => {},
+        onAction,
+        onResolveApproval: async () => {},
+        onContinueAfterRestart: () => {},
+      }),
+    );
+
+    const input = await screen.findByLabelText("备注");
+    expect((input as HTMLInputElement).disabled).toBe(false);
+    fireEvent.change(input, { target: { value: "已核实" } });
+
+    const submitBtn = screen.getByRole("button", { name: "提交审批" });
+    expect((submitBtn as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(submitBtn);
+
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        layer: "rpc",
+        actionId: "m1:0:submit",
+        params: expect.objectContaining({ "edit.note": "已核实" }),
+      }),
+    );
+  });
+
+  it("renders approval diff via DiffListView and read-only verify action for unknown outcomes", () => {
+    const code =
+      'root = Card("变更", null, [], null, null, [c])\nc = Callout("info", "状态", "等待确认")';
+    render(
+      createElement(OpenUIBlock, {
+        lang: "openui",
+        code,
+        closed: true,
+        messageId: "m2",
+        blockIndex: 0,
+        sessionId: "s1",
+        actionStates: {
+          "m2:0:a1": {
+            actionId: "m2:0:a1",
+            cardId: "m2:0",
+            actionType: "studio.weather.set_alert",
+            status: "needs_approval",
+            updatedAt: new Date().toISOString(),
+            result: {
+              approvalId: "ap1",
+              targetScope: "weather",
+              riskLevel: "prod_write",
+              requiredRole: "approver",
+              canonicalArgsHash: "abcdef1234567890",
+              preimageHash: "1122334455667788",
+              serverComputedDiff: [
+                {
+                  targetUri: "coco:studio.weather:alert/shanghai",
+                  field: "minTempC",
+                  before: 5,
+                  after: 2,
+                },
+              ],
+            },
+          },
+          "m2:0:u1": {
+            actionId: "m2:0:u1",
+            cardId: "m2:0",
+            actionType: "studio.weather.set_alert",
+            status: "unknown",
+            updatedAt: new Date().toISOString(),
+            result: { recoveryHint: "请先查询预警列表核实" },
+          },
+        },
+        onAction: () => {},
+      }),
+    );
+
+    expect(screen.getByText("字段变更明细")).toBeTruthy();
+    expect(screen.getByText(/minTempC/)).toBeTruthy();
+    expect(screen.getByText(/请先查询预警列表核实/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "确认执行" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "只读核实" })).toBeTruthy();
+  });
+
+  it("reacts live when a plugin registers a custom widget or OpenUI component asynchronously", async () => {
+    const state = makeBaseState({
+      messages: [
+        {
+          id: "m3",
+          role: "assistant",
+          text: '```openui\nroot = Card("深圳", null, [], "ref_1", null, [kv])\nkv = KvList(null, "ref_1")\n```',
+          toolCalls: [
+            {
+              toolCallId: "tc1",
+              toolName: "studio_weather_current",
+              argsSummary: '{"city":"深圳"}',
+              output: "{}",
+              status: "completed",
+              outcome: "confirmed",
+              dataRef: "ref_1",
+              uiHint: {
+                view: "record",
+                pinned: true,
+                title: "深圳 · 实时天气",
+                system: "test.weather.live",
+                operationId: "test.weather.live.current",
+              },
+            },
+          ],
+          timestamp: new Date().toISOString(),
+        },
+      ],
+    });
+
+    render(
+      createElement(MessageTranscript, {
+        state,
+        isRunning: false,
+        fullWidth: false,
+        foldCompletedTurns: true,
+        scrollContainerRef: { current: null },
+        endRef: { current: null },
+        onScroll: () => {},
+        onAction: () => {},
+        onResolveApproval: async () => {},
+        onContinueAfterRestart: () => {},
+      }),
+    );
+
+    // Before plugin mounts: pinned fallback card hidden because OpenUI references ref_1.
+    expect(screen.queryByTestId("live-weather-widget")).toBeNull();
+
+    // Activate plugin registering custom widget -> MessageTranscript updates immediately.
+    activateWebPlugin({
+      name: "test.weather.live",
+      version: "0.1.0",
+      declare: (builder) => {
+        builder.toolCardRenderer("test.weather.live.current", () =>
+          createElement("div", { "data-testid": "live-weather-widget" }, "iOS Widget Mounted"),
+        );
+      },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("live-weather-widget")).toBeTruthy();
+    });
+  });
+
+  it("scales SettingsDialog responsively and collapses ExtensionsPanel plugin cards flush without double-boxing", async () => {
+    registerPluginSettingsCard("studio.weather", () =>
+      createElement("div", { "data-testid": "weather-settings-body" }, "Weather Preview"),
+    );
+
+    render(
+      createElement(SettingsDialog, {
+        open: true,
+        initialTab: "extensions",
+        onClose: () => {},
+        theme: "dark",
+        onChangeTheme: () => {},
+        appPrefs: DEFAULT_APP_PREFERENCES,
+        onChangeAppPrefs: () => {},
+        sidebarPrefs: TEST_SIDEBAR_PREFS,
+        onChangeSidebarPrefs: () => {},
+        onProvidersChanged: async () => {},
+      }),
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "设置" });
+    const sheet = dialog.querySelector(".coco-glass-sheet");
+    expect(sheet?.className).toContain("w-[min(1160px,95vw)]");
+    expect(sheet?.className).toContain("h-[min(860px,92dvh)]");
+
+    // Plugin settings card starts collapsed so the extensions list stays clean.
+    const openBtn = await screen.findByRole("button", { name: "展开配置" });
+    expect(screen.queryByTestId("weather-settings-body")).toBeNull();
+
+    // Expanding renders the plugin widget flush without the old nested gray border wrapper.
+    fireEvent.click(openBtn);
+    const body = await screen.findByTestId("weather-settings-body");
+    expect(body.parentElement?.className).not.toContain("bg-muted/25");
+    expect(body.parentElement?.className).not.toContain("border-border/60");
+  });
+});

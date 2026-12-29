@@ -270,7 +270,7 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
 
   const isPluginExpanded = (name: string, hasCard: boolean) => {
     if (!hasCard) return false;
-    return expandedPlugins[name] ?? true;
+    return expandedPlugins[name] ?? false;
   };
 
   const togglePluginExpanded = (name: string, current: boolean) => {
@@ -431,17 +431,19 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
                           {SettingsCard && (
                             <Button
                               variant="ghost"
-                              size="icon-sm"
-                              title={expanded ? "收起配置" : "展开配置"}
+                              size="sm"
+                              title={expanded ? "收起面板" : "展开面板"}
                               aria-label={expanded ? "收起配置" : "展开配置"}
+                              aria-expanded={expanded}
                               onClick={() => togglePluginExpanded(plugin.name, expanded)}
-                              className="text-muted-foreground hover:text-foreground"
+                              className="h-7 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
                             >
                               {expanded ? (
                                 <ChevronDown className="h-3.5 w-3.5" />
                               ) : (
                                 <ChevronRight className="h-3.5 w-3.5" />
                               )}
+                              <span>{expanded ? "收起" : "打开"}</span>
                             </Button>
                           )}
                           <Switch
@@ -467,14 +469,7 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
                         </div>
                       </div>
                       {SettingsCard && expanded && (
-                        <div
-                          className={cn(
-                            "mt-2",
-                            embedded
-                              ? "rounded-xl border border-border/60 bg-muted/25 px-3 py-2.5"
-                              : "px-4 pb-3 sm:pl-[56px]",
-                          )}
-                        >
+                        <div className={cn("mt-2.5", embedded ? "pb-1" : "px-4 pb-3 sm:pl-[56px]")}>
                           <SettingsCard />
                         </div>
                       )}
