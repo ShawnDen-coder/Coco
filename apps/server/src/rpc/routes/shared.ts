@@ -9,6 +9,8 @@ import type { DataSnapshotStore } from "../../domain/data-snapshots.js";
 import type { DatasetStore } from "../../domain/datasets.js";
 import type { ExtensionRegistry } from "../../domain/extensions.js";
 import type { FindingStore } from "../../domain/findings.js";
+import type { PluginDiscoveryIssue } from "../../domain/plugin-discovery.js";
+import type { PluginHost } from "../../domain/plugin-loader.js";
 import type { Scheduler } from "../../domain/scheduler.js";
 import type { UiActionRegistry } from "../../domain/ui-actions.js";
 import { AppError } from "../../errors.js";
@@ -27,6 +29,8 @@ export interface RpcContext {
   changesets?: ChangeSetEngine;
   findings?: FindingStore;
   extensions?: ExtensionRegistry;
+  pluginHost?: PluginHost;
+  pluginIssues?: PluginDiscoveryIssue[];
   dataSnapshots?: DataSnapshotStore;
   uiActions?: UiActionRegistry;
   bridge: CocoBridge;

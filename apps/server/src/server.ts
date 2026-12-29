@@ -24,6 +24,8 @@ import type { DataSnapshotStore } from "./domain/data-snapshots.js";
 import type { DatasetStore } from "./domain/datasets.js";
 import type { ExtensionRegistry } from "./domain/extensions.js";
 import type { FindingStore } from "./domain/findings.js";
+import type { PluginDiscoveryIssue } from "./domain/plugin-discovery.js";
+import type { PluginHost } from "./domain/plugin-loader.js";
 import type { Scheduler } from "./domain/scheduler.js";
 import type { UiActionRegistry } from "./domain/ui-actions.js";
 import { sanitizeAttachmentName } from "./messages.js";
@@ -47,6 +49,7 @@ const DRAIN_ALLOWED_RPC_PATHS = new Set([
   "/api/rpc/changeset/list",
   "/api/rpc/finding/list",
   "/api/rpc/extension/listRevisions",
+  "/api/rpc/plugin/list",
   "/api/rpc/dataRef/getPage",
   "/api/rpc/action/listUiStates",
 ]);
@@ -80,6 +83,8 @@ export function createHttpApp(options: {
   changesets?: ChangeSetEngine;
   findings?: FindingStore;
   extensions?: ExtensionRegistry;
+  pluginHost?: PluginHost;
+  pluginIssues?: PluginDiscoveryIssue[];
   dataSnapshots?: DataSnapshotStore;
   uiActions?: UiActionRegistry;
   isDraining?: () => boolean;
@@ -123,6 +128,8 @@ export function createHttpApp(options: {
       changesets: options.changesets,
       findings: options.findings,
       extensions: options.extensions,
+      pluginHost: options.pluginHost,
+      pluginIssues: options.pluginIssues,
       dataSnapshots: options.dataSnapshots,
       uiActions: options.uiActions,
       bridge: options.bridge,

@@ -17,6 +17,7 @@
     "check": "biome check .",
     "format": "biome check --write .",
     "check:boundaries": "node scripts/check-boundaries.mjs",
+    "plugin:check": "node scripts/check-plugin.mjs",
     "check:commits": "cog check --ignore-merge-commits",
     "docs:dev": "rspress dev docs -c docs/rspress.config.ts --host 127.0.0.1",
     "docs:build": "rspress build docs -c docs/rspress.config.ts && node docs/check-build.mjs",
