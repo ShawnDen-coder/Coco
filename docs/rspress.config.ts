@@ -20,6 +20,7 @@ export default defineConfig({
       "pages.mjs",
       "check-build.mjs",
       "rspress.config.ts",
+      "agent-cli-contract.md",
       "research/**",
       "rfc/**",
     ],
