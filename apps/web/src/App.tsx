@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { ChatView } from "@/components/ChatView";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { WindowControls } from "@/components/WindowControls";
 import { useCoco } from "@/hooks/useCoco";
 import { getErrorMessage } from "@/lib/errors";
+import { loadInstalledWebPlugins } from "@/plugins/runtime";
 
 function LoginScreen({
   onLogin,
@@ -67,6 +68,11 @@ function LoginScreen({
 
 export function App() {
   const coco = useCoco();
+
+  useEffect(() => {
+    if (!coco.state.authenticated) return;
+    void loadInstalledWebPlugins();
+  }, [coco.state.authenticated]);
 
   if (!coco.state.authChecked) {
     return (

@@ -9,6 +9,8 @@ export interface CocoDesktopBridge {
   closeWindow: () => void;
   isWindowMaximized: () => Promise<boolean>;
   onWindowMaximizedChange: (listener: (maximized: boolean) => void) => () => void;
+  pickDirectory: () => Promise<string | null>;
+  relaunchApp: () => void;
 }
 
 declare global {

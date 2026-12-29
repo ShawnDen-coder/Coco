@@ -1,13 +1,21 @@
-import { AlertOctagon, Blocks, Package, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { AlertOctagon, Blocks, FolderPlus, Package, RotateCcw, Trash2 } from "lucide-react";
+import { type FormEvent, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { PanelEmptyState, PanelShell, PanelTabs } from "@/components/PanelLayout";
 import { Button } from "@/components/ui/button";
 import { useAsyncPanel } from "@/hooks/useAsyncPanel";
 import { DEFAULT_FINDING_LIST_LIMIT } from "@/lib/constants";
-import { type ExtensionRevisionDto, type FindingDto, orpc, type PluginListDto } from "@/lib/orpc";
+import { getDesktopBridge } from "@/lib/desktop";
+import {
+  type ExtensionRevisionDto,
+  type FindingDto,
+  type InstalledPluginSummaryDto,
+  orpc,
+  type PluginListDto,
+} from "@/lib/orpc";
 import { cn } from "@/lib/utils";
+import { getWebPluginIssues, subscribeWebPluginIssues } from "@/plugins/runtime";
 
-type ExtensionsTab = "revisions" | "plugins" | "findings";
+type ExtensionsTab = "plugins" | "revisions" | "findings";
 
 const REVISION_STATUS_META: Record<string, { label: string; dot: string }> = {
   active: { label: "已启用", dot: "bg-emerald-500" },
@@ -30,11 +38,15 @@ const FINDING_SEVERITY_META: Record<FindingDto["severity"], { label: string; dot
 };
 
 const ISSUE_REASON_LABEL: Record<string, string> = {
-  disabled: "已禁用",
+  disabled: "已停用",
   untrusted: "未受信任",
   invalid_manifest: "清单无效",
+  checksum_mismatch: "文件校验不一致",
+  identity_mismatch: "名称或版本不匹配",
+  path_escape: "路径越界",
+  missing_dir: "目录不存在",
+  invalid_entry: "入口无效",
   load_error: "加载失败",
-  version_mismatch: "版本不匹配",
 };
 
 function StatusDot({ dot, label }: { dot: string; label: string }) {
@@ -50,12 +62,30 @@ function InsetDivider() {
   return <div className="mx-4 h-px bg-border/60" aria-hidden="true" />;
 }
 
+function getInstalledStatus(plugin: InstalledPluginSummaryDto): { dot: string; label: string } {
+  if (!plugin.enabled) return { dot: "bg-zinc-400 dark:bg-zinc-500", label: "已停用" };
+  if (plugin.activated || (!plugin.hasServer && plugin.enabled)) {
+    return { dot: "bg-emerald-500", label: "运行中" };
+  }
+  return { dot: "bg-amber-400", label: "待重启生效" };
+}
+
 export function ExtensionsPanel() {
-  const [tab, setTab] = useState<ExtensionsTab>("revisions");
+  const [tab, setTab] = useState<ExtensionsTab>("plugins");
   const [revisions, setRevisions] = useState<ExtensionRevisionDto[]>([]);
-  const [plugins, setPlugins] = useState<PluginListDto>({ active: [], issues: [] });
+  const [plugins, setPlugins] = useState<PluginListDto>({
+    active: [],
+    issues: [],
+    installed: [],
+    webPlugins: [],
+    restartRequired: false,
+  });
   const [findings, setFindings] = useState<FindingDto[]>([]);
+  const [manualDir, setManualDir] = useState("");
+  const [showManualInput, setShowManualInput] = useState(false);
   const { loading, busyId, error, runLoad, runMutation } = useAsyncPanel();
+  const webIssues = useSyncExternalStore(subscribeWebPluginIssues, getWebPluginIssues);
+  const desktop = getDesktopBridge();
 
   const load = useCallback(async () => {
     await runLoad(async () => {
@@ -73,6 +103,54 @@ export function ExtensionsPanel() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const installDir = (dir: string) =>
+    runMutation(
+      "__install__",
+      async () => {
+        await orpc.plugin.install({ dir });
+        setManualDir("");
+        setShowManualInput(false);
+        await load();
+      },
+      "添加插件失败",
+    );
+
+  const handleAddPlugin = async () => {
+    if (desktop) {
+      const picked = await desktop.pickDirectory();
+      if (picked) await installDir(picked);
+      return;
+    }
+    setShowManualInput((prev) => !prev);
+  };
+
+  const handleManualSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = manualDir.trim();
+    if (!trimmed) return;
+    void installDir(trimmed);
+  };
+
+  const handleTogglePlugin = (plugin: InstalledPluginSummaryDto) =>
+    runMutation(
+      plugin.name,
+      async () => {
+        await orpc.plugin.setEnabled({ name: plugin.name, enabled: !plugin.enabled });
+        await load();
+      },
+      plugin.enabled ? "停用插件失败" : "启用插件失败",
+    );
+
+  const handleRemovePlugin = (name: string) =>
+    runMutation(
+      name,
+      async () => {
+        await orpc.plugin.remove({ name });
+        await load();
+      },
+      "移除插件失败",
+    );
 
   const handleActivate = (rev: ExtensionRevisionDto) =>
     runMutation(
@@ -114,17 +192,176 @@ export function ExtensionsPanel() {
       "更新发现状态失败",
     );
 
+  const installedList = plugins.installed ?? [];
+  const allIssues = [
+    ...plugins.issues.filter((i) => i.reason !== "disabled"),
+    ...webIssues.map((i) => ({
+      name: i.name,
+      version: i.version,
+      reason: "web_load_error",
+      message: `界面加载失败：${i.message}`,
+    })),
+  ];
+
   return (
     <PanelShell title="扩展" loading={loading} onRefresh={() => void load()} error={error}>
-      <PanelTabs
-        activeTab={tab}
-        onSelect={setTab}
-        tabs={[
-          { id: "revisions", label: "扩展版本", count: revisions.length, icon: Blocks },
-          { id: "plugins", label: "代码插件", count: plugins.active.length, icon: Package },
-          { id: "findings", label: "异常发现", count: findings.length, icon: AlertOctagon },
-        ]}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PanelTabs
+          activeTab={tab}
+          onSelect={setTab}
+          tabs={[
+            { id: "plugins", label: "代码插件", count: installedList.length, icon: Package },
+            { id: "revisions", label: "扩展版本", count: revisions.length, icon: Blocks },
+            { id: "findings", label: "异常发现", count: findings.length, icon: AlertOctagon },
+          ]}
+        />
+        {tab === "plugins" && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busyId === "__install__"}
+            onClick={() => void handleAddPlugin()}
+          >
+            <FolderPlus className="h-3.5 w-3.5" />
+            添加插件
+          </Button>
+        )}
+      </div>
+
+      {tab === "plugins" && showManualInput && !desktop && (
+        <form onSubmit={handleManualSubmit} className="flex items-center gap-2">
+          <div className="coco-field-well flex flex-1 items-center rounded-lg px-3 py-1.5">
+            <input
+              value={manualDir}
+              onChange={(e) => setManualDir(e.target.value)}
+              placeholder="输入本地插件文件夹路径（如 /path/to/plugin-hello）"
+              className="w-full bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+            />
+          </div>
+          <Button type="submit" size="sm" disabled={!manualDir.trim() || busyId === "__install__"}>
+            安装
+          </Button>
+        </form>
+      )}
+
+      {tab === "plugins" && plugins.restartRequired && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/12 px-4 py-2.5 text-[12px] text-amber-700 dark:text-amber-300">
+          <span>插件列表已更新，重启 Coco 后生效。</span>
+          {desktop && (
+            <Button variant="secondary" size="sm" onClick={() => desktop.relaunchApp()}>
+              <RotateCcw className="h-3 w-3" />
+              立即重启生效
+            </Button>
+          )}
+        </div>
+      )}
+
+      {tab === "plugins" &&
+        (installedList.length === 0 && allIssues.length === 0 ? (
+          <PanelEmptyState
+            icon={Package}
+            title="还没有安装插件"
+            description="点击右上角「添加插件」选择本地插件文件夹，或运行 pnpm plugin:lock add <目录>。"
+          />
+        ) : (
+          <div className="space-y-6">
+            {installedList.length > 0 && (
+              <div className="coco-surface-card rounded-2xl py-1">
+                {installedList.map((plugin, index) => {
+                  const status = getInstalledStatus(plugin);
+                  const capabilities = [
+                    plugin.hasServer ? "后台" : null,
+                    plugin.hasWeb ? "界面" : null,
+                    plugin.hasSkills ? "技能" : null,
+                  ].filter(Boolean);
+                  return (
+                    <div key={plugin.name}>
+                      {index > 0 && <InsetDivider />}
+                      <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-muted/35">
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted/80 text-muted-foreground">
+                            <Package className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[13px] font-medium text-foreground">
+                                {plugin.title}
+                              </span>
+                              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                                {plugin.name}@{plugin.version}
+                              </span>
+                              <StatusDot dot={status.dot} label={status.label} />
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-muted-foreground tabular-nums">
+                              {capabilities.length > 0 && (
+                                <span>包含：{capabilities.join(" / ")}</span>
+                              )}
+                              {plugin.activated && (
+                                <span>
+                                  操作 {plugin.operationCount} · 连接器 {plugin.connectorCount} · UI
+                                  动作 {plugin.uiActionCount}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={busyId === plugin.name}
+                            onClick={() => void handleTogglePlugin(plugin)}
+                          >
+                            {plugin.enabled ? "停用" : "启用"}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            title="移除插件"
+                            aria-label={`移除 ${plugin.title}`}
+                            disabled={busyId === plugin.name}
+                            onClick={() => void handleRemovePlugin(plugin.name)}
+                            className="text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {allIssues.length > 0 && (
+              <section className="space-y-2">
+                <h2 className="px-1 text-[11px] font-medium text-muted-foreground">
+                  加载异常 ({allIssues.length})
+                </h2>
+                <div className="coco-surface-card rounded-2xl py-1">
+                  {allIssues.map((issue, index) => (
+                    <div key={`${issue.name}:${issue.reason}:${issue.message}`}>
+                      {index > 0 && <InsetDivider />}
+                      <div className="space-y-1 px-4 py-3.5 text-xs" data-text-selectable>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[12px] font-medium text-foreground">
+                            {issue.name}@{issue.version}
+                          </span>
+                          <StatusDot
+                            dot="bg-amber-400"
+                            label={ISSUE_REASON_LABEL[issue.reason] ?? issue.reason}
+                          />
+                        </div>
+                        <div className="text-[12px] leading-relaxed text-muted-foreground">
+                          {issue.message}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        ))}
 
       {tab === "revisions" &&
         (revisions.length === 0 ? (
@@ -204,82 +441,6 @@ export function ExtensionsPanel() {
                 </div>
               );
             })}
-          </div>
-        ))}
-
-      {tab === "plugins" &&
-        (plugins.active.length === 0 && plugins.issues.length === 0 ? (
-          <PanelEmptyState
-            icon={Package}
-            title="未启用代码插件"
-            description="通过 plugins.lock.json 声明并校验插件后，将在此展示运行中的能力计数与加载异常。"
-          />
-        ) : (
-          <div className="space-y-6">
-            {plugins.active.length > 0 && (
-              <div className="coco-surface-card rounded-2xl py-1">
-                {plugins.active.map((plugin, index) => (
-                  <div key={`${plugin.name}@${plugin.version}`}>
-                    {index > 0 && <InsetDivider />}
-                    <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-muted/35">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted/80 text-muted-foreground">
-                          <Package className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[13px] font-medium text-foreground">
-                              {plugin.title}
-                            </span>
-                            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                              {plugin.name}@{plugin.version}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground tabular-nums">
-                            <span>操作 {plugin.operationCount}</span>
-                            <span>连接器 {plugin.connectorCount}</span>
-                            <span>UI 动作 {plugin.uiActionCount}</span>
-                          </div>
-                        </div>
-                      </div>
-                      <StatusDot dot="bg-emerald-500" label="运行中" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            {plugins.issues.length > 0 && (
-              <section className="space-y-2">
-                <h2 className="px-1 text-[11px] font-medium text-muted-foreground">
-                  加载异常 ({plugins.issues.length})
-                </h2>
-                <div className="coco-surface-card rounded-2xl py-1">
-                  {plugins.issues.map((issue, index) => (
-                    <div key={`${issue.name}:${issue.reason}`}>
-                      {index > 0 && <InsetDivider />}
-                      <div className="space-y-1 px-4 py-3.5 text-xs" data-text-selectable>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-mono text-[12px] font-medium text-foreground">
-                            {issue.name}@{issue.version}
-                          </span>
-                          <StatusDot
-                            dot={
-                              issue.reason === "disabled"
-                                ? "bg-zinc-400 dark:bg-zinc-500"
-                                : "bg-amber-400"
-                            }
-                            label={ISSUE_REASON_LABEL[issue.reason] ?? issue.reason}
-                          />
-                        </div>
-                        <div className="text-[12px] leading-relaxed text-muted-foreground">
-                          {issue.message}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
           </div>
         ))}
 

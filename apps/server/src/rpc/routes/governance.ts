@@ -5,6 +5,7 @@ import {
   MAX_LIST_LIMIT,
   MAX_RUN_LIST_LIMIT,
 } from "../../constants.js";
+import { AppError } from "../../errors.js";
 import {
   ApprovalDecisionSchema,
   FindingSeveritySchema,
@@ -187,5 +188,46 @@ export const pluginRouter = {
       activatedAt: p.activatedAt,
     })),
     issues: context.pluginIssues ?? [],
+    installed: context.pluginManager?.listInstalled() ?? [],
+    webPlugins: context.pluginManager?.listWebPlugins() ?? [],
+    restartRequired: context.pluginManager?.isRestartRequired() ?? false,
   })),
+  webList: authed.handler(({ context }) => context.pluginManager?.listWebPlugins() ?? []),
+  install: authed
+    .input(z.object({ dir: z.string().trim().min(1).max(500) }))
+    .handler(({ input, context }) =>
+      requireDep(context.pluginManager, "PluginManager").installFromDir(input.dir),
+    ),
+  setEnabled: authed
+    .input(z.object({ name: z.string().trim().min(1).max(120), enabled: z.boolean() }))
+    .handler(({ input, context }) =>
+      requireDep(context.pluginManager, "PluginManager").setEnabled(input.name, input.enabled),
+    ),
+  remove: authed
+    .input(z.object({ name: z.string().trim().min(1).max(120) }))
+    .handler(({ input, context }) =>
+      requireDep(context.pluginManager, "PluginManager").remove(input.name),
+    ),
+  invokeOperation: authed
+    .input(
+      z.object({
+        pluginName: z.string().trim().min(1).max(120),
+        operationId: z.string().trim().min(1).max(180),
+        input: z.unknown().optional(),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const host = requireDep(context.pluginHost, "PluginHost");
+      const operations = requireDep(context.operations, "OperationRegistry");
+      if (!host.ownsOperation(input.pluginName, input.operationId)) {
+        throw new AppError(
+          "UNAUTHORIZED",
+          `Operation "${input.operationId}" is not owned by active plugin "${input.pluginName}"`,
+        );
+      }
+      return operations.execute(input.operationId, input.input ?? {}, {
+        principal: context.principal,
+        scope: `plugin:${input.pluginName}`,
+      });
+    }),
 };

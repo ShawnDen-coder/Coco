@@ -1,0 +1,15 @@
+{
+  "name": "coco-plugin-hello-notes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal vertical sample plugin for Coco (server operations, sidebar UI, and skill).",
+  "exports": {
+    "./contract": "./contract.js",
+    "./server": "./server.js",
+    "./web": "./web.js"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

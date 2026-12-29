@@ -11,6 +11,8 @@ interface CocoDesktopBridge {
   closeWindow: () => void;
   isWindowMaximized: () => Promise<boolean>;
   onWindowMaximizedChange: (listener: (maximized: boolean) => void) => () => void;
+  pickDirectory: () => Promise<string | null>;
+  relaunchApp: () => void;
 }
 
 const bridge: CocoDesktopBridge = {
@@ -39,6 +41,10 @@ const bridge: CocoDesktopBridge = {
     return () => {
       electron.ipcRenderer.removeListener("coco:window-maximized-changed", handler);
     };
+  },
+  pickDirectory: () => electron.ipcRenderer.invoke("coco:pick-directory"),
+  relaunchApp: () => {
+    electron.ipcRenderer.send("coco:app-relaunch");
   },
 };
 

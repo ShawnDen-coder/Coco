@@ -24,8 +24,10 @@ import type { DataSnapshotStore } from "./domain/data-snapshots.js";
 import type { DatasetStore } from "./domain/datasets.js";
 import type { ExtensionRegistry } from "./domain/extensions.js";
 import type { FindingStore } from "./domain/findings.js";
+import type { OperationRegistry } from "./domain/operations.js";
 import type { PluginDiscoveryIssue } from "./domain/plugin-discovery.js";
 import type { PluginHost } from "./domain/plugin-loader.js";
+import type { PluginManager } from "./domain/plugin-manager.js";
 import type { Scheduler } from "./domain/scheduler.js";
 import type { UiActionRegistry } from "./domain/ui-actions.js";
 import { sanitizeAttachmentName } from "./messages.js";
@@ -50,6 +52,7 @@ const DRAIN_ALLOWED_RPC_PATHS = new Set([
   "/api/rpc/finding/list",
   "/api/rpc/extension/listRevisions",
   "/api/rpc/plugin/list",
+  "/api/rpc/plugin/webList",
   "/api/rpc/dataRef/getPage",
   "/api/rpc/action/listUiStates",
 ]);
@@ -84,7 +87,9 @@ export function createHttpApp(options: {
   findings?: FindingStore;
   extensions?: ExtensionRegistry;
   pluginHost?: PluginHost;
+  pluginManager?: PluginManager;
   pluginIssues?: PluginDiscoveryIssue[];
+  operations?: OperationRegistry;
   dataSnapshots?: DataSnapshotStore;
   uiActions?: UiActionRegistry;
   isDraining?: () => boolean;
@@ -129,7 +134,9 @@ export function createHttpApp(options: {
       findings: options.findings,
       extensions: options.extensions,
       pluginHost: options.pluginHost,
+      pluginManager: options.pluginManager,
       pluginIssues: options.pluginIssues,
+      operations: options.operations,
       dataSnapshots: options.dataSnapshots,
       uiActions: options.uiActions,
       bridge: options.bridge,
@@ -238,6 +245,43 @@ export function createHttpApp(options: {
       path: targetPath,
       mimeType: file.type || "application/octet-stream",
       size: writtenBytes,
+    });
+  });
+
+  // Serve verified assets strictly for enabled plugins in plugins.lock.json.
+  app.get("/api/plugins/:name/*", async (c) => {
+    const principal = authPort.authenticate({
+      headers: c.req.raw.headers,
+      cookieToken: getCookie(c, AUTH_COOKIE_NAME),
+    });
+    if (!principal) {
+      return c.json({ error: "Unauthorized" }, 401);
+    }
+    if (!options.pluginManager) {
+      return c.json({ error: "Plugin manager unavailable" }, 404);
+    }
+    const name = decodeURIComponent(c.req.param("name"));
+    const prefix = `/api/plugins/${encodeURIComponent(name)}/`;
+    const rawPath = c.req.path.startsWith(prefix)
+      ? c.req.path.slice(prefix.length)
+      : c.req.path.replace(/^\/api\/plugins\/[^/]+\//, "");
+    const relPath = rawPath
+      .split("/")
+      .map((seg) => decodeURIComponent(seg))
+      .join("/");
+    const resolved = options.pluginManager.resolvePluginAsset(name, relPath);
+    if (!resolved) {
+      return c.json({ error: "Plugin asset not found" }, 404);
+    }
+    const content = await readFile(resolved.absPath);
+    const contentType =
+      MIME_BY_EXT[extname(resolved.absPath).toLowerCase()] ?? "application/octet-stream";
+    return new Response(content, {
+      status: 200,
+      headers: {
+        "content-type": contentType,
+        "cache-control": "no-store",
+      },
     });
   });
 

@@ -1,4 +1,5 @@
 import type { DefinedComponent } from "@openuidev/react-lang";
+import * as React from "react";
 import {
   registerOpenUIAction,
   registerOpenUIComponent,
@@ -37,10 +38,15 @@ export interface WebPluginDeclarationBuilder {
   openuiAction(action: OpenUIExtensionAction): void;
 }
 
+export interface WebPluginHostApi {
+  readonly React: typeof React;
+  invokeOperation: (operationId: string, input?: unknown) => Promise<unknown>;
+}
+
 export interface WebPluginFacet {
   name: string;
   version: string;
-  declare(builder: WebPluginDeclarationBuilder): void;
+  declare(builder: WebPluginDeclarationBuilder, host?: WebPluginHostApi): void;
 }
 
 export interface ActivatedWebPluginRecord {
@@ -65,7 +71,10 @@ function cleanupWebOwner(ownerId: string): void {
   unregisterOpenUIByOwner(ownerId);
 }
 
-export function activateWebPlugin(facet: WebPluginFacet): ActivatedWebPluginRecord {
+export function activateWebPlugin(
+  facet: WebPluginFacet,
+  host?: WebPluginHostApi,
+): ActivatedWebPluginRecord {
   if (activeWebPlugins.has(facet.name)) {
     throw new Error(`Web plugin "${facet.name}" is already active`);
   }
@@ -77,14 +86,25 @@ export function activateWebPlugin(facet: WebPluginFacet): ActivatedWebPluginReco
   const openuiComponents: Array<{ component: DefinedComponent; slots?: string[] }> = [];
   const openuiActions: OpenUIExtensionAction[] = [];
 
-  facet.declare({
-    sidebarNavItem: (item) => navItems.push(item),
-    sidebarSection: (section) => sections.push(section),
-    blockRenderer: (lang, renderer) => blocks.push({ lang, renderer }),
-    toolCardRenderer: (toolName, renderer) => toolCards.push({ toolName, renderer }),
-    openuiComponent: (component, opts) => openuiComponents.push({ component, slots: opts?.slots }),
-    openuiAction: (action) => openuiActions.push(action),
-  });
+  const resolvedHost: WebPluginHostApi = host ?? {
+    React,
+    invokeOperation: async () => {
+      throw new Error("Plugin host invokeOperation is unavailable in this environment");
+    },
+  };
+
+  facet.declare(
+    {
+      sidebarNavItem: (item) => navItems.push(item),
+      sidebarSection: (section) => sections.push(section),
+      blockRenderer: (lang, renderer) => blocks.push({ lang, renderer }),
+      toolCardRenderer: (toolName, renderer) => toolCards.push({ toolName, renderer }),
+      openuiComponent: (component, opts) =>
+        openuiComponents.push({ component, slots: opts?.slots }),
+      openuiAction: (action) => openuiActions.push(action),
+    },
+    resolvedHost,
+  );
 
   try {
     for (const item of navItems) {

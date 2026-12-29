@@ -30,6 +30,7 @@ export type {
   DatasetSummaryDto,
   ExtensionRevisionDto,
   FindingDto,
+  InstalledPluginSummaryDto,
   JobRunSummaryDto,
   JobSummaryDto,
   ModelInfo,
@@ -49,6 +50,7 @@ export type {
   TurnFailureReason,
   UiActionPayload,
   UiActionStateDto,
+  WebPluginDescriptorDto,
   WithdrawQueuedOutcome,
   WithdrawQueuedResult,
 } from "../../../server/src/rpc/router";
