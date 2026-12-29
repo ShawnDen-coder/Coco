@@ -136,6 +136,7 @@ export function ensureBuiltInSidebarModules(): void {
     defaultVisible: true,
     defaultCollapsed: false,
     order: 10,
+    hideWhenEmpty: true,
     headerVariant: "label",
     getCount: (ctx) =>
       filterSessions(

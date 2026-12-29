@@ -67,6 +67,8 @@ export interface SidebarSectionDefinition {
   ownerId?: string;
   /** Optional dynamic count badge displayed in the section header. */
   getCount?: (ctx: SidebarContextValue) => number;
+  /** Hide the entire section when `getCount(ctx)` returns 0. */
+  hideWhenEmpty?: boolean;
   /** Optional header style variant: "label" (like "对话") or "disclosure" (like "已完成 5 >"). */
   headerVariant?: "label" | "disclosure";
   render: (props: SidebarSectionRenderProps) => ReactNode;

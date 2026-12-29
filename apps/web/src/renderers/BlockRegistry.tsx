@@ -14,6 +14,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { COPY_FEEDBACK_MS } from "@/lib/constants";
 import type { UiActionStateDto } from "@/lib/orpc";
+import { createOwnerMapRegistry } from "@/lib/owner-registry";
 import type { MessageSegment } from "./splitter";
 
 const REMARK_PLUGINS = [remarkGfm];
@@ -83,65 +84,42 @@ const LazyOpenUIBlock = lazy(() =>
   import("@/genui/OpenUIBlock").then((m) => ({ default: m.OpenUIBlock })),
 );
 
-interface BlockRendererEntry {
-  renderer: BlockRendererComponent;
-  ownerId?: string;
-}
-
 /**
  * Map-backed extension seam for generative UI blocks (immune to prototype keys
  * such as `constructor` or `toString`), with owner-scoped unregistration and
  * subscription hooks so dynamic plugin toggles re-render immediately.
  */
-const blockRegistry = new Map<string, BlockRendererEntry>([
-  ["openui", { renderer: (props) => <LazyOpenUIBlock {...props} />, ownerId: "builtin" }],
-]);
-const blockListeners = new Set<() => void>();
-let blockRegistryVersion = 0;
-
-function notifyBlockListeners() {
-  blockRegistryVersion += 1;
-  for (const listener of blockListeners) listener();
-}
+const blockRegistry = createOwnerMapRegistry<BlockRendererComponent>({
+  normalizeKey: (lang) => lang.toLowerCase(),
+  initialEntries: [["openui", (props) => <LazyOpenUIBlock {...props} />, "builtin"]],
+});
 
 export function registerBlockRenderer(
   lang: string,
   renderer: BlockRendererComponent,
   options?: { ownerId?: string },
 ) {
-  blockRegistry.set(lang.toLowerCase(), { renderer, ownerId: options?.ownerId });
-  notifyBlockListeners();
+  blockRegistry.set(lang, renderer, options?.ownerId);
 }
 
 export function unregisterBlockRenderer(lang: string): boolean {
-  const removed = blockRegistry.delete(lang.toLowerCase());
-  if (removed) notifyBlockListeners();
-  return removed;
+  return blockRegistry.delete(lang);
 }
 
 export function unregisterBlockRenderersByOwner(ownerId: string): number {
-  let count = 0;
-  for (const [lang, entry] of blockRegistry.entries()) {
-    if (entry.ownerId === ownerId) {
-      blockRegistry.delete(lang);
-      count += 1;
-    }
-  }
-  if (count > 0) notifyBlockListeners();
-  return count;
+  return blockRegistry.unregisterByOwner(ownerId);
 }
 
 export function getBlockRenderer(lang: string): BlockRendererComponent | undefined {
-  return blockRegistry.get(lang.toLowerCase())?.renderer;
+  return blockRegistry.get(lang);
 }
 
 export function subscribeBlockRegistry(listener: () => void): () => void {
-  blockListeners.add(listener);
-  return () => blockListeners.delete(listener);
+  return blockRegistry.subscribe(listener);
 }
 
 export function getBlockRegistryVersion(): number {
-  return blockRegistryVersion;
+  return blockRegistry.getVersion();
 }
 
 class BlockErrorBoundary extends Component<

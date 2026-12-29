@@ -1,4 +1,5 @@
 import { STORAGE_KEYS } from "@/lib/constants";
+import { createOwnerMapRegistry, createVersionedNotifier } from "@/lib/owner-registry";
 import { readStorageJson, writeStorageJson } from "@/lib/storage";
 import type {
   SidebarNavItemDefinition,
@@ -6,23 +7,19 @@ import type {
   SidebarSectionDefinition,
 } from "./types";
 
-const navRegistry = new Map<string, SidebarNavItemDefinition>();
-const sectionRegistry = new Map<string, SidebarSectionDefinition>();
-const registryListeners = new Set<() => void>();
-let sidebarRegistryVersion = 0;
+const sidebarNotifier = createVersionedNotifier();
+const navRegistry = createOwnerMapRegistry<SidebarNavItemDefinition>();
+const sectionRegistry = createOwnerMapRegistry<SidebarSectionDefinition>();
 
-function notifySidebarListeners(): void {
-  sidebarRegistryVersion += 1;
-  for (const listener of registryListeners) listener();
-}
+navRegistry.subscribe(sidebarNotifier.notify);
+sectionRegistry.subscribe(sidebarNotifier.notify);
 
 export function subscribeSidebarRegistry(listener: () => void): () => void {
-  registryListeners.add(listener);
-  return () => registryListeners.delete(listener);
+  return sidebarNotifier.subscribe(listener);
 }
 
 export function getSidebarRegistryVersion(): number {
-  return sidebarRegistryVersion;
+  return sidebarNotifier.getVersion();
 }
 
 /**
@@ -30,14 +27,11 @@ export function getSidebarRegistryVersion(): number {
  * Calling again with the same `id` replaces the existing definition.
  */
 export function registerSidebarNavItem(item: SidebarNavItemDefinition): void {
-  navRegistry.set(item.id, item);
-  notifySidebarListeners();
+  navRegistry.set(item.id, item, item.ownerId);
 }
 
 export function unregisterSidebarNavItem(id: string): boolean {
-  const removed = navRegistry.delete(id);
-  if (removed) notifySidebarListeners();
-  return removed;
+  return navRegistry.delete(id);
 }
 
 /**
@@ -45,35 +39,18 @@ export function unregisterSidebarNavItem(id: string): boolean {
  * Calling again with the same `id` replaces the existing definition.
  */
 export function registerSidebarSection(section: SidebarSectionDefinition): void {
-  sectionRegistry.set(section.id, section);
-  notifySidebarListeners();
+  sectionRegistry.set(section.id, section, section.ownerId);
 }
 
 export function unregisterSidebarSection(id: string): boolean {
-  const removed = sectionRegistry.delete(id);
-  if (removed) notifySidebarListeners();
-  return removed;
+  return sectionRegistry.delete(id);
 }
 
 /**
  * Removes every sidebar nav item and section owned by `ownerId`.
  */
 export function unregisterSidebarByOwner(ownerId: string): number {
-  let count = 0;
-  for (const [id, item] of navRegistry.entries()) {
-    if (item.ownerId === ownerId) {
-      navRegistry.delete(id);
-      count += 1;
-    }
-  }
-  for (const [id, section] of sectionRegistry.entries()) {
-    if (section.ownerId === ownerId) {
-      sectionRegistry.delete(id);
-      count += 1;
-    }
-  }
-  if (count > 0) notifySidebarListeners();
-  return count;
+  return navRegistry.unregisterByOwner(ownerId) + sectionRegistry.unregisterByOwner(ownerId);
 }
 
 export function getSidebarNavItem(id: string): SidebarNavItemDefinition | undefined {
@@ -81,11 +58,11 @@ export function getSidebarNavItem(id: string): SidebarNavItemDefinition | undefi
 }
 
 export function getAllSidebarNavItems(): SidebarNavItemDefinition[] {
-  return [...navRegistry.values()].sort((a, b) => a.order - b.order);
+  return navRegistry.values().sort((a, b) => a.order - b.order);
 }
 
 export function getAllSidebarSections(): SidebarSectionDefinition[] {
-  return [...sectionRegistry.values()].sort((a, b) => a.order - b.order);
+  return sectionRegistry.values().sort((a, b) => a.order - b.order);
 }
 
 export function createDefaultSidebarPreferences(): SidebarPreferences {
