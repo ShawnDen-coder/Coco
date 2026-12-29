@@ -5,13 +5,23 @@ import { extname, join, resolve, sep } from "node:path";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { AUTH_COOKIE_NAME, isRequestAuthenticated } from "./auth.js";
+import { AUTH_COOKIE_NAME } from "./auth.js";
 import type { CocoBridge } from "./bridge.js";
+import type { AuditLogger } from "./domain/audit.js";
+import { type AuthPort, createLocalAuthPort } from "./domain/auth.js";
 import { sanitizeAttachmentName } from "./messages.js";
 import type { ProviderController } from "./providers.js";
 import { appRouter, type RpcContext } from "./rpc/router.js";
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+const DRAIN_ALLOWED_RPC_PATHS = new Set([
+  "/api/rpc/auth/status",
+  "/api/rpc/auth/logout",
+  "/api/rpc/chat/getSnapshot",
+  "/api/rpc/session/list",
+  "/api/rpc/model/list",
+  "/api/rpc/provider/list",
+]);
 
 const MIME_BY_EXT: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -32,30 +42,41 @@ export function createHttpApp(options: {
   bridge: CocoBridge;
   providers: ProviderController;
   accessToken: string | null;
+  authPort?: AuthPort;
+  audit?: AuditLogger;
+  isDraining?: () => boolean;
   inboxDir: string;
   webDistDir: string;
 }): Hono {
   const app = new Hono();
   const rpcHandler = new RPCHandler(appRouter);
   const resolvedDist = resolve(options.webDistDir);
+  const authPort = options.authPort ?? createLocalAuthPort(options.accessToken);
+  const isDraining = options.isDraining ?? (() => false);
 
-  app.get("/healthz", (c) =>
-    c.json({
-      ok: true,
-      status: options.bridge.getStatus(),
-    }),
-  );
+  app.get("/healthz", (c) => {
+    const status = options.bridge.getStatus();
+    if (isDraining()) {
+      return c.json({ ok: false, draining: true, status }, 503);
+    }
+    return c.json({ ok: true, status });
+  });
 
   app.all("/api/rpc/*", async (c) => {
-    const authenticated = isRequestAuthenticated(
-      c.req.header("authorization"),
-      getCookie(c, AUTH_COOKIE_NAME),
-      options.accessToken,
-    );
+    if (isDraining() && !DRAIN_ALLOWED_RPC_PATHS.has(c.req.path)) {
+      return c.json({ error: "Server is draining" }, 503);
+    }
+
+    const principal = authPort.authenticate({
+      headers: c.req.raw.headers,
+      cookieToken: getCookie(c, AUTH_COOKIE_NAME),
+    });
 
     const context: RpcContext = {
-      authenticated,
+      principal,
+      authPort,
       accessToken: options.accessToken,
+      audit: options.audit,
       bridge: options.bridge,
       providers: options.providers,
       setAuthCookie: (token) => {
@@ -96,12 +117,14 @@ export function createHttpApp(options: {
   });
 
   app.post("/api/upload", async (c) => {
-    const authenticated = isRequestAuthenticated(
-      c.req.header("authorization"),
-      getCookie(c, AUTH_COOKIE_NAME),
-      options.accessToken,
-    );
-    if (!authenticated) {
+    if (isDraining()) {
+      return c.json({ error: "Server is draining" }, 503);
+    }
+    const principal = authPort.authenticate({
+      headers: c.req.raw.headers,
+      cookieToken: getCookie(c, AUTH_COOKIE_NAME),
+    });
+    if (!principal) {
       return c.json({ error: "Unauthorized" }, 401);
     }
 

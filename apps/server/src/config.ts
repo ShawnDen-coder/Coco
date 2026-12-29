@@ -21,9 +21,15 @@ const STRIP_SECRET_ENV_NAMES = [
   "FIREWORKS_API_KEY",
 ] as const;
 
+export type AuthModeConfig = "local" | "team_trusted_header";
+
 export type RawServerEnv = {
   NODE_ENV?: string;
   COCO_ACCESS_TOKEN?: string;
+  AUTH_MODE?: string;
+  AUTH_USER_HEADER?: string;
+  AUTH_NAME_HEADER?: string;
+  AUTH_ROLES_HEADER?: string;
   PORT?: number | string;
   DATA_DIR?: string;
   WEB_DIST_DIR?: string;
@@ -38,6 +44,10 @@ export interface ServerConfig {
   webDistDir: string;
   approvalTimeoutMs: number;
   shutdownTimeoutMs: number;
+  authMode: AuthModeConfig;
+  authUserHeader: string;
+  authNameHeader: string;
+  authRolesHeader: string;
   accessToken: string | null;
   providerApiKeys: Map<string, string>;
 }
@@ -47,16 +57,25 @@ export interface ServerConfig {
  * and deletes all sensitive keys from `targetProcessEnv` so spawned shell tools
  * never inherit credentials.
  *
- * Only `DEEPSEEK_API_KEY` is loaded into Pi `ModelRuntime`. In production,
- * `COCO_ACCESS_TOKEN` is mandatory; in development/test, omitting it disables auth.
+ * Only `DEEPSEEK_API_KEY` is loaded into Pi `ModelRuntime`. In production with
+ * `authMode === "local"`, `COCO_ACCESS_TOKEN` is mandatory; in `team_trusted_header`
+ * mode, identity is asserted by the upstream SSO reverse proxy.
  */
 export function loadAndStripEnv(
   source: RawServerEnv,
   targetProcessEnv: NodeJS.ProcessEnv = process.env,
 ): ServerConfig {
   const nodeEnv = (source.NODE_ENV?.trim() || "development").toLowerCase();
+  const rawAuthMode = (source.AUTH_MODE?.trim() || "local").toLowerCase();
+  if (rawAuthMode !== "local" && rawAuthMode !== "team_trusted_header") {
+    throw new AppError(
+      "BAD_REQUEST",
+      `Unsupported AUTH_MODE "${source.AUTH_MODE}". Use "local" or "team_trusted_header".`,
+    );
+  }
+  const authMode: AuthModeConfig = rawAuthMode;
   const rawToken = source.COCO_ACCESS_TOKEN?.trim() ?? "";
-  if (nodeEnv === "production" && !rawToken) {
+  if (nodeEnv === "production" && authMode === "local" && !rawToken) {
     throw new AppError("BAD_REQUEST", "COCO_ACCESS_TOKEN is required in production");
   }
 
@@ -82,6 +101,10 @@ export function loadAndStripEnv(
     webDistDir: resolve(source.WEB_DIST_DIR ?? "../web/dist"),
     approvalTimeoutMs: Number(source.APPROVAL_TIMEOUT_MS ?? 600_000),
     shutdownTimeoutMs: Number(source.SHUTDOWN_TIMEOUT_MS ?? 15_000),
+    authMode,
+    authUserHeader: source.AUTH_USER_HEADER?.trim().toLowerCase() || "x-auth-user",
+    authNameHeader: source.AUTH_NAME_HEADER?.trim().toLowerCase() || "x-auth-name",
+    authRolesHeader: source.AUTH_ROLES_HEADER?.trim().toLowerCase() || "x-auth-roles",
     accessToken: rawToken || null,
     providerApiKeys,
   };

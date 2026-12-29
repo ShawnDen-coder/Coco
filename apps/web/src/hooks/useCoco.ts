@@ -40,13 +40,16 @@ function applySnapshotToState(prev: CocoState, snapshot: CocoSnapshot): CocoStat
     startingSince: snapshot.startingSince ?? null,
     lastTurnFailure: snapshot.lastTurnFailure ?? null,
     activeModel: snapshot.activeModel,
+    serverEpoch: snapshot.serverEpoch ?? prev.serverEpoch,
     error: null,
   };
 }
 
 export function useCoco() {
   const [state, setState] = useState<CocoState>(initialCocoState);
+  const [streamGeneration, setStreamGeneration] = useState(0);
   const lastSeqRef = useRef<number>(0);
+  const serverEpochRef = useRef<number | null>(null);
   const activeSessionIdRef = useRef<string>("");
   const streamAbortRef = useRef<AbortController | null>(null);
 
@@ -54,21 +57,35 @@ export function useCoco() {
     activeSessionIdRef.current = state.sessionId;
   }, [state.sessionId]);
 
-  const loadSnapshotAndModels = useCallback(async (targetSessionId?: string) => {
-    const requestedSessionId = targetSessionId ?? (activeSessionIdRef.current || undefined);
-    const [snapshot, models, sessions] = await Promise.all([
-      orpc.chat.getSnapshot(requestedSessionId ? { sessionId: requestedSessionId } : undefined),
-      orpc.model.list(),
-      orpc.session.list(),
-    ]);
+  const syncCursorFromSnapshot = useCallback((snapshot: CocoSnapshot) => {
+    const incomingEpoch = snapshot.serverEpoch ?? 0;
+    const epochChanged =
+      serverEpochRef.current !== null && serverEpochRef.current !== incomingEpoch;
+    serverEpochRef.current = incomingEpoch;
     lastSeqRef.current = snapshot.lastSeq;
-    activeSessionIdRef.current = snapshot.sessionId;
-    setState((prev) => ({
-      ...applySnapshotToState(prev, snapshot),
-      models,
-      sessions: sortSessions(sessions),
-    }));
+    if (epochChanged) {
+      setStreamGeneration((n) => n + 1);
+    }
   }, []);
+
+  const loadSnapshotAndModels = useCallback(
+    async (targetSessionId?: string) => {
+      const requestedSessionId = targetSessionId ?? (activeSessionIdRef.current || undefined);
+      const [snapshot, models, sessions] = await Promise.all([
+        orpc.chat.getSnapshot(requestedSessionId ? { sessionId: requestedSessionId } : undefined),
+        orpc.model.list(),
+        orpc.session.list(),
+      ]);
+      syncCursorFromSnapshot(snapshot);
+      activeSessionIdRef.current = snapshot.sessionId;
+      setState((prev) => ({
+        ...applySnapshotToState(prev, snapshot),
+        models,
+        sessions: sortSessions(sessions),
+      }));
+    },
+    [syncCursorFromSnapshot],
+  );
 
   const refreshSessions = useCallback(async () => {
     const sessions = await orpc.session.list();
@@ -146,6 +163,8 @@ export function useCoco() {
   // Multiplexed SSE stream across all concurrent sessions with automatic reconnect
   useEffect(() => {
     if (!state.authenticated) return;
+    // Reference streamGeneration so Biome recognizes the intentional reconnect trigger on epoch change.
+    void streamGeneration;
 
     let cancelled = false;
     let attempt = 0;
@@ -206,7 +225,8 @@ export function useCoco() {
       streamAbortRef.current?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [state.authenticated, applyEvent, loadSnapshotAndModels]);
+    // streamGeneration intentionally restarts the SSE loop cleanly when serverEpoch changes.
+  }, [state.authenticated, streamGeneration, applyEvent, loadSnapshotAndModels]);
 
   const login = useCallback(
     async (token: string) => {
@@ -266,7 +286,7 @@ export function useCoco() {
       if (sessionId === activeSessionIdRef.current) return;
       const snapshot = await runAction(() => orpc.session.select({ sessionId }), "切换对话失败");
       if (!snapshot) return;
-      lastSeqRef.current = Math.max(lastSeqRef.current, snapshot.lastSeq);
+      syncCursorFromSnapshot(snapshot);
       activeSessionIdRef.current = snapshot.sessionId;
       setState((prev) => ({
         ...applySnapshotToState(prev, snapshot),
@@ -275,7 +295,7 @@ export function useCoco() {
         ),
       }));
     },
-    [runAction],
+    [runAction, syncCursorFromSnapshot],
   );
 
   const renameSession = useCallback(

@@ -6,6 +6,7 @@ import ts from "typescript";
 const FORBIDDEN_WEB_PACKAGES = new Set(["hono", "@orpc/server", "@orpc/zod"]);
 const FORBIDDEN_WEB_PREFIXES = ["node:", "@earendil-works/", "hono/", "@orpc/server/"];
 const ALLOWED_WEB_SERVER_TYPE_TARGETS = new Set(["apps/server/src/rpc/router"]);
+const ALLOWED_DOMAIN_CONNECTOR_TARGETS = new Set(["apps/server/src/connectors/types"]);
 
 function listSourceFiles(directory) {
   if (!existsSync(directory)) return [];
@@ -126,6 +127,7 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
 
   for (const filePath of listSourceFiles(resolve(serverRoot, "src"))) {
     const relFile = normalizePosix(relative(rootDir, filePath));
+    const isDomainFile = relFile.startsWith("apps/server/src/domain/");
     const content = readFileSync(filePath, "utf8");
     for (const imp of collectImports(filePath, content)) {
       if (imp.specifier.startsWith(".")) {
@@ -134,6 +136,14 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
         if (relTarget.startsWith("apps/web/")) {
           violations.push(
             `${relFile}:${imp.line} server must not import from web ("${imp.specifier}")`,
+          );
+        } else if (
+          isDomainFile &&
+          relTarget.startsWith("apps/server/src/connectors/") &&
+          !ALLOWED_DOMAIN_CONNECTOR_TARGETS.has(stripExt(relTarget))
+        ) {
+          violations.push(
+            `${relFile}:${imp.line} domain kernel must not import concrete connector ("${imp.specifier}" -> "${relTarget}")`,
           );
         }
       }

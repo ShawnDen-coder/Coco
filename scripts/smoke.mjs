@@ -103,7 +103,38 @@ async function main() {
     assert.equal(snapRes.status, 200);
     const snap = (await snapRes.json()).json;
     assert(snap.sessionId, "Expected sessionId in snapshot");
+    assert(snap.serverEpoch >= 1, `Expected serverEpoch >= 1, got ${snap.serverEpoch}`);
     assert.equal(snap.activeModel?.provider, "deepseek");
+
+    // Verify exclusive instance lock blocks a second server sharing DATA_DIR.
+    const dupPort = await findFreePort();
+    const dupExitCode = await new Promise((resolveExit) => {
+      const dup = spawn(process.execPath, [serverEntry], {
+        cwd: join(rootDir, "apps/server"),
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          PORT: String(dupPort),
+          DATA_DIR: dataDir,
+          WEB_DIST_DIR: webDistDir,
+          COCO_ACCESS_TOKEN: token,
+          DEEPSEEK_API_KEY: fakeKey,
+        },
+        stdio: "ignore",
+      });
+      const timer = setTimeout(() => {
+        dup.kill("SIGKILL");
+        resolveExit(null);
+      }, 5_000);
+      dup.on("exit", (code) => {
+        clearTimeout(timer);
+        resolveExit(code);
+      });
+    });
+    assert(
+      dupExitCode !== 0 && dupExitCode !== null,
+      "Expected duplicate instance to exit non-zero",
+    );
 
     const modelsRes = await rpc(baseUrl, "model/list", {}, { cookie: cookiePair });
     assert.equal(modelsRes.status, 200);
@@ -157,6 +188,7 @@ async function main() {
     assert(existsSync(join(dataDir, "brain", "AGENTS.md")));
     assert(existsSync(join(dataDir, "brain", "MEMORY.md")));
     assert(existsSync(join(dataDir, "brain", ".pi", "sessions")));
+    assert(existsSync(join(dataDir, "coco.sqlite")));
 
     console.log(
       `Smoke test passed (models=${models.length}, configured=${configured.length}, session=${snap.sessionId} -> ${resetData.sessionId}).`,
