@@ -10,6 +10,7 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { SessionSummary } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
+import type { SettingsTabId } from "@/settings/SettingsDialog";
 import { ensureBuiltInSidebarModules } from "./builtInModules";
 import {
   getAllSidebarNavItems,
@@ -56,7 +57,7 @@ export function Sidebar({
   onSetSearchOpen: (open: boolean) => void;
   authRequired: boolean;
   hasConfiguredModel: boolean;
-  onOpenSettings: (tab?: "preferences" | "providers" | "about") => void;
+  onOpenSettings: (tab?: SettingsTabId) => void;
   onLogout: () => Promise<void>;
   onCreateSession: () => Promise<void>;
   onSelectSession: (sessionId: string) => Promise<void>;

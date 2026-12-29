@@ -8,6 +8,7 @@ import {
   deactivateWebPlugin,
   listActivatedWebPlugins,
 } from "../src/plugins/loader";
+import { getPluginSettingsCard } from "../src/plugins/settings-registry";
 import { getBlockRenderer } from "../src/renderers/BlockRegistry";
 import { getToolCardRenderer } from "../src/renderers/ToolCardRegistry";
 import { getSidebarNavItem } from "../src/sidebar/registry";
@@ -36,6 +37,7 @@ describe("web plugin facet loader", () => {
           });
           b.blockRenderer("acme_bad_block", () => null);
           b.toolCardRenderer("acme_bad_tool", () => null);
+          b.settingsCard(() => null);
           b.openuiComponent(coreOverride);
         },
       }),
@@ -44,6 +46,7 @@ describe("web plugin facet loader", () => {
     expect(getSidebarNavItem("acme_bad_nav")).toBeUndefined();
     expect(getBlockRenderer("acme_bad_block")).toBeUndefined();
     expect(getToolCardRenderer("acme_bad_tool")).toBeUndefined();
+    expect(getPluginSettingsCard("acme.bad-web")).toBeUndefined();
     expect(listActivatedWebPlugins()).toEqual([]);
   });
 
@@ -70,20 +73,24 @@ describe("web plugin facet loader", () => {
         });
         b.blockRenderer("acme_block", () => null);
         b.toolCardRenderer("acme_tool", () => null);
+        b.settingsCard(() => null);
         b.openuiComponent(badge);
       },
     });
 
     expect(record.counts.sidebarNavItems).toBe(1);
+    expect(record.counts.settingsCards).toBe(1);
     expect(getSidebarNavItem("acme_good_nav")?.renderView).toBeTypeOf("function");
     expect(getBlockRenderer("acme_block")).toBeTypeOf("function");
     expect(getToolCardRenderer("acme_tool")).toBeTypeOf("function");
+    expect(getPluginSettingsCard("acme.good-web")).toBeTypeOf("function");
     expect(Object.keys(getActiveOpenUILibrary().components)).toContain("AcmeBadge");
 
     expect(deactivateWebPlugin("acme.good-web")).toBe(true);
     expect(getSidebarNavItem("acme_good_nav")).toBeUndefined();
     expect(getBlockRenderer("acme_block")).toBeUndefined();
     expect(getToolCardRenderer("acme_tool")).toBeUndefined();
+    expect(getPluginSettingsCard("acme.good-web")).toBeUndefined();
     expect(Object.keys(getActiveOpenUILibrary().components)).not.toContain("AcmeBadge");
   });
 });

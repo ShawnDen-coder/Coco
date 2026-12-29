@@ -62,17 +62,33 @@ describe("PluginManager & skillPaths discovery", () => {
     const root = mkdtempSync(join(tmpdir(), "coco-plugin-mgr-"));
     tempDirs.push(root);
     const dataDir = join(root, "data");
-    const sourceDir = join(root, "source-demo");
+    const catalogDir = join(root, "packages");
+    const sourceDir = join(catalogDir, "plugin-demo");
     writeSamplePlugin(sourceDir);
 
     const operations = createOperationRegistry();
     const host = createPluginHost({ operations });
-    const manager = createPluginManager({ dataDir, host });
+    const manager = createPluginManager({ dataDir, host, catalogDirs: [catalogDir] });
+
+    // Catalog plugin is discoverable before installation.
+    expect(manager.listAvailable()).toEqual([
+      expect.objectContaining({
+        name: "acme.demo",
+        version: "0.1.0",
+        title: "Demo",
+        sourceDir,
+        installed: false,
+        enabled: false,
+        activated: false,
+      }),
+    ]);
 
     const installed = manager.installFromDir(sourceDir);
     expect(installed.requiresRestart).toBe(true);
     expect(installed.entry.name).toBe("acme.demo");
     expect(manager.isRestartRequired()).toBe(true);
+    expect(manager.listAvailable()[0]?.installed).toBe(true);
+    expect(manager.listAvailable()[0]?.enabled).toBe(true);
 
     // Web list and asset resolution work strictly for enabled, verified plugins.
     const webPlugins = manager.listWebPlugins();

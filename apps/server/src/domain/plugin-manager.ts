@@ -1,5 +1,6 @@
 import {
   cpSync,
+  type Dirent,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -46,6 +47,20 @@ export interface WebPluginDescriptor {
   entryUrl: string;
 }
 
+export interface AvailablePluginSummary {
+  name: string;
+  version: string;
+  title: string;
+  description: string;
+  sourceDir: string;
+  hasServer: boolean;
+  hasWeb: boolean;
+  hasSkills: boolean;
+  installed: boolean;
+  enabled: boolean;
+  activated: boolean;
+}
+
 export interface ResolvedPluginAsset {
   absPath: string;
   pluginName: string;
@@ -53,6 +68,7 @@ export interface ResolvedPluginAsset {
 
 export interface PluginManager {
   listInstalled(): InstalledPluginSummary[];
+  listAvailable(): AvailablePluginSummary[];
   listWebPlugins(): WebPluginDescriptor[];
   installFromDir(
     sourceDir: string,
@@ -107,11 +123,13 @@ export function createPluginManager(options: {
   host: PluginHost;
   lockPath?: string;
   pluginsRootDir?: string;
+  catalogDirs?: string[];
   audit?: AuditLogger;
   allowReserved?: boolean;
 }): PluginManager {
   const lockPath = options.lockPath ?? resolve(options.dataDir, "plugins.lock.json");
   const pluginsRootDir = options.pluginsRootDir ?? resolve(options.dataDir, "plugins");
+  const catalogDirs = options.catalogDirs ?? [];
   let restartRequired = false;
 
   const readLock = (): PluginLockFile => loadPluginLock(lockPath) ?? { version: 1, plugins: [] };
@@ -169,6 +187,63 @@ export function createPluginManager(options: {
           uiActionCount: active?.uiActionCount ?? 0,
         };
       });
+    },
+
+    listAvailable: () => {
+      const lockByName = new Map(readLock().plugins.map((entry) => [entry.name, entry]));
+      const activatedNames = new Set(options.host.listActivated().map((p) => p.name));
+      const seen = new Set<string>();
+      const results: AvailablePluginSummary[] = [];
+
+      for (const catalogDir of catalogDirs) {
+        const resolvedCatalog = resolve(catalogDir);
+        if (!existsSync(resolvedCatalog)) continue;
+        let entries: Dirent[];
+        try {
+          entries = readdirSync(resolvedCatalog, { withFileTypes: true });
+        } catch {
+          continue;
+        }
+        for (const entry of entries) {
+          if (entry.name.startsWith(".") || SKIP_COPY_NAMES.has(entry.name)) continue;
+          const candidateDir = resolve(resolvedCatalog, entry.name);
+          if (!isInsideRoot(resolvedCatalog, candidateDir)) continue;
+          let stat: ReturnType<typeof lstatSync>;
+          try {
+            stat = lstatSync(candidateDir);
+          } catch {
+            continue;
+          }
+          if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
+          if (!existsSync(join(candidateDir, "plugin.json"))) continue;
+          let manifest: PluginManifest;
+          try {
+            manifest = options.host.loadManifestFromDir(candidateDir, {
+              allowReserved: options.allowReserved,
+            });
+          } catch {
+            continue;
+          }
+          if (seen.has(manifest.name)) continue;
+          seen.add(manifest.name);
+          const lockEntry = lockByName.get(manifest.name);
+          results.push({
+            name: manifest.name,
+            version: manifest.version,
+            title: manifest.title,
+            description: manifest.description ?? "",
+            sourceDir: candidateDir,
+            hasServer: Boolean(manifest.capabilities?.server),
+            hasWeb: Boolean(manifest.capabilities?.web),
+            hasSkills: Boolean(manifest.capabilities?.skills),
+            installed: Boolean(lockEntry),
+            enabled: lockEntry?.enabled ?? false,
+            activated: activatedNames.has(manifest.name),
+          });
+        }
+      }
+
+      return results.sort((a, b) => a.title.localeCompare(b.title));
     },
 
     listWebPlugins: () => {

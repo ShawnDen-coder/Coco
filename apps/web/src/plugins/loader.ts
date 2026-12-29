@@ -21,6 +21,11 @@ import {
   unregisterSidebarByOwner,
 } from "@/sidebar/registry";
 import type { SidebarNavItemDefinition, SidebarSectionDefinition } from "@/sidebar/types";
+import {
+  type PluginSettingsCardRenderer,
+  registerPluginSettingsCard,
+  unregisterPluginSettingsCardByOwner,
+} from "./settings-registry";
 
 type OpenUIExtensionAction = Parameters<typeof registerOpenUIAction>[0];
 
@@ -36,6 +41,7 @@ export interface WebPluginDeclarationBuilder {
   toolCardRenderer(toolName: string, renderer: ToolCardRenderer): void;
   openuiComponent(component: DefinedComponent, options?: { slots?: string[] }): void;
   openuiAction(action: OpenUIExtensionAction): void;
+  settingsCard(renderer: PluginSettingsCardRenderer): void;
 }
 
 export interface WebPluginHostApi {
@@ -59,6 +65,7 @@ export interface ActivatedWebPluginRecord {
     toolCardRenderers: number;
     openuiComponents: number;
     openuiActions: number;
+    settingsCards: number;
   };
 }
 
@@ -69,6 +76,7 @@ function cleanupWebOwner(ownerId: string): void {
   unregisterBlockRenderersByOwner(ownerId);
   unregisterToolCardsByOwner(ownerId);
   unregisterOpenUIByOwner(ownerId);
+  unregisterPluginSettingsCardByOwner(ownerId);
 }
 
 export function activateWebPlugin(
@@ -85,6 +93,7 @@ export function activateWebPlugin(
   const toolCards: Array<{ toolName: string; renderer: ToolCardRenderer }> = [];
   const openuiComponents: Array<{ component: DefinedComponent; slots?: string[] }> = [];
   const openuiActions: OpenUIExtensionAction[] = [];
+  const settingsCards: PluginSettingsCardRenderer[] = [];
 
   const resolvedHost: WebPluginHostApi = host ?? {
     React,
@@ -102,6 +111,7 @@ export function activateWebPlugin(
       openuiComponent: (component, opts) =>
         openuiComponents.push({ component, slots: opts?.slots }),
       openuiAction: (action) => openuiActions.push(action),
+      settingsCard: (renderer) => settingsCards.push(renderer),
     },
     resolvedHost,
   );
@@ -125,6 +135,9 @@ export function activateWebPlugin(
     for (const action of openuiActions) {
       registerOpenUIAction(action, { ownerId: facet.name });
     }
+    for (const card of settingsCards) {
+      registerPluginSettingsCard(facet.name, card);
+    }
   } catch (err) {
     cleanupWebOwner(facet.name);
     throw err;
@@ -140,6 +153,7 @@ export function activateWebPlugin(
       toolCardRenderers: toolCards.length,
       openuiComponents: openuiComponents.length,
       openuiActions: openuiActions.length,
+      settingsCards: settingsCards.length,
     },
   };
   activeWebPlugins.set(facet.name, record);

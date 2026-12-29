@@ -189,6 +189,7 @@ export const pluginRouter = {
     })),
     issues: context.pluginIssues ?? [],
     installed: context.pluginManager?.listInstalled() ?? [],
+    available: context.pluginManager?.listAvailable() ?? [],
     webPlugins: context.pluginManager?.listWebPlugins() ?? [],
     restartRequired: context.pluginManager?.isRestartRequired() ?? false,
   })),
