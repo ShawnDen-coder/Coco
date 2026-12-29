@@ -1,0 +1,15 @@
+{
+  "name": "coco-plugin-shotgrid",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Generic schema-driven ShotGrid CLI plugin for Coco with generative create forms.",
+  "exports": {
+    "./contract": "./contract.js",
+    "./server": "./server.js",
+    "./web": "./web.js"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}
