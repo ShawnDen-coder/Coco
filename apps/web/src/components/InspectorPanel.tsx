@@ -3,10 +3,10 @@ import {
   ArchiveRestore,
   Cpu,
   MessageSquare,
-  PanelRightClose,
   Pin,
   PinOff,
   ShieldAlert,
+  SquarePaddingRight,
   Wrench,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -48,7 +48,7 @@ export function InspectorPanel({
             aria-label="收起会话详情面板"
             className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
           >
-            <PanelRightClose className="h-[15px] w-[15px]" />
+            <SquarePaddingRight className="h-[15px] w-[15px]" />
           </button>
           <WindowControls withDivider />
         </div>
