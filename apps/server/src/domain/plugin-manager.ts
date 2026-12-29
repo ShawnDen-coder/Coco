@@ -393,7 +393,7 @@ export function createPluginManager(options: {
           name: verified.manifest.name,
           version: verified.manifest.version,
           title: verified.manifest.title,
-          entryUrl: normalizeAssetUrl(verified.manifest.name, webRel),
+          entryUrl: `${normalizeAssetUrl(verified.manifest.name, webRel)}?v=${entry.checksum.slice(0, 12)}`,
         });
       }
       return result;

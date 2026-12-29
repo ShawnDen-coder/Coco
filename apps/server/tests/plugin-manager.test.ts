@@ -97,7 +97,7 @@ describe("PluginManager & skillPaths discovery", () => {
         name: "acme.demo",
         version: "0.1.0",
         title: "Demo",
-        entryUrl: "/api/plugins/acme.demo/web.js",
+        entryUrl: `/api/plugins/acme.demo/web.js?v=${installed.entry.checksum.slice(0, 12)}`,
       },
     ]);
     expect(manager.resolvePluginAsset("acme.demo", "web.js")?.pluginName).toBe("acme.demo");
