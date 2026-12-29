@@ -1,16 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { type Dirent, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import {
-  cpSync,
-  type Dirent,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+  checkPluginDirectory,
+  copyPluginDirAtomically,
+  isInsideRoot,
+  SKIP_COPY_NAMES,
+  savePluginLock,
+} from "@coco/plugin-sdk/node";
 import { AppError, toErrorMessage } from "../errors.js";
 import type { AuditLogger } from "./audit.js";
 import {
@@ -23,7 +19,7 @@ import {
 import type { PluginHost } from "./plugin-loader.js";
 import type { PluginManifest } from "./plugin-manifest.js";
 
-const SKIP_COPY_NAMES = new Set(["node_modules", ".git", ".DS_Store", "Thumbs.db"]);
+export { savePluginLock };
 
 export interface InstalledPluginSummary {
   name: string;
@@ -92,57 +88,6 @@ export interface PluginManager {
   isRestartRequired(): boolean;
 }
 
-function isInsideRoot(rootDir: string, candidate: string): boolean {
-  const resolvedRoot = resolve(rootDir);
-  const resolvedCandidate = resolve(candidate);
-  return resolvedCandidate === resolvedRoot || resolvedCandidate.startsWith(resolvedRoot + sep);
-}
-
-function renameDirWithWinRetry(from: string, to: string): void {
-  const maxAttempts = process.platform === "win32" ? 4 : 1;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      renameSync(from, to);
-      return;
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
-      const retryable = code === "EPERM" || code === "EBUSY" || code === "EACCES";
-      if (!retryable || attempt === maxAttempts) {
-        throw err;
-      }
-      // Brief synchronous pause for Windows file indexers/AV scanners releasing freshly copied dirs.
-      const until = Date.now() + 25 * attempt;
-      while (Date.now() < until) {
-        // busy-wait bounded to <= 100ms on win32 retry path only
-      }
-    }
-  }
-}
-
-function assertNoEscapingSymlinks(rootDir: string, currentDir: string): void {
-  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
-    if (SKIP_COPY_NAMES.has(entry.name)) continue;
-    const fullPath = join(currentDir, entry.name);
-    const stat = lstatSync(fullPath);
-    if (stat.isSymbolicLink()) {
-      throw new AppError(
-        "BAD_REQUEST",
-        `Plugin directory contains disallowed symlink: ${entry.name}`,
-      );
-    }
-    if (stat.isDirectory()) {
-      assertNoEscapingSymlinks(rootDir, fullPath);
-    }
-  }
-}
-
-export function savePluginLock(lockPath: string, lock: PluginLockFile): void {
-  mkdirSync(dirname(lockPath), { recursive: true });
-  const tempPath = `${lockPath}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(tempPath, `${JSON.stringify(lock, null, 2)}\n`, "utf8");
-  renameSync(tempPath, lockPath);
-}
-
 function normalizeAssetUrl(pluginName: string, relPath: string): string {
   const cleaned = relPath.replace(/^\.\//, "").replaceAll("\\", "/");
   return `/api/plugins/${encodeURIComponent(pluginName)}/${cleaned
@@ -206,8 +151,16 @@ export function createPluginManager(options: {
     if (!existsSync(resolvedSource)) {
       throw new AppError("BAD_REQUEST", `Plugin directory not found: "${resolvedSource}"`);
     }
+    const allowReserved = installOpts?.allowReserved ?? options.allowReserved;
+    const staticFindings = checkPluginDirectory(resolvedSource, {
+      allowReserved,
+      requirePackageJson: existsSync(join(resolvedSource, "package.json")),
+    });
+    if (staticFindings.length > 0) {
+      throw new AppError("BAD_REQUEST", `Plugin static check failed: ${staticFindings.join("; ")}`);
+    }
     const manifest = options.host.loadManifestFromDir(resolvedSource, {
-      allowReserved: installOpts?.allowReserved ?? options.allowReserved,
+      allowReserved,
     });
 
     mkdirSync(pluginsRootDir, { recursive: true });
@@ -222,45 +175,13 @@ export function createPluginManager(options: {
       throw new AppError("BAD_REQUEST", `Plugin target directory escapes plugins root`);
     }
 
-    assertNoEscapingSymlinks(resolvedSource, resolvedSource);
     if (!alreadyInsideRoot) {
-      const stagingDir = resolve(
-        pluginsRootDir,
-        `.staging-${manifest.name}-${Date.now()}-${randomUUID().slice(0, 8)}`,
-      );
-      const backupDir = resolve(
-        pluginsRootDir,
-        `.backup-${manifest.name}-${Date.now()}-${randomUUID().slice(0, 8)}`,
-      );
-      let movedOld = false;
       try {
-        cpSync(resolvedSource, stagingDir, {
-          recursive: true,
-          filter: (src) => {
-            const rel = relative(resolvedSource, src);
-            if (!rel) return true;
-            const segments = rel.split(sep);
-            return !segments.some((seg) => SKIP_COPY_NAMES.has(seg));
-          },
-        });
-        if (existsSync(targetDir)) {
-          renameDirWithWinRetry(targetDir, backupDir);
-          movedOld = true;
-        }
-        renameDirWithWinRetry(stagingDir, targetDir);
-        if (movedOld) {
-          rmSync(backupDir, { recursive: true, force: true });
-        }
+        copyPluginDirAtomically(resolvedSource, targetDir, pluginsRootDir);
       } catch (err) {
-        if (movedOld && !existsSync(targetDir) && existsSync(backupDir)) {
-          try {
-            renameSync(backupDir, targetDir);
-          } catch {
-            // Best-effort rollback of previous plugin directory.
-          }
-        }
-        rmSync(stagingDir, { recursive: true, force: true });
-        throw new AppError("INTERNAL", `Failed to copy plugin: ${toErrorMessage(err)}`);
+        const msg = toErrorMessage(err);
+        const code = msg.includes("disallowed symlink") ? "BAD_REQUEST" : "INTERNAL";
+        throw new AppError(code, `Failed to copy plugin: ${msg}`);
       }
     }
 

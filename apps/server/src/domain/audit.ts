@@ -148,11 +148,72 @@ function sanitizeDetail(
   return sanitizeValue(detail, new WeakSet(), 0, extraSecrets) as Record<string, unknown>;
 }
 
+function rowToAuditLog(row: typeof auditLogs.$inferSelect): AuditLogRow {
+  return {
+    auditId: row.auditId,
+    ts: row.ts,
+    actorId: row.actorId,
+    ownerActorId: row.ownerActorId,
+    grantId: row.grantId,
+    action: row.action,
+    targetUri: row.targetUri,
+    outcome: row.outcome,
+    detail: row.detailJson ? (JSON.parse(row.detailJson) as Record<string, unknown>) : null,
+    sessionId: row.sessionId,
+    toolCallId: row.toolCallId,
+    changesetId: row.changesetId,
+    approvalId: row.approvalId,
+    cliName: row.cliName,
+    cliVersion: row.cliVersion,
+    commandPath: row.commandPath,
+    mode: row.mode,
+    exitCode: row.exitCode,
+    durationMs: row.durationMs,
+    dataRef: row.dataRef,
+  };
+}
+
 /**
  * Append-only SQLite audit log for governance, authentication, CLI executions, and mutations.
  * Applies both key-name redaction and value-level secret scrubbing defensively.
  */
 export function createAuditLogger(domainDb: DomainDb): AuditLogger {
+  const listFiltered = (filter?: AuditListFilter): AuditLogRow[] => {
+    const bounded = clampLimit(filter?.limit, DEFAULT_RUN_LIST_LIMIT);
+    const clauses = [];
+    if (filter?.cliName?.trim()) {
+      clauses.push(eq(auditLogs.cliName, filter.cliName.trim()));
+    }
+    if (filter?.sessionId?.trim()) {
+      clauses.push(eq(auditLogs.sessionId, filter.sessionId.trim()));
+    }
+    if (filter?.outcome) {
+      clauses.push(eq(auditLogs.outcome, filter.outcome));
+    }
+    const query = domainDb.orm
+      .select()
+      .from(auditLogs)
+      .where(clauses.length > 0 ? and(...clauses) : undefined)
+      .orderBy(desc(auditLogs.ts), desc(sql`rowid`))
+      .limit(bounded);
+    const needle = filter?.search?.trim().toLowerCase() ?? "";
+    return query
+      .all()
+      .map(rowToAuditLog)
+      .filter((row) => {
+        if (!needle) return true;
+        return [
+          row.action,
+          row.actorId,
+          row.cliName ?? "",
+          row.commandPath ?? "",
+          row.targetUri ?? "",
+          row.sessionId ?? "",
+          row.dataRef ?? "",
+        ].some((part) => part.toLowerCase().includes(needle));
+      });
+  };
+
   return {
     record: (entry) => {
       const auditId = randomUUID();
@@ -186,92 +247,7 @@ export function createAuditLogger(domainDb: DomainDb): AuditLogger {
         .run();
       return auditId;
     },
-    listRecent: (limit = DEFAULT_RUN_LIST_LIMIT) => {
-      const bounded = clampLimit(limit, DEFAULT_RUN_LIST_LIMIT);
-      const rows = domainDb.orm
-        .select()
-        .from(auditLogs)
-        .orderBy(desc(auditLogs.ts), desc(sql`rowid`))
-        .limit(bounded)
-        .all();
-      return rows.map((row) => ({
-        auditId: row.auditId,
-        ts: row.ts,
-        actorId: row.actorId,
-        ownerActorId: row.ownerActorId,
-        grantId: row.grantId,
-        action: row.action,
-        targetUri: row.targetUri,
-        outcome: row.outcome,
-        detail: row.detailJson ? (JSON.parse(row.detailJson) as Record<string, unknown>) : null,
-        sessionId: row.sessionId,
-        toolCallId: row.toolCallId,
-        changesetId: row.changesetId,
-        approvalId: row.approvalId,
-        cliName: row.cliName,
-        cliVersion: row.cliVersion,
-        commandPath: row.commandPath,
-        mode: row.mode,
-        exitCode: row.exitCode,
-        durationMs: row.durationMs,
-        dataRef: row.dataRef,
-      }));
-    },
-    listFiltered: (filter) => {
-      const bounded = clampLimit(filter?.limit, DEFAULT_RUN_LIST_LIMIT);
-      const clauses = [];
-      if (filter?.cliName?.trim()) {
-        clauses.push(eq(auditLogs.cliName, filter.cliName.trim()));
-      }
-      if (filter?.sessionId?.trim()) {
-        clauses.push(eq(auditLogs.sessionId, filter.sessionId.trim()));
-      }
-      if (filter?.outcome) {
-        clauses.push(eq(auditLogs.outcome, filter.outcome));
-      }
-      const query = domainDb.orm
-        .select()
-        .from(auditLogs)
-        .where(clauses.length > 0 ? and(...clauses) : undefined)
-        .orderBy(desc(auditLogs.ts), desc(sql`rowid`))
-        .limit(bounded);
-      const needle = filter?.search?.trim().toLowerCase() ?? "";
-      return query
-        .all()
-        .map((row) => ({
-          auditId: row.auditId,
-          ts: row.ts,
-          actorId: row.actorId,
-          ownerActorId: row.ownerActorId,
-          grantId: row.grantId,
-          action: row.action,
-          targetUri: row.targetUri,
-          outcome: row.outcome,
-          detail: row.detailJson ? (JSON.parse(row.detailJson) as Record<string, unknown>) : null,
-          sessionId: row.sessionId,
-          toolCallId: row.toolCallId,
-          changesetId: row.changesetId,
-          approvalId: row.approvalId,
-          cliName: row.cliName,
-          cliVersion: row.cliVersion,
-          commandPath: row.commandPath,
-          mode: row.mode,
-          exitCode: row.exitCode,
-          durationMs: row.durationMs,
-          dataRef: row.dataRef,
-        }))
-        .filter((row) => {
-          if (!needle) return true;
-          return [
-            row.action,
-            row.actorId,
-            row.cliName ?? "",
-            row.commandPath ?? "",
-            row.targetUri ?? "",
-            row.sessionId ?? "",
-            row.dataRef ?? "",
-          ].some((part) => part.toLowerCase().includes(needle));
-        });
-    },
+    listRecent: (limit = DEFAULT_RUN_LIST_LIMIT) => listFiltered({ limit }),
+    listFiltered,
   };
 }

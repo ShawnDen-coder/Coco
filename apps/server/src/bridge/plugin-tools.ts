@@ -1,3 +1,4 @@
+import { sanitizePluginToolName } from "@coco/plugin-sdk";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { PersistentApprovalStore, StandingGrantStore } from "../domain/approvals.js";
 import type { AuditLogger } from "../domain/audit.js";
@@ -14,9 +15,12 @@ import {
   ToolUiHintSchema,
 } from "../types/primitives.js";
 
+export { sanitizePluginToolName };
+
 const READ_ONLY_RISK_LEVELS = new Set<string>(["read", "R0"]);
 const DEFAULT_MAX_DIRECT_READ_TOOLS = 8;
 const COMPACT_PREVIEW_ROWS = 5;
+const STATUS_FIELD_SUFFIX_RE = /_status(_list)?$/i;
 
 function createAgentReadPrincipal(authMode: "local" | "team" = "local"): Principal {
   return {
@@ -27,18 +31,6 @@ function createAgentReadPrincipal(authMode: "local" | "team" = "local"): Princip
     scopes: authMode === "team" ? ["plugin:read"] : ["*"],
     authMode,
   };
-}
-
-/**
- * Converts a dotted plugin operation ID (e.g. `studio.shotgrid.entities`)
- * into a safe Pi / LLM tool name (`studio_shotgrid_entities`).
- */
-export function sanitizePluginToolName(operationId: string): string {
-  const cleaned = operationId
-    .replace(/[^a-zA-Z0-9_-]/g, "_")
-    .replace(/_+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return cleaned.slice(0, 64) || "plugin_operation";
 }
 
 function isReadOnlyOperation(declaredRiskLevel: string, hasWrites: boolean): boolean {
@@ -172,7 +164,9 @@ export function inferToolUiHint(input: {
   if (rows && rows.length > 0) {
     const sample = rows[0] ?? {};
     const columns = inferColumns(rows);
-    const statusField = ["sg_status_list", "status", "state"].find((k) => k in sample);
+    const statusField =
+      ["status", "state"].find((k) => k in sample) ??
+      Object.keys(sample).find((k) => STATUS_FIELD_SUFFIX_RE.test(k));
     return {
       view: "table",
       pinned: true,
@@ -324,6 +318,38 @@ function buildSnapshotWrappedToolResult(input: {
   };
 }
 
+function formatOperationToolResult(input: {
+  op: OperationMetadata;
+  params: Record<string, unknown>;
+  result: {
+    outcome?: string;
+    data?: unknown;
+    details?: Record<string, unknown>;
+    recoveryHint?: string;
+    errorMessage?: string;
+  };
+  options?: PluginToolRuntimeOptions;
+  toolCallId?: string;
+  principal: Principal;
+}) {
+  if (input.options?.dataSnapshots) {
+    return buildSnapshotWrappedToolResult({
+      op: input.op,
+      params: input.params,
+      result: input.result,
+      dataSnapshots: input.options.dataSnapshots,
+      sessionId: input.options.sessionId,
+      toolCallId: input.toolCallId,
+      audit: input.options.audit,
+      principal: input.principal,
+    });
+  }
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(input.result, null, 2) }],
+    details: input.result,
+  };
+}
+
 /**
  * Exposes read-only operations owned by activated plugins as native Pi custom tools.
  *
@@ -350,7 +376,10 @@ export function buildReadOnlyPluginTools(
   const tools: ToolDefinition[] = [];
   const limit = options?.maxDirectReadTools ?? DEFAULT_MAX_DIRECT_READ_TOOLS;
 
-  for (const op of operations.list()) {
+  const sortedOps = [...operations.list()].sort((a, b) =>
+    a.operationId.localeCompare(b.operationId),
+  );
+  for (const op of sortedOps) {
     if (!isReadOnlyOperation(String(op.declaredRiskLevel), op.hasWrites)) continue;
     const owner = activated.find((p) => pluginHost.ownsOperation(p.name, op.operationId));
     if (!owner) continue;
@@ -395,22 +424,14 @@ export function buildReadOnlyPluginTools(
           scope: "agent",
           signal,
         });
-        if (options?.dataSnapshots) {
-          return buildSnapshotWrappedToolResult({
-            op,
-            params: safeParams,
-            result,
-            dataSnapshots: options.dataSnapshots,
-            sessionId: options.sessionId,
-            toolCallId,
-            audit: options.audit,
-            principal: agentPrincipal,
-          });
-        }
-        return {
-          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-          details: result,
-        };
+        return formatOperationToolResult({
+          op,
+          params: safeParams,
+          result,
+          options,
+          toolCallId,
+          principal: agentPrincipal,
+        });
       },
     });
   }
@@ -653,22 +674,14 @@ export function buildCliMetaTools(
           scope,
           signal,
         });
-        if (options?.dataSnapshots) {
-          return buildSnapshotWrappedToolResult({
-            op,
-            params: inputParams,
-            result,
-            dataSnapshots: options.dataSnapshots,
-            sessionId: options.sessionId,
-            toolCallId,
-            audit: options.audit,
-            principal: agentPrincipal,
-          });
-        }
-        return {
-          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-          details: result,
-        };
+        return formatOperationToolResult({
+          op,
+          params: inputParams,
+          result,
+          options,
+          toolCallId,
+          principal: agentPrincipal,
+        });
       }
 
       if (!options?.approvals) {

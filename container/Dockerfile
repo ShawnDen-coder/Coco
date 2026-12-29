@@ -6,6 +6,7 @@ RUN corepack enable
 
 WORKDIR /app
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
+COPY packages/plugin-sdk/package.json ./packages/plugin-sdk/
 COPY apps/server/package.json apps/server/.env.schema ./apps/server/
 COPY apps/web/package.json ./apps/web/
 
@@ -38,6 +39,7 @@ ENV PATH="/data/tools/bin:$PATH"
 WORKDIR /app
 COPY --from=builder --chown=node:node /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/packages/plugin-sdk ./packages/plugin-sdk
 COPY --from=builder --chown=node:node /app/apps/server/package.json /app/apps/server/.env.schema ./apps/server/
 COPY --from=builder --chown=node:node /app/apps/server/node_modules ./apps/server/node_modules
 COPY --from=builder --chown=node:node /app/apps/server/dist ./apps/server/dist

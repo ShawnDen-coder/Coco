@@ -274,9 +274,40 @@ export const pluginRouter = {
           `Operation "${input.operationId}" is not owned by active plugin "${input.pluginName}"`,
         );
       }
-      return operations.execute(input.operationId, input.input ?? {}, {
+      const op = operations.get(input.operationId);
+      const effectiveRisk = operations.computeEffectiveRiskLevel(input.operationId);
+      if (
+        context.principal.authMode === "team" &&
+        op?.hasWrites &&
+        (effectiveRisk === "prod_write" || effectiveRisk === "destructive") &&
+        !hasRole(context.principal, "approver")
+      ) {
+        throw new AppError(
+          "UNAUTHORIZED",
+          `Role "approver" is required to run "${input.operationId}" (${effectiveRisk})`,
+        );
+      }
+      const startedAt = Date.now();
+      const result = await operations.execute(input.operationId, input.input ?? {}, {
         principal: context.principal,
         scope: `plugin:${input.pluginName}`,
       });
+      context.audit?.record({
+        actorId: context.principal.actorId,
+        action: "plugin.invoke_operation",
+        targetUri: `coco:${input.pluginName}:op/${input.operationId}`,
+        outcome:
+          result.outcome === "unknown"
+            ? "unknown"
+            : result.outcome === "rejected"
+              ? "denied"
+              : "ok",
+        cliName: input.pluginName,
+        commandPath: input.operationId,
+        mode: op?.hasWrites ? "execute" : "read",
+        durationMs: Date.now() - startedAt,
+        detail: { riskLevel: effectiveRisk },
+      });
+      return result;
     }),
 };

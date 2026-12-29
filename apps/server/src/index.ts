@@ -49,6 +49,7 @@ async function ensureDataLayout(dataDir: string) {
   const backupsDir = join(dataDir, "backups");
   const snapshotsDir = join(dataDir, "snapshots");
   const pluginsDir = join(dataDir, "plugins");
+  const pluginStateDir = join(dataDir, "plugin-state");
   // Keep OAuth auth.json outside brain/ so backups of brain/ never include tokens.
   const secretsDir = join(dataDir, "secrets");
 
@@ -62,6 +63,7 @@ async function ensureDataLayout(dataDir: string) {
     mkdir(backupsDir, { recursive: true }),
     mkdir(snapshotsDir, { recursive: true }),
     mkdir(pluginsDir, { recursive: true }),
+    mkdir(pluginStateDir, { recursive: true }),
     mkdir(secretsDir, { recursive: true, mode: 0o700 }),
   ]);
   await chmod(secretsDir, 0o700).catch(() => {});
@@ -97,6 +99,7 @@ async function ensureDataLayout(dataDir: string) {
     backupsDir,
     snapshotsDir,
     pluginsDir,
+    pluginStateDir,
     secretsDir,
   };
 }
@@ -156,10 +159,13 @@ async function main() {
       connectors,
       uiActions,
       audit,
-      // Fail closed: allow only explicitly configured commands (defaults to bundled "shotgrid"
-      // in local mode, empty in team mode). Outbound URLs remain denied by default.
+      pluginStateRootDir: dirs.pluginStateDir,
+      // Fail closed: allow only explicitly configured commands and outbound URL prefixes.
       policy: {
-        allow: config.pluginAllowedCommands.map((command) => ({ command })),
+        allow: [
+          ...config.pluginAllowedCommands.map((command) => ({ command })),
+          ...config.pluginAllowedUrls.map((urlPrefix) => ({ urlPrefix })),
+        ],
       },
     });
     pluginManager = createPluginManager({

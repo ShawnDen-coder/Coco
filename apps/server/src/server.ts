@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { readFile, stat, unlink } from "node:fs/promises";
-import { extname, join, resolve, sep } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { isInsideRoot } from "@coco/plugin-sdk/node";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -389,7 +390,7 @@ export function createHttpApp(options: {
 
     const safeRel = reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, "");
     const candidate = resolve(resolvedDist, safeRel);
-    const insideDist = candidate === resolvedDist || candidate.startsWith(resolvedDist + sep);
+    const insideDist = isInsideRoot(resolvedDist, candidate);
     const ext = extname(candidate).toLowerCase();
     const isRegularFile = insideDist && Boolean(ext) && (await isExistingFile(candidate));
 

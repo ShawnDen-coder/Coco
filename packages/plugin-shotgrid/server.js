@@ -344,7 +344,7 @@ function classifyError(result, isWrite, secretEnv = process.env) {
   }
 
   return {
-    outcome: "failed",
+    outcome: "rejected",
     errorMessage: message,
     details: {
       code: code ?? "CLI_ERROR",
@@ -457,7 +457,7 @@ export function createShotGridServerFacet(options = {}) {
               info.source = "memory";
             }
             return {
-              outcome: "applied",
+              outcome: "confirmed",
               data: { authenticated: true, info },
             };
           }
@@ -467,7 +467,7 @@ export function createShotGridServerFacet(options = {}) {
             activeEnv,
           );
           return {
-            outcome: "applied",
+            outcome: "confirmed",
             data: { authenticated: false, code, message },
           };
         },
@@ -549,7 +549,7 @@ export function createShotGridServerFacet(options = {}) {
               ? { ...redactDeep(env.data, candidateEnv), source: "memory" }
               : { source: "memory" };
             return {
-              outcome: "applied",
+              outcome: "confirmed",
               data: { authenticated: true, info },
             };
           }
@@ -572,7 +572,7 @@ export function createShotGridServerFacet(options = {}) {
         }),
         execute: async (_input, ctx) => {
           authEnvByActor.delete(resolveActorKey(ctx));
-          return { outcome: "applied", data: { cleared: true } };
+          return { outcome: "confirmed", data: { cleared: true } };
         },
       });
 
@@ -595,7 +595,7 @@ export function createShotGridServerFacet(options = {}) {
           const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
           if (result.exitCode === 0 && env?.ok === true) {
             return {
-              outcome: "applied",
+              outcome: "confirmed",
               data: redactDeep(
                 {
                   current: env.data?.current ?? null,
@@ -638,7 +638,7 @@ export function createShotGridServerFacet(options = {}) {
           const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
           if (result.exitCode === 0 && env?.ok === true) {
             return {
-              outcome: "applied",
+              outcome: "confirmed",
               data: redactDeep(env.data ?? { name: input.name }, activeEnv),
             };
           }
@@ -665,7 +665,7 @@ export function createShotGridServerFacet(options = {}) {
           const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
           if (result.exitCode === 0 && env?.ok === true) {
             return {
-              outcome: "applied",
+              outcome: "confirmed",
               data: { removed: env.data?.removed ?? null },
             };
           }
@@ -693,7 +693,7 @@ export function createShotGridServerFacet(options = {}) {
           const env = parseEnvelope(result.stdout);
           if (result.exitCode === 0 && env?.ok === true) {
             return {
-              outcome: "applied",
+              outcome: "confirmed",
               data: { entities: redactDeep(env.data ?? [], activeEnv) },
             };
           }
@@ -772,7 +772,7 @@ export function createShotGridServerFacet(options = {}) {
           const env = parseEnvelope(result.stdout);
           if (result.exitCode === 0 && env?.ok === true) {
             return {
-              outcome: "applied",
+              outcome: "confirmed",
               data: redactDeep(env.data, activeEnv),
               details: {
                 uiHint: {
@@ -850,7 +850,7 @@ export function createShotGridServerFacet(options = {}) {
           if (result.exitCode === 0 && env?.ok === true) {
             const records = redactDeep(env.data ?? [], activeEnv);
             return {
-              outcome: "applied",
+              outcome: "confirmed",
               data: { records },
               details: {
                 uiHint: {
@@ -911,7 +911,7 @@ export function createShotGridServerFacet(options = {}) {
           const env = parseEnvelope(result.stdout);
           if (result.exitCode === 0 && env?.ok === true) {
             return {
-              outcome: "applied",
+              outcome: "confirmed",
               data: redactDeep(env.data, activeEnv),
               details: {
                 uiHint: {
@@ -962,7 +962,8 @@ export function createShotGridServerFacet(options = {}) {
           targetUris: [`shotgrid:create:${input.entity}`],
           preimageHash: "dry-run",
           diffs: Object.entries(input.data).map(([field, after]) => ({
-            path: field,
+            targetUri: `shotgrid:create:${input.entity}`,
+            field,
             before: null,
             after,
           })),
@@ -984,7 +985,7 @@ export function createShotGridServerFacet(options = {}) {
           if (result.exitCode === 0 && env?.ok === true) {
             const previewToken = recordPreviewToken(resolveActorKey(ctx), input.entity, input.data);
             return {
-              outcome: "applied",
+              outcome: "confirmed",
               data: { ...redactDeep(env.data, activeEnv), previewToken },
               details: {
                 diffs: Object.entries(input.data).map(([field, after]) => ({
@@ -1037,7 +1038,8 @@ export function createShotGridServerFacet(options = {}) {
           targetUris: [`shotgrid:create:${input.entity}`],
           preimageHash: "create",
           diffs: Object.entries(input.data).map(([field, after]) => ({
-            path: field,
+            targetUri: `shotgrid:create:${input.entity}`,
+            field,
             before: null,
             after,
           })),
@@ -1053,7 +1055,7 @@ export function createShotGridServerFacet(options = {}) {
           );
           if (!tokenCheck.ok) {
             return {
-              outcome: "failed",
+              outcome: "rejected",
               errorMessage: tokenCheck.message,
               details: { code: "PREVIEW_REQUIRED" },
             };
@@ -1076,17 +1078,17 @@ export function createShotGridServerFacet(options = {}) {
             pushRecent({
               entity: created?.type ?? input.entity,
               id: created?.id ?? null,
-              status: "applied",
+              status: "confirmed",
               summary: input.data.code || input.data.content || input.data.title || "",
               at,
             });
-            return { outcome: "applied", data: created };
+            return { outcome: "confirmed", data: created };
           }
           const errResult = classifyError(result, true, activeEnv);
           pushRecent({
             entity: input.entity,
             id: null,
-            status: errResult.outcome === "unknown" ? "unknown" : "failed",
+            status: errResult.outcome === "unknown" ? "unknown" : "rejected",
             summary: input.data.code || input.data.content || input.data.title || "",
             errorMessage: errResult.errorMessage,
             at,
@@ -1109,7 +1111,7 @@ export function createShotGridServerFacet(options = {}) {
           affectedRows: 0,
         }),
         execute: async () => ({
-          outcome: "applied",
+          outcome: "confirmed",
           data: { items: [...recentCreates] },
         }),
       });

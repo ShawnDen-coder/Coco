@@ -37,7 +37,7 @@ export const serverFacet = {
       operationId: OP_LIST_NOTES,
       description: "列出当前便签列表",
       system: PLUGIN_NAME,
-      declaredRiskLevel: "R0",
+      declaredRiskLevel: "read",
       hasWrites: false,
       inputSchema: objectSchema(() => ({ ok: true, data: {} })),
       preview: async () => ({
@@ -46,14 +46,14 @@ export const serverFacet = {
         diffs: [],
         affectedRows: 0,
       }),
-      execute: async () => ({ outcome: "applied", data: { notes: [...notes] } }),
+      execute: async () => ({ outcome: "confirmed", data: { notes: [...notes] } }),
     });
 
     builder.operation({
       operationId: OP_ADD_NOTE,
       description: "新增一条便签",
       system: PLUGIN_NAME,
-      declaredRiskLevel: "R1",
+      declaredRiskLevel: "draft_write",
       hasWrites: true,
       inputSchema: objectSchema((raw) => {
         const text = typeof raw.text === "string" ? raw.text.trim() : "";
@@ -62,15 +62,22 @@ export const serverFacet = {
         return { ok: true, data: { text } };
       }),
       preview: async (input) => ({
-        targetUris: ["coco:plugin:acme.hello-notes"],
+        targetUris: ["coco:plugin:acme.hello-notes/notes"],
         preimageHash: "mem",
-        diffs: [{ path: "notes", before: null, after: input.text }],
+        diffs: [
+          {
+            targetUri: "coco:plugin:acme.hello-notes/notes",
+            field: "notes",
+            before: null,
+            after: input.text,
+          },
+        ],
         affectedRows: 1,
       }),
       execute: async (input) => {
         const note = { id: randomUUID(), text: input.text, createdAt: new Date().toISOString() };
         notes.unshift(note);
-        return { outcome: "applied", data: { note, notes: [...notes] } };
+        return { outcome: "confirmed", data: { note, notes: [...notes] } };
       },
     });
 
@@ -78,7 +85,7 @@ export const serverFacet = {
       operationId: OP_REMOVE_NOTE,
       description: "删除一条便签",
       system: PLUGIN_NAME,
-      declaredRiskLevel: "R1",
+      declaredRiskLevel: "draft_write",
       hasWrites: true,
       inputSchema: objectSchema((raw) => {
         const id = typeof raw.id === "string" ? raw.id.trim() : "";
@@ -86,7 +93,7 @@ export const serverFacet = {
         return { ok: true, data: { id } };
       }),
       preview: async (input) => ({
-        targetUris: [`coco:plugin:acme.hello-notes:${input.id}`],
+        targetUris: [`coco:plugin:acme.hello-notes/note/${input.id}`],
         preimageHash: "mem",
         diffs: [],
         affectedRows: 1,
@@ -94,7 +101,7 @@ export const serverFacet = {
       execute: async (input) => {
         const idx = notes.findIndex((item) => item.id === input.id);
         if (idx !== -1) notes.splice(idx, 1);
-        return { outcome: "applied", data: { notes: [...notes] } };
+        return { outcome: "confirmed", data: { notes: [...notes] } };
       },
     });
   },

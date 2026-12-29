@@ -125,6 +125,55 @@ export function defaultRequiredRole(riskLevel: RiskLevel): Role {
 }
 
 /**
+ * Shared fail-closed verification for executing against a persistent approval record.
+ * Reused by `UiActionRegistry` and `ChangeSetEngine` so approval checks never drift.
+ */
+export function assertApprovalUsable(
+  store: PersistentApprovalStore,
+  approvalId: string,
+  expected: {
+    targetScope: string;
+    actor?: UserPrincipal;
+    changesetId?: string;
+    canonicalArgsHash?: string;
+    nowMs?: number;
+  },
+): PersistentApprovalRecord {
+  const approval = store.get(approvalId);
+  if (approval?.status !== "approved") {
+    throw new AppError("UNAUTHORIZED", "Valid approved record is required to execute this action");
+  }
+  const nowMs = expected.nowMs ?? Date.now();
+  if (Date.parse(approval.expiresAt) <= nowMs) {
+    store.expireOverdue(nowMs);
+    throw new AppError("CONFLICT", "Approval has expired");
+  }
+  if (approval.targetScope !== expected.targetScope) {
+    throw new AppError("UNAUTHORIZED", "Approval scope does not match target scope");
+  }
+  if (
+    expected.changesetId &&
+    approval.changesetId &&
+    approval.changesetId !== expected.changesetId
+  ) {
+    throw new AppError("UNAUTHORIZED", "Approval is bound to a different ChangeSet");
+  }
+  if (expected.actor && !hasRole(expected.actor, approval.requiredRole)) {
+    throw new AppError(
+      "UNAUTHORIZED",
+      `Role "${approval.requiredRole}" is required to execute this action`,
+    );
+  }
+  if (expected.canonicalArgsHash && approval.canonicalArgsHash !== expected.canonicalArgsHash) {
+    throw new AppError(
+      "CONFLICT",
+      "Action parameters changed after approval (canonicalArgsHash mismatch)",
+    );
+  }
+  return approval;
+}
+
+/**
  * SQLite-backed persistent approval ledger via Drizzle ORM.
  * Survives restarts, supports unattended scheduler deferrals, and enforces strict binding
  * across `(approvalId, targetScope, actor role, canonicalArgsHash)`.

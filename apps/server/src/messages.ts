@@ -1,7 +1,38 @@
-import { MAX_ATTACHMENT_NAME_LEN } from "./constants.js";
+import { DEFAULT_INLINE_TEXT_LEN, MAX_ATTACHMENT_NAME_LEN } from "./constants.js";
 import type { ChatMessage, ToolCallView, UiActionMeta } from "./rpc/types.js";
-import { ToolUiHintSchema } from "./types/primitives.js";
+import { type StepOutcome, type ToolUiHint, ToolUiHintSchema } from "./types/primitives.js";
 import { stripControlChars } from "./utils.js";
+
+export interface ToolResultMetadata {
+  dataRef?: string;
+  hasMore?: boolean;
+  outcome?: StepOutcome;
+  recoveryHint?: string;
+  uiHint?: ToolUiHint;
+}
+
+export function extractToolResultMetadata(rawDetails: unknown): ToolResultMetadata {
+  if (!rawDetails || typeof rawDetails !== "object") return {};
+  const details = rawDetails as Record<string, unknown>;
+  const meta: ToolResultMetadata = {};
+  if (typeof details.dataRef === "string") meta.dataRef = details.dataRef;
+  if (typeof details.hasMore === "boolean") meta.hasMore = details.hasMore;
+  if (
+    details.outcome === "confirmed" ||
+    details.outcome === "rejected" ||
+    details.outcome === "unknown"
+  ) {
+    meta.outcome = details.outcome;
+  }
+  if (typeof details.recoveryHint === "string") {
+    meta.recoveryHint = details.recoveryHint.slice(0, DEFAULT_INLINE_TEXT_LEN);
+  }
+  if (details.uiHint && typeof details.uiHint === "object") {
+    const parsedHint = ToolUiHintSchema.safeParse(details.uiHint);
+    if (parsedHint.success) meta.uiHint = parsedHint.data;
+  }
+  return meta;
+}
 
 const UI_ACTION_MARKER_RE = /^<!-- coco:ui_action:(\{[^\n]+\}) -->\n?/;
 
@@ -157,28 +188,12 @@ export function normalizeMessages(rawMessages: readonly unknown[]): ChatMessage[
         if (typeof msg.durationMs === "number") {
           target.durationMs = msg.durationMs;
         }
-        const details =
-          msg.details && typeof msg.details === "object"
-            ? (msg.details as Record<string, unknown>)
-            : undefined;
-        if (details) {
-          if (typeof details.dataRef === "string") target.dataRef = details.dataRef;
-          if (typeof details.hasMore === "boolean") target.hasMore = details.hasMore;
-          if (
-            details.outcome === "confirmed" ||
-            details.outcome === "rejected" ||
-            details.outcome === "unknown"
-          ) {
-            target.outcome = details.outcome;
-          }
-          if (typeof details.recoveryHint === "string") {
-            target.recoveryHint = details.recoveryHint.slice(0, 500);
-          }
-          if (details.uiHint && typeof details.uiHint === "object") {
-            const parsedHint = ToolUiHintSchema.safeParse(details.uiHint);
-            if (parsedHint.success) target.uiHint = parsedHint.data;
-          }
-        }
+        const meta = extractToolResultMetadata(msg.details);
+        if (meta.dataRef) target.dataRef = meta.dataRef;
+        if (meta.hasMore !== undefined) target.hasMore = meta.hasMore;
+        if (meta.outcome) target.outcome = meta.outcome;
+        if (meta.recoveryHint) target.recoveryHint = meta.recoveryHint;
+        if (meta.uiHint) target.uiHint = meta.uiHint;
       }
     }
   });

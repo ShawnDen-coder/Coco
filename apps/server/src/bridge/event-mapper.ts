@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { AgentSessionEvent, SessionInfo } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_INLINE_TEXT_LEN, DEFAULT_SESSION_TITLE } from "../constants.js";
+import { DEFAULT_SESSION_TITLE } from "../constants.js";
 import type { ContextReceiptStore } from "../domain/context-receipts.js";
 import type { DataSnapshotStore } from "../domain/data-snapshots.js";
-import { extractTextContent, stripUiActionMarker, summarizeToolArgs } from "../messages.js";
+import {
+  extractTextContent,
+  extractToolResultMetadata,
+  stripUiActionMarker,
+  summarizeToolArgs,
+} from "../messages.js";
 import type {
   ActiveModel,
   ChatMessage,
@@ -14,7 +19,6 @@ import type {
   ToolCallView,
 } from "../rpc/types.js";
 import type { SessionMetaStore } from "../session-meta.js";
-import { type ToolUiHint, ToolUiHintSchema } from "../types/primitives.js";
 import { nowIso } from "../utils.js";
 import type { RawEventPayload, SessionSlot, TrackedQueuedMessage } from "./types.js";
 
@@ -227,41 +231,29 @@ export function handlePiSessionEvent(
       );
       const rawDetails = (event.result as { details?: Record<string, unknown> } | undefined)
         ?.details;
-      let dataRef: string | undefined;
-      let hasMore: boolean | undefined;
-      let outcome: "confirmed" | "rejected" | "unknown" | undefined;
-      let recoveryHint: string | undefined;
-      let uiHint: ToolUiHint | undefined;
-      if (rawDetails && typeof rawDetails === "object") {
-        if (
-          rawDetails.outcome === "confirmed" ||
-          rawDetails.outcome === "rejected" ||
-          rawDetails.outcome === "unknown"
-        ) {
-          outcome = rawDetails.outcome;
-        }
-        if (typeof rawDetails.recoveryHint === "string") {
-          recoveryHint = rawDetails.recoveryHint.slice(0, DEFAULT_INLINE_TEXT_LEN);
-        }
-        if (rawDetails.uiHint && typeof rawDetails.uiHint === "object") {
-          const parsedHint = ToolUiHintSchema.safeParse(rawDetails.uiHint);
-          if (parsedHint.success) uiHint = parsedHint.data;
-        }
-        if (typeof rawDetails.dataRef === "string") {
-          dataRef = rawDetails.dataRef;
-          if (typeof rawDetails.hasMore === "boolean") hasMore = rawDetails.hasMore;
-        } else if (rawDetails.data !== undefined && host.dataSnapshots) {
-          try {
-            const snap = host.dataSnapshots.put({
-              sessionId,
-              toolCallId: event.toolCallId,
-              data: rawDetails.data,
-            });
-            dataRef = snap.dataRef;
-            hasMore = snap.hasMore;
-          } catch {
-            // Oversized details must not crash the session event loop.
-          }
+      const meta = extractToolResultMetadata(rawDetails);
+      let dataRef = meta.dataRef;
+      let hasMore = meta.hasMore;
+      const outcome = meta.outcome;
+      const recoveryHint = meta.recoveryHint;
+      const uiHint = meta.uiHint;
+      if (
+        !dataRef &&
+        rawDetails &&
+        typeof rawDetails === "object" &&
+        rawDetails.data !== undefined &&
+        host.dataSnapshots
+      ) {
+        try {
+          const snap = host.dataSnapshots.put({
+            sessionId,
+            toolCallId: event.toolCallId,
+            data: rawDetails.data,
+          });
+          dataRef = snap.dataRef;
+          hasMore = snap.hasMore;
+        } catch {
+          // Oversized details must not crash the session event loop.
         }
       }
       const toolView = slot.activeTools.get(event.toolCallId);

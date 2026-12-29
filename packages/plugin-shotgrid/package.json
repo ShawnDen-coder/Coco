@@ -1,5 +1,5 @@
 {
-  "name": "coco-plugin-shotgrid",
+  "name": "@coco/plugin-shotgrid",
   "version": "0.1.0",
   "private": true,
   "type": "module",

@@ -65,9 +65,9 @@ function formatPreviewValue(val) {
 }
 
 function statusMeta(status) {
-  if (status === "applied") return { label: "已创建", dot: "bg-emerald-500" };
+  if (status === "confirmed") return { label: "已创建", dot: "bg-emerald-500" };
   if (status === "unknown") return { label: "待核实", dot: "bg-amber-400" };
-  if (status === "failed") return { label: "失败", dot: "bg-red-500" };
+  if (status === "rejected") return { label: "失败", dot: "bg-red-500" };
   return { label: status, dot: "bg-zinc-400" };
 }
 
@@ -152,7 +152,7 @@ function createAuthCardComponent(React, invokeOperation) {
         if (nextAuth?.info?.site) {
           setBaseUrl((prev) => prev || nextAuth.info.site);
         }
-        if (listRes?.outcome === "applied") {
+        if (listRes?.outcome === "confirmed") {
           setCurrentProfile(listRes.data?.current ?? null);
           setProfiles(Array.isArray(listRes.data?.profiles) ? listRes.data.profiles : []);
         }
@@ -200,7 +200,7 @@ function createAuthCardComponent(React, invokeOperation) {
 
       try {
         const res = await invokeOperation(OP_AUTH_CONNECT, payload);
-        if (res?.outcome !== "applied") {
+        if (res?.outcome !== "confirmed") {
           setActionError(res?.errorMessage || "连接失败，请检查站点地址与凭据");
           return;
         }
@@ -221,7 +221,7 @@ function createAuthCardComponent(React, invokeOperation) {
       setActionError("");
       try {
         const res = await invokeOperation(OP_AUTH_USE, { name });
-        if (res?.outcome !== "applied") {
+        if (res?.outcome !== "confirmed") {
           setActionError(res?.errorMessage || "切换档案失败");
           return;
         }
@@ -241,7 +241,7 @@ function createAuthCardComponent(React, invokeOperation) {
           await invokeOperation(OP_AUTH_DISCONNECT, {});
         } else {
           const res = await invokeOperation(OP_AUTH_LOGOUT, {});
-          if (res?.outcome !== "applied") {
+          if (res?.outcome !== "confirmed") {
             setActionError(res?.errorMessage || "退出登录失败");
             return;
           }
@@ -697,7 +697,7 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
           limit: 100,
         });
         if (reqSeq !== schemaReqSeqRef.current) return;
-        if (res?.outcome !== "applied") {
+        if (res?.outcome !== "confirmed") {
           const code = res?.details?.code;
           if (
             code === "AUTH_REQUIRED" ||
@@ -781,7 +781,7 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
           entity: entity.trim(),
           data,
         });
-        if (res?.outcome !== "applied") {
+        if (res?.outcome !== "confirmed") {
           setPreview(null);
           setError(res?.errorMessage || "预览失败");
           return;
@@ -806,7 +806,7 @@ function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCard) {
           confirmed: true,
           previewToken: preview.previewToken,
         });
-        if (res?.outcome === "applied") {
+        if (res?.outcome === "confirmed") {
           setCreated(res.data);
           setPreview(null);
           props.onCreated?.(res.data);
@@ -1162,7 +1162,7 @@ function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, ShotGri
       if (nextAuth?.authenticated) {
         setSchemaRefreshKey((k) => k + 1);
         const ent = await invokeOperation(OP_ENTITIES, {}).catch(() => null);
-        if (ent?.outcome === "applied" && Array.isArray(ent.data?.entities)) {
+        if (ent?.outcome === "confirmed" && Array.isArray(ent.data?.entities)) {
           setEntities(ent.data.entities);
         }
       } else {
@@ -1172,7 +1172,7 @@ function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, ShotGri
 
     const loadRecent = React.useCallback(async () => {
       const res = await invokeOperation(OP_RECENT_CREATES, {});
-      if (res?.outcome === "applied" && Array.isArray(res.data?.items)) {
+      if (res?.outcome === "confirmed" && Array.isArray(res.data?.items)) {
         setRecent(res.data.items);
       }
     }, []);
@@ -1180,7 +1180,7 @@ function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, ShotGri
     const runFind = React.useCallback(async () => {
       setError("");
       const res = await invokeOperation(OP_FIND, { entity: queryEntity.trim(), limit: 25 });
-      if (res?.outcome === "applied") {
+      if (res?.outcome === "confirmed") {
         setRecords(Array.isArray(res.data?.records) ? res.data.records : []);
       } else {
         setError(res?.errorMessage || "查询失败");
