@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialCocoState, reduceCocoEvent } from "../src/hooks/coco-state";
+import { hasStartedSession, initialCocoState, reduceCocoEvent } from "../src/hooks/coco-state";
 
 const ts = "2026-12-27T15:00:00.000Z";
 
@@ -432,5 +432,24 @@ describe("reduceCocoEvent", () => {
       pinned: true,
       title: "Task 查询",
     });
+  });
+
+  it("hides empty idle draft sessions until a message is sent or a turn starts", () => {
+    const draft = {
+      sessionId: "s-draft",
+      title: "新对话",
+      status: "idle" as const,
+      archived: false,
+      pinned: false,
+      unread: false,
+      messageCount: 0,
+      createdAt: ts,
+      updatedAt: ts,
+      model: null,
+      pendingApprovalCount: 0,
+    };
+    expect(hasStartedSession(draft)).toBe(false);
+    expect(hasStartedSession({ ...draft, messageCount: 1 })).toBe(true);
+    expect(hasStartedSession({ ...draft, status: "running" })).toBe(true);
   });
 });

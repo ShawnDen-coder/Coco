@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { hasStartedSession } from "@/hooks/coco-state";
 import type { SessionSummary } from "@/lib/orpc";
 import { formatRelativeTime } from "@/lib/presentation";
 import { cn } from "@/lib/utils";
@@ -90,7 +91,7 @@ export function CommandSearchDialog({
 
     const filteredActions = q ? actions.filter((a) => a.label.toLowerCase().includes(q)) : actions;
     const filteredSessions = sessions
-      .filter((s) => !q || s.title.toLowerCase().includes(q))
+      .filter((s) => hasStartedSession(s) && (!q || s.title.toLowerCase().includes(q)))
       .map<CommandItem>((s) => ({
         id: `session:${s.sessionId}`,
         group: "sessions",

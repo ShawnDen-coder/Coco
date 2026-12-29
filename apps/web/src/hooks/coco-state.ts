@@ -69,6 +69,14 @@ export const initialCocoState: CocoState = {
   error: null,
 };
 
+/**
+ * Draft sessions ("新对话") stay hidden from sidebar lists and command search
+ * until at least one message has been sent (or a turn is actively running).
+ */
+export function hasStartedSession(session: SessionSummary): boolean {
+  return session.messageCount > 0 || session.status !== "idle";
+}
+
 export function sortSessions(sessions: SessionSummary[]): SessionSummary[] {
   return [...sessions].sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
