@@ -93,7 +93,7 @@ interface ConfirmState {
 
 const MAX_GRANT_TTL_MINUTES = 7 * 24 * 60;
 
-export function GovernancePanel() {
+export function GovernancePanel({ embedded = false }: { embedded?: boolean } = {}) {
   const [tab, setTab] = useState<GovernanceTab>("approvals");
   const [approvals, setApprovals] = useState<PersistentApprovalDto[]>([]);
   const [changesets, setChangesets] = useState<ChangeSetDto[]>([]);
@@ -271,7 +271,13 @@ export function GovernancePanel() {
     audits.length === 0;
 
   return (
-    <PanelShell title="治理" loading={loading} onRefresh={() => void load()} error={error}>
+    <PanelShell
+      title="治理"
+      loading={loading}
+      onRefresh={() => void load()}
+      error={error}
+      embedded={embedded}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PanelTabs
           activeTab={tab}

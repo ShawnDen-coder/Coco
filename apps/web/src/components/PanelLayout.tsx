@@ -77,6 +77,7 @@ export function PanelShell({
   loading,
   onRefresh,
   error,
+  embedded = false,
   children,
 }: {
   title: string;
@@ -84,35 +85,38 @@ export function PanelShell({
   loading: boolean;
   onRefresh: () => void;
   error: string | null;
+  embedded?: boolean;
   children: ReactNode;
 }) {
-  return (
-    <main className="min-h-0 flex-1 overflow-y-auto px-5 pt-12 pb-10 sm:px-8">
-      <div className="mx-auto max-w-4xl space-y-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-foreground">
-              {title}
-            </h1>
-            {description && (
-              <p className="text-[12px] leading-relaxed text-muted-foreground">{description}</p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            title="刷新"
-            aria-label="刷新"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45 cursor-pointer"
-          >
-            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-          </button>
+  const body = (
+    <div className={embedded ? "max-w-[540px] space-y-5" : "mx-auto max-w-4xl space-y-5"}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-foreground">{title}</h1>
+          {description && (
+            <p className="text-[12px] leading-relaxed text-muted-foreground">{description}</p>
+          )}
         </div>
-
-        {error && <PanelErrorBanner message={error} />}
-        {children}
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={loading}
+          title="刷新"
+          aria-label="刷新"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45 cursor-pointer"
+        >
+          <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+        </button>
       </div>
-    </main>
+
+      {error && <PanelErrorBanner message={error} />}
+      {children}
+    </div>
+  );
+
+  return embedded ? (
+    body
+  ) : (
+    <main className="min-h-0 flex-1 overflow-y-auto px-5 pt-12 pb-10 sm:px-8">{body}</main>
   );
 }

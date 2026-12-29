@@ -1,4 +1,4 @@
-import { Clock, Database, MessageSquare, Pin, Search, ShieldCheck, SquarePen } from "lucide-react";
+import { Clock, Database, MessageSquare, Pin, Search, SquarePen } from "lucide-react";
 import { lazy, useState } from "react";
 import { DEFAULT_VISIBLE_SESSIONS_LIMIT } from "@/lib/constants";
 import type { SessionSummary } from "@/lib/orpc";
@@ -11,9 +11,6 @@ const SchedulesPanel = lazy(() =>
 );
 const DatasetsPanel = lazy(() =>
   import("@/components/panels/DatasetsPanel").then((m) => ({ default: m.DatasetsPanel })),
-);
-const GovernancePanel = lazy(() =>
-  import("@/components/panels/GovernancePanel").then((m) => ({ default: m.GovernancePanel })),
 );
 
 function filterSessions(sessions: SessionSummary[], query: string): SessionSummary[] {
@@ -129,22 +126,6 @@ export function ensureBuiltInSidebarModules(): void {
     isActive: (ctx) => ctx.activeView === "datasets",
     onSelect: (ctx) => {
       ctx.onSelectView?.("datasets");
-      ctx.closeMobileDrawer();
-    },
-  });
-
-  registerSidebarNavItem({
-    id: "governance",
-    label: "治理",
-    description: "持久化审批、变更单核验与预授权策略",
-    icon: ShieldCheck,
-    defaultVisible: true,
-    order: 19,
-    ownerId: "builtin",
-    renderView: () => <GovernancePanel />,
-    isActive: (ctx) => ctx.activeView === "governance",
-    onSelect: (ctx) => {
-      ctx.onSelectView?.("governance");
       ctx.closeMobileDrawer();
     },
   });

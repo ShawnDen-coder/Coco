@@ -1,4 +1,4 @@
-import { Blocks, Cpu, Info, SlidersHorizontal, X } from "lucide-react";
+import { Blocks, Cpu, Info, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PanelListSkeleton } from "@/components/skeletons";
 import type { AppPreferences } from "@/lib/preferences";
@@ -12,8 +12,11 @@ import { ProvidersSettingsPane } from "./ProvidersPane";
 const ExtensionsPanel = lazy(() =>
   import("@/components/panels/ExtensionsPanel").then((m) => ({ default: m.ExtensionsPanel })),
 );
+const GovernancePanel = lazy(() =>
+  import("@/components/panels/GovernancePanel").then((m) => ({ default: m.GovernancePanel })),
+);
 
-export type SettingsTabId = "preferences" | "providers" | "extensions" | "about";
+export type SettingsTabId = "preferences" | "providers" | "extensions" | "governance" | "about";
 
 export function SettingsDialog({
   open,
@@ -155,6 +158,14 @@ export function SettingsDialog({
                 <Blocks className="h-4 w-4 text-sidebar-muted" />
                 扩展
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("governance")}
+                className={navButtonClass(activeTab === "governance")}
+              >
+                <ShieldCheck className="h-4 w-4 text-sidebar-muted" />
+                治理
+              </button>
             </div>
 
             <div className="flex flex-row items-center gap-1 sm:flex-col sm:items-stretch sm:space-y-1">
@@ -200,6 +211,11 @@ export function SettingsDialog({
             {activeTab === "extensions" && (
               <Suspense fallback={<PanelListSkeleton rows={3} />}>
                 <ExtensionsPanel embedded />
+              </Suspense>
+            )}
+            {activeTab === "governance" && (
+              <Suspense fallback={<PanelListSkeleton rows={3} />}>
+                <GovernancePanel embedded />
               </Suspense>
             )}
             {activeTab === "about" && <AboutPane />}
