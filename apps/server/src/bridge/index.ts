@@ -60,6 +60,7 @@ import {
   isDeltaEventType,
   toQueuedDto,
 } from "./event-mapper.js";
+import { buildReadOnlyPluginTools } from "./plugin-tools.js";
 import { cacheRequest, getCachedRequest, pauseSessionQueue, withdrawSlotQueued } from "./queue.js";
 import type {
   CocoBridgeOptions,
@@ -273,12 +274,14 @@ export class CocoBridge {
     });
     await resourceLoader.reload();
 
+    const customTools = buildReadOnlyPluginTools(this.options.operations, this.options.pluginHost);
     const { session, modelFallbackMessage } = await createAgentSession({
       cwd: this.options.workspaceDir,
       agentDir: this.options.agentDir,
       modelRuntime: this.options.modelRuntime,
       resourceLoader,
       sessionManager,
+      ...(customTools.length > 0 ? { customTools } : {}),
     });
 
     if (modelFallbackMessage) {

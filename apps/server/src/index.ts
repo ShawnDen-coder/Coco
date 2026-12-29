@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { serve } from "@hono/node-server";
 import { CocoBridge } from "./bridge.js";
@@ -158,6 +158,7 @@ async function main() {
     pluginManager = createPluginManager({
       dataDir: config.dataDir,
       pluginsRootDir: dirs.pluginsDir,
+      catalogDirs: [resolve(import.meta.dirname, "../../../packages")],
       host: pluginHost,
       audit,
     });
@@ -223,6 +224,8 @@ async function main() {
       dataSnapshots,
       contextReceipts,
       extensions,
+      operations,
+      pluginHost,
       additionalSkillPaths: discovered.skillPaths,
     });
 

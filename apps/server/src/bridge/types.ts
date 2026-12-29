@@ -3,6 +3,8 @@ import type { ApprovalController } from "../approval.js";
 import type { ContextReceiptStore } from "../domain/context-receipts.js";
 import type { DataSnapshotStore } from "../domain/data-snapshots.js";
 import type { ExtensionRegistry } from "../domain/extensions.js";
+import type { OperationRegistry } from "../domain/operations.js";
+import type { PluginHost } from "../domain/plugin-loader.js";
 import type { DomainDb } from "../domain/storage/db.js";
 import type {
   ClientCapabilities,
@@ -61,5 +63,7 @@ export interface CocoBridgeOptions {
   dataSnapshots?: DataSnapshotStore;
   contextReceipts?: ContextReceiptStore;
   extensions?: ExtensionRegistry;
+  operations?: OperationRegistry;
+  pluginHost?: PluginHost;
   additionalSkillPaths?: string[];
 }

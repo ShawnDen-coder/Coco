@@ -1,4 +1,4 @@
-import { Blocks, Clock, MessageSquare, Pin, Search, SquarePen } from "lucide-react";
+import { Clock, MessageSquare, Pin, Search, SquarePen } from "lucide-react";
 import { lazy, useState } from "react";
 import { DEFAULT_VISIBLE_SESSIONS_LIMIT } from "@/lib/constants";
 import type { SessionSummary } from "@/lib/orpc";
@@ -8,9 +8,6 @@ import type { SidebarContextValue } from "./types";
 
 const SchedulesPanel = lazy(() =>
   import("@/components/panels/SchedulesPanel").then((m) => ({ default: m.SchedulesPanel })),
-);
-const ExtensionsPanel = lazy(() =>
-  import("@/components/panels/ExtensionsPanel").then((m) => ({ default: m.ExtensionsPanel })),
 );
 
 function filterSessions(sessions: SessionSummary[], query: string): SessionSummary[] {
@@ -110,22 +107,6 @@ export function ensureBuiltInSidebarModules(): void {
     isActive: (ctx) => ctx.activeView === "schedules",
     onSelect: (ctx) => {
       ctx.onSelectView?.("schedules");
-      ctx.closeMobileDrawer();
-    },
-  });
-
-  registerSidebarNavItem({
-    id: "extensions",
-    label: "扩展",
-    description: "管理声明式扩展包版本、回滚与异常发现队列",
-    icon: Blocks,
-    defaultVisible: true,
-    order: 19.5,
-    ownerId: "builtin",
-    renderView: () => <ExtensionsPanel />,
-    isActive: (ctx) => ctx.activeView === "extensions",
-    onSelect: (ctx) => {
-      ctx.onSelectView?.("extensions");
       ctx.closeMobileDrawer();
     },
   });

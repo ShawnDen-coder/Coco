@@ -241,6 +241,20 @@ export const InstalledPluginSummaryDtoSchema = z.object({
   uiActionCount: z.number(),
 });
 
+export const AvailablePluginSummaryDtoSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+  title: z.string(),
+  description: z.string(),
+  sourceDir: z.string(),
+  hasServer: z.boolean(),
+  hasWeb: z.boolean(),
+  hasSkills: z.boolean(),
+  installed: z.boolean(),
+  enabled: z.boolean(),
+  activated: z.boolean(),
+});
+
 export const WebPluginDescriptorDtoSchema = z.object({
   name: z.string(),
   version: z.string(),
@@ -252,6 +266,7 @@ export const PluginListDtoSchema = z.object({
   active: z.array(PluginSummaryDtoSchema),
   issues: z.array(PluginIssueDtoSchema),
   installed: z.array(InstalledPluginSummaryDtoSchema).default([]),
+  available: z.array(AvailablePluginSummaryDtoSchema).default([]),
   webPlugins: z.array(WebPluginDescriptorDtoSchema).default([]),
   restartRequired: z.boolean().default(false),
 });
@@ -271,5 +286,6 @@ export type UiActionStateDto = z.infer<typeof UiActionStateDtoSchema>;
 export type PluginSummaryDto = z.infer<typeof PluginSummaryDtoSchema>;
 export type PluginIssueDto = z.infer<typeof PluginIssueDtoSchema>;
 export type InstalledPluginSummaryDto = z.infer<typeof InstalledPluginSummaryDtoSchema>;
+export type AvailablePluginSummaryDto = z.infer<typeof AvailablePluginSummaryDtoSchema>;
 export type WebPluginDescriptorDto = z.infer<typeof WebPluginDescriptorDtoSchema>;
 export type PluginListDto = z.infer<typeof PluginListDtoSchema>;

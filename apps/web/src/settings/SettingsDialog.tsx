@@ -1,5 +1,5 @@
-import { Cpu, Info, SlidersHorizontal, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Blocks, Cpu, Info, SlidersHorizontal, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { AppPreferences } from "@/lib/preferences";
 import type { ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -8,7 +8,11 @@ import { AboutPane } from "./AboutPane";
 import { PreferencesPane } from "./PreferencesPane";
 import { ProvidersSettingsPane } from "./ProvidersPane";
 
-export type SettingsTabId = "preferences" | "providers" | "about";
+const ExtensionsPanel = lazy(() =>
+  import("@/components/panels/ExtensionsPanel").then((m) => ({ default: m.ExtensionsPanel })),
+);
+
+export type SettingsTabId = "preferences" | "providers" | "extensions" | "about";
 
 export function SettingsDialog({
   open,
@@ -72,7 +76,7 @@ export function SettingsDialog({
         className="fixed inset-0 bg-black/40 backdrop-blur-md cursor-default"
       />
 
-      <div className="coco-glass-sheet relative z-10 flex h-[min(660px,88dvh)] w-full max-w-[820px] overflow-hidden rounded-2xl">
+      <div className="coco-glass-sheet relative z-10 flex h-[min(680px,88dvh)] w-full max-w-[860px] overflow-hidden rounded-2xl">
         <nav className="flex w-[196px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar/55 p-3 sm:w-[216px]">
           <div className="mb-3 flex items-center gap-2 px-2 py-1">
             <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
@@ -102,6 +106,14 @@ export function SettingsDialog({
               >
                 <Cpu className="h-4 w-4 text-sidebar-muted" />
                 AI 提供方
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("extensions")}
+                className={navButtonClass(activeTab === "extensions")}
+              >
+                <Blocks className="h-4 w-4 text-sidebar-muted" />
+                扩展
               </button>
             </div>
 
@@ -143,6 +155,13 @@ export function SettingsDialog({
               />
             )}
             {activeTab === "providers" && <ProvidersSettingsPane onChanged={onProvidersChanged} />}
+            {activeTab === "extensions" && (
+              <Suspense
+                fallback={<div className="py-6 text-[13px] text-muted-foreground">正在加载...</div>}
+              >
+                <ExtensionsPanel embedded />
+              </Suspense>
+            )}
             {activeTab === "about" && <AboutPane />}
           </div>
         </div>

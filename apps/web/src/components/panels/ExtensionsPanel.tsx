@@ -1,6 +1,14 @@
-import { AlertOctagon, Blocks, FolderPlus, Package, RotateCcw, Trash2 } from "lucide-react";
+import {
+  AlertOctagon,
+  Blocks,
+  FolderPlus,
+  Package,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { PanelEmptyState, PanelShell, PanelTabs } from "@/components/PanelLayout";
+import { PanelEmptyState, PanelErrorBanner, PanelShell, PanelTabs } from "@/components/PanelLayout";
 import { Button } from "@/components/ui/button";
 import { useAsyncPanel } from "@/hooks/useAsyncPanel";
 import { DEFAULT_FINDING_LIST_LIMIT } from "@/lib/constants";
@@ -14,6 +22,11 @@ import {
 } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import { getWebPluginIssues, subscribeWebPluginIssues } from "@/plugins/runtime";
+import {
+  getPluginSettingsCard,
+  getPluginSettingsRegistryVersion,
+  subscribePluginSettingsRegistry,
+} from "@/plugins/settings-registry";
 
 type ExtensionsTab = "plugins" | "revisions" | "findings";
 
@@ -70,21 +83,24 @@ function getInstalledStatus(plugin: InstalledPluginSummaryDto): { dot: string; l
   return { dot: "bg-amber-400", label: "待重启生效" };
 }
 
-export function ExtensionsPanel() {
+export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const [tab, setTab] = useState<ExtensionsTab>("plugins");
   const [revisions, setRevisions] = useState<ExtensionRevisionDto[]>([]);
   const [plugins, setPlugins] = useState<PluginListDto>({
     active: [],
     issues: [],
     installed: [],
+    available: [],
     webPlugins: [],
     restartRequired: false,
   });
   const [findings, setFindings] = useState<FindingDto[]>([]);
   const [manualDir, setManualDir] = useState("");
   const [showManualInput, setShowManualInput] = useState(false);
+  const [expandedPlugins, setExpandedPlugins] = useState<Record<string, boolean>>({});
   const { loading, busyId, error, runLoad, runMutation } = useAsyncPanel();
   const webIssues = useSyncExternalStore(subscribeWebPluginIssues, getWebPluginIssues);
+  useSyncExternalStore(subscribePluginSettingsRegistry, getPluginSettingsRegistryVersion);
   const desktop = getDesktopBridge();
 
   const load = useCallback(async () => {
@@ -104,9 +120,9 @@ export function ExtensionsPanel() {
     void load();
   }, [load]);
 
-  const installDir = (dir: string) =>
+  const installDir = (dir: string, busyKey = "__install__") =>
     runMutation(
-      "__install__",
+      busyKey,
       async () => {
         await orpc.plugin.install({ dir });
         setManualDir("");
@@ -193,6 +209,9 @@ export function ExtensionsPanel() {
     );
 
   const installedList = plugins.installed ?? [];
+  const installedNames = new Set(installedList.map((p) => p.name));
+  const catalogOnlyList = (plugins.available ?? []).filter((p) => !installedNames.has(p.name));
+  const totalPluginCount = installedList.length + catalogOnlyList.length;
   const allIssues = [
     ...plugins.issues.filter((i) => i.reason !== "disabled"),
     ...webIssues.map((i) => ({
@@ -203,27 +222,37 @@ export function ExtensionsPanel() {
     })),
   ];
 
-  return (
-    <PanelShell title="扩展" loading={loading} onRefresh={() => void load()} error={error}>
+  const isPluginExpanded = (name: string, hasCard: boolean) => {
+    if (!hasCard) return false;
+    return expandedPlugins[name] ?? true;
+  };
+
+  const togglePluginExpanded = (name: string, current: boolean) => {
+    setExpandedPlugins((prev) => ({ ...prev, [name]: !current }));
+  };
+
+  const content = (
+    <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PanelTabs
           activeTab={tab}
           onSelect={setTab}
           tabs={[
-            { id: "plugins", label: "代码插件", count: installedList.length, icon: Package },
+            { id: "plugins", label: "插件", count: totalPluginCount, icon: Package },
             { id: "revisions", label: "扩展版本", count: revisions.length, icon: Blocks },
             { id: "findings", label: "异常发现", count: findings.length, icon: AlertOctagon },
           ]}
         />
         {tab === "plugins" && (
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
             disabled={busyId === "__install__"}
             onClick={() => void handleAddPlugin()}
+            className="text-muted-foreground hover:text-foreground"
           >
             <FolderPlus className="h-3.5 w-3.5" />
-            添加插件
+            添加本地插件
           </Button>
         )}
       </div>
@@ -246,7 +275,7 @@ export function ExtensionsPanel() {
 
       {tab === "plugins" && plugins.restartRequired && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/12 px-4 py-2.5 text-[12px] text-amber-700 dark:text-amber-300">
-          <span>插件列表已更新，重启 Coco 后生效。</span>
+          <span>插件状态已变更，重启 Coco 后生效。</span>
           {desktop && (
             <Button variant="secondary" size="sm" onClick={() => desktop.relaunchApp()}>
               <RotateCcw className="h-3 w-3" />
@@ -257,16 +286,20 @@ export function ExtensionsPanel() {
       )}
 
       {tab === "plugins" &&
-        (installedList.length === 0 && allIssues.length === 0 ? (
+        (totalPluginCount === 0 && allIssues.length === 0 ? (
           <PanelEmptyState
             icon={Package}
-            title="还没有安装插件"
-            description="点击右上角「添加插件」选择本地插件文件夹，或运行 pnpm plugin:lock add <目录>。"
+            title="暂无可用插件"
+            description="点击「添加本地插件」选择本地插件文件夹，或将插件放入仓库 packages/ 目录。"
           />
         ) : (
           <div className="space-y-6">
-            {installedList.length > 0 && (
-              <div className="coco-surface-card rounded-2xl py-1">
+            {totalPluginCount > 0 && (
+              <div
+                className={cn(
+                  embedded ? "divide-y divide-border/60" : "coco-surface-card rounded-2xl py-1",
+                )}
+              >
                 {installedList.map((plugin, index) => {
                   const status = getInstalledStatus(plugin);
                   const capabilities = [
@@ -274,38 +307,57 @@ export function ExtensionsPanel() {
                     plugin.hasWeb ? "界面" : null,
                     plugin.hasSkills ? "技能" : null,
                   ].filter(Boolean);
+                  const SettingsCard = plugin.enabled
+                    ? getPluginSettingsCard(plugin.name)
+                    : undefined;
+                  const expanded = isPluginExpanded(plugin.name, Boolean(SettingsCard));
                   return (
-                    <div key={plugin.name}>
-                      {index > 0 && <InsetDivider />}
-                      <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-muted/35">
+                    <div key={plugin.name} className={embedded ? "py-3 first:pt-1" : undefined}>
+                      {!embedded && index > 0 && <InsetDivider />}
+                      <div
+                        className={cn(
+                          "flex flex-wrap items-center justify-between gap-4 transition-colors",
+                          embedded ? "py-1" : "px-4 py-3.5 hover:bg-muted/35",
+                        )}
+                      >
                         <div className="flex min-w-0 flex-1 items-center gap-3">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted/80 text-muted-foreground">
-                            <Package className="h-4 w-4" />
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-[13px] font-semibold text-foreground">
+                            {plugin.title.slice(0, 1).toUpperCase()}
                           </div>
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[13px] font-medium text-foreground">
+                              <span className="text-[14px] font-medium text-foreground">
                                 {plugin.title}
                               </span>
-                              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                                {plugin.name}@{plugin.version}
+                              <span
+                                className={cn("h-1.5 w-1.5 rounded-full", status.dot)}
+                                aria-hidden="true"
+                              />
+                              <span className="text-[11px] text-muted-foreground">
+                                {status.label}
                               </span>
-                              <StatusDot dot={status.dot} label={status.label} />
                             </div>
-                            <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-muted-foreground tabular-nums">
-                              {capabilities.length > 0 && (
-                                <span>包含：{capabilities.join(" / ")}</span>
-                              )}
-                              {plugin.activated && (
-                                <span>
-                                  操作 {plugin.operationCount} · 连接器 {plugin.connectorCount} · UI
-                                  动作 {plugin.uiActionCount}
-                                </span>
-                              )}
+                            <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground tabular-nums">
+                              <span className="truncate">
+                                {plugin.description ||
+                                  (capabilities.length > 0
+                                    ? `包含：${capabilities.join(" / ")}`
+                                    : `${plugin.name}@${plugin.version}`)}
+                              </span>
                             </div>
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1">
+                          {SettingsCard && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => togglePluginExpanded(plugin.name, expanded)}
+                              className="text-muted-foreground hover:text-foreground"
+                            >
+                              {expanded ? "收起" : "配置"}
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -324,6 +376,54 @@ export function ExtensionsPanel() {
                             className="text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                      {SettingsCard && expanded && (
+                        <div className={cn("mt-2", embedded ? "pl-11" : "px-4 pb-3.5 pl-[60px]")}>
+                          <SettingsCard />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {catalogOnlyList.map((plugin, index) => {
+                  const rowIndex = installedList.length + index;
+                  return (
+                    <div key={plugin.name} className={embedded ? "py-3 first:pt-1" : undefined}>
+                      {!embedded && rowIndex > 0 && <InsetDivider />}
+                      <div
+                        className={cn(
+                          "flex flex-wrap items-center justify-between gap-4 transition-colors",
+                          embedded ? "py-1" : "px-4 py-3.5 hover:bg-muted/35",
+                        )}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-[13px] font-semibold text-foreground">
+                            {plugin.title.slice(0, 1).toUpperCase()}
+                          </div>
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[14px] font-medium text-foreground">
+                                {plugin.title}
+                              </span>
+                              <StatusDot dot="bg-muted-foreground/40" label="未接入" />
+                            </div>
+                            <div className="truncate text-[12px] text-muted-foreground">
+                              {plugin.description || `${plugin.name}@${plugin.version}`}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={busyId === `install:${plugin.name}`}
+                            onClick={() =>
+                              void installDir(plugin.sourceDir, `install:${plugin.name}`)
+                            }
+                          >
+                            {busyId === `install:${plugin.name}` ? "接入中..." : "接入"}
                           </Button>
                         </div>
                       </div>
@@ -502,6 +602,40 @@ export function ExtensionsPanel() {
             })}
           </div>
         ))}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="max-w-[600px] space-y-6">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.02em]">扩展</h2>
+            <p className="text-[12px] text-muted-foreground">
+              管理本地代码插件、声明式扩展版本与异常发现队列。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+            title="刷新"
+            aria-label="刷新"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45 cursor-pointer"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+          </button>
+        </div>
+
+        {error && <PanelErrorBanner message={error} />}
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <PanelShell title="扩展" loading={loading} onRefresh={() => void load()} error={error}>
+      {content}
     </PanelShell>
   );
 }

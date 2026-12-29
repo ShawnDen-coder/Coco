@@ -201,13 +201,13 @@ async function main() {
 
     const pluginListRes = await rpc(baseUrl, "plugin/list", {}, { cookie: cookiePair });
     assert.equal(pluginListRes.status, 200, "Expected 200 for plugin/list");
-    assert.deepEqual((await pluginListRes.json()).json, {
-      active: [],
-      issues: [],
-      installed: [],
-      webPlugins: [],
-      restartRequired: false,
-    });
+    const pluginList = (await pluginListRes.json()).json;
+    assert.deepEqual(pluginList.active, []);
+    assert.deepEqual(pluginList.issues, []);
+    assert.deepEqual(pluginList.installed, []);
+    assert.deepEqual(pluginList.webPlugins, []);
+    assert.equal(pluginList.restartRequired, false);
+    assert(Array.isArray(pluginList.available), "Expected available array in plugin/list");
 
     const resetRes = await rpc(baseUrl, "chat/reset", {}, { cookie: cookiePair });
     assert.equal(resetRes.status, 200);
