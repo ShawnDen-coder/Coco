@@ -71,6 +71,13 @@ export const actionRouter = {
         sessionId: z.string().min(1),
         actionId: z.string().min(1),
         actionType: z.string().min(1),
+        cardId: z.string().min(1).optional(),
+        operationId: z.string().min(1).optional(),
+        targetScope: z.string().min(1).optional(),
+        entityUris: z.array(z.string().min(1)).optional(),
+        expectedPreimageHash: z.string().min(1).optional(),
+        approvalId: z.string().min(1).optional(),
+        label: z.string().max(200).optional(),
         params: z.record(z.string(), z.unknown()).optional(),
       }),
     )
@@ -79,7 +86,30 @@ export const actionRouter = {
         sessionId: input.sessionId,
         actionId: input.actionId,
         actionType: input.actionType,
+        cardId: input.cardId,
+        operationId: input.operationId,
+        targetScope: input.targetScope,
+        entityUris: input.entityUris,
+        expectedPreimageHash: input.expectedPreimageHash,
+        approvalId: input.approvalId,
+        label: input.label,
         params: input.params ?? {},
+        actor: context.principal,
+      }),
+    ),
+  verifyUi: authed
+    .input(
+      z.object({
+        sessionId: z.string().min(1),
+        actionId: z.string().min(1),
+        targetScope: z.string().min(1).optional(),
+      }),
+    )
+    .handler(({ input, context }) =>
+      requireDep(context.uiActions, "UI action registry").verifyUnknown({
+        sessionId: input.sessionId,
+        actionId: input.actionId,
+        targetScope: input.targetScope,
         actor: context.principal,
       }),
     ),

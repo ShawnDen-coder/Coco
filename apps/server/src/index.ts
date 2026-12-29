@@ -10,6 +10,7 @@ import { createAuditLogger } from "./domain/audit.js";
 import { createAuthPortFromConfig } from "./domain/auth.js";
 import { createChangeSetEngine } from "./domain/changesets.js";
 import { createConnectorRegistry } from "./domain/connector-registry.js";
+import { createContextReceiptStore } from "./domain/context-receipts.js";
 import {
   createCompositeCredentialPort,
   createServerSecretCredentialPort,
@@ -130,7 +131,15 @@ async function main() {
     const findings = createFindingStore(domainDb, { audit });
     const extensions = createExtensionRegistry(domainDb, { datasets, operations, audit });
     const dataSnapshots = createDataSnapshotStore(domainDb, { snapshotsDir: dirs.snapshotsDir });
-    const uiActions = createUiActionRegistry(domainDb);
+    const contextReceipts = createContextReceiptStore(domainDb);
+    const uiActions = createUiActionRegistry(domainDb, {
+      operations,
+      changesets,
+      approvals,
+      receipts: contextReceipts,
+      onStateChanged: (state) => bridge?.emitUiActionUpdated(state),
+      onEntitiesInvalidated: (event) => bridge?.emitEntityInvalidated(event),
+    });
     // Keep entity link store instantiated as part of the L2 kernel foundation.
     createEntityLinkStore(domainDb);
     scheduler = createScheduler({ domainDb, audit });
@@ -139,17 +148,19 @@ async function main() {
     const abortedStaging = datasets.recoverStaleStaging();
     const recoveredRuns = scheduler.recoverOnStartup();
     const recoveredChangeSets = changesets.recoverOnStartup();
+    const recoveredUiActions = uiActions.recoverOnStartup();
     const swept = maintenance.runOnce();
     if (
       abortedStaging > 0 ||
       recoveredRuns.abortedReadOnly > 0 ||
       recoveredRuns.interruptedUnknown > 0 ||
       recoveredChangeSets.unknownSteps > 0 ||
+      recoveredUiActions > 0 ||
       swept.expiredApprovals > 0 ||
       swept.cleanedSnapshots > 0
     ) {
       logInfo(
-        `recovered staging=${abortedStaging}, abortedReadOnly=${recoveredRuns.abortedReadOnly}, interruptedUnknown=${recoveredRuns.interruptedUnknown}, unknownSteps=${recoveredChangeSets.unknownSteps}, expiredApprovals=${swept.expiredApprovals}, cleanedSnapshots=${swept.cleanedSnapshots}`,
+        `recovered staging=${abortedStaging}, abortedReadOnly=${recoveredRuns.abortedReadOnly}, interruptedUnknown=${recoveredRuns.interruptedUnknown}, unknownSteps=${recoveredChangeSets.unknownSteps}, unknownUiActions=${recoveredUiActions}, expiredApprovals=${swept.expiredApprovals}, cleanedSnapshots=${swept.cleanedSnapshots}`,
       );
     }
 
@@ -176,6 +187,8 @@ async function main() {
       approvalTimeoutMs: config.approvalTimeoutMs,
       domainDb,
       dataSnapshots,
+      contextReceipts,
+      extensions,
     });
 
     providers = createProviderController({

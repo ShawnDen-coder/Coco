@@ -151,6 +151,7 @@ export const extensionRouter = {
         input.extensionId,
         input.version,
         context.principal.actorId,
+        context.principal,
       ),
     ),
   rollback: authed
@@ -160,6 +161,7 @@ export const extensionRouter = {
         input.extensionId,
         input.targetVersion,
         context.principal.actorId,
+        context.principal,
       ),
     ),
   disable: authed
@@ -168,6 +170,7 @@ export const extensionRouter = {
       ok: requireDep(context.extensions, "Extension registry").disable(
         input.extensionId,
         context.principal.actorId,
+        context.principal,
       ),
     })),
 };

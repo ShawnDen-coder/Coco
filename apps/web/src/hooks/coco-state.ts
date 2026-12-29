@@ -9,7 +9,9 @@ import type {
   SessionSummary,
   ToolCallView,
   TurnFailure,
+  UiActionStateDto,
 } from "@/lib/orpc";
+import type { InvalidatedEntityInfo } from "@/renderers/BlockRegistry";
 
 export interface CocoState {
   authChecked: boolean;
@@ -27,6 +29,8 @@ export interface CocoState {
   activeTools: ToolCallView[];
   pendingApprovals: ApprovalRecord[];
   queuedMessages: QueuedMessage[];
+  uiActionStates: Record<string, UiActionStateDto>;
+  invalidatedEntities: Record<string, InvalidatedEntityInfo>;
   startingSince: string | null;
   lastTurnFailure: TurnFailure | null;
   activeModel: ActiveModel | null;
@@ -51,6 +55,8 @@ export const initialCocoState: CocoState = {
   activeTools: [],
   pendingApprovals: [],
   queuedMessages: [],
+  uiActionStates: {},
+  invalidatedEntities: {},
   startingSince: null,
   lastTurnFailure: null,
   activeModel: null,
@@ -120,9 +126,26 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       activeTools: [],
       pendingApprovals: [],
       queuedMessages: [],
+      uiActionStates: {},
       startingSince: null,
       lastTurnFailure: null,
       error: null,
+    };
+  }
+
+  if (event.type === "entity_invalidated") {
+    if (event.entityUris.length === 0) return prev;
+    const nextInvalidated = { ...prev.invalidatedEntities };
+    for (const uri of event.entityUris) {
+      nextInvalidated[uri] = {
+        at: event.ts,
+        newPreimageHash: event.newPreimageHash,
+        reason: event.reason,
+      };
+    }
+    return {
+      ...prev,
+      invalidatedEntities: nextInvalidated,
     };
   }
 
@@ -225,6 +248,10 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
                 output: event.resultSummary,
                 status: event.isError ? "error" : "completed",
                 durationMs: event.durationMs,
+                ...(event.dataRef ? { dataRef: event.dataRef } : {}),
+                ...(event.hasMore !== undefined ? { hasMore: event.hasMore } : {}),
+                ...(event.outcome ? { outcome: event.outcome } : {}),
+                ...(event.recoveryHint ? { recoveryHint: event.recoveryHint } : {}),
               }
             : t,
         ),
@@ -292,6 +319,15 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
         lastTurnFailure: event.failure,
         startingSince: event.failure ? null : prev.startingSince,
         ...(event.failure ? { status: "idle" as const, activeTurnId: "" } : {}),
+      };
+
+    case "ui_action_updated":
+      return {
+        ...prev,
+        uiActionStates: {
+          ...prev.uiActionStates,
+          [event.state.actionId]: event.state,
+        },
       };
 
     case "error":

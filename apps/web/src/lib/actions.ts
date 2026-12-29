@@ -1,50 +1,86 @@
+import type { UiActionStateDto } from "@/lib/orpc";
 import { isSafeHttpUrl } from "@/lib/utils";
 import type { CocoUIAction } from "@/renderers/BlockRegistry";
 
-export type RpcActionHandler = (params?: Record<string, unknown>) => Promise<void> | void;
+export type RpcActionHandler = (
+  params?: Record<string, unknown>,
+  action?: Extract<CocoUIAction, { layer: "rpc" }>,
+) => Promise<UiActionStateDto | undefined> | Promise<void> | UiActionStateDto | undefined;
 
 export interface ActionDispatcherDeps {
   onPrefillInput: (text: string) => void;
   onAgentAction: (action: Extract<CocoUIAction, { layer: "agent" }>) => Promise<void> | void;
+  onBlockedAction?: (reason: string, action: Extract<CocoUIAction, { layer: "rpc" }>) => void;
+  getActionState?: (actionId: string) => UiActionStateDto | undefined;
   rpcHandlers?: Record<string, RpcActionHandler>;
 }
 
+const NON_REENTRANT_STATUSES = new Set(["pending", "in_flight", "applied", "unknown"]);
+
 /**
- * Three-layer action dispatcher shared by regular UI and future OpenUI blocks:
+ * Three-layer action dispatcher shared by regular UI and OpenUI blocks:
  *   - local: instant browser-only actions (copy, safe open_url, prefill_input)
- *   - rpc:   deterministic server mutations (zero LLM cost)
+ *   - rpc:   deterministic server mutations (zero LLM cost), guarded against
+ *            streaming/stale/expired cards and duplicate/unknown re-entry
  *   - agent: reasoning actions routed back to Coco via action.submit
  */
 export function createActionDispatcher(deps: ActionDispatcherDeps) {
-  return async function dispatch(action: CocoUIAction): Promise<void> {
+  return async function dispatch(action: CocoUIAction): Promise<UiActionStateDto | undefined> {
     if (action.layer === "local") {
       switch (action.type) {
         case "copy": {
           await navigator.clipboard?.writeText(action.text);
-          return;
+          return undefined;
         }
         case "open_url": {
           if (isSafeHttpUrl(action.url, window.location.origin)) {
             window.open(action.url, "_blank", "noopener,noreferrer");
           }
-          return;
+          return undefined;
         }
         case "prefill_input": {
           deps.onPrefillInput(action.text);
-          return;
+          return undefined;
         }
       }
-      return;
+      return undefined;
     }
 
     if (action.layer === "rpc") {
+      const isWrite = action.isWrite !== false;
+      if (isWrite && action.cardClosed === false) {
+        deps.onBlockedAction?.("卡片尚未生成完成，暂不可执行写操作。", action);
+        return undefined;
+      }
+      if (isWrite && action.cardStale && !action.approvalId) {
+        deps.onBlockedAction?.("数据已发生变化，请先刷新后再提交。", action);
+        return undefined;
+      }
+      if (isWrite && action.cardExpired) {
+        deps.onBlockedAction?.("数据快照已过期，请先重新查询。", action);
+        return undefined;
+      }
+      if (action.actionId && deps.getActionState) {
+        const existing = deps.getActionState(action.actionId);
+        if (existing && NON_REENTRANT_STATUSES.has(existing.status)) {
+          deps.onBlockedAction?.(
+            existing.status === "unknown"
+              ? "上次执行结果不确定，已禁止自动重试，请先只读核实。"
+              : "该操作正在处理或已执行完成。",
+            action,
+          );
+          return existing;
+        }
+      }
       const handler = deps.rpcHandlers?.[action.type];
       if (handler) {
-        await handler(action.params);
+        const res = await handler(action.params, action);
+        return res ?? undefined;
       }
-      return;
+      return undefined;
     }
 
     await deps.onAgentAction(action);
+    return undefined;
   };
 }

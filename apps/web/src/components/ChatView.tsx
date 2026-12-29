@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Composer } from "@/components/chat/Composer";
@@ -23,22 +24,16 @@ import { type AppPreferences, loadAppPreferences, saveAppPreferences } from "@/l
 import { applyThemePreference, readThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import type { SettingsTabId } from "@/settings/SettingsDialog";
-import { loadSidebarPreferences, saveSidebarPreferences } from "@/sidebar/registry";
+import {
+  getSidebarNavItem,
+  getSidebarRegistryVersion,
+  loadSidebarPreferences,
+  saveSidebarPreferences,
+  subscribeSidebarRegistry,
+} from "@/sidebar/registry";
 import { Sidebar } from "@/sidebar/Sidebar";
 import type { SidebarPreferences, WorkspaceView } from "@/sidebar/types";
 
-const DatasetsPanel = lazy(() =>
-  import("@/components/panels/DatasetsPanel").then((m) => ({ default: m.DatasetsPanel })),
-);
-const SchedulesPanel = lazy(() =>
-  import("@/components/panels/SchedulesPanel").then((m) => ({ default: m.SchedulesPanel })),
-);
-const GovernancePanel = lazy(() =>
-  import("@/components/panels/GovernancePanel").then((m) => ({ default: m.GovernancePanel })),
-);
-const ExtensionsPanel = lazy(() =>
-  import("@/components/panels/ExtensionsPanel").then((m) => ({ default: m.ExtensionsPanel })),
-);
 const SettingsDialog = lazy(() =>
   import("@/settings/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
 );
@@ -212,6 +207,9 @@ export function ChatView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const uiActionStatesRef = useRef(state.uiActionStates);
+  uiActionStatesRef.current = state.uiActionStates;
+
   const dispatchAction = useMemo(
     () =>
       createActionDispatcher({
@@ -228,6 +226,10 @@ export function ChatView({
             formState: action.formState,
           });
         },
+        onBlockedAction: (reason) => {
+          setUploadError(reason);
+        },
+        getActionState: (actionId) => uiActionStatesRef.current[actionId],
         rpcHandlers: {
           "scheduler.triggerManual": async (params) => {
             if (typeof params?.jobId === "string") {
@@ -278,22 +280,34 @@ export function ChatView({
               });
             }
           },
-          "action.runUi": async (params) => {
-            if (
-              typeof params?.actionId === "string" &&
-              typeof params?.actionType === "string" &&
-              state.sessionId
-            ) {
-              await orpc.action.runUi({
-                sessionId: state.sessionId,
-                actionId: params.actionId,
-                actionType: params.actionType,
-                params:
-                  params.params && typeof params.params === "object"
-                    ? (params.params as Record<string, unknown>)
-                    : undefined,
-              });
+          "action.runUi": async (params, action) => {
+            const actionId =
+              action?.actionId ??
+              (typeof params?.actionId === "string" ? params.actionId : undefined);
+            const actionType =
+              action?.operationId ??
+              (typeof params?.actionType === "string" ? params.actionType : undefined);
+            if (!actionId || !actionType || !state.sessionId) {
+              return undefined;
             }
+            const rawParams =
+              action?.params ??
+              (params?.params && typeof params.params === "object"
+                ? (params.params as Record<string, unknown>)
+                : undefined);
+            return await orpc.action.runUi({
+              sessionId: state.sessionId,
+              actionId,
+              actionType,
+              cardId: action?.cardId,
+              operationId: action?.operationId,
+              targetScope: action?.targetScope,
+              entityUris: action?.entityUris,
+              expectedPreimageHash: action?.expectedPreimageHash,
+              approvalId: action?.approvalId,
+              label: action?.label,
+              params: rawParams,
+            });
           },
         },
       }),
@@ -429,6 +443,13 @@ export function ChatView({
     }
   };
 
+  const sidebarVersion = useSyncExternalStore(subscribeSidebarRegistry, getSidebarRegistryVersion);
+  const customViewRenderer = useMemo(() => {
+    void sidebarVersion;
+    if (activeView === "chat") return undefined;
+    return getSidebarNavItem(activeView)?.renderView;
+  }, [activeView, sidebarVersion]);
+
   const configuredModels = state.models.filter((m) => m.configured);
 
   return (
@@ -491,7 +512,7 @@ export function ChatView({
           </div>
         )}
 
-        {activeView === "chat" ? (
+        {activeView === "chat" || !customViewRenderer ? (
           <>
             <MessageTranscript
               state={state}
@@ -552,12 +573,7 @@ export function ChatView({
             />
           </>
         ) : (
-          <Suspense fallback={<ViewFallback />}>
-            {activeView === "datasets" && <DatasetsPanel />}
-            {activeView === "schedules" && <SchedulesPanel />}
-            {activeView === "governance" && <GovernancePanel />}
-            {activeView === "extensions" && <ExtensionsPanel />}
-          </Suspense>
+          <Suspense fallback={<ViewFallback />}>{customViewRenderer()}</Suspense>
         )}
 
         {dragActive && (

@@ -7,11 +7,17 @@ import {
   Settings,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { SessionSummary } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import { ensureBuiltInSidebarModules } from "./builtInModules";
-import { getAllSidebarNavItems, getAllSidebarSections, orderByIds } from "./registry";
+import {
+  getAllSidebarNavItems,
+  getAllSidebarSections,
+  getSidebarRegistryVersion,
+  orderByIds,
+  subscribeSidebarRegistry,
+} from "./registry";
 import type { SidebarContextValue, SidebarPreferences, WorkspaceView } from "./types";
 
 ensureBuiltInSidebarModules();
@@ -61,6 +67,7 @@ export function Sidebar({
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
+  useSyncExternalStore(subscribeSidebarRegistry, getSidebarRegistryVersion);
 
   useEffect(() => {
     if (searchOpen) {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApprovalDecisionSchema, StepOutcomeSchema } from "../../types/primitives.js";
+import { UiActionStateDtoSchema } from "./domain.js";
 
 export const ClientCapabilitiesSchema = z.object({
   genui: z.enum(["openui", "none"]).default("none"),
@@ -200,6 +201,10 @@ export const CocoEventSchema = z.discriminatedUnion("type", [
     isError: z.boolean(),
     resultSummary: z.string(),
     durationMs: z.number().optional(),
+    dataRef: z.string().optional(),
+    hasMore: z.boolean().optional(),
+    outcome: StepOutcomeSchema.optional(),
+    recoveryHint: z.string().optional(),
   }),
   z.object({
     ...EventBase,
@@ -227,6 +232,19 @@ export const CocoEventSchema = z.discriminatedUnion("type", [
     ...EventBase,
     type: z.literal("turn_failure"),
     failure: TurnFailureSchema.nullable(),
+  }),
+  z.object({
+    ...EventBase,
+    type: z.literal("ui_action_updated"),
+    state: UiActionStateDtoSchema,
+  }),
+  z.object({
+    ...EventBase,
+    type: z.literal("entity_invalidated"),
+    entityUris: z.array(z.string()),
+    newPreimageHash: z.string().optional(),
+    sourceActionId: z.string().optional(),
+    reason: z.string(),
   }),
   z.object({
     ...EventBase,

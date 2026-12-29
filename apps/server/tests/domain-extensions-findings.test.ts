@@ -107,6 +107,72 @@ describe("ExtensionRegistry & FindingStore", () => {
       });
       expect(isolated.ok).toBe(false);
       expect(registry.listActive()).toEqual([]);
+
+      // Re-validates references on activate and supports owner cleanup + RBAC + active glossary.
+      const viewer = {
+        kind: "user" as const,
+        actorId: "bob",
+        displayName: "Bob",
+        roles: ["operator" as const],
+        scopes: ["scope-a"],
+        authMode: "team" as const,
+      };
+      const teamDraft = registry.saveDraft(
+        {
+          extensionId: "ext-team",
+          title: "Team Ext",
+          scope: "team",
+          glossary: [
+            {
+              term: "Alpha\u202e",
+              aliases: ["A1"],
+              definition: "Primary release track\nline2",
+            },
+          ],
+          workflows: [{ id: "wf-team", steps: [{ stepId: "s1", operationId: "op-owned" }] }],
+        },
+        "alice",
+      );
+      operations.register(
+        {
+          operationId: "op-owned",
+          description: "owned",
+          system: "sys-a",
+          declaredRiskLevel: "read",
+          hasWrites: false,
+          inputSchema: z.object({}),
+          preview: async () => ({ targetUris: [], preimageHash: "h", diffs: [], affectedRows: 0 }),
+          execute: async () => ({ outcome: "confirmed" }),
+        },
+        { ownerId: "pkg-owned" },
+      );
+      expect(registry.validateDraft("ext-team", teamDraft.version).status).toBe("validated");
+
+      // Non-approver cannot activate team-scoped extension.
+      expect(() => registry.activate("ext-team", 1, "bob", viewer)).toThrow(/approver/i);
+
+      // Approver can activate when refs still exist, exposing sanitized glossary.
+      const approver = {
+        ...viewer,
+        actorId: "carol",
+        displayName: "Carol",
+        roles: ["approver" as const],
+      };
+      expect(registry.activate("ext-team", 1, "carol", approver).status).toBe("active");
+      expect(registry.getActiveGlossary()).toEqual([
+        {
+          extensionId: "ext-team",
+          term: "Alpha",
+          aliases: ["A1"],
+          definition: "Primary release track line2",
+        },
+      ]);
+      expect(registry.disable("ext-team", "carol", approver)).toBe(true);
+      expect(registry.getActiveGlossary()).toEqual([]);
+
+      // Unregistering the referenced operation blocks re-activation via re-validation.
+      expect(operations.unregisterByOwner("pkg-owned")).toBe(1);
+      expect(() => registry.activate("ext-team", 1, "carol", approver)).toThrow(/re-validation/i);
     } finally {
       db.close();
     }

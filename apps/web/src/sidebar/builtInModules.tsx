@@ -8,12 +8,25 @@ import {
   ShieldCheck,
   SquarePen,
 } from "lucide-react";
-import { useState } from "react";
+import { lazy, useState } from "react";
 import { DEFAULT_VISIBLE_SESSIONS_LIMIT } from "@/lib/constants";
 import type { SessionSummary } from "@/lib/orpc";
 import { registerSidebarNavItem, registerSidebarSection } from "./registry";
 import { SessionRow } from "./SessionRow";
 import type { SidebarContextValue } from "./types";
+
+const DatasetsPanel = lazy(() =>
+  import("@/components/panels/DatasetsPanel").then((m) => ({ default: m.DatasetsPanel })),
+);
+const SchedulesPanel = lazy(() =>
+  import("@/components/panels/SchedulesPanel").then((m) => ({ default: m.SchedulesPanel })),
+);
+const GovernancePanel = lazy(() =>
+  import("@/components/panels/GovernancePanel").then((m) => ({ default: m.GovernancePanel })),
+);
+const ExtensionsPanel = lazy(() =>
+  import("@/components/panels/ExtensionsPanel").then((m) => ({ default: m.ExtensionsPanel })),
+);
 
 function filterSessions(sessions: SessionSummary[], query: string): SessionSummary[] {
   const q = query.trim().toLowerCase();
@@ -107,6 +120,8 @@ export function ensureBuiltInSidebarModules(): void {
     icon: Database,
     defaultVisible: true,
     order: 15,
+    ownerId: "builtin",
+    renderView: () => <DatasetsPanel />,
     isActive: (ctx) => ctx.activeView === "datasets",
     onSelect: (ctx) => {
       ctx.onSelectView?.("datasets");
@@ -121,6 +136,8 @@ export function ensureBuiltInSidebarModules(): void {
     icon: Clock,
     defaultVisible: true,
     order: 18,
+    ownerId: "builtin",
+    renderView: () => <SchedulesPanel />,
     isActive: (ctx) => ctx.activeView === "schedules",
     onSelect: (ctx) => {
       ctx.onSelectView?.("schedules");
@@ -135,6 +152,8 @@ export function ensureBuiltInSidebarModules(): void {
     icon: ShieldCheck,
     defaultVisible: true,
     order: 19,
+    ownerId: "builtin",
+    renderView: () => <GovernancePanel />,
     isActive: (ctx) => ctx.activeView === "governance",
     onSelect: (ctx) => {
       ctx.onSelectView?.("governance");
@@ -149,6 +168,8 @@ export function ensureBuiltInSidebarModules(): void {
     icon: Blocks,
     defaultVisible: true,
     order: 19.5,
+    ownerId: "builtin",
+    renderView: () => <ExtensionsPanel />,
     isActive: (ctx) => ctx.activeView === "extensions",
     onSelect: (ctx) => {
       ctx.onSelectView?.("extensions");

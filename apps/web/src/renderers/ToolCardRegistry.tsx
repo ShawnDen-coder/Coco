@@ -1,6 +1,7 @@
 import {
   ChevronDown,
   ChevronRight,
+  Database,
   FileEdit,
   FilePlus2,
   FileText,
@@ -8,11 +9,67 @@ import {
   Terminal,
   Wrench,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { ApprovalRecord, ToolCallView } from "@/lib/orpc";
+
+export type ToolCardRenderer = (props: { tool: ToolCallView }) => ReactNode;
+
+interface ToolCardEntry {
+  renderer: ToolCardRenderer;
+  ownerId?: string;
+}
+
+const toolCardRegistry = new Map<string, ToolCardEntry>();
+const toolCardListeners = new Set<() => void>();
+let toolCardRegistryVersion = 0;
+
+function notifyToolCardListeners() {
+  toolCardRegistryVersion += 1;
+  for (const listener of toolCardListeners) listener();
+}
+
+export function registerToolCardRenderer(
+  toolName: string,
+  renderer: ToolCardRenderer,
+  options?: { ownerId?: string },
+): void {
+  toolCardRegistry.set(toolName, { renderer, ownerId: options?.ownerId });
+  notifyToolCardListeners();
+}
+
+export function unregisterToolCardRenderer(toolName: string): boolean {
+  const removed = toolCardRegistry.delete(toolName);
+  if (removed) notifyToolCardListeners();
+  return removed;
+}
+
+export function unregisterToolCardsByOwner(ownerId: string): number {
+  let count = 0;
+  for (const [toolName, entry] of toolCardRegistry.entries()) {
+    if (entry.ownerId === ownerId) {
+      toolCardRegistry.delete(toolName);
+      count += 1;
+    }
+  }
+  if (count > 0) notifyToolCardListeners();
+  return count;
+}
+
+export function getToolCardRenderer(toolName: string): ToolCardRenderer | undefined {
+  return toolCardRegistry.get(toolName)?.renderer;
+}
+
+export function subscribeToolCardRegistry(listener: () => void): () => void {
+  toolCardListeners.add(listener);
+  return () => toolCardListeners.delete(listener);
+}
+
+export function getToolCardRegistryVersion(): number {
+  return toolCardRegistryVersion;
+}
 
 const toolIcons: Record<string, typeof Terminal> = {
   bash: Terminal,
@@ -22,7 +79,26 @@ const toolIcons: Record<string, typeof Terminal> = {
   write: FilePlus2,
 };
 
+const outcomeBadge: Record<
+  NonNullable<ToolCallView["outcome"]>,
+  { label: string; tone: "success" | "warning" | "danger" }
+> = {
+  confirmed: { label: "已确认", tone: "success" },
+  rejected: { label: "已拒绝", tone: "danger" },
+  unknown: { label: "待核实", tone: "warning" },
+};
+
 export function ToolCard({ tool }: { tool: ToolCallView }) {
+  useSyncExternalStore(subscribeToolCardRegistry, getToolCardRegistryVersion);
+  const CustomRenderer = getToolCardRenderer(tool.toolName);
+  if (CustomRenderer) {
+    return <>{CustomRenderer({ tool })}</>;
+  }
+
+  return <DefaultToolCard tool={tool} />;
+}
+
+function DefaultToolCard({ tool }: { tool: ToolCallView }) {
   const [expanded, setExpanded] = useState(false);
   const Icon = toolIcons[tool.toolName] ?? Wrench;
 
@@ -30,6 +106,7 @@ export function ToolCard({ tool }: { tool: ToolCallView }) {
     tool.status === "running" ? "info" : tool.status === "error" ? "danger" : "success";
   const statusLabel =
     tool.status === "running" ? "执行中" : tool.status === "error" ? "失败" : "完成";
+  const outcomeInfo = tool.outcome ? outcomeBadge[tool.outcome] : undefined;
 
   return (
     <div className="coco-surface-card my-2 overflow-hidden rounded-xl text-[13px]">
@@ -48,6 +125,16 @@ export function ToolCard({ tool }: { tool: ToolCallView }) {
         <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
           {tool.argsSummary}
         </span>
+        {tool.dataRef && (
+          <span
+            title={`dataRef: ${tool.dataRef}${tool.hasMore ? " (has more)" : ""}`}
+            className="inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+          >
+            <Database className="h-2.5 w-2.5" />
+            {tool.hasMore ? "快照+" : "快照"}
+          </span>
+        )}
+        {outcomeInfo && <Badge tone={outcomeInfo.tone}>{outcomeInfo.label}</Badge>}
         {tool.durationMs !== undefined && (
           <span className="shrink-0 text-[11px] text-muted-foreground">{tool.durationMs}ms</span>
         )}
@@ -59,6 +146,17 @@ export function ToolCard({ tool }: { tool: ToolCallView }) {
           data-text-selectable
           className="space-y-2 border-t border-border/70 bg-muted/25 p-3 font-mono text-[12px]"
         >
+          {tool.recoveryHint && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-sans text-[11px] text-amber-700 dark:text-amber-300">
+              {tool.recoveryHint}
+            </div>
+          )}
+          {tool.dataRef && (
+            <div className="text-[11px] text-muted-foreground">
+              dataRef: <span className="text-foreground">{tool.dataRef}</span>
+              {tool.hasMore ? "（支持分页读取）" : ""}
+            </div>
+          )}
           {tool.argsSummary && (
             <div>
               <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">

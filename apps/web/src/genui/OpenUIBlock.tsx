@@ -1,0 +1,494 @@
+import {
+  type ActionEvent,
+  type ElementNode,
+  type OpenUIError,
+  type ParseResult,
+  Renderer,
+} from "@openuidev/react-lang";
+import { AlertTriangle, Check, RefreshCw, ShieldAlert, X } from "lucide-react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { getErrorMessage } from "@/lib/errors";
+import { orpc, type UiActionStateDto } from "@/lib/orpc";
+import type { BlockRendererProps } from "@/renderers/BlockRegistry";
+import { sharedSurfaceState } from "@/renderers/surface-state";
+import { deriveCardActionId, OpenUICardContext, type OpenUICardContextValue } from "./card-context";
+import { getActiveOpenUILibrary, getOpenUILibraryVersion, subscribeOpenUILibrary } from "./library";
+
+interface ParsedCardMeta {
+  entityUris: string[];
+  sourceDataRef?: string;
+  expectedPreimageHash?: string;
+}
+
+interface PendingApprovalPayload {
+  approvalId: string;
+  targetScope: string;
+  riskLevel: string;
+  requiredRole: string;
+  canonicalArgsHash: string;
+  preimageHash?: string | null;
+  serverComputedDiff: Array<{
+    targetUri: string;
+    field: string;
+    before: unknown;
+    after: unknown;
+  }>;
+}
+
+function readStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && item.length > 0);
+}
+
+function extractCardMeta(result: ParseResult | null): ParsedCardMeta {
+  const root = result?.root as ElementNode | null | undefined;
+  const props = root?.props as Record<string, unknown> | undefined;
+  if (!props) return { entityUris: [] };
+  return {
+    entityUris: readStringArray(props.entityUris),
+    sourceDataRef: typeof props.sourceDataRef === "string" ? props.sourceDataRef : undefined,
+    expectedPreimageHash:
+      typeof props.expectedPreimageHash === "string" ? props.expectedPreimageHash : undefined,
+  };
+}
+
+function isPendingApprovalPayload(value: unknown): value is PendingApprovalPayload {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.approvalId === "string" &&
+    typeof candidate.targetScope === "string" &&
+    typeof candidate.canonicalArgsHash === "string" &&
+    Array.isArray(candidate.serverComputedDiff)
+  );
+}
+
+function formatDiffValue(value: unknown): string {
+  if (value === undefined || value === null) return "∅";
+  if (typeof value === "string") return value;
+  return JSON.stringify(value);
+}
+
+/**
+ * Host-governed OpenUI Lang block renderer built on `@openuidev/react-lang`.
+ * Adds Card-Bound Context (`entityUris`, `sourceDataRef`, `expectedPreimageHash`),
+ * Revision-safe `SurfaceStateStore` persistence, server-computed approval diffs,
+ * stale/expired read-only locking, and read-only verification for `unknown` outcomes.
+ */
+export function OpenUIBlock({
+  code,
+  closed,
+  messageId,
+  blockIndex,
+  sessionId = "",
+  isTurnStreaming = false,
+  actionStates = {},
+  invalidatedEntities = {},
+  onAction,
+}: BlockRendererProps) {
+  const libraryVersion = useSyncExternalStore(subscribeOpenUILibrary, getOpenUILibraryVersion);
+  const activeLibrary = useMemo(() => {
+    void libraryVersion;
+    return getActiveOpenUILibrary();
+  }, [libraryVersion]);
+  const cardId = `${messageId}:${blockIndex}`;
+  const stateKey = `${sessionId || "default"}:${cardId}`;
+  const [meta, setMeta] = useState<ParsedCardMeta>({ entityUris: [] });
+  const [expired, setExpired] = useState(false);
+  const [parseErrors, setParseErrors] = useState<OpenUIError[]>([]);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [panelError, setPanelError] = useState<string | null>(null);
+  const [, setStateVersion] = useState(0);
+
+  const stale = useMemo(() => {
+    for (const uri of meta.entityUris) {
+      const info = invalidatedEntities[uri];
+      if (!info) continue;
+      if (!info.newPreimageHash || !meta.expectedPreimageHash) {
+        return true;
+      }
+      if (info.newPreimageHash !== meta.expectedPreimageHash) {
+        return true;
+      }
+    }
+    return false;
+  }, [meta.entityUris, meta.expectedPreimageHash, invalidatedEntities]);
+
+  const markExpired = useCallback(() => {
+    setExpired(true);
+  }, []);
+
+  const getField = useCallback(
+    (name: string) => sharedSurfaceState.get(stateKey, name),
+    [stateKey],
+  );
+
+  const setField = useCallback(
+    (name: string, value: unknown) => {
+      sharedSurfaceState.set(stateKey, name, value);
+      setStateVersion((v) => v + 1);
+    },
+    [stateKey],
+  );
+
+  const declareField = useCallback(
+    (name: string, initialValue: unknown) => {
+      sharedSurfaceState.declare(stateKey, name, initialValue);
+    },
+    [stateKey],
+  );
+
+  const getDirtyFields = useCallback(
+    () => sharedSurfaceState.getDirtySnapshot(stateKey),
+    [stateKey],
+  );
+
+  const handleParseResult = useCallback((result: ParseResult | null) => {
+    const next = extractCardMeta(result);
+    setMeta((prev) => {
+      if (
+        prev.sourceDataRef === next.sourceDataRef &&
+        prev.expectedPreimageHash === next.expectedPreimageHash &&
+        prev.entityUris.join("|") === next.entityUris.join("|")
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
+
+  const handleStateUpdate = useCallback(
+    (state: Record<string, unknown>) => {
+      sharedSurfaceState.hydrate(stateKey, state);
+    },
+    [stateKey],
+  );
+
+  const handleRendererAction = useCallback(
+    (event: ActionEvent) => {
+      const params =
+        event.params && typeof event.params === "object"
+          ? (event.params as Record<string, unknown>)
+          : undefined;
+      const actionType = typeof params?.actionType === "string" ? params.actionType : event.type;
+      const label =
+        typeof params?.label === "string" ? params.label : event.humanFriendlyMessage || actionType;
+
+      if (event.type === "coco_agent") {
+        onAction({
+          layer: "agent",
+          id: deriveCardActionId({ cardId, actionType, label }),
+          actionType,
+          label,
+          params:
+            params?.params && typeof params.params === "object"
+              ? (params.params as Record<string, unknown>)
+              : undefined,
+          formState: sharedSurfaceState.getDirtySnapshot(stateKey),
+        });
+        return;
+      }
+
+      if (event.type === "coco_rpc") {
+        const actionId = deriveCardActionId({
+          cardId,
+          explicitId: typeof params?.actionId === "string" ? params.actionId : undefined,
+          operationId: typeof params?.operationId === "string" ? params.operationId : undefined,
+          actionType,
+          label,
+        });
+        onAction({
+          layer: "rpc",
+          type: "action.runUi",
+          actionId,
+          cardId,
+          operationId: typeof params?.operationId === "string" ? params.operationId : actionType,
+          targetScope: typeof params?.targetScope === "string" ? params.targetScope : undefined,
+          entityUris: [...new Set([...meta.entityUris, ...readStringArray(params?.entityUris)])],
+          expectedPreimageHash:
+            typeof params?.expectedPreimageHash === "string"
+              ? params.expectedPreimageHash
+              : meta.expectedPreimageHash,
+          label,
+          isWrite: params?.isWrite !== false,
+          cardClosed: closed,
+          cardStale: stale,
+          cardExpired: expired,
+          params: {
+            ...(params?.params && typeof params.params === "object"
+              ? (params.params as Record<string, unknown>)
+              : {}),
+            ...sharedSurfaceState.getDirtySnapshot(stateKey),
+          },
+        });
+      }
+    },
+    [
+      cardId,
+      closed,
+      expired,
+      meta.entityUris,
+      meta.expectedPreimageHash,
+      onAction,
+      stale,
+      stateKey,
+    ],
+  );
+
+  const cardActions = useMemo(
+    () =>
+      Object.values(actionStates).filter(
+        (item) => item.cardId === cardId || item.actionId.startsWith(`${cardId}:`),
+      ),
+    [actionStates, cardId],
+  );
+
+  const approvalActions = cardActions.filter(
+    (item) => item.status === "needs_approval" && isPendingApprovalPayload(item.result),
+  );
+  const conflictActions = cardActions.filter((item) => item.status === "conflict");
+  const unknownActions = cardActions.filter((item) => item.status === "unknown");
+
+  const handleResolveApproval = async (
+    actionState: UiActionStateDto,
+    payload: PendingApprovalPayload,
+    decision: "approve" | "deny",
+  ) => {
+    setPanelError(null);
+    setBusyActionId(actionState.actionId);
+    try {
+      await orpc.approval.resolve({
+        approvalId: payload.approvalId,
+        targetScope: payload.targetScope,
+        decision,
+        expectedCanonicalArgsHash: payload.canonicalArgsHash,
+      });
+      if (decision === "approve") {
+        onAction({
+          layer: "rpc",
+          type: "action.runUi",
+          actionId: actionState.actionId,
+          cardId,
+          operationId: actionState.operationId ?? actionState.actionType,
+          targetScope: payload.targetScope,
+          entityUris: actionState.entityUris ?? meta.entityUris,
+          expectedPreimageHash:
+            actionState.expectedPreimageHash ?? payload.preimageHash ?? undefined,
+          approvalId: payload.approvalId,
+          isWrite: true,
+          cardClosed: true,
+          cardStale: false,
+          cardExpired: false,
+          params: {},
+        });
+      }
+    } catch (err) {
+      setPanelError(getErrorMessage(err, "提交审批失败"));
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const handleVerifyUnknown = async (actionState: UiActionStateDto) => {
+    if (!sessionId) return;
+    setPanelError(null);
+    setBusyActionId(actionState.actionId);
+    try {
+      await orpc.action.verifyUi({
+        sessionId,
+        actionId: actionState.actionId,
+      });
+    } catch (err) {
+      setPanelError(getErrorMessage(err, "只读核实失败"));
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const ctxValue: OpenUICardContextValue = useMemo(
+    () => ({
+      cardId,
+      sessionId,
+      closed,
+      isStreaming: !closed || isTurnStreaming,
+      entityUris: meta.entityUris,
+      sourceDataRef: meta.sourceDataRef,
+      expectedPreimageHash: meta.expectedPreimageHash,
+      stale,
+      expired,
+      actionStates,
+      markExpired,
+      getField,
+      setField,
+      declareField,
+      getDirtyFields,
+      dispatchAction: onAction,
+    }),
+    [
+      actionStates,
+      cardId,
+      closed,
+      declareField,
+      expired,
+      getDirtyFields,
+      getField,
+      isTurnStreaming,
+      markExpired,
+      meta.entityUris,
+      meta.expectedPreimageHash,
+      meta.sourceDataRef,
+      onAction,
+      sessionId,
+      setField,
+      stale,
+    ],
+  );
+
+  return (
+    <OpenUICardContext.Provider value={ctxValue}>
+      <div className="space-y-2">
+        <Renderer
+          response={code}
+          library={activeLibrary}
+          isStreaming={!closed || isTurnStreaming}
+          initialState={sharedSurfaceState.getSnapshot(stateKey)}
+          onStateUpdate={handleStateUpdate}
+          onParseResult={handleParseResult}
+          onAction={handleRendererAction}
+          onError={setParseErrors}
+        />
+
+        {(stale || expired) && (
+          <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 flex-1">
+              {expired
+                ? "关联数据快照已过期，当前卡片已转为只读。"
+                : "关联数据已被更新，当前卡片已锁定为只读以防覆盖新数据。"}
+            </span>
+          </div>
+        )}
+
+        {approvalActions.map((item) => {
+          const payload = item.result as PendingApprovalPayload;
+          const busy = busyActionId === item.actionId;
+          return (
+            <div
+              key={item.actionId}
+              className="rounded-xl border border-amber-500/35 bg-amber-500/8 p-3 text-[12px]"
+            >
+              <div className="mb-2 flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-200">
+                <ShieldAlert className="h-4 w-4 shrink-0" />
+                <span>
+                  服务端核验改动清单（{payload.riskLevel} · 需 {payload.requiredRole} 确认）
+                </span>
+              </div>
+              <div className="mb-2 space-y-1 rounded-lg bg-background/80 p-2 font-mono text-[11px]">
+                {payload.serverComputedDiff.length === 0 ? (
+                  <div className="text-muted-foreground">无字段 diff（请核对操作参数指纹）</div>
+                ) : (
+                  payload.serverComputedDiff.map((entry) => (
+                    <div
+                      key={`${entry.targetUri}:${entry.field}:${formatDiffValue(entry.after)}`}
+                      className="break-all"
+                    >
+                      <span className="text-muted-foreground">
+                        {entry.targetUri} · {entry.field}:{" "}
+                      </span>
+                      <span className="line-through opacity-60">
+                        {formatDiffValue(entry.before)}
+                      </span>
+                      {" → "}
+                      <span className="font-semibold text-foreground">
+                        {formatDiffValue(entry.after)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  argsHash: {payload.canonicalArgsHash.slice(0, 12)}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleResolveApproval(item, payload, "deny")}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 hover:bg-muted disabled:opacity-50 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleResolveApproval(item, payload, "approve")}
+                    className="inline-flex items-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-background hover:bg-foreground/90 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Check className="h-3 w-3" />
+                    确认执行
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+
+        {conflictActions.map((item) => (
+          <div
+            key={item.actionId}
+            className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-200"
+          >
+            版本冲突：数据在卡片生成后已被修改，本次写入已拒绝以防覆盖。
+          </div>
+        ))}
+
+        {unknownActions.map((item) => {
+          const detail = item.result as { recoveryHint?: string; error?: string } | null;
+          return (
+            <div
+              key={item.actionId}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/12 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-200"
+            >
+              <span className="min-w-0 flex-1">
+                执行结果不确定，已禁止自动重试。
+                {detail?.recoveryHint ? ` ${detail.recoveryHint}` : ""}
+              </span>
+              <button
+                type="button"
+                disabled={busyActionId === item.actionId || !sessionId}
+                onClick={() => void handleVerifyUnknown(item)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/40 bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-muted disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className="h-3 w-3" />
+                只读核实
+              </button>
+            </div>
+          );
+        })}
+
+        {panelError && (
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-700 dark:text-red-300">
+            {panelError}
+          </div>
+        )}
+
+        {closed && parseErrors.length > 0 && (
+          <details className="rounded-lg border border-border/70 bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+            <summary className="cursor-pointer">OpenUI 解析提示（{parseErrors.length}）</summary>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono">
+              {parseErrors.map((err) => (
+                <li key={`${err.code}:${err.message}`}>
+                  {err.code}: {err.message}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
+    </OpenUICardContext.Provider>
+  );
+}
+
+export default OpenUIBlock;

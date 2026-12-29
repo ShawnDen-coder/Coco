@@ -3,7 +3,8 @@ import { AppError, toErrorMessage } from "../errors.js";
 import type { ExtensionScope, ExtensionStatus, RiskLevel } from "../types/primitives.js";
 import { nowIso } from "../utils.js";
 import type { AuditLogger } from "./audit.js";
-import { canonicalizeJson, maxRiskLevel, sha256Hex } from "./canonical.js";
+import { hasRole, type UserPrincipal } from "./auth.js";
+import { canonicalizeJson, maxRiskLevel, sanitizeInline, sha256Hex } from "./canonical.js";
 import type { DatasetStore } from "./datasets.js";
 import {
   type ExtensionManifest,
@@ -35,6 +36,13 @@ export interface ExtensionDiffEntry {
   after: unknown;
 }
 
+export interface ExtensionGlossaryEntry {
+  extensionId: string;
+  term: string;
+  aliases: string[];
+  definition: string;
+}
+
 export interface ExtensionRegistry {
   saveDraft(rawManifest: unknown, ownerActorId: string): ExtensionRevisionRecord;
   validateDraft(extensionId: string, version: number): ExtensionRevisionRecord;
@@ -43,11 +51,22 @@ export interface ExtensionRegistry {
     fromVersion: number | null,
     toVersion: number,
   ): ExtensionDiffEntry[];
-  activate(extensionId: string, version: number, actorId: string): ExtensionRevisionRecord;
-  rollback(extensionId: string, targetVersion: number, actorId: string): ExtensionRevisionRecord;
-  disable(extensionId: string, actorId: string): boolean;
+  activate(
+    extensionId: string,
+    version: number,
+    actorId: string,
+    actor?: UserPrincipal,
+  ): ExtensionRevisionRecord;
+  rollback(
+    extensionId: string,
+    targetVersion: number,
+    actorId: string,
+    actor?: UserPrincipal,
+  ): ExtensionRevisionRecord;
+  disable(extensionId: string, actorId: string, actor?: UserPrincipal): boolean;
   listActive(): ExtensionRevisionRecord[];
   listRevisions(extensionId?: string): ExtensionRevisionRecord[];
+  getActiveGlossary(): ExtensionGlossaryEntry[];
   runIsolated<T>(
     extensionId: string,
     actorId: string,
@@ -118,7 +137,58 @@ export function createExtensionRegistry(
     return row ? rowToRecord(row) : null;
   };
 
-  const disableInternal = (extensionId: string, actorId: string, reason?: string): boolean => {
+  const collectValidationErrors = (manifest: ExtensionManifest): string[] => {
+    const registeredDatasets = new Set(
+      (options.datasets?.listDatasets() ?? []).map((d) => d.datasetId),
+    );
+    return validateExtensionManifestRefs(manifest, {
+      hasDatasetCheck: Boolean(options.datasets),
+      registeredDatasets,
+      hasOperationCheck: Boolean(options.operations),
+      hasOperation: (operationId) => Boolean(options.operations?.get(operationId)),
+    });
+  };
+
+  const assertActorAuthorized = (target: ExtensionRevisionRecord, actor?: UserPrincipal): void => {
+    if (!actor) return;
+    if (target.scope === "team") {
+      if (!hasRole(actor, "approver")) {
+        throw new AppError(
+          "UNAUTHORIZED",
+          `Role "approver" is required to manage team-scoped extension "${target.extensionId}"`,
+        );
+      }
+      return;
+    }
+    if (actor.actorId !== target.ownerActorId && !hasRole(actor, "admin")) {
+      throw new AppError(
+        "UNAUTHORIZED",
+        `Only owner "${target.ownerActorId}" or an admin can manage extension "${target.extensionId}"`,
+      );
+    }
+  };
+
+  const disableInternal = (
+    extensionId: string,
+    actorId: string,
+    reason?: string,
+    actor?: UserPrincipal,
+  ): boolean => {
+    if (actor) {
+      const active = domainDb.orm
+        .select()
+        .from(extensionRevisions)
+        .where(
+          and(
+            eq(extensionRevisions.extensionId, extensionId),
+            eq(extensionRevisions.status, "active"),
+          ),
+        )
+        .get();
+      if (active) {
+        assertActorAuthorized(rowToRecord(active), actor);
+      }
+    }
     const res = domainDb.orm
       .update(extensionRevisions)
       .set({ status: "disabled" })
@@ -236,15 +306,7 @@ export function createExtensionRegistry(
       if (!rec) {
         throw new AppError("NOT_FOUND", `Extension ${extensionId}@v${version} not found`);
       }
-      const registeredDatasets = new Set(
-        (options.datasets?.listDatasets() ?? []).map((d) => d.datasetId),
-      );
-      const errors = validateExtensionManifestRefs(rec.manifest, {
-        hasDatasetCheck: Boolean(options.datasets),
-        registeredDatasets,
-        hasOperationCheck: Boolean(options.operations),
-        hasOperation: (operationId) => Boolean(options.operations?.get(operationId)),
-      });
+      const errors = collectValidationErrors(rec.manifest);
 
       const nextStatus: ExtensionStatus = errors.length === 0 ? "validated" : "draft";
       domainDb.orm
@@ -287,41 +349,80 @@ export function createExtensionRegistry(
       return diffs;
     },
 
-    activate: (extensionId, version, actorId) =>
+    activate: (extensionId, version, actorId, actor) =>
       promoteRevision(
         extensionId,
         version,
         actorId,
         "extension.activate",
         (target) => {
+          assertActorAuthorized(target, actor);
           if (target.status !== "validated" && target.status !== "disabled") {
             throw new AppError(
               "CONFLICT",
               `Extension ${extensionId}@v${version} must be validated before activation (status=${target.status})`,
             );
           }
+          const errors = collectValidationErrors(target.manifest);
+          if (errors.length > 0) {
+            throw new AppError(
+              "CONFLICT",
+              `Extension ${extensionId}@v${version} failed re-validation before activation: ${errors.join("; ")}`,
+            );
+          }
         },
         { version },
       ),
 
-    rollback: (extensionId, targetVersion, actorId) =>
+    rollback: (extensionId, targetVersion, actorId, actor) =>
       promoteRevision(
         extensionId,
         targetVersion,
         actorId,
         "extension.rollback",
         (target) => {
+          assertActorAuthorized(target, actor);
           if (target.validationErrors.length > 0) {
             throw new AppError(
               "CONFLICT",
               `Cannot rollback to invalid extension ${extensionId}@v${targetVersion}`,
             );
           }
+          const errors = collectValidationErrors(target.manifest);
+          if (errors.length > 0) {
+            throw new AppError(
+              "CONFLICT",
+              `Cannot rollback to ${extensionId}@v${targetVersion}; referenced dependencies changed: ${errors.join("; ")}`,
+            );
+          }
         },
         { targetVersion },
       ),
 
-    disable: (extensionId, actorId) => disableInternal(extensionId, actorId),
+    disable: (extensionId, actorId, actor) =>
+      disableInternal(extensionId, actorId, undefined, actor),
+
+    getActiveGlossary: () => {
+      const activeRows = domainDb.orm
+        .select()
+        .from(extensionRevisions)
+        .where(eq(extensionRevisions.status, "active"))
+        .orderBy(asc(extensionRevisions.extensionId))
+        .all();
+      const entries: ExtensionGlossaryEntry[] = [];
+      for (const row of activeRows) {
+        const manifest = JSON.parse(row.manifestJson) as ExtensionManifest;
+        for (const item of manifest.glossary ?? []) {
+          entries.push({
+            extensionId: row.extensionId,
+            term: sanitizeInline(item.term, 80),
+            aliases: item.aliases.map((a) => sanitizeInline(a, 80)),
+            definition: sanitizeInline(item.definition, 500),
+          });
+        }
+      }
+      return entries;
+    },
 
     listActive: () => {
       const rows = domainDb.orm

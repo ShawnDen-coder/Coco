@@ -26,6 +26,11 @@ export default defineConfig({
         },
       },
       {
+        resolve: {
+          alias: {
+            "@": resolve(import.meta.dirname, "apps/web/src"),
+          },
+        },
         test: {
           name: "scripts",
           root: resolve(import.meta.dirname, "scripts"),

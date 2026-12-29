@@ -8,6 +8,22 @@ import type {
 
 const navRegistry = new Map<string, SidebarNavItemDefinition>();
 const sectionRegistry = new Map<string, SidebarSectionDefinition>();
+const registryListeners = new Set<() => void>();
+let sidebarRegistryVersion = 0;
+
+function notifySidebarListeners(): void {
+  sidebarRegistryVersion += 1;
+  for (const listener of registryListeners) listener();
+}
+
+export function subscribeSidebarRegistry(listener: () => void): () => void {
+  registryListeners.add(listener);
+  return () => registryListeners.delete(listener);
+}
+
+export function getSidebarRegistryVersion(): number {
+  return sidebarRegistryVersion;
+}
 
 /**
  * Extension seam: register a top navigation item in the sidebar.
@@ -15,6 +31,13 @@ const sectionRegistry = new Map<string, SidebarSectionDefinition>();
  */
 export function registerSidebarNavItem(item: SidebarNavItemDefinition): void {
   navRegistry.set(item.id, item);
+  notifySidebarListeners();
+}
+
+export function unregisterSidebarNavItem(id: string): boolean {
+  const removed = navRegistry.delete(id);
+  if (removed) notifySidebarListeners();
+  return removed;
 }
 
 /**
@@ -23,6 +46,38 @@ export function registerSidebarNavItem(item: SidebarNavItemDefinition): void {
  */
 export function registerSidebarSection(section: SidebarSectionDefinition): void {
   sectionRegistry.set(section.id, section);
+  notifySidebarListeners();
+}
+
+export function unregisterSidebarSection(id: string): boolean {
+  const removed = sectionRegistry.delete(id);
+  if (removed) notifySidebarListeners();
+  return removed;
+}
+
+/**
+ * Removes every sidebar nav item and section owned by `ownerId`.
+ */
+export function unregisterSidebarByOwner(ownerId: string): number {
+  let count = 0;
+  for (const [id, item] of navRegistry.entries()) {
+    if (item.ownerId === ownerId) {
+      navRegistry.delete(id);
+      count += 1;
+    }
+  }
+  for (const [id, section] of sectionRegistry.entries()) {
+    if (section.ownerId === ownerId) {
+      sectionRegistry.delete(id);
+      count += 1;
+    }
+  }
+  if (count > 0) notifySidebarListeners();
+  return count;
+}
+
+export function getSidebarNavItem(id: string): SidebarNavItemDefinition | undefined {
+  return navRegistry.get(id);
 }
 
 export function getAllSidebarNavItems(): SidebarNavItemDefinition[] {

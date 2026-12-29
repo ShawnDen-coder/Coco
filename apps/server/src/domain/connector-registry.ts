@@ -24,7 +24,9 @@ export interface ConnectorRegistryOptions {
 }
 
 export interface ConnectorRegistry {
-  register(descriptor: ConnectorDescriptor): ConnectorHealth;
+  register(descriptor: ConnectorDescriptor, options?: { ownerId?: string }): ConnectorHealth;
+  unregister(system: string): boolean;
+  unregisterByOwner(ownerId: string): number;
   listHealth(): ConnectorHealth[];
   getHealth(system: string): ConnectorHealth | null;
   resetAuthDegradation(system: string): boolean;
@@ -42,6 +44,7 @@ export interface ConnectorRegistry {
 
 interface SlotState {
   descriptor: ConnectorDescriptor;
+  ownerId?: string;
   state: ConnectorHealthState;
   lastError?: string;
   updatedAt: string;
@@ -249,10 +252,11 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
   };
 
   return {
-    register: (descriptor) => {
+    register: (descriptor, regOptions) => {
       const available = options.credentialPort.isAvailable(descriptor.credentialMode);
       const slot: SlotState = {
         descriptor,
+        ownerId: regOptions?.ownerId,
         state: available ? "healthy" : "unavailable_in_mode",
         lastError: available
           ? undefined
@@ -266,6 +270,37 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
       };
       slots.set(descriptor.system, slot);
       return toHealth(slot);
+    },
+
+    unregister: (system) => {
+      const slot = slots.get(system);
+      if (!slot) return false;
+      if (slot.activeCount > 0) {
+        throw new ConnectorError(
+          "client_error",
+          system,
+          `Cannot unregister connector "${system}" while ${slot.activeCount} request(s) are in flight`,
+        );
+      }
+      return slots.delete(system);
+    },
+
+    unregisterByOwner: (ownerId) => {
+      const targets = [...slots.entries()]
+        .filter(([, slot]) => slot.ownerId === ownerId)
+        .map(([system, slot]) => ({ system, activeCount: slot.activeCount }));
+      const busy = targets.find((t) => t.activeCount > 0);
+      if (busy) {
+        throw new ConnectorError(
+          "client_error",
+          busy.system,
+          `Cannot unregister owner "${ownerId}": connector "${busy.system}" has in-flight requests`,
+        );
+      }
+      for (const target of targets) {
+        slots.delete(target.system);
+      }
+      return targets.length;
     },
 
     listHealth: () => [...slots.values()].map(toHealth),

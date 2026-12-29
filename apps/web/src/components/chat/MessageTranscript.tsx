@@ -180,6 +180,10 @@ export function MessageTranscript({
                   <MessageSegmentsView
                     messageId={msg.id}
                     segments={splitMessageSegments(msg.text)}
+                    sessionId={state.sessionId}
+                    isTurnStreaming={isRunning}
+                    actionStates={state.uiActionStates}
+                    invalidatedEntities={state.invalidatedEntities}
                     onAction={onAction}
                   />
                 </div>
@@ -206,6 +210,10 @@ export function MessageTranscript({
                 <MessageSegmentsView
                   messageId={state.activeTurnId || "active-turn"}
                   segments={splitMessageSegments(state.activeTurnText)}
+                  sessionId={state.sessionId}
+                  isTurnStreaming={isRunning}
+                  actionStates={state.uiActionStates}
+                  invalidatedEntities={state.invalidatedEntities}
                   onAction={onAction}
                 />
               </div>
