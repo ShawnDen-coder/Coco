@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, LogOut, PanelLeftClose, Settings } from "lucide-react";
+import { ChevronDown, ChevronRight, LogOut, Settings, SquarePaddingLeft } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { CocoLogo } from "@/components/CocoLogo";
 import type { SessionSummary } from "@/lib/orpc";
@@ -114,7 +114,7 @@ export function Sidebar({
           }}
           className="coco-no-drag inline-flex h-9 w-9 items-center justify-center rounded-md text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-foreground md:h-7 md:w-7 cursor-pointer"
         >
-          <PanelLeftClose className="h-[15px] w-[15px]" />
+          <SquarePaddingLeft className="h-[15px] w-[15px]" />
         </button>
       </div>
 

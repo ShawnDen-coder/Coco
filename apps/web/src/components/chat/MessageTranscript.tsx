@@ -217,7 +217,7 @@ export function MessageTranscript({
       >
         {state.messages.length === 0 && !isRunning && state.pendingApprovals.length === 0 && (
           <div className="flex flex-col items-center justify-center py-28 text-center">
-            <CocoLogo size={72} className="mb-4" />
+            <CocoLogo size={84} interactive className="mb-4" />
             <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-foreground">
               有什么可以帮你？
             </h1>

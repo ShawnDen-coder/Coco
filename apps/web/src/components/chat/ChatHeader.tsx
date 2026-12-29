@@ -1,4 +1,4 @@
-import { PanelLeftOpen, PanelRightOpen, SquarePen } from "lucide-react";
+import { PanelRightOpen, SquarePaddingRight, SquarePen } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { WindowControls } from "@/components/WindowControls";
@@ -85,7 +85,7 @@ export function ChatHeader({
             aria-label="打开侧边栏"
             className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:hidden cursor-pointer"
           >
-            <PanelLeftOpen className="h-[15px] w-[15px]" />
+            <SquarePaddingRight className="h-[15px] w-[15px]" />
             {hasBgDot && (
               <span
                 className={cn(
@@ -105,7 +105,7 @@ export function ChatHeader({
                 aria-label="展开侧边栏"
                 className="relative inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
               >
-                <PanelLeftOpen className="h-[15px] w-[15px]" />
+                <SquarePaddingRight className="h-[15px] w-[15px]" />
                 {hasBgDot && (
                   <span
                     className={cn(
