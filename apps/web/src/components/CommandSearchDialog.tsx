@@ -93,7 +93,7 @@ export function CommandSearchDialog({
         group: "actions",
         label: "治理",
         icon: ShieldCheck,
-        onSelect: () => onSelectView("governance"),
+        onSelect: () => onOpenSettings("governance"),
       },
       {
         id: "action:settings",
