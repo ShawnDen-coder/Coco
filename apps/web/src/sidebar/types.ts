@@ -74,9 +74,19 @@ export interface SidebarSectionDefinition {
   render: (props: SidebarSectionRenderProps) => ReactNode;
 }
 
+export const SIDEBAR_DEFAULT_WIDTH = 280;
+export const SIDEBAR_MIN_WIDTH = 216;
+export const SIDEBAR_MAX_WIDTH = 440;
+
+export function clampSidebarWidth(width: number | undefined): number {
+  if (typeof width !== "number" || !Number.isFinite(width)) return SIDEBAR_DEFAULT_WIDTH;
+  return Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, width)));
+}
+
 export interface SidebarPreferences {
   version: 1;
   collapsed: boolean;
+  width?: number;
   navOrder: string[];
   hiddenNavIds: string[];
   sectionOrder: string[];

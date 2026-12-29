@@ -16,6 +16,7 @@ import {
 } from "../src/plugins/settings-registry";
 import { unregisterToolCardsByOwner } from "../src/renderers/ToolCardRegistry";
 import { SettingsDialog } from "../src/settings/SettingsDialog";
+import { Sidebar } from "../src/sidebar/Sidebar";
 import type { SidebarPreferences } from "../src/sidebar/types";
 
 const TEST_SIDEBAR_PREFS: SidebarPreferences = {
@@ -296,8 +297,11 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
 
     const dialog = screen.getByRole("dialog", { name: "设置" });
     const sheet = dialog.querySelector(".coco-glass-sheet");
-    expect(sheet?.className).toContain("w-[min(1160px,95vw)]");
-    expect(sheet?.className).toContain("h-[min(860px,92dvh)]");
+    expect(sheet?.className).toContain("w-[92vw]");
+    expect(sheet?.className).toContain("h-[88dvh]");
+    expect(sheet?.className).toContain("sm:w-[82vw]");
+    expect(sheet?.className).toContain("lg:w-[76vw]");
+    expect(sheet?.innerHTML).not.toContain("max-w-[540px]");
 
     // Plugin settings card starts collapsed so the extensions list stays clean.
     const openBtn = await screen.findByRole("button", { name: "展开配置" });
@@ -308,6 +312,53 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     const body = await screen.findByTestId("weather-settings-body");
     expect(body.parentElement?.className).not.toContain("bg-muted/25");
     expect(body.parentElement?.className).not.toContain("border-border/60");
+  });
+
+  it("supports keyboard resize, drag resize, clamping, and double-click reset on Sidebar", () => {
+    const onChangePrefs = vi.fn();
+    render(
+      createElement(Sidebar, {
+        prefs: { ...TEST_SIDEBAR_PREFS, width: 280 },
+        onChangePrefs,
+        mobileOpen: false,
+        onCloseMobile: () => {},
+        sessions: [],
+        activeSessionId: "",
+        searchOpen: false,
+        onSetSearchOpen: () => {},
+        authRequired: false,
+        hasConfiguredModel: true,
+        onOpenSettings: () => {},
+        onLogout: async () => {},
+        onCreateSession: async () => {},
+        onSelectSession: async () => {},
+        onRenameSession: async () => {},
+        onArchiveSession: async () => {},
+        onPinSession: async () => {},
+        onDeleteSession: async () => {},
+      }),
+    );
+
+    const handle = screen.getByRole("separator", { name: "调整侧边栏宽度" });
+    expect(handle.getAttribute("aria-valuenow")).toBe("280");
+
+    // Keyboard step +16 and clamped End/Home
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+    expect(onChangePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ width: 296 }));
+    fireEvent.keyDown(handle, { key: "Home" });
+    expect(onChangePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ width: 216 }));
+    fireEvent.keyDown(handle, { key: "End" });
+    expect(onChangePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ width: 440 }));
+
+    // Pointer drag + release commits clamped width
+    fireEvent.pointerDown(handle, { button: 0, clientX: 280 });
+    fireEvent.pointerMove(window, { clientX: 340 });
+    fireEvent.pointerUp(window);
+    expect(onChangePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ width: 340 }));
+
+    // Double click resets to default width 280
+    fireEvent.doubleClick(handle);
+    expect(onChangePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ width: 280 }));
   });
 
   it("omits Card outer coco-surface-card box when rendering self-framed plugin widgets", async () => {

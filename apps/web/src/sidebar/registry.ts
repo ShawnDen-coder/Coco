@@ -1,10 +1,12 @@
 import { STORAGE_KEYS } from "@/lib/constants";
 import { createOwnerMapRegistry, createVersionedNotifier } from "@/lib/owner-registry";
 import { readStorageJson, writeStorageJson } from "@/lib/storage";
-import type {
-  SidebarNavItemDefinition,
-  SidebarPreferences,
-  SidebarSectionDefinition,
+import {
+  clampSidebarWidth,
+  SIDEBAR_DEFAULT_WIDTH,
+  type SidebarNavItemDefinition,
+  type SidebarPreferences,
+  type SidebarSectionDefinition,
 } from "./types";
 
 const sidebarNotifier = createVersionedNotifier();
@@ -71,6 +73,7 @@ export function createDefaultSidebarPreferences(): SidebarPreferences {
   return {
     version: 1,
     collapsed: false,
+    width: SIDEBAR_DEFAULT_WIDTH,
     navOrder: navItems.map((n) => n.id),
     hiddenNavIds: navItems.filter((n) => !n.defaultVisible).map((n) => n.id),
     sectionOrder: sections.map((s) => s.id),
@@ -121,6 +124,7 @@ export function reconcileSidebarPreferences(
   return {
     version: 1,
     collapsed: Boolean(raw.collapsed),
+    width: clampSidebarWidth(raw.width),
     navOrder,
     hiddenNavIds: [...new Set(hiddenNavIds)],
     sectionOrder,
