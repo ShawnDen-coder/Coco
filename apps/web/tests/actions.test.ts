@@ -51,9 +51,52 @@ describe("createActionDispatcher", () => {
     });
 
     await dispatch({ layer: "rpc", type: "toggle_task", params: { id: "t1" } });
-    expect(toggleTask).toHaveBeenCalledWith({ id: "t1" });
+    expect(toggleTask).toHaveBeenCalledWith(
+      { id: "t1" },
+      expect.objectContaining({ type: "toggle_task" }),
+    );
 
     await expect(dispatch({ layer: "rpc", type: "missing_handler" })).resolves.toBeUndefined();
+  });
+
+  it("blocks write rpc actions while streaming, stale, expired, or non-reentrant", async () => {
+    const handler = vi.fn().mockResolvedValue(undefined);
+    const onBlockedAction = vi.fn();
+    const dispatch = createActionDispatcher({
+      onPrefillInput: vi.fn(),
+      onAgentAction: vi.fn(),
+      onBlockedAction,
+      getActionState: (id) =>
+        id === "act-unknown"
+          ? {
+              sessionId: "s1",
+              actionId: "act-unknown",
+              actionType: "mutate",
+              status: "unknown",
+              result: null,
+              updatedAt: "2026-12-29T00:00:00.000Z",
+            }
+          : undefined,
+      rpcHandlers: { mutate: handler },
+    });
+
+    await dispatch({ layer: "rpc", type: "mutate", cardClosed: false });
+    await dispatch({ layer: "rpc", type: "mutate", cardStale: true });
+    await dispatch({ layer: "rpc", type: "mutate", cardExpired: true });
+    const unknownState = await dispatch({ layer: "rpc", type: "mutate", actionId: "act-unknown" });
+    expect(handler).not.toHaveBeenCalled();
+    expect(onBlockedAction).toHaveBeenCalledTimes(4);
+    expect(unknownState?.status).toBe("unknown");
+
+    // Read-only rpc actions remain allowed on stale/expired cards.
+    await dispatch({
+      layer: "rpc",
+      type: "mutate",
+      isWrite: false,
+      cardStale: true,
+      cardExpired: true,
+    });
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 
   it("forwards agent actions to onAgentAction", async () => {

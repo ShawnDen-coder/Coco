@@ -33,6 +33,7 @@ describe("Drizzle schema parity with SQLite migrations", () => {
         schema.dataSnapshots,
         schema.extensionRevisions,
         schema.uiActionStates,
+        schema.sessionContextReceipts,
       ];
 
       for (const table of tables) {

@@ -133,5 +133,14 @@ export type ExtensionStatus = z.infer<typeof ExtensionStatusSchema>;
 export const ExtensionScopeSchema = z.enum(["personal", "project", "team"]);
 export type ExtensionScope = z.infer<typeof ExtensionScopeSchema>;
 
-export const UiActionStatusSchema = z.enum(["pending", "applied", "failed"]);
+export const UiActionStatusSchema = z.enum([
+  "pending",
+  "needs_approval",
+  "in_flight",
+  "applied",
+  "rejected",
+  "conflict",
+  "failed",
+  "unknown",
+]);
 export type UiActionStatus = z.infer<typeof UiActionStatusSchema>;

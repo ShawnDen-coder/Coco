@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -16,9 +16,11 @@ import {
   EVENT_BUFFER_LIMIT,
 } from "../constants.js";
 import type { Principal } from "../domain/auth.js";
+import { formatContextReceiptsBlock } from "../domain/context-receipts.js";
 import { type DomainDb, nextServerEpoch, openDomainDb } from "../domain/storage/db.js";
 import { AppError, toErrorMessage } from "../errors.js";
 import { EventStream } from "../event-stream.js";
+import { formatCoreOpenUIPrompt } from "../genui/catalog.js";
 import { logWarn } from "../logger.js";
 import {
   encodeUiActionMarker,
@@ -44,6 +46,7 @@ import type {
   SessionSummary,
   TurnFailure,
   UiActionMeta,
+  UiActionStateDto,
   WithdrawQueuedResult,
 } from "../rpc/types.js";
 import { SessionMetaStore } from "../session-meta.js";
@@ -161,14 +164,46 @@ export class CocoBridge {
 
     return (pi) => {
       pi.on("before_agent_start", async (event) => {
-        const capabilities = getSlot()?.activeCapabilities ?? { genui: "none" };
-        if (capabilities.genui === "openui" && existsSync(openuiSkillPath)) {
-          return {
-            systemPrompt: `${event.systemPrompt}\n\n[Client Capability] This client supports OpenUI rendering (\`\`\`openui fenced blocks). Use Markdown for normal prose and \`\`\`openui blocks only when structured UI adds clear value.`,
-          };
+        const slot = getSlot();
+        const capabilities = slot?.activeCapabilities ?? { genui: "none" };
+        const additions: string[] = [];
+
+        if (capabilities.genui === "openui") {
+          const skillNote = existsSync(openuiSkillPath)
+            ? `\n${readFileSync(openuiSkillPath, "utf8").slice(0, 2000)}`
+            : "";
+          additions.push(formatCoreOpenUIPrompt(skillNote));
+        } else {
+          additions.push(
+            "[Client Capability] This client currently renders plain Markdown only. Do not output ```openui blocks.",
+          );
         }
+
+        const glossary = this.options.extensions?.getActiveGlossary() ?? [];
+        if (glossary.length > 0) {
+          additions.push(
+            [
+              "[Active Domain Glossary]",
+              ...glossary.map((g) => {
+                const aliasText = g.aliases.length > 0 ? ` (aliases: ${g.aliases.join(", ")})` : "";
+                return `- ${g.term}${aliasText}: ${g.definition}`;
+              }),
+            ].join("\n"),
+          );
+        }
+
+        if (slot && this.options.contextReceipts) {
+          const pending = this.options.contextReceipts.listPending(slot.sessionId);
+          if (pending.length > 0) {
+            slot.inFlightReceiptIds = pending.map((r) => r.receiptId);
+            additions.push(formatContextReceiptsBlock(pending));
+          } else {
+            slot.inFlightReceiptIds = [];
+          }
+        }
+
         return {
-          systemPrompt: `${event.systemPrompt}\n\n[Client Capability] This client currently renders plain Markdown only. Do not output \`\`\`openui blocks.`,
+          systemPrompt: `${event.systemPrompt}\n\n${additions.join("\n\n")}`,
         };
       });
     };
@@ -178,6 +213,7 @@ export class CocoBridge {
     return {
       meta: this.meta,
       dataSnapshots: this.options.dataSnapshots,
+      contextReceipts: this.options.contextReceipts,
       emit: (payload: RawEventPayload) => this.emit(payload),
       emitQueueUpdated: (slot: SessionSlot) => this.emitQueueUpdated(slot),
       emitSessionUpdated: (slot: SessionSlot) => this.emitSessionUpdated(slot),
@@ -259,6 +295,7 @@ export class CocoBridge {
       activeTurnThinking: "",
       activeTools: new Map(),
       activeCapabilities: { genui: "none" },
+      inFlightReceiptIds: [],
       seenRequests: new Map(),
       queuedMessages: [],
       isMutatingQueue: false,
@@ -327,6 +364,7 @@ export class CocoBridge {
         at: nowIso(),
       };
       this.resetSlotTurn(slot);
+      slot.inFlightReceiptIds = [];
       slot.approval.denyAll("deny");
       slot.lastError = failure.message;
       slot.lastTurnFailure = failure;
@@ -643,6 +681,7 @@ export class CocoBridge {
       const message = toErrorMessage(err);
       const failure: TurnFailure = { reason: "prompt_failed", message, at: nowIso() };
       this.resetSlotTurn(slot);
+      slot.inFlightReceiptIds = [];
       slot.approval.denyAll("deny");
       slot.lastError = message;
       slot.lastTurnFailure = failure;
@@ -936,6 +975,32 @@ export class CocoBridge {
       }
     }
     yield* this.events.subscribe(afterSeq, signal);
+  }
+
+  emitUiActionUpdated(state: UiActionStateDto): void {
+    this.emit({
+      type: "ui_action_updated",
+      sessionId: state.sessionId,
+      state,
+    });
+  }
+
+  emitEntityInvalidated(event: {
+    sessionId?: string;
+    entityUris: string[];
+    newPreimageHash?: string;
+    sourceActionId?: string;
+    reason: string;
+  }): void {
+    if (event.entityUris.length === 0) return;
+    this.emit({
+      type: "entity_invalidated",
+      sessionId: event.sessionId,
+      entityUris: event.entityUris,
+      ...(event.newPreimageHash ? { newPreimageHash: event.newPreimageHash } : {}),
+      ...(event.sourceActionId ? { sourceActionId: event.sourceActionId } : {}),
+      reason: event.reason,
+    });
   }
 
   async dispose(): Promise<void> {

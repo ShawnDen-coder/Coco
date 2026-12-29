@@ -316,9 +316,34 @@ export const uiActionStates = sqliteTable(
     sessionId: text("session_id").notNull(),
     actionId: text("action_id").notNull(),
     actionType: text("action_type").notNull(),
+    cardId: text("card_id"),
+    operationId: text("operation_id"),
+    requestHash: text("request_hash"),
+    changesetId: text("changeset_id"),
+    approvalId: text("approval_id"),
+    entityUrisJson: text("entity_uris_json"),
+    expectedPreimageHash: text("expected_preimage_hash"),
     status: text("status").$type<UiActionStatus>().notNull(),
     resultJson: text("result_json"),
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [primaryKey({ columns: [table.sessionId, table.actionId] })],
+);
+
+export const sessionContextReceipts = sqliteTable(
+  "session_context_receipts",
+  {
+    receiptId: text("receipt_id").primaryKey(),
+    sessionId: text("session_id").notNull(),
+    actionId: text("action_id").notNull(),
+    entityUri: text("entity_uri").notNull(),
+    summary: text("summary").notNull(),
+    outcome: text("outcome").notNull(),
+    newPreimageHash: text("new_preimage_hash"),
+    createdAt: text("created_at").notNull(),
+    consumedAt: text("consumed_at"),
+  },
+  (table) => [
+    index("idx_context_receipts_session").on(table.sessionId, table.consumedAt, table.createdAt),
+  ],
 );

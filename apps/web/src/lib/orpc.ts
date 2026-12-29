@@ -3,7 +3,7 @@ import { RPCLink } from "@orpc/client/fetch";
 import type { AppRouterClient } from "../../../server/src/rpc/router";
 
 const link = new RPCLink({
-  url: `${window.location.origin}/api/rpc`,
+  url: `${typeof window !== "undefined" ? window.location.origin : "http://localhost"}/api/rpc`,
   fetch: (url, init) =>
     globalThis.fetch(url, {
       ...init,

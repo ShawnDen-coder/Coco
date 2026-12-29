@@ -54,7 +54,12 @@ export interface OperationMetadata {
 }
 
 export interface OperationRegistry {
-  register<TInput, TOutput>(def: OperationDefinition<TInput, TOutput>): void;
+  register<TInput, TOutput>(
+    def: OperationDefinition<TInput, TOutput>,
+    options?: { ownerId?: string },
+  ): void;
+  unregister(operationId: string): boolean;
+  unregisterByOwner(ownerId: string): number;
   get(operationId: string): OperationDefinition | undefined;
   list(): OperationMetadata[];
   computeEffectiveRiskLevel(operationId: string, visited?: Set<string>): RiskLevel;
@@ -78,6 +83,7 @@ export interface OperationRegistry {
  */
 export function createOperationRegistry(): OperationRegistry {
   const defs = new Map<string, OperationDefinition>();
+  const owners = new Map<string, string>();
 
   const computeEffectiveRiskLevel = (
     operationId: string,
@@ -103,11 +109,33 @@ export function createOperationRegistry(): OperationRegistry {
   };
 
   return {
-    register: (def) => {
+    register: (def, options) => {
       if (!def.operationId.trim()) {
         throw new AppError("BAD_REQUEST", "operationId is required");
       }
       defs.set(def.operationId, def as OperationDefinition);
+      if (options?.ownerId) {
+        owners.set(def.operationId, options.ownerId);
+      } else {
+        owners.delete(def.operationId);
+      }
+    },
+
+    unregister: (operationId) => {
+      owners.delete(operationId);
+      return defs.delete(operationId);
+    },
+
+    unregisterByOwner: (ownerId) => {
+      let count = 0;
+      for (const [operationId, owner] of owners.entries()) {
+        if (owner === ownerId) {
+          owners.delete(operationId);
+          defs.delete(operationId);
+          count += 1;
+        }
+      }
+      return count;
     },
 
     get: (operationId) => defs.get(operationId),

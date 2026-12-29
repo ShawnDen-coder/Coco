@@ -300,4 +300,66 @@ describe("reduceCocoEvent", () => {
     expect(state.lastTurnFailure).toBeNull();
     expect(state.startingSince).toBeNull();
   });
+
+  it("propagates tool_end dataRef metadata, ui_action_updated, and entity_invalidated", () => {
+    let state = { ...initialCocoState, authenticated: true, sessionId: "s-1" };
+    state = reduceCocoEvent(state, { seq: 1, ts, type: "turn_start", turnId: "t-1" });
+    state = reduceCocoEvent(state, {
+      seq: 2,
+      ts,
+      type: "tool_start",
+      turnId: "t-1",
+      toolCallId: "tc-1",
+      toolName: "query",
+      argsSummary: "items",
+    });
+    state = reduceCocoEvent(state, {
+      seq: 3,
+      ts,
+      type: "tool_end",
+      turnId: "t-1",
+      toolCallId: "tc-1",
+      isError: false,
+      resultSummary: "ok",
+      dataRef: "ref_123",
+      hasMore: true,
+      outcome: "confirmed",
+      recoveryHint: "none",
+    });
+    expect(state.activeTools[0]).toMatchObject({
+      dataRef: "ref_123",
+      hasMore: true,
+      outcome: "confirmed",
+      recoveryHint: "none",
+    });
+
+    state = reduceCocoEvent(state, {
+      seq: 4,
+      ts,
+      sessionId: "s-1",
+      type: "ui_action_updated",
+      state: {
+        sessionId: "s-1",
+        actionId: "c1:a1",
+        actionType: "item.update",
+        status: "applied",
+        result: { ok: true },
+        updatedAt: ts,
+      },
+    });
+    expect(state.uiActionStates["c1:a1"]?.status).toBe("applied");
+
+    state = reduceCocoEvent(state, {
+      seq: 5,
+      ts,
+      type: "entity_invalidated",
+      entityUris: ["sys-a:scope-a:Item/1"],
+      newPreimageHash: "abc123",
+      reason: "action_applied",
+    });
+    expect(state.invalidatedEntities["sys-a:scope-a:Item/1"]).toMatchObject({
+      newPreimageHash: "abc123",
+      reason: "action_applied",
+    });
+  });
 });

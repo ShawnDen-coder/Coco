@@ -1,6 +1,8 @@
 import type { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { ApprovalController } from "../approval.js";
+import type { ContextReceiptStore } from "../domain/context-receipts.js";
 import type { DataSnapshotStore } from "../domain/data-snapshots.js";
+import type { ExtensionRegistry } from "../domain/extensions.js";
 import type { DomainDb } from "../domain/storage/db.js";
 import type {
   ClientCapabilities,
@@ -32,6 +34,7 @@ export interface SessionSlot {
   activeTurnThinking: string;
   activeTools: Map<string, ToolCallView>;
   activeCapabilities: ClientCapabilities;
+  inFlightReceiptIds: string[];
   seenRequests: Map<string, SendResult>;
   queuedMessages: TrackedQueuedMessage[];
   isMutatingQueue: boolean;
@@ -56,4 +59,6 @@ export interface CocoBridgeOptions {
   startTimeoutMs?: number;
   domainDb?: DomainDb;
   dataSnapshots?: DataSnapshotStore;
+  contextReceipts?: ContextReceiptStore;
+  extensions?: ExtensionRegistry;
 }

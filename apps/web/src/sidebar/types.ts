@@ -7,7 +7,15 @@ import type { SessionSummary } from "@/lib/orpc";
  * Future data sources (e.g. Memory / Daily Notes, Schedules, Workspaces, Artifacts)
  * can plug into the sidebar without modifying `Sidebar.tsx`.
  */
-export type WorkspaceView = "chat" | "datasets" | "schedules" | "governance" | "extensions";
+export const BUILT_IN_WORKSPACE_VIEWS = {
+  chat: "chat",
+  datasets: "datasets",
+  schedules: "schedules",
+  governance: "governance",
+  extensions: "extensions",
+} as const;
+
+export type WorkspaceView = string;
 
 export interface SidebarContextValue {
   sessions: SessionSummary[];
@@ -35,6 +43,9 @@ export interface SidebarNavItemDefinition {
   shortcut?: string;
   defaultVisible: boolean;
   order: number;
+  ownerId?: string;
+  /** Optional main workspace view rendered when this nav item is selected. */
+  renderView?: () => ReactNode;
   /** Optional custom handler; receives the sidebar context. */
   onSelect: (ctx: SidebarContextValue) => void;
   /** Optional predicate to highlight the item as currently active. */
@@ -55,6 +66,7 @@ export interface SidebarSectionDefinition {
   defaultVisible: boolean;
   defaultCollapsed: boolean;
   order: number;
+  ownerId?: string;
   /** Optional dynamic count badge displayed in the section header. */
   getCount?: (ctx: SidebarContextValue) => number;
   /** Optional header style variant: "label" (like "对话") or "disclosure" (like "已完成 5 >"). */

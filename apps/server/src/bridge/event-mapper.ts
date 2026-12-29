@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentSessionEvent, SessionInfo } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_INLINE_TEXT_LEN, DEFAULT_SESSION_TITLE } from "../constants.js";
+import type { ContextReceiptStore } from "../domain/context-receipts.js";
 import type { DataSnapshotStore } from "../domain/data-snapshots.js";
 import { extractTextContent, stripUiActionMarker, summarizeToolArgs } from "../messages.js";
 import type {
@@ -99,6 +100,7 @@ export function buildSummaryFromDisk(info: SessionInfo, meta: SessionMetaStore):
 export interface SessionEventHost {
   meta: SessionMetaStore;
   dataSnapshots?: DataSnapshotStore;
+  contextReceipts?: ContextReceiptStore;
   emit(payload: RawEventPayload): CocoEvent;
   emitQueueUpdated(slot: SessionSlot): void;
   emitSessionUpdated(slot: SessionSlot): void;
@@ -271,6 +273,10 @@ export function handlePiSessionEvent(
         isError: event.isError,
         resultSummary: summary,
         durationMs: event.durationMs,
+        ...(dataRef ? { dataRef } : {}),
+        ...(hasMore !== undefined ? { hasMore } : {}),
+        ...(outcome ? { outcome } : {}),
+        ...(recoveryHint ? { recoveryHint } : {}),
       });
       break;
     }
@@ -280,6 +286,10 @@ export function handlePiSessionEvent(
       const finishedTurnId = slot.activeTurnId;
       host.resetSlotTurn(slot);
       slot.approval.denyAll("deny");
+      if (!event.aborted && slot.inFlightReceiptIds.length > 0 && host.contextReceipts) {
+        host.contextReceipts.markConsumed(slot.inFlightReceiptIds);
+      }
+      slot.inFlightReceiptIds = [];
       slot.updatedAt = nowIso();
       slot.messageCount = slot.session.messages.length;
       slot.diskPath = slot.sessionManager.getSessionFile() ?? slot.diskPath;

@@ -276,6 +276,33 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    version: 4,
+    name: "slice4_openui_safe_mutations",
+    sql: `
+      ALTER TABLE ui_action_states ADD COLUMN card_id TEXT;
+      ALTER TABLE ui_action_states ADD COLUMN operation_id TEXT;
+      ALTER TABLE ui_action_states ADD COLUMN request_hash TEXT;
+      ALTER TABLE ui_action_states ADD COLUMN changeset_id TEXT;
+      ALTER TABLE ui_action_states ADD COLUMN approval_id TEXT;
+      ALTER TABLE ui_action_states ADD COLUMN entity_uris_json TEXT;
+      ALTER TABLE ui_action_states ADD COLUMN expected_preimage_hash TEXT;
+
+      CREATE TABLE IF NOT EXISTS session_context_receipts (
+        receipt_id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        action_id TEXT NOT NULL,
+        entity_uri TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        new_preimage_hash TEXT,
+        created_at TEXT NOT NULL,
+        consumed_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_context_receipts_session
+        ON session_context_receipts (session_id, consumed_at, created_at);
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

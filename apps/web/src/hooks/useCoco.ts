@@ -17,12 +17,20 @@ import {
   orpc,
   type QueuedMessage,
   type UiActionPayload,
+  type UiActionStateDto,
 } from "@/lib/orpc";
 
 export type { CocoState } from "@/hooks/coco-state";
 
-// Flip to "openui" once @openuidev/react-lang and openui/SKILL.md are added.
-export const DEFAULT_CAPABILITIES: ClientCapabilities = { genui: "none" };
+export const DEFAULT_CAPABILITIES: ClientCapabilities = { genui: "openui" };
+
+function indexUiActionStates(items: UiActionStateDto[]): Record<string, UiActionStateDto> {
+  const map: Record<string, UiActionStateDto> = {};
+  for (const item of items) {
+    map[item.actionId] = item;
+  }
+  return map;
+}
 
 function applySnapshotToState(prev: CocoState, snapshot: CocoSnapshot): CocoState {
   return {
@@ -78,10 +86,14 @@ export function useCoco() {
         orpc.model.list(),
         orpc.session.list(),
       ]);
+      const uiStates = await orpc.action
+        .listUiStates({ sessionId: snapshot.sessionId })
+        .catch(() => [] as UiActionStateDto[]);
       syncCursorFromSnapshot(snapshot);
       activeSessionIdRef.current = snapshot.sessionId;
       setState((prev) => ({
         ...applySnapshotToState(prev, snapshot),
+        uiActionStates: indexUiActionStates(uiStates),
         models,
         sessions: sortSessions(sessions),
       }));
@@ -225,6 +237,7 @@ export function useCoco() {
     if (snapshot) {
       setState((prev) => ({
         ...applySnapshotToState(prev, snapshot),
+        uiActionStates: {},
         sessions: upsertSession(prev.sessions, res.session),
       }));
     }
@@ -235,10 +248,14 @@ export function useCoco() {
       if (sessionId === activeSessionIdRef.current) return;
       const snapshot = await runAction(() => orpc.session.select({ sessionId }), "切换对话失败");
       if (!snapshot) return;
+      const uiStates = await orpc.action
+        .listUiStates({ sessionId: snapshot.sessionId })
+        .catch(() => [] as UiActionStateDto[]);
       syncCursorFromSnapshot(snapshot);
       activeSessionIdRef.current = snapshot.sessionId;
       setState((prev) => ({
         ...applySnapshotToState(prev, snapshot),
+        uiActionStates: indexUiActionStates(uiStates),
         sessions: prev.sessions.map((s) =>
           s.sessionId === snapshot.sessionId ? { ...s, unread: false } : s,
         ),

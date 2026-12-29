@@ -2,18 +2,37 @@ import { Check, Copy } from "lucide-react";
 import {
   Component,
   type ErrorInfo,
+  lazy,
   type ReactNode,
   Suspense,
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { COPY_FEEDBACK_MS } from "@/lib/constants";
+import type { UiActionStateDto } from "@/lib/orpc";
 import type { MessageSegment } from "./splitter";
 
 const REMARK_PLUGINS = [remarkGfm];
+
+export interface InvalidatedEntityInfo {
+  at: string;
+  newPreimageHash?: string;
+  reason: string;
+}
+
+export interface CardContext {
+  cardId: string;
+  sessionId: string;
+  entityUris: string[];
+  sourceDataRef?: string;
+  expectedPreimageHash?: string;
+  stale: boolean;
+  expired: boolean;
+}
 
 export interface BlockRendererProps {
   lang: string;
@@ -21,6 +40,10 @@ export interface BlockRendererProps {
   closed: boolean;
   messageId: string;
   blockIndex: number;
+  sessionId?: string;
+  isTurnStreaming?: boolean;
+  actionStates?: Record<string, UiActionStateDto>;
+  invalidatedEntities?: Record<string, InvalidatedEntityInfo>;
   onAction: (action: CocoUIAction) => void;
 }
 
@@ -31,6 +54,18 @@ export type CocoUIAction =
   | {
       layer: "rpc";
       type: string;
+      actionId?: string;
+      cardId?: string;
+      operationId?: string;
+      targetScope?: string;
+      entityUris?: string[];
+      expectedPreimageHash?: string;
+      approvalId?: string;
+      label?: string;
+      isWrite?: boolean;
+      cardClosed?: boolean;
+      cardStale?: boolean;
+      cardExpired?: boolean;
       params?: Record<string, unknown>;
     }
   | {
@@ -44,15 +79,69 @@ export type CocoUIAction =
 
 export type BlockRendererComponent = (props: BlockRendererProps) => ReactNode;
 
-/**
- * Extension seam for generative UI blocks.
- * When adopting OpenUI later, register:
- *   openui: lazy(() => import("../genui/OpenUIBlock"))
- */
-const blockRegistry: Record<string, BlockRendererComponent> = {};
+const LazyOpenUIBlock = lazy(() =>
+  import("@/genui/OpenUIBlock").then((m) => ({ default: m.OpenUIBlock })),
+);
 
-export function registerBlockRenderer(lang: string, renderer: BlockRendererComponent) {
-  blockRegistry[lang.toLowerCase()] = renderer;
+interface BlockRendererEntry {
+  renderer: BlockRendererComponent;
+  ownerId?: string;
+}
+
+/**
+ * Map-backed extension seam for generative UI blocks (immune to prototype keys
+ * such as `constructor` or `toString`), with owner-scoped unregistration and
+ * subscription hooks so dynamic plugin toggles re-render immediately.
+ */
+const blockRegistry = new Map<string, BlockRendererEntry>([
+  ["openui", { renderer: (props) => <LazyOpenUIBlock {...props} />, ownerId: "builtin" }],
+]);
+const blockListeners = new Set<() => void>();
+let blockRegistryVersion = 0;
+
+function notifyBlockListeners() {
+  blockRegistryVersion += 1;
+  for (const listener of blockListeners) listener();
+}
+
+export function registerBlockRenderer(
+  lang: string,
+  renderer: BlockRendererComponent,
+  options?: { ownerId?: string },
+) {
+  blockRegistry.set(lang.toLowerCase(), { renderer, ownerId: options?.ownerId });
+  notifyBlockListeners();
+}
+
+export function unregisterBlockRenderer(lang: string): boolean {
+  const removed = blockRegistry.delete(lang.toLowerCase());
+  if (removed) notifyBlockListeners();
+  return removed;
+}
+
+export function unregisterBlockRenderersByOwner(ownerId: string): number {
+  let count = 0;
+  for (const [lang, entry] of blockRegistry.entries()) {
+    if (entry.ownerId === ownerId) {
+      blockRegistry.delete(lang);
+      count += 1;
+    }
+  }
+  if (count > 0) notifyBlockListeners();
+  return count;
+}
+
+export function getBlockRenderer(lang: string): BlockRendererComponent | undefined {
+  return blockRegistry.get(lang.toLowerCase())?.renderer;
+}
+
+export function subscribeBlockRegistry(listener: () => void): () => void {
+  blockListeners.add(listener);
+  return () => blockListeners.delete(listener);
+}
+
+export function getBlockRegistryVersion(): number {
+  return blockRegistryVersion;
 }
 
 class BlockErrorBoundary extends Component<
@@ -143,12 +232,22 @@ function DefaultCodeBlock({
 export function MessageSegmentsView({
   messageId,
   segments,
+  sessionId,
+  isTurnStreaming,
+  actionStates,
+  invalidatedEntities,
   onAction,
 }: {
   messageId: string;
   segments: MessageSegment[];
+  sessionId?: string;
+  isTurnStreaming?: boolean;
+  actionStates?: Record<string, UiActionStateDto>;
+  invalidatedEntities?: Record<string, InvalidatedEntityInfo>;
   onAction: (action: CocoUIAction) => void;
 }) {
+  useSyncExternalStore(subscribeBlockRegistry, getBlockRegistryVersion);
+
   return (
     <div className="@container min-w-0">
       {segments.map((segment, index) => {
@@ -179,7 +278,7 @@ export function MessageSegmentsView({
           );
         }
 
-        const CustomRenderer = blockRegistry[segment.lang];
+        const CustomRenderer = getBlockRenderer(segment.lang);
         if (!CustomRenderer) {
           return (
             <DefaultCodeBlock
@@ -211,6 +310,10 @@ export function MessageSegmentsView({
                 closed={segment.closed}
                 messageId={messageId}
                 blockIndex={index}
+                sessionId={sessionId}
+                isTurnStreaming={isTurnStreaming}
+                actionStates={actionStates}
+                invalidatedEntities={invalidatedEntities}
                 onAction={onAction}
               />
             </Suspense>
