@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { DatasetsPanel, SchedulesPanel } from "@/components/FoundationPanels";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { Badge } from "@/components/ui/badge";
 import type { CocoState } from "@/hooks/useCoco";
@@ -39,7 +40,7 @@ import { ApprovalCard, ToolCard } from "@/renderers/ToolCardRegistry";
 import { SettingsDialog, type SettingsTabId } from "@/settings/SettingsDialog";
 import { loadSidebarPreferences, saveSidebarPreferences } from "@/sidebar/registry";
 import { Sidebar } from "@/sidebar/Sidebar";
-import type { SidebarPreferences } from "@/sidebar/types";
+import type { SidebarPreferences, WorkspaceView } from "@/sidebar/types";
 
 const PROMPT_TEMPLATES = [
   { label: "总结要点", prompt: "请用简洁的要点总结以下内容，并标注关键结论：" },
@@ -194,6 +195,7 @@ export function ChatView({
   const [sidebarPrefs, setSidebarPrefs] = useState<SidebarPreferences>(() =>
     loadSidebarPreferences(),
   );
+  const [activeView, setActiveView] = useState<WorkspaceView>("chat");
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -545,6 +547,8 @@ export function ChatView({
         onCloseMobile={() => setMobileSidebarOpen(false)}
         sessions={state.sessions}
         activeSessionId={state.sessionId}
+        activeView={activeView}
+        onSelectView={setActiveView}
         searchOpen={searchOpen}
         onSetSearchOpen={setSearchOpen}
         authRequired={state.authRequired}
@@ -683,457 +687,468 @@ export function ChatView({
           </div>
         )}
 
-        {/* Messages stream (glides smoothly behind soft feathered header & composer) */}
-        <main
-          ref={scrollContainerRef}
-          onScroll={handleScroll}
-          className="min-h-0 flex-1 overflow-y-auto px-4 pt-16 pb-36 sm:px-6"
-        >
-          <div
-            className={cn(
-              "mx-auto flex flex-col gap-6",
-              appPrefs.fullWidth ? "coco-measure-wide" : "coco-measure",
-            )}
-          >
-            {state.messages.length === 0 && !isRunning && (
-              <div className="flex flex-col items-center justify-center py-28 text-center">
-                <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-foreground">
-                  有什么可以帮你？
-                </h1>
-                <div className="mt-6 flex flex-wrap justify-center gap-2">
-                  {STARTER_PROMPTS.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      onClick={() =>
-                        void dispatchAction({
-                          layer: "local",
-                          type: "prefill_input",
-                          text: prompt,
-                        })
-                      }
-                      className="coco-surface-card rounded-full px-3.5 py-2 text-[13px] text-foreground/85 transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98] md:py-1.5 md:text-[12px] cursor-pointer"
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+        {activeView === "datasets" ? (
+          <DatasetsPanel />
+        ) : activeView === "schedules" ? (
+          <SchedulesPanel />
+        ) : (
+          <>
+            {/* Messages stream (glides smoothly behind soft feathered header & composer) */}
+            <main
+              ref={scrollContainerRef}
+              onScroll={handleScroll}
+              className="min-h-0 flex-1 overflow-y-auto px-4 pt-16 pb-36 sm:px-6"
+            >
+              <div
+                className={cn(
+                  "mx-auto flex flex-col gap-6",
+                  appPrefs.fullWidth ? "coco-measure-wide" : "coco-measure",
+                )}
+              >
+                {state.messages.length === 0 && !isRunning && (
+                  <div className="flex flex-col items-center justify-center py-28 text-center">
+                    <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-foreground">
+                      有什么可以帮你？
+                    </h1>
+                    <div className="mt-6 flex flex-wrap justify-center gap-2">
+                      {STARTER_PROMPTS.map((prompt) => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          onClick={() =>
+                            void dispatchAction({
+                              layer: "local",
+                              type: "prefill_input",
+                              text: prompt,
+                            })
+                          }
+                          className="coco-surface-card rounded-full px-3.5 py-2 text-[13px] text-foreground/85 transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98] md:py-1.5 md:text-[12px] cursor-pointer"
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-            {state.messages.map((msg) =>
-              msg.role === "user" ? (
-                <div key={msg.id} className="flex justify-end">
-                  <div
-                    data-text-selectable
-                    className="coco-user-bubble max-w-[80%] rounded-2xl rounded-br-md px-4 py-2.5 text-[14px] leading-relaxed"
-                  >
-                    {msg.uiAction && (
-                      <div className="mb-1 text-[11px] text-muted-foreground">
-                        动作回执：{msg.uiAction.label ?? msg.uiAction.actionType}
+                {state.messages.map((msg) =>
+                  msg.role === "user" ? (
+                    <div key={msg.id} className="flex justify-end">
+                      <div
+                        data-text-selectable
+                        className="coco-user-bubble max-w-[80%] rounded-2xl rounded-br-md px-4 py-2.5 text-[14px] leading-relaxed"
+                      >
+                        {msg.uiAction && (
+                          <div className="mb-1 text-[11px] text-muted-foreground">
+                            动作回执：{msg.uiAction.label ?? msg.uiAction.actionType}
+                          </div>
+                        )}
+                        <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div key={msg.id} className="min-w-0">
+                      {(msg.thinking || (msg.toolCalls && msg.toolCalls.length > 0)) &&
+                        (appPrefs.foldCompletedTurns ? (
+                          <TurnProcessSummary thinking={msg.thinking} toolCalls={msg.toolCalls} />
+                        ) : (
+                          <div className="mb-2 space-y-1.5">
+                            {msg.thinking && <ThinkingBlock text={msg.thinking} />}
+                            {msg.toolCalls?.map((tool) => (
+                              <ToolCard key={tool.toolCallId} tool={tool} />
+                            ))}
+                          </div>
+                        ))}
+                      {msg.text && (
+                        <div data-text-selectable>
+                          <MessageSegmentsView
+                            messageId={msg.id}
+                            segments={splitMessageSegments(msg.text)}
+                            onAction={(action) => void dispatchAction(action)}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ),
+                )}
+
+                {/* Active streaming turn (live transparency — never folded while running) */}
+                {(isRunning || state.activeTurnText || state.activeTools.length > 0) && (
+                  <div className="min-w-0">
+                    {state.activeTurnThinking && <ThinkingBlock text={state.activeTurnThinking} />}
+                    {state.activeTools.map((tool) => (
+                      <ToolCard key={tool.toolCallId} tool={tool} />
+                    ))}
+                    {state.pendingApprovals.map((approval) => (
+                      <ApprovalCard
+                        key={approval.approvalId}
+                        approval={approval}
+                        onDecision={onResolveApproval}
+                      />
+                    ))}
+                    {state.activeTurnText && (
+                      <div data-text-selectable>
+                        <MessageSegmentsView
+                          messageId={state.activeTurnId || "active-turn"}
+                          segments={splitMessageSegments(state.activeTurnText)}
+                          onAction={(action) => void dispatchAction(action)}
+                        />
                       </div>
                     )}
-                    <div className="whitespace-pre-wrap break-words">{msg.text}</div>
-                  </div>
-                </div>
-              ) : (
-                <div key={msg.id} className="min-w-0">
-                  {(msg.thinking || (msg.toolCalls && msg.toolCalls.length > 0)) &&
-                    (appPrefs.foldCompletedTurns ? (
-                      <TurnProcessSummary thinking={msg.thinking} toolCalls={msg.toolCalls} />
-                    ) : (
-                      <div className="mb-2 space-y-1.5">
-                        {msg.thinking && <ThinkingBlock text={msg.thinking} />}
-                        {msg.toolCalls?.map((tool) => (
-                          <ToolCard key={tool.toolCallId} tool={tool} />
-                        ))}
+                    {state.status === "running" && !state.activeTurnText && (
+                      <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="h-1.5 w-1.5 rounded-full bg-indicator animate-pulse" />
+                        {state.startingSince ? "正在启动..." : "正在思考..."}
                       </div>
-                    ))}
-                  {msg.text && (
-                    <div data-text-selectable>
-                      <MessageSegmentsView
-                        messageId={msg.id}
-                        segments={splitMessageSegments(msg.text)}
-                        onAction={(action) => void dispatchAction(action)}
-                      />
-                    </div>
-                  )}
-                </div>
-              ),
-            )}
-
-            {/* Active streaming turn (live transparency — never folded while running) */}
-            {(isRunning || state.activeTurnText || state.activeTools.length > 0) && (
-              <div className="min-w-0">
-                {state.activeTurnThinking && <ThinkingBlock text={state.activeTurnThinking} />}
-                {state.activeTools.map((tool) => (
-                  <ToolCard key={tool.toolCallId} tool={tool} />
-                ))}
-                {state.pendingApprovals.map((approval) => (
-                  <ApprovalCard
-                    key={approval.approvalId}
-                    approval={approval}
-                    onDecision={onResolveApproval}
-                  />
-                ))}
-                {state.activeTurnText && (
-                  <div data-text-selectable>
-                    <MessageSegmentsView
-                      messageId={state.activeTurnId || "active-turn"}
-                      segments={splitMessageSegments(state.activeTurnText)}
-                      onAction={(action) => void dispatchAction(action)}
-                    />
+                    )}
                   </div>
                 )}
-                {state.status === "running" && !state.activeTurnText && (
-                  <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-                    <span className="h-1.5 w-1.5 rounded-full bg-indicator animate-pulse" />
-                    {state.startingSince ? "正在启动..." : "正在思考..."}
+
+                {/* Persistent turn-failure notice (never silently replays across restarts) */}
+                {state.lastTurnFailure && !isRunning && (
+                  <div className="coco-surface-card flex items-center justify-between gap-3 rounded-xl border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
+                    <span className="min-w-0 flex-1">{state.lastTurnFailure.message}</span>
+                    {state.lastTurnFailure.reason === "interrupted_by_restart" && (
+                      <button
+                        type="button"
+                        onClick={() => void onSend("继续", { mode: "auto" })}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-800 transition-colors hover:bg-amber-500/30 dark:text-amber-200 cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        继续
+                      </button>
+                    )}
                   </div>
                 )}
+
+                <div ref={endRef} />
               </div>
-            )}
+            </main>
 
-            {/* Persistent turn-failure notice (never silently replays across restarts) */}
-            {state.lastTurnFailure && !isRunning && (
-              <div className="coco-surface-card flex items-center justify-between gap-3 rounded-xl border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
-                <span className="min-w-0 flex-1">{state.lastTurnFailure.message}</span>
-                {state.lastTurnFailure.reason === "interrupted_by_restart" && (
-                  <button
-                    type="button"
-                    onClick={() => void onSend("继续", { mode: "auto" })}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-800 transition-colors hover:bg-amber-500/30 dark:text-amber-200 cursor-pointer"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    继续
-                  </button>
-                )}
-              </div>
-            )}
-
-            <div ref={endRef} />
-          </div>
-        </main>
-
-        {/* Scroll-to-latest control with active-output ring */}
-        {showScrollToLatest && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-28 z-20 flex justify-center sm:bottom-24">
-            <button
-              type="button"
-              onClick={scrollToLatest}
-              aria-label="回到底部"
-              className={cn(
-                "pointer-events-auto coco-glass-popover inline-flex h-8 w-8 items-center justify-center rounded-full text-foreground/85 transition-transform hover:scale-105 cursor-pointer",
-                state.status === "running" && "ring-2 ring-indicator/50 animate-pulse",
-              )}
-            >
-              <ArrowDown className="h-4 w-4" />
-            </button>
-          </div>
-        )}
-
-        {/* PopAgent-style integrated frosted control composer */}
-        <footer className="coco-composer-fade pointer-events-none absolute inset-x-0 bottom-0 z-20 px-4 pt-8 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
-          <form
-            onSubmit={(e) => void handleSubmit(e)}
-            className={cn(
-              "pointer-events-auto mx-auto",
-              appPrefs.fullWidth ? "coco-measure-wide" : "coco-measure",
-            )}
-          >
-            {/* Collapsible pending & paused queue strip (Lody Material Contract: one card, inset hairlines) */}
-            {state.queuedMessages.length > 0 && (
-              <div className="coco-surface-card mb-2 overflow-hidden rounded-2xl text-[12px]">
+            {/* Scroll-to-latest control with active-output ring */}
+            {showScrollToLatest && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-28 z-20 flex justify-center sm:bottom-24">
                 <button
                   type="button"
-                  onClick={() => setQueueExpanded((v) => !v)}
-                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                  onClick={scrollToLatest}
+                  aria-label="回到底部"
+                  className={cn(
+                    "pointer-events-auto coco-glass-popover inline-flex h-8 w-8 items-center justify-center rounded-full text-foreground/85 transition-transform hover:scale-105 cursor-pointer",
+                    state.status === "running" && "ring-2 ring-indicator/50 animate-pulse",
+                  )}
                 >
-                  <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
-                    {queueExpanded ? (
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    ) : (
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    )}
-                    队列 {state.queuedMessages.length}
-                    {state.queuedMessages.some((m) => m.paused) && (
-                      <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">
-                        已暂停 {state.queuedMessages.filter((m) => m.paused).length}
-                      </span>
-                    )}
-                  </span>
+                  <ArrowDown className="h-4 w-4" />
                 </button>
-                {queueExpanded && (
-                  <div className="border-t border-border/60">
-                    {state.queuedMessages.map((item, idx) => (
-                      <div key={item.id}>
-                        {idx > 0 && <div className="mx-3 border-t border-border/50" />}
-                        <div className="flex items-center gap-2 px-3 py-2">
-                          <span
-                            className={cn(
-                              "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
-                              item.paused
-                                ? "bg-amber-500/15 text-amber-600 dark:text-amber-300"
-                                : item.mode === "steer"
-                                  ? "bg-muted text-foreground"
-                                  : "bg-muted/70 text-muted-foreground",
-                            )}
-                          >
-                            {item.paused ? "已暂停" : item.mode === "steer" ? "纠偏" : "排队"}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate text-foreground/90">
-                            {item.text}
-                          </span>
-                          <div className="flex shrink-0 items-center gap-1">
-                            {(item.paused || !isRunning) && (
-                              <button
-                                type="button"
-                                title="发送"
-                                aria-label="发送排队消息"
-                                onClick={() =>
-                                  void onDispatchQueued(item.id, isRunning ? "interrupt" : "auto")
-                                }
-                                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
-                              >
-                                <Play className="h-3 w-3" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              title="撤回至输入框"
-                              aria-label="撤回至输入框"
-                              onClick={() => void handleWithdrawToDraft(item)}
-                              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
-                            >
-                              <Undo2 className="h-3 w-3" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+              </div>
+            )}
+
+            {/* PopAgent-style integrated frosted control composer */}
+            <footer className="coco-composer-fade pointer-events-none absolute inset-x-0 bottom-0 z-20 px-4 pt-8 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
+              <form
+                onSubmit={(e) => void handleSubmit(e)}
+                className={cn(
+                  "pointer-events-auto mx-auto",
+                  appPrefs.fullWidth ? "coco-measure-wide" : "coco-measure",
                 )}
-              </div>
-            )}
-
-            {attachments.length > 0 && (
-              <div className="mb-2 flex flex-wrap gap-1.5">
-                {attachments.map((att) => (
-                  <span
-                    key={att.attachmentId}
-                    className="coco-surface-card inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px]"
-                  >
-                    {att.name}
+              >
+                {/* Collapsible pending & paused queue strip (Lody Material Contract: one card, inset hairlines) */}
+                {state.queuedMessages.length > 0 && (
+                  <div className="coco-surface-card mb-2 overflow-hidden rounded-2xl text-[12px]">
                     <button
                       type="button"
-                      onClick={() =>
-                        setSessionAttachments(state.sessionId, (prev) =>
-                          prev.filter((item) => item.attachmentId !== att.attachmentId),
-                        )
-                      }
-                      className="text-muted-foreground hover:text-foreground cursor-pointer"
+                      onClick={() => setQueueExpanded((v) => !v)}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
                     >
-                      <X className="h-3 w-3" />
+                      <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
+                        {queueExpanded ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        )}
+                        队列 {state.queuedMessages.length}
+                        {state.queuedMessages.some((m) => m.paused) && (
+                          <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">
+                            已暂停 {state.queuedMessages.filter((m) => m.paused).length}
+                          </span>
+                        )}
+                      </span>
                     </button>
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="coco-glass-composer rounded-2xl transition-all focus-within:ring-2 focus-within:ring-ring">
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                rows={1}
-                placeholder={
-                  isRunning
-                    ? sendMode === "steer"
-                      ? "输入以中途纠偏 (steer)..."
-                      : sendMode === "interrupt"
-                        ? "输入以打断当前轮并保留队列..."
-                        : "输入以加入下一轮排队 (follow up)..."
-                    : "给 Coco 发消息，或拖入文件..."
-                }
-                className="max-h-44 min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground sm:text-[14px]"
-              />
-
-              {/* Bottom utility bar inside the composer */}
-              <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
-                <div className="flex min-w-0 items-center gap-1">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => {
-                      if (e.target.files) void uploadFiles(Array.from(e.target.files));
-                    }}
-                  />
-                  <button
-                    type="button"
-                    disabled={uploading}
-                    title="上传附件"
-                    aria-label="上传附件"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45 md:h-8 md:w-8 cursor-pointer"
-                  >
-                    <Paperclip className="h-4 w-4" />
-                  </button>
-
-                  {/* Quick prompt templates menu */}
-                  <div ref={templateMenuRef} className="relative">
-                    <button
-                      type="button"
-                      title="快捷模板"
-                      aria-label="快捷模板"
-                      onClick={() => setTemplatesOpen((v) => !v)}
-                      className={cn(
-                        "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors md:h-8 md:w-8 cursor-pointer",
-                        templatesOpen
-                          ? "bg-muted text-foreground"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                      )}
-                    >
-                      <LayoutTemplate className="h-4 w-4" />
-                    </button>
-                    {templatesOpen && (
-                      <div className="coco-glass-popover absolute bottom-10 left-0 z-40 w-44 overflow-hidden rounded-xl p-1 text-xs">
-                        {PROMPT_TEMPLATES.map((tpl) => (
-                          <button
-                            key={tpl.label}
-                            type="button"
-                            onClick={() => {
-                              setInput(input.trim() ? `${input}\n${tpl.prompt}` : tpl.prompt);
-                              setTemplatesOpen(false);
-                              textareaRef.current?.focus();
-                            }}
-                            className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-foreground/90 transition-colors hover:bg-muted cursor-pointer"
-                          >
-                            {tpl.label}
-                          </button>
+                    {queueExpanded && (
+                      <div className="border-t border-border/60">
+                        {state.queuedMessages.map((item, idx) => (
+                          <div key={item.id}>
+                            {idx > 0 && <div className="mx-3 border-t border-border/50" />}
+                            <div className="flex items-center gap-2 px-3 py-2">
+                              <span
+                                className={cn(
+                                  "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                                  item.paused
+                                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                                    : item.mode === "steer"
+                                      ? "bg-muted text-foreground"
+                                      : "bg-muted/70 text-muted-foreground",
+                                )}
+                              >
+                                {item.paused ? "已暂停" : item.mode === "steer" ? "纠偏" : "排队"}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-foreground/90">
+                                {item.text}
+                              </span>
+                              <div className="flex shrink-0 items-center gap-1">
+                                {(item.paused || !isRunning) && (
+                                  <button
+                                    type="button"
+                                    title="发送"
+                                    aria-label="发送排队消息"
+                                    onClick={() =>
+                                      void onDispatchQueued(
+                                        item.id,
+                                        isRunning ? "interrupt" : "auto",
+                                      )
+                                    }
+                                    className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+                                  >
+                                    <Play className="h-3 w-3" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  title="撤回至输入框"
+                                  aria-label="撤回至输入框"
+                                  onClick={() => void handleWithdrawToDraft(item)}
+                                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+                                >
+                                  <Undo2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
                         ))}
                       </div>
                     )}
                   </div>
+                )}
 
-                  {/* Compact model selector moved into the composer bar */}
-                  {configuredModels.length === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => openSettings("providers")}
-                      className="ml-1 inline-flex h-7 items-center rounded-full bg-amber-500/14 px-2.5 text-[11px] font-medium text-amber-600 transition-colors hover:bg-amber-500/20 dark:text-amber-300 cursor-pointer"
-                    >
-                      配置 Key
-                    </button>
-                  ) : (
-                    <select
-                      value={activeModelValue}
-                      onChange={(e) => {
-                        const [provider, modelId] = e.target.value.split("::");
-                        if (provider === "deepseek" && modelId) {
-                          void onSelectModel(provider, modelId);
-                        }
-                      }}
-                      aria-label="选择模型"
-                      className="ml-0.5 h-7 max-w-40 truncate rounded-full bg-muted/70 px-2.5 text-[11px] font-medium text-foreground/85 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:max-w-52 cursor-pointer"
-                    >
-                      {!activeModelValue && <option value="">选择模型</option>}
-                      {configuredModels.map((m) => (
-                        <option
-                          key={`${m.provider}::${m.modelId}`}
-                          value={`${m.provider}::${m.modelId}`}
+                {attachments.length > 0 && (
+                  <div className="mb-2 flex flex-wrap gap-1.5">
+                    {attachments.map((att) => (
+                      <span
+                        key={att.attachmentId}
+                        className="coco-surface-card inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px]"
+                      >
+                        {att.name}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSessionAttachments(state.sessionId, (prev) =>
+                              prev.filter((item) => item.attachmentId !== att.attachmentId),
+                            )
+                          }
+                          className="text-muted-foreground hover:text-foreground cursor-pointer"
                         >
-                          {m.label}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
 
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {/* Steer vs Follow-up vs Interrupt segmented toggle while running */}
-                  {isRunning && (
-                    <div className="hidden items-center rounded-full border border-border bg-muted/60 p-0.5 text-[11px] sm:inline-flex">
-                      <button
-                        type="button"
-                        onClick={() => setSendMode("steer")}
-                        className={cn(
-                          "rounded-full px-2 py-0.5 transition-colors cursor-pointer",
-                          sendMode === "steer"
-                            ? "coco-glass-active-pill text-foreground font-medium"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        纠偏
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSendMode("follow_up")}
-                        className={cn(
-                          "rounded-full px-2 py-0.5 transition-colors cursor-pointer",
-                          sendMode === "follow_up"
-                            ? "coco-glass-active-pill text-foreground font-medium"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        排队
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSendMode("interrupt")}
-                        className={cn(
-                          "rounded-full px-2 py-0.5 transition-colors cursor-pointer",
-                          sendMode === "interrupt"
-                            ? "coco-glass-active-pill text-foreground font-medium"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        打断
-                      </button>
-                    </div>
-                  )}
-
-                  {isRunning && (
-                    <button
-                      type="button"
-                      onClick={() => void onStop()}
-                      title="停止并保留队列"
-                      aria-label="停止生成"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-accent cursor-pointer"
-                    >
-                      <Square className="h-3 w-3 fill-current" />
-                    </button>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={!input.trim() || sending}
-                    title={
+                <div className="coco-glass-composer rounded-2xl transition-all focus-within:ring-2 focus-within:ring-ring">
+                  <textarea
+                    ref={textareaRef}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    rows={1}
+                    placeholder={
                       isRunning
                         ? sendMode === "steer"
-                          ? "中途纠偏"
+                          ? "输入以中途纠偏 (steer)..."
                           : sendMode === "interrupt"
-                            ? "打断并发送"
-                            : "加入队列"
-                        : "发送"
+                            ? "输入以打断当前轮并保留队列..."
+                            : "输入以加入下一轮排队 (follow up)..."
+                        : "给 Coco 发消息，或拖入文件..."
                     }
-                    aria-label="发送消息"
-                    className={cn(
-                      "inline-flex h-10 w-10 items-center justify-center rounded-full transition-all duration-150 active:scale-[0.95] md:h-8 md:w-8 cursor-pointer",
-                      input.trim() && !sending
-                        ? "bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] hover:opacity-90"
-                        : "bg-muted text-muted-foreground/60 cursor-not-allowed",
-                    )}
-                  >
-                    <ArrowUp className="h-4 w-4" />
-                  </button>
+                    className="max-h-44 min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground sm:text-[14px]"
+                  />
+
+                  {/* Bottom utility bar inside the composer */}
+                  <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
+                    <div className="flex min-w-0 items-center gap-1">
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files) void uploadFiles(Array.from(e.target.files));
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        title="上传附件"
+                        aria-label="上传附件"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45 md:h-8 md:w-8 cursor-pointer"
+                      >
+                        <Paperclip className="h-4 w-4" />
+                      </button>
+
+                      {/* Quick prompt templates menu */}
+                      <div ref={templateMenuRef} className="relative">
+                        <button
+                          type="button"
+                          title="快捷模板"
+                          aria-label="快捷模板"
+                          onClick={() => setTemplatesOpen((v) => !v)}
+                          className={cn(
+                            "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors md:h-8 md:w-8 cursor-pointer",
+                            templatesOpen
+                              ? "bg-muted text-foreground"
+                              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                          )}
+                        >
+                          <LayoutTemplate className="h-4 w-4" />
+                        </button>
+                        {templatesOpen && (
+                          <div className="coco-glass-popover absolute bottom-10 left-0 z-40 w-44 overflow-hidden rounded-xl p-1 text-xs">
+                            {PROMPT_TEMPLATES.map((tpl) => (
+                              <button
+                                key={tpl.label}
+                                type="button"
+                                onClick={() => {
+                                  setInput(input.trim() ? `${input}\n${tpl.prompt}` : tpl.prompt);
+                                  setTemplatesOpen(false);
+                                  textareaRef.current?.focus();
+                                }}
+                                className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-foreground/90 transition-colors hover:bg-muted cursor-pointer"
+                              >
+                                {tpl.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Compact model selector moved into the composer bar */}
+                      {configuredModels.length === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => openSettings("providers")}
+                          className="ml-1 inline-flex h-7 items-center rounded-full bg-amber-500/14 px-2.5 text-[11px] font-medium text-amber-600 transition-colors hover:bg-amber-500/20 dark:text-amber-300 cursor-pointer"
+                        >
+                          配置 Key
+                        </button>
+                      ) : (
+                        <select
+                          value={activeModelValue}
+                          onChange={(e) => {
+                            const [provider, modelId] = e.target.value.split("::");
+                            if (provider === "deepseek" && modelId) {
+                              void onSelectModel(provider, modelId);
+                            }
+                          }}
+                          aria-label="选择模型"
+                          className="ml-0.5 h-7 max-w-40 truncate rounded-full bg-muted/70 px-2.5 text-[11px] font-medium text-foreground/85 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:max-w-52 cursor-pointer"
+                        >
+                          {!activeModelValue && <option value="">选择模型</option>}
+                          {configuredModels.map((m) => (
+                            <option
+                              key={`${m.provider}::${m.modelId}`}
+                              value={`${m.provider}::${m.modelId}`}
+                            >
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {/* Steer vs Follow-up vs Interrupt segmented toggle while running */}
+                      {isRunning && (
+                        <div className="hidden items-center rounded-full border border-border bg-muted/60 p-0.5 text-[11px] sm:inline-flex">
+                          <button
+                            type="button"
+                            onClick={() => setSendMode("steer")}
+                            className={cn(
+                              "rounded-full px-2 py-0.5 transition-colors cursor-pointer",
+                              sendMode === "steer"
+                                ? "coco-glass-active-pill text-foreground font-medium"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            纠偏
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSendMode("follow_up")}
+                            className={cn(
+                              "rounded-full px-2 py-0.5 transition-colors cursor-pointer",
+                              sendMode === "follow_up"
+                                ? "coco-glass-active-pill text-foreground font-medium"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            排队
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSendMode("interrupt")}
+                            className={cn(
+                              "rounded-full px-2 py-0.5 transition-colors cursor-pointer",
+                              sendMode === "interrupt"
+                                ? "coco-glass-active-pill text-foreground font-medium"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            打断
+                          </button>
+                        </div>
+                      )}
+
+                      {isRunning && (
+                        <button
+                          type="button"
+                          onClick={() => void onStop()}
+                          title="停止并保留队列"
+                          aria-label="停止生成"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-accent cursor-pointer"
+                        >
+                          <Square className="h-3 w-3 fill-current" />
+                        </button>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={!input.trim() || sending}
+                        title={
+                          isRunning
+                            ? sendMode === "steer"
+                              ? "中途纠偏"
+                              : sendMode === "interrupt"
+                                ? "打断并发送"
+                                : "加入队列"
+                            : "发送"
+                        }
+                        aria-label="发送消息"
+                        className={cn(
+                          "inline-flex h-10 w-10 items-center justify-center rounded-full transition-all duration-150 active:scale-[0.95] md:h-8 md:w-8 cursor-pointer",
+                          input.trim() && !sending
+                            ? "bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] hover:opacity-90"
+                            : "bg-muted text-muted-foreground/60 cursor-not-allowed",
+                        )}
+                      >
+                        <ArrowUp className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          </form>
-        </footer>
+              </form>
+            </footer>
+          </>
+        )}
 
         {/* Full-window frosted drag-and-drop overlay */}
         {dragActive && (

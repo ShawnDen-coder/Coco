@@ -1,4 +1,4 @@
-import { MessageSquare, Pin, Search, SquarePen } from "lucide-react";
+import { Clock, Database, MessageSquare, Pin, Search, SquarePen } from "lucide-react";
 import { useState } from "react";
 import type { SessionSummary } from "@/lib/orpc";
 import { registerSidebarNavItem, registerSidebarSection } from "./registry";
@@ -44,6 +44,7 @@ function SessionListBlock({
           session={session}
           active={session.sessionId === ctx.activeSessionId}
           onSelect={() => {
+            ctx.onSelectView?.("chat");
             void ctx.onSelectSession(session.sessionId);
             ctx.closeMobileDrawer();
           }}
@@ -85,7 +86,36 @@ export function ensureBuiltInSidebarModules(): void {
     defaultVisible: true,
     order: 10,
     onSelect: (ctx) => {
+      ctx.onSelectView?.("chat");
       void ctx.onCreateSession();
+      ctx.closeMobileDrawer();
+    },
+  });
+
+  registerSidebarNavItem({
+    id: "datasets",
+    label: "数据集",
+    description: "查看连接器健康状态、数据集新鲜度与快照预览",
+    icon: Database,
+    defaultVisible: true,
+    order: 15,
+    isActive: (ctx) => ctx.activeView === "datasets",
+    onSelect: (ctx) => {
+      ctx.onSelectView?.("datasets");
+      ctx.closeMobileDrawer();
+    },
+  });
+
+  registerSidebarNavItem({
+    id: "schedules",
+    label: "定时任务",
+    description: "管理任务调度触发器、启停状态与运行记录",
+    icon: Clock,
+    defaultVisible: true,
+    order: 18,
+    isActive: (ctx) => ctx.activeView === "schedules",
+    onSelect: (ctx) => {
+      ctx.onSelectView?.("schedules");
       ctx.closeMobileDrawer();
     },
   });
