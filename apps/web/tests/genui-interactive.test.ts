@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { defineComponent } from "@openuidev/react-lang";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
@@ -8,12 +8,14 @@ import { MessageTranscript } from "../src/components/chat/MessageTranscript";
 import { registerOpenUIComponent, unregisterOpenUIByOwner } from "../src/genui/library";
 import { OpenUIBlock } from "../src/genui/OpenUIBlock";
 import type { CocoState } from "../src/hooks/useCoco";
+import { orpc } from "../src/lib/orpc";
 import { DEFAULT_APP_PREFERENCES } from "../src/lib/preferences";
 import { activateWebPlugin, deactivateWebPlugin } from "../src/plugins/loader";
 import {
   registerPluginSettingsCard,
   unregisterPluginSettingsCardByOwner,
 } from "../src/plugins/settings-registry";
+import { useDataSnapshot } from "../src/renderers/data-views";
 import { unregisterToolCardsByOwner } from "../src/renderers/ToolCardRegistry";
 import { SettingsDialog } from "../src/settings/SettingsDialog";
 import { Sidebar } from "../src/sidebar/Sidebar";
@@ -156,7 +158,23 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     );
   });
 
-  it("renders approval diff via DiffListView and read-only verify action for unknown outcomes", () => {
+  it("distinguishes an expired snapshot from unrelated RPC errors by code", async () => {
+    const onExpired = vi.fn();
+    vi.mocked(orpc.dataRef.getPage)
+      .mockRejectedValueOnce(Object.assign(new Error("快照已删除"), { code: "NOT_FOUND" }))
+      .mockRejectedValueOnce(Object.assign(new Error("Login expired"), { code: "UNAUTHORIZED" }));
+    const { result, rerender } = renderHook((ref: string) => useDataSnapshot(ref, { onExpired }), {
+      initialProps: "r1",
+    });
+    await waitFor(() => expect(result.current.expired).toBe(true));
+    rerender("r2");
+    await waitFor(() => expect(result.current.error).toBe("Login expired"));
+    expect(result.current.expired).toBe(false);
+    expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders approval diff via DiffListView and read-only verify action for unknown outcomes", async () => {
+    const onAction = vi.fn();
     const code =
       'root = Card("变更", null, [], null, null, [c])\nc = Callout("info", "状态", "等待确认")';
     render(
@@ -173,9 +191,13 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
             cardId: "m2:0",
             actionType: "studio.weather.set_alert",
             status: "needs_approval",
+            entityUris: ["coco:studio.weather:alert/shanghai"],
+            expectedPreimageHash: "1122334455667788",
             updatedAt: new Date().toISOString(),
             result: {
               approvalId: "ap1",
+              params: { city: "上海" },
+              request: { entityUris: [] },
               targetScope: "weather",
               riskLevel: "prod_write",
               requiredRole: "approver",
@@ -200,7 +222,7 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
             result: { recoveryHint: "请先查询预警列表核实" },
           },
         },
-        onAction: () => {},
+        onAction,
       }),
     );
 
@@ -209,6 +231,18 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     expect(screen.getByText(/请先查询预警列表核实/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "确认执行" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "只读核实" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "确认执行" }));
+    await waitFor(() =>
+      expect(onAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          approvalId: "ap1",
+          actionId: "m2:0:a1",
+          entityUris: [],
+          expectedPreimageHash: undefined,
+          params: { city: "上海" },
+        }),
+      ),
+    );
   });
 
   it("reacts live when a plugin registers a custom widget or OpenUI component asynchronously", async () => {
@@ -310,6 +344,10 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     const body = await screen.findByTestId("weather-settings-body");
     expect(body.parentElement?.className).not.toContain("bg-muted/25");
     expect(body.parentElement?.className).not.toContain("border-border/60");
+    fireEvent.click(screen.getByRole("tab", { name: /异常发现/ }));
+    expect(await screen.findByText("暂无异常发现")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /^插件/ }));
+    expect(screen.getByTestId("weather-settings-body")).toBeTruthy();
   });
 
   it("supports keyboard resize, drag resize, clamping, and double-click reset on Sidebar", () => {

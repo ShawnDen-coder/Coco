@@ -1,6 +1,6 @@
 import { AlertTriangle, BarChart3, Loader2, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { getErrorMessage } from "@/lib/errors";
+import { getErrorMessage, hasErrorCode } from "@/lib/errors";
 import { type DataSnapshotPageDto, orpc } from "@/lib/orpc";
 
 export function formatCell(value: unknown): string {
@@ -74,13 +74,12 @@ export function useDataSnapshot(
       })
       .catch((err) => {
         if (cancelled) return;
-        const msg = getErrorMessage(err, "加载快照失败");
-        if (/not found|expired/i.test(msg)) {
+        if (hasErrorCode(err, "NOT_FOUND")) {
           setExpired(true);
           setError(expiredMessage);
           onExpired?.();
         } else {
-          setError(msg);
+          setError(getErrorMessage(err, "加载快照失败"));
         }
       })
       .finally(() => {

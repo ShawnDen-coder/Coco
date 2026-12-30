@@ -4,11 +4,10 @@ export function getErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+export function hasErrorCode(err: unknown, code: string): boolean {
+  return typeof err === "object" && err !== null && "code" in err && err.code === code;
+}
+
 export function isUnauthorizedError(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "code" in err &&
-    (err as { code?: unknown }).code === "UNAUTHORIZED"
-  );
+  return hasErrorCode(err, "UNAUTHORIZED");
 }

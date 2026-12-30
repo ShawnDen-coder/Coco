@@ -13,7 +13,8 @@ import { orpc, type UiActionStateDto } from "@/lib/orpc";
 import type { BlockRendererProps } from "@/renderers/BlockRegistry";
 import { DiffListView } from "@/renderers/data-views";
 import { sharedSurfaceState } from "@/renderers/surface-state";
-import { deriveCardActionId, OpenUICardContext, type OpenUICardContextValue } from "./card-context";
+import { buildAgentAction, buildRpcAction } from "./action-builders";
+import { OpenUICardContext, type OpenUICardContextValue } from "./card-context";
 import { getActiveOpenUILibrary, getOpenUILibraryVersion, subscribeOpenUILibrary } from "./library";
 
 interface ParsedCardMeta {
@@ -36,6 +37,7 @@ interface PendingApprovalPayload {
     after: unknown;
   }>;
   params?: Record<string, unknown>;
+  request?: { entityUris: string[]; expectedPreimageHash?: string };
 }
 
 const ASSIGN_AFTER_PAREN_RE = /^\s+([A-Za-z_][A-Za-z0-9_]*\s*=)/;
@@ -218,55 +220,43 @@ export function OpenUIBlock({
       const label =
         typeof params?.label === "string" ? params.label : event.humanFriendlyMessage || actionType;
 
-      if (event.type === "coco_agent") {
-        onAction({
-          layer: "agent",
-          id: deriveCardActionId({ cardId, actionType, label }),
-          actionType,
-          label,
-          params:
-            params?.params && typeof params.params === "object"
-              ? (params.params as Record<string, unknown>)
-              : undefined,
-          formState: sharedSurfaceState.getDirtySnapshot(stateKey),
-        });
-        return;
-      }
-
-      if (event.type === "coco_rpc") {
-        const actionId = deriveCardActionId({
-          cardId,
-          explicitId: typeof params?.actionId === "string" ? params.actionId : undefined,
-          operationId: typeof params?.operationId === "string" ? params.operationId : undefined,
-          actionType,
-          label,
-        });
-        const mergedParams = {
-          ...(params?.params && typeof params.params === "object"
+      const fields = {
+        actionType,
+        label,
+        params:
+          params?.params && typeof params.params === "object"
             ? (params.params as Record<string, unknown>)
-            : {}),
-          ...sharedSurfaceState.getDirtySnapshot(stateKey),
-        };
-        submittedParamsRef.current.set(actionId, mergedParams);
-        onAction({
-          layer: "rpc",
-          type: "action.runUi",
-          actionId,
-          cardId,
-          operationId: typeof params?.operationId === "string" ? params.operationId : actionType,
-          targetScope: typeof params?.targetScope === "string" ? params.targetScope : undefined,
-          entityUris: [...new Set([...meta.entityUris, ...readStringArray(params?.entityUris)])],
-          expectedPreimageHash:
-            typeof params?.expectedPreimageHash === "string"
-              ? params.expectedPreimageHash
-              : meta.expectedPreimageHash,
-          label,
-          isWrite: params?.isWrite !== false,
-          cardClosed: closed,
-          cardStale: stale,
-          cardExpired: expired,
-          params: mergedParams,
-        });
+            : undefined,
+      };
+      const dirty = sharedSurfaceState.getDirtySnapshot(stateKey);
+      if (event.type === "coco_agent") {
+        onAction(buildAgentAction(cardId, fields, dirty));
+      } else if (event.type === "coco_rpc") {
+        const action = buildRpcAction(
+          {
+            cardId,
+            closed,
+            stale,
+            expired,
+            entityUris: meta.entityUris,
+            expectedPreimageHash: meta.expectedPreimageHash,
+          },
+          {
+            ...fields,
+            actionId: typeof params?.actionId === "string" ? params.actionId : undefined,
+            operationId: typeof params?.operationId === "string" ? params.operationId : undefined,
+            targetScope: typeof params?.targetScope === "string" ? params.targetScope : undefined,
+            entityUris: readStringArray(params?.entityUris),
+            expectedPreimageHash:
+              typeof params?.expectedPreimageHash === "string"
+                ? params.expectedPreimageHash
+                : undefined,
+            isWrite: params?.isWrite !== false,
+          },
+          dirty,
+        );
+        submittedParamsRef.current.set(action.actionId, action.params);
+        onAction(action);
       }
     },
     [
@@ -322,9 +312,10 @@ export function OpenUIBlock({
           cardId,
           operationId: actionState.operationId ?? actionState.actionType,
           targetScope: payload.targetScope,
-          entityUris: actionState.entityUris ?? meta.entityUris,
-          expectedPreimageHash:
-            actionState.expectedPreimageHash ?? payload.preimageHash ?? undefined,
+          entityUris: payload.request?.entityUris ?? actionState.entityUris ?? meta.entityUris,
+          expectedPreimageHash: payload.request
+            ? payload.request.expectedPreimageHash
+            : (actionState.expectedPreimageHash ?? payload.preimageHash ?? undefined),
           approvalId: payload.approvalId,
           isWrite: true,
           cardClosed: true,
