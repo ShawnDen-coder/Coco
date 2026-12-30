@@ -1,0 +1,44 @@
+import { FIELD_NAME_RE, FIELD_PATH_RE } from "../contract.js";
+
+export function parseFieldPathList(raw, label) {
+  if (raw === undefined || raw === null) return { ok: true, data: [] };
+  if (!Array.isArray(raw)) return { ok: false, message: `${label} 必须是字符串数组` };
+  const result = [];
+  for (const item of raw) {
+    if (typeof item !== "string" || !FIELD_PATH_RE.test(item)) {
+      return { ok: false, message: `非法 ${label} 字段路径: "${String(item)}"` };
+    }
+    result.push(item);
+  }
+  return { ok: true, data: result };
+}
+
+export function isPositiveInt(value) {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+export function objectSchema(validate) {
+  return {
+    safeParse(value) {
+      const result = validate(value ?? {});
+      if (!result.ok) {
+        return { success: false, error: { message: result.message } };
+      }
+      return { success: true, data: result.data };
+    },
+  };
+}
+
+export function normalizeFieldData(rawData) {
+  if (!rawData || typeof rawData !== "object" || Array.isArray(rawData)) {
+    return { ok: false, message: "data 必须是字段键值对对象" };
+  }
+  const clean = {};
+  for (const [key, value] of Object.entries(rawData)) {
+    if (!FIELD_NAME_RE.test(key)) {
+      return { ok: false, message: `非法字段名: "${key}"` };
+    }
+    clean[key] = value;
+  }
+  return { ok: true, data: clean };
+}
