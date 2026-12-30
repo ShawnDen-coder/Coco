@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  createCompositeCredentialPort,
-  createLocalKeyringCredentialPort,
-  createServerSecretCredentialPort,
-} from "../src/domain/credentials.js";
+import { createServerSecretCredentialPort } from "../src/domain/credentials.js";
 import {
   createEntityLinkStore,
   formatCanonicalUri,
@@ -77,26 +73,17 @@ describe("CredentialPort", () => {
         ["sys-a:prod", "prod-secret"],
       ]),
     );
-    const localPort = createLocalKeyringCredentialPort(async (sys, scope) =>
-      sys === "sys-local" ? `keyring-${scope}` : null,
-    );
-    const composite = createCompositeCredentialPort([serverPort, localPort]);
 
-    expect(composite.isAvailable("server_secret")).toBe(true);
-    expect(composite.isAvailable("local_keyring")).toBe(true);
-    expect(composite.isAvailable("delegated_user")).toBe(false);
-
+    expect(serverPort.isAvailable("server_secret")).toBe(true);
     expect(
-      (await composite.resolve({ system: "sys-a", scope: "prod", mode: "server_secret" }))?.value,
+      (await serverPort.resolve({ system: "sys-a", scope: "prod", mode: "server_secret" }))?.value,
     ).toBe("prod-secret");
     expect(
-      (await composite.resolve({ system: "sys-a", scope: "dev", mode: "server_secret" }))?.value,
+      (await serverPort.resolve({ system: "sys-a", scope: "dev", mode: "server_secret" }))?.value,
     ).toBe("default-secret");
-    expect(
-      (await composite.resolve({ system: "sys-local", scope: "me", mode: "local_keyring" }))?.value,
-    ).toBe("keyring-me");
-    expect(
-      await composite.resolve({ system: "sys-local", scope: "me", mode: "delegated_user" }),
-    ).toBeNull();
+    for (const mode of ["local_keyring", "delegated_user"] as const) {
+      expect(serverPort.isAvailable(mode)).toBe(false);
+      expect(await serverPort.resolve({ system: "sys-a", scope: "prod", mode })).toBeNull();
+    }
   });
 });

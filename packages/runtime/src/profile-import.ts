@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { cp, lstat, mkdir, mkdtemp, realpath, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -20,6 +20,32 @@ const entries = [
   "backups",
   "tools",
 ];
+
+function assertDatabaseIntegrity(db: DatabaseSync) {
+  if (db.prepare("PRAGMA quick_check").get()?.quick_check !== "ok") {
+    throw new Error("备份数据库校验失败。");
+  }
+}
+
+function validateBackupDatabase(dbPath: string) {
+  let db: DatabaseSync | undefined;
+  let recognized: boolean;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    recognized = Boolean(
+      db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'")
+        .get(),
+    );
+    if (recognized) assertDatabaseIntegrity(db);
+  } catch (cause) {
+    throw new Error("备份数据库校验失败，请确认文件完整且可读。", { cause });
+  } finally {
+    db?.close();
+  }
+  if (!recognized) throw new Error("无法识别 Coco 数据库。");
+}
+
 export async function importPersonalProfile(sourceDir: string, dataDir: string) {
   if (existsSync(dataDir)) throw new Error("目标数据目录已存在，不能覆盖或合并。");
   const source = await realpath(sourceDir);
@@ -38,7 +64,8 @@ export async function importPersonalProfile(sourceDir: string, dataDir: string) 
   try {
     for (const entry of entries) {
       const from = join(source, entry);
-      if (!existsSync(from)) continue;
+      // A dangling link is present and must reach the same filter as nested links.
+      if (!lstatSync(from, { throwIfNoEntry: false })) continue;
       await cp(from, join(stage, entry), {
         recursive: true,
         force: false,
@@ -53,21 +80,11 @@ export async function importPersonalProfile(sourceDir: string, dataDir: string) 
     }
     requireStopped();
     const dbPath = join(stage, "coco.sqlite");
-    const original = new DatabaseSync(dbPath, { readOnly: true });
-    try {
-      if (
-        !original
-          .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'")
-          .get()
-      )
-        throw new Error("无法识别 Coco 数据库。");
-    } finally {
-      original.close();
-    }
+    validateBackupDatabase(dbPath);
     const db = await openDomainDb({ dbPath });
     try {
-      if (db.db.prepare("PRAGMA quick_check").get()?.quick_check !== "ok")
-        throw new Error("备份数据库校验失败。");
+      // Check the migrated copy before publishing it, not just the source snapshot.
+      assertDatabaseIntegrity(db.db);
       resolveDesktopOwner(db);
     } finally {
       db.close();
