@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="apps/desktop/public/coco-icon.png" alt="Coco app logo" width="128" />
+</p>
+
 # Coco
 
 Coco is a single-user Electron desktop assistant built on [Pi](https://github.com/earendil-works/pi). Sessions, tools, approvals, plugins and scheduled jobs run on your computer. Model requests and connected services still require network access.
