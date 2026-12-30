@@ -707,33 +707,3 @@ export function createStandalonePart(
     return content ? renderSkyShell(h, widget, content) : null;
   };
 }
-
-export function renderAlertsThumbnail(h, city) {
-  return renderSkyShell(
-    h,
-    { weatherCode: 2, isDay: false },
-    h(
-      "div",
-      { className: "space-y-2 rounded-2xl px-3 py-2.5", style: GLASS_MODULE_STYLE },
-      h(
-        "div",
-        { className: "flex items-center justify-between text-[10px] uppercase text-white/70" },
-        h("span", null, `${city} · 预警规则`),
-        h(
-          "span",
-          {
-            className: "rounded-full px-1.5 py-0.5 text-[9.5px] font-medium",
-            style: { background: "rgba(52,211,153,0.28)", color: "#d1fae5" },
-          },
-          "实时评估",
-        ),
-      ),
-      h("div", { className: "text-[12px] font-medium text-white" }, "低温 / 高温 / 降水阈值管理"),
-      h(
-        "div",
-        { className: "text-[10.5px] text-white/75" },
-        "支持 preview Diff 预演、持久化规则与删除确认",
-      ),
-    ),
-  );
-}
