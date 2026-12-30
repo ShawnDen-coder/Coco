@@ -369,9 +369,9 @@ export function GenUIGalleryPane() {
             aria-pressed={groupMode === "plugin"}
             onClick={() => setGroupMode("plugin")}
             className={cn(
-              "rounded-md px-2.5 py-1 transition-colors cursor-pointer",
+              "rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer",
               groupMode === "plugin"
-                ? "bg-background font-medium text-foreground shadow-sm"
+                ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -382,9 +382,9 @@ export function GenUIGalleryPane() {
             aria-pressed={groupMode === "group"}
             onClick={() => setGroupMode("group")}
             className={cn(
-              "rounded-md px-2.5 py-1 transition-colors cursor-pointer",
+              "rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer",
               groupMode === "group"
-                ? "bg-background font-medium text-foreground shadow-sm"
+                ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >

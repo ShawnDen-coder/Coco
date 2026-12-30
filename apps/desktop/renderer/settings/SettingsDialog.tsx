@@ -193,7 +193,12 @@ export function SettingsDialog({
             <X className="h-4 w-4" />
           </button>
 
-          <div className="coco-scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5 sm:px-7 sm:pb-7 sm:pt-5">
+          <div
+            className={cn(
+              "coco-scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5 sm:px-7 sm:pb-7 sm:pt-5",
+              activeTab === "genui" && "[scrollbar-gutter:stable]",
+            )}
+          >
             {activeTab === "preferences" && (
               <PreferencesPane
                 theme={theme}

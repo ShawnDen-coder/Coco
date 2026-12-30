@@ -129,6 +129,25 @@ try {
     await save("web/label.js", 'export const label = "restored";');
     await see("restored:c2:s2:c2");
     await warning.waitFor({ state: "detached" });
+
+    // The same toolbar must fit with or without a vertical scrollbar.
+    await click("生成式 UI");
+    await click("显示基础组件");
+    await panel.getByRole("button", { name: /^内置基础组件/ }).click();
+    const toolbarBounds = () =>
+      panel
+        .locator("h2, input[placeholder], fieldset[aria-label='分组方式'] button")
+        .evaluateAll((elements) =>
+          elements.map((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return [x, y, width, height];
+          }),
+        );
+    const bounds = await toolbarBounds();
+    await click("按功能组");
+    assert.deepEqual(await toolbarBounds(), bounds);
+    await click("按插件");
+    assert.deepEqual(await toolbarBounds(), bounds);
     assert.deepEqual(errors, []);
     assert.equal(await page.evaluate(() => window.samePage), true);
     assert.equal(await pid(), runtimePid);
