@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getErrorMessage, hasErrorCode } from "../renderer/lib/errors";
-import { isSafeHttpUrl } from "../renderer/lib/utils";
+import { isExternalHttpUrl } from "../shared/external-url";
 
 describe("renderer errors and URL helpers", () => {
   it("extracts readable error messages with fallback", () => {
@@ -16,11 +16,12 @@ describe("renderer errors and URL helpers", () => {
   });
 
   it("validates http/https URLs safely", () => {
-    expect(isSafeHttpUrl("https://example.com")).toBe(true);
-    expect(isSafeHttpUrl("http://localhost:3000/a")).toBe(true);
-    expect(isSafeHttpUrl("/relative", "coco://app")).toBe(false);
-    expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
-    expect(isSafeHttpUrl("file:///etc/passwd")).toBe(false);
-    expect(isSafeHttpUrl("not a url")).toBe(false);
+    expect(isExternalHttpUrl("https://example.com")).toBe(true);
+    expect(isExternalHttpUrl("http://localhost:3000/a")).toBe(true);
+    expect(isExternalHttpUrl("/relative")).toBe(false);
+    expect(isExternalHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(isExternalHttpUrl("file:///etc/passwd")).toBe(false);
+    expect(isExternalHttpUrl("https://")).toBe(false);
+    expect(isExternalHttpUrl("not a url")).toBe(false);
   });
 });

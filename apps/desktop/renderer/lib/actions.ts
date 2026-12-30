@@ -1,6 +1,6 @@
 import type { UiActionStateDto } from "@/lib/orpc";
-import { isSafeHttpUrl } from "@/lib/utils";
 import type { CocoUIAction } from "@/renderers/BlockRegistry";
+import { isExternalHttpUrl } from "../../shared/external-url";
 
 export type RpcActionHandler = (
   params?: Record<string, unknown>,
@@ -33,7 +33,7 @@ export function createActionDispatcher(deps: ActionDispatcherDeps) {
           return undefined;
         }
         case "open_url": {
-          if (isSafeHttpUrl(action.url, window.location.origin)) {
+          if (isExternalHttpUrl(action.url)) {
             window.open(action.url, "_blank", "noopener,noreferrer");
           }
           return undefined;

@@ -42,6 +42,19 @@ describe("createActionDispatcher", () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["http://127.0.0.1:5173", "coco://app"])(
+    "rejects relative open_url targets at %s",
+    async (origin) => {
+      const open = vi.fn();
+      vi.stubGlobal("window", { location: { origin }, open });
+      const dispatch = createActionDispatcher({ onPrefillInput: vi.fn(), onAgentAction: vi.fn() });
+      for (const url of ["/relative", "//example.com/path", "http:relative", "#section"]) {
+        await dispatch({ layer: "local", type: "open_url", url });
+      }
+      expect(open).not.toHaveBeenCalled();
+    },
+  );
+
   it("routes rpc actions to registered handlers and ignores unknown handlers", async () => {
     const toggleTask = vi.fn().mockResolvedValue(undefined);
     const dispatch = createActionDispatcher({

@@ -186,10 +186,14 @@ try {
       if (event.source === window && event.data === "coco:runtime-port")
         globalThis.reconnectCount++;
     });
-    window.cocoDesktop.connectRuntime();
   });
-  await page.waitForFunction(() => globalThis.reconnectCount >= 2);
-  await page.getByText("重连中...").waitFor({ state: "hidden" });
+  for (let round = 1; round <= 3; round++) {
+    await page.evaluate(() => window.cocoDesktop.connectRuntime());
+    // One forced replacement, then one port acquired by the recovering stream.
+    await page.waitForFunction((count) => globalThis.reconnectCount >= count, round * 2);
+    await page.getByText("重连中...").waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => globalThis.reconnectCount), round * 2);
+  }
   if (process.argv.includes("--settings")) {
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setContentSize(1440, 900),
