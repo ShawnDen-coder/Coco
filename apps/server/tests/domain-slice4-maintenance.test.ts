@@ -55,6 +55,13 @@ describe("Slice 4 & maintenance", () => {
       expect(snap.hasMore).toBe(true);
       expect(snap.rowCount).toBe(6);
 
+      expect(() =>
+        store.readPage(snap.dataRef, {
+          assertSessionAccess: (id) => {
+            throw new Error(`denied ${id}`);
+          },
+        }),
+      ).toThrow("denied s1");
       const page = store.readPage(snap.dataRef, { offset: 2, limit: 2 });
       expect(page.data).toEqual([{ id: 3 }, { id: 4 }]);
       expect(page.hasMore).toBe(true);

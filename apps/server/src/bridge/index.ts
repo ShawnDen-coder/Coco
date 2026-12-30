@@ -3,28 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { isInsideRoot } from "@coco/plugin-sdk/node";
-import {
-  createAgentSession,
-  DefaultResourceLoader,
-  type ExtensionFactory,
-  type SessionInfo,
-  SessionManager,
-} from "@earendil-works/pi-coding-agent";
-import { createApprovalController } from "../approval.js";
-import {
-  CONTROL_BUFFER_LIMIT,
-  DEFAULT_START_TIMEOUT_MS,
-  EVENT_BUFFER_LIMIT,
-} from "../constants.js";
-import type { PersistentApprovalRecord } from "../domain/approvals.js";
-import { hasRole, type Principal } from "../domain/auth.js";
-import { formatContextReceiptsBlock } from "../domain/context-receipts.js";
-import { createHeadlessUiBridge, type HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
+import { type SessionInfo, SessionManager } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_START_TIMEOUT_MS } from "../constants.js";
+import type { Principal } from "../domain/auth.js";
 import { type DomainDb, nextServerEpoch, openDomainDb } from "../domain/storage/db.js";
 import { AppError, toErrorMessage } from "../errors.js";
-import { EventStream } from "../event-stream.js";
-import { formatCoreOpenUIPrompt } from "../genui/catalog.js";
-import { logWarn } from "../logger.js";
 import {
   encodeUiActionMarker,
   normalizeMessages,
@@ -36,7 +19,6 @@ import type {
   ActionInput,
   ActionResult,
   ActiveModel,
-  ApprovalRecord,
   ChatMessage,
   ClientCapabilities,
   CocoEvent,
@@ -59,12 +41,10 @@ import {
   buildSummaryFromDisk,
   buildSummaryFromSlot,
   deriveSessionTitle,
+  getPendingApprovals,
   getSlotActiveModel,
-  handlePiSessionEvent,
-  isDeltaEventType,
   toQueuedDto,
 } from "./event-mapper.js";
-import { buildCliMetaTools, buildReadOnlyPluginTools } from "./plugin-tools.js";
 import {
   cacheRequest,
   getCachedRequest,
@@ -72,6 +52,9 @@ import {
   withdrawSlotQueued,
   withQueueLock,
 } from "./queue.js";
+import { SessionAccess } from "./session-access.js";
+import { SessionEvents } from "./session-events.js";
+import { mountPiSession, type SessionSeed } from "./session-runtime.js";
 import type {
   CocoBridgeOptions,
   RawEventPayload,
@@ -91,16 +74,11 @@ export class CocoBridge {
   private readonly ownsDomainDb: boolean;
   private readonly serverEpoch: number;
   private readonly meta: SessionMetaStore;
-  private readonly events = new EventStream<CocoEvent>({
-    limit: EVENT_BUFFER_LIMIT,
-    createResync: (seq, ts) => ({ seq, ts, type: "resync_required" }),
-  });
+  private readonly events = new SessionEvents();
+  private readonly access: SessionAccess;
   private readonly slots = new Map<string, SessionSlot>();
   private readonly loadingSlots = new Map<string, Promise<SessionSlot>>();
   private readonly deletingSessionIds = new Set<string>();
-  private readonly controlEvents: CocoEvent[] = [];
-  private readonly eventRingMeta: Array<{ seq: number; sessionId?: string; isDelta: boolean }> = [];
-  private readonly evictedLastDeltaSeqBySession = new Map<string, number>();
   private readonly cachedOpenUiSkillNote: string;
   private disposed = false;
   private activeSessionId = "";
@@ -111,6 +89,7 @@ export class CocoBridge {
     this.ownsDomainDb = ownsDomainDb;
     this.serverEpoch = nextServerEpoch(domainDb);
     this.meta = new SessionMetaStore(domainDb, options.sessionsDir);
+    this.access = new SessionAccess(this.meta);
     const openuiSkillPath = join(options.agentDir, "skills", "openui", "SKILL.md");
     this.cachedOpenUiSkillNote = existsSync(openuiSkillPath)
       ? `\n${readFileSync(openuiSkillPath, "utf8").slice(0, 2000)}`
@@ -175,54 +154,6 @@ export class CocoBridge {
     }
   }
 
-  private createClientContextExtension(getSlot: () => SessionSlot | undefined): ExtensionFactory {
-    return (pi) => {
-      pi.on("before_agent_start", async (event) => {
-        const slot = getSlot();
-        const capabilities = slot?.activeCapabilities ?? { genui: "none" };
-        const additions: string[] = [];
-
-        if (capabilities.genui === "openui") {
-          const pluginOpenUIComponents = this.options.pluginHost?.listOpenUIComponents() ?? [];
-          additions.push(
-            formatCoreOpenUIPrompt(this.cachedOpenUiSkillNote, pluginOpenUIComponents),
-          );
-        } else {
-          additions.push(
-            "[Client Capability] This client currently renders plain Markdown only. Do not output ```openui blocks.",
-          );
-        }
-
-        const glossary = this.options.extensions?.getActiveGlossary() ?? [];
-        if (glossary.length > 0) {
-          additions.push(
-            [
-              "[Active Domain Glossary]",
-              ...glossary.map((g) => {
-                const aliasText = g.aliases.length > 0 ? ` (aliases: ${g.aliases.join(", ")})` : "";
-                return `- ${g.term}${aliasText}: ${g.definition}`;
-              }),
-            ].join("\n"),
-          );
-        }
-
-        if (slot && this.options.contextReceipts) {
-          const pending = this.options.contextReceipts.listPending(slot.sessionId);
-          if (pending.length > 0) {
-            slot.inFlightReceiptIds = pending.map((r) => r.receiptId);
-            additions.push(formatContextReceiptsBlock(pending));
-          } else {
-            slot.inFlightReceiptIds = [];
-          }
-        }
-
-        return {
-          systemPrompt: `${event.systemPrompt}\n\n${additions.join("\n\n")}`,
-        };
-      });
-    };
-  }
-
   private getEventHost() {
     return {
       meta: this.meta,
@@ -237,221 +168,20 @@ export class CocoBridge {
     };
   }
 
-  private async mountSlot(
-    sessionManager: SessionManager,
-    seed?: {
-      createdAt?: string;
-      updatedAt?: string;
-      firstMessage?: string;
-      customTitle?: string;
-      messageCount?: number;
-      diskPath?: string;
-    },
-  ): Promise<SessionSlot> {
-    let slotRef: SessionSlot | undefined;
-    const pendingUiApprovals = new Map<
-      string,
-      { record: ApprovalRecord; targetScope: string; canonicalArgsHash: string }
-    >();
-
-    const syncSlotStatusAfterApproval = (slot: SessionSlot) => {
-      const pendingCount = slot.approval.getPending().length + slot.pendingUiApprovals.size;
-      if (pendingCount === 0 && slot.session?.isStreaming) {
-        this.setSlotStatus(slot, "running");
-      } else if (pendingCount === 0) {
-        this.setSlotStatus(slot, "idle");
-      }
-      this.emitSessionUpdated(slot);
-    };
-
-    const formatPersistentApprovalPreview = (record: PersistentApprovalRecord): string => {
-      const lines = [record.title ?? record.kind];
-      if (record.message) lines.push(record.message);
-      if (record.serverComputedDiff.length > 0) {
-        lines.push("", "Diff:");
-        for (const entry of record.serverComputedDiff.slice(0, 20)) {
-          lines.push(
-            `- ${entry.targetUri} · ${entry.field}: ${JSON.stringify(entry.before)} → ${JSON.stringify(entry.after)}`,
-          );
-        }
-      }
-      lines.push("", `argsHash: ${record.canonicalArgsHash.slice(0, 16)}`);
-      return lines.join("\n").slice(0, 1500);
-    };
-
-    const uiBridge: HeadlessUiBridge | undefined = this.options.approvals
-      ? createHeadlessUiBridge({
-          approvals: this.options.approvals,
-          defaultTimeoutMs: this.options.approvalTimeoutMs,
-          onApprovalCreated: (record) => {
-            if (!slotRef) return;
-            const uiRecord: ApprovalRecord = {
-              approvalId: record.approvalId,
-              turnId: slotRef.activeTurnId || "pending",
-              toolCallId: record.approvalId,
-              toolName: record.title ?? "cli_call",
-              riskLevel:
-                record.riskLevel === "prod_write" || record.riskLevel === "destructive"
-                  ? "high"
-                  : "medium",
-              preview: formatPersistentApprovalPreview(record),
-              expiresAt: record.expiresAt,
-            };
-            slotRef.pendingUiApprovals.set(record.approvalId, {
-              record: uiRecord,
-              targetScope: record.targetScope,
-              canonicalArgsHash: record.canonicalArgsHash,
-            });
-            this.setSlotStatus(slotRef, "waiting_approval");
-            this.emit({
-              type: "approval_required",
-              sessionId: slotRef.sessionId,
-              approval: uiRecord,
-            });
-            this.emitSessionUpdated(slotRef);
-          },
-          onApprovalSettled: (approvalId, decision) => {
-            if (!slotRef) return;
-            slotRef.pendingUiApprovals.delete(approvalId);
-            this.emit({
-              type: "approval_resolved",
-              sessionId: slotRef.sessionId,
-              approvalId,
-              decision,
-            });
-            syncSlotStatusAfterApproval(slotRef);
-          },
-        })
-      : undefined;
-
-    const pluginToolOpts = {
-      authMode: this.options.authMode,
-      dataSnapshots: this.options.dataSnapshots,
-      audit: this.options.audit,
-      approvals: this.options.approvals,
-      grants: this.options.grants,
-      uiBridge,
-      sessionId: sessionManager.getSessionId(),
-    };
-    const readOnlyTools = buildReadOnlyPluginTools(
-      this.options.operations,
-      this.options.pluginHost,
-      pluginToolOpts,
+  private async mountSlot(manager: SessionManager, seed?: SessionSeed) {
+    const slot = await mountPiSession(
+      this.options,
+      this.getEventHost(),
+      this.cachedOpenUiSkillNote,
+      manager,
+      seed,
     );
-    const metaTools = buildCliMetaTools(
-      this.options.operations,
-      this.options.pluginHost,
-      pluginToolOpts,
-    );
-    const customTools = [...readOnlyTools, ...metaTools];
-    // Allow read-only discovery/query tools without spurious shell-approval modals;
-    // `cli_call` writes remain strictly gated by `invokeGuardedOperation` + `uiBridge`.
-    const trustedReadTools = new Set<string>([
-      ...readOnlyTools.map((t) => t.name),
-      "cli_catalog",
-      "cli_inspect",
-      "cli_preview",
-      "cli_call",
-    ]);
-
-    const approval = createApprovalController({
-      timeoutMs: this.options.approvalTimeoutMs,
-      getActiveTurnId: () => slotRef?.activeTurnId || "pending",
-      trustedReadTools,
-      onRequired: (record) => {
-        if (!slotRef) return;
-        this.setSlotStatus(slotRef, "waiting_approval");
-        this.emit({ type: "approval_required", sessionId: slotRef.sessionId, approval: record });
-        this.emitSessionUpdated(slotRef);
-      },
-      onResolved: (approvalId, decision) => {
-        if (!slotRef) return;
-        this.emit({
-          type: "approval_resolved",
-          sessionId: slotRef.sessionId,
-          approvalId,
-          decision,
-        });
-        syncSlotStatusAfterApproval(slotRef);
-      },
-    });
-
-    const resourceLoader = new DefaultResourceLoader({
-      cwd: this.options.workspaceDir,
-      agentDir: this.options.agentDir,
-      extensionFactories: [approval.extension, this.createClientContextExtension(() => slotRef)],
-      ...(this.options.additionalSkillPaths && this.options.additionalSkillPaths.length > 0
-        ? { additionalSkillPaths: this.options.additionalSkillPaths }
-        : {}),
-    });
-    await resourceLoader.reload();
-
-    const { session, modelFallbackMessage } = await createAgentSession({
-      cwd: this.options.workspaceDir,
-      agentDir: this.options.agentDir,
-      modelRuntime: this.options.modelRuntime,
-      resourceLoader,
-      sessionManager,
-      ...(customTools.length > 0 ? { customTools } : {}),
-    });
-
-    if (modelFallbackMessage) {
-      logWarn(`model notice: ${modelFallbackMessage}`);
-    }
-
-    const ts = nowIso();
-    const slot: SessionSlot = {
-      sessionId: session.sessionId,
-      session,
-      sessionManager,
-      approval,
-      uiBridge,
-      pendingUiApprovals,
-      unsubscribe: () => {},
-      status: "idle",
-      activeTurnId: "",
-      activeTurnText: "",
-      activeTurnThinking: "",
-      activeTools: new Map(),
-      activeCapabilities: { genui: "none" },
-      inFlightReceiptIds: [],
-      seenRequests: new Map(),
-      queuedMessages: [],
-      queueChain: Promise.resolve(),
-      isMutatingQueue: false,
-      createdAt: seed?.createdAt ?? ts,
-      updatedAt: seed?.updatedAt ?? ts,
-      lastAccessAt: Date.now(),
-      customTitle: seed?.customTitle ?? sessionManager.getSessionName(),
-      firstMessage: seed?.firstMessage ?? "",
-      messageCount: seed?.messageCount ?? session.messages.length,
-      lastTurnFailure: this.meta.get(session.sessionId).lastTurnFailure,
-      diskPath: seed?.diskPath ?? sessionManager.getSessionFile() ?? undefined,
-    };
-    slotRef = slot;
-    const host = this.getEventHost();
-    slot.unsubscribe = session.subscribe((event) => handlePiSessionEvent(host, slot, event));
     this.slots.set(slot.sessionId, slot);
     return slot;
   }
 
-  private emit(payload: RawEventPayload): CocoEvent {
-    const event = this.events.emit((seq, ts) => ({ ...payload, seq, ts }) as CocoEvent);
-    const isDelta = isDeltaEventType(event.type);
-    if (!isDelta) {
-      this.controlEvents.push(event);
-      if (this.controlEvents.length > CONTROL_BUFFER_LIMIT) {
-        this.controlEvents.shift();
-      }
-    }
-    this.eventRingMeta.push({ seq: event.seq, sessionId: event.sessionId, isDelta });
-    if (this.eventRingMeta.length > EVENT_BUFFER_LIMIT) {
-      const evicted = this.eventRingMeta.shift();
-      if (evicted?.isDelta && evicted.sessionId) {
-        this.evictedLastDeltaSeqBySession.set(evicted.sessionId, evicted.seq);
-      }
-    }
-    return event;
+  private emit(payload: RawEventPayload) {
+    return this.events.emit(payload);
   }
 
   private emitQueueUpdated(slot: SessionSlot): void {
@@ -534,13 +264,11 @@ export class CocoBridge {
     return slot;
   }
 
-  private assertSessionAccess(sessionId: string, actor?: Principal): void {
-    if (actor?.kind !== "user" || actor.authMode !== "team") return;
-    if (hasRole(actor, "admin")) return;
-    const owner = this.meta.get(sessionId).ownerActorId;
-    if (owner && owner !== actor.actorId) {
-      throw new AppError("UNAUTHORIZED", "You do not have access to this session");
-    }
+  assertSessionAccess(sessionId: string, actor?: Principal) {
+    this.access.assert(sessionId, actor);
+  }
+  canReadSession(sessionId: string, actor: Principal) {
+    return this.access.canRead(sessionId, actor);
   }
 
   private evictIdleSlotsIfNeeded(): void {
@@ -552,7 +280,7 @@ export class CocoBridge {
           s.sessionId !== this.activeSessionId &&
           s.status === "idle" &&
           !s.session.isStreaming &&
-          s.approval.getPending().length === 0 &&
+          getPendingApprovals(s).length === 0 &&
           s.queuedMessages.length === 0,
       )
       .sort((a, b) => a.lastAccessAt - b.lastAccessAt);
@@ -650,10 +378,7 @@ export class CocoBridge {
       activeTurnText: slot.activeTurnText,
       activeTurnThinking: slot.activeTurnThinking,
       activeTools: [...slot.activeTools.values()],
-      pendingApprovals: [
-        ...slot.approval.getPending(),
-        ...[...slot.pendingUiApprovals.values()].map((item) => item.record),
-      ],
+      pendingApprovals: getPendingApprovals(slot),
       queuedMessages: slot.queuedMessages.map(toQueuedDto),
       startingSince: slot.startingSince,
       lastTurnFailure: slot.lastTurnFailure ?? this.meta.get(slot.sessionId).lastTurnFailure,
@@ -664,8 +389,12 @@ export class CocoBridge {
   }
 
   async getSnapshotOrLoad(sessionId?: string, actor?: Principal): Promise<CocoSnapshot> {
+    if (!sessionId && !this.access.canRead(this.activeSessionId, actor)) {
+      const own = (await this.listSessions(actor)).find((s) => !s.archived);
+      sessionId = own?.sessionId ?? (await this.createSession(undefined, actor)).sessionId;
+    }
+    this.assertSessionAccess(sessionId ?? this.activeSessionId, actor);
     const slot = await this.ensureSlot(sessionId);
-    this.assertSessionAccess(slot.sessionId, actor);
     return this.getSnapshot(slot.sessionId);
   }
 
@@ -680,14 +409,8 @@ export class CocoBridge {
       summaries.set(slot.sessionId, buildSummaryFromSlot(slot, this.meta));
     }
 
-    const canSeeAll =
-      actor?.kind !== "user" || actor.authMode !== "team" || hasRole(actor, "admin");
     return [...summaries.values()]
-      .filter((s) => {
-        if (canSeeAll) return true;
-        const owner = this.meta.get(s.sessionId).ownerActorId;
-        return !owner || owner === actor.actorId;
-      })
+      .filter((s) => this.access.canRead(s.sessionId, actor))
       .sort((a, b) => {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
         return b.updatedAt.localeCompare(a.updatedAt);
@@ -839,13 +562,10 @@ export class CocoBridge {
       if (filePath && existsSync(filePath)) {
         await unlink(filePath).catch(() => {});
       }
+      this.access.rememberDeletion(this.emit({ type: "session_deleted", sessionId }));
       this.meta.delete(sessionId);
-      this.evictedLastDeltaSeqBySession.delete(sessionId);
-
-      this.emit({ type: "session_deleted", sessionId });
-
-      if (this.activeSessionId === sessionId) {
-        const remaining = (await this.listSessions()).filter((s) => !s.archived);
+      if (this.activeSessionId === sessionId || !this.access.canRead(this.activeSessionId, actor)) {
+        const remaining = (await this.listSessions(actor)).filter((s) => !s.archived);
         if (remaining[0]) {
           const nextSlot = await this.ensureSlot(remaining[0].sessionId);
           this.activeSessionId = nextSlot.sessionId;
@@ -903,45 +623,45 @@ export class CocoBridge {
   }
 
   async send(input: SendInput, uiAction?: UiActionMeta, actor?: Principal): Promise<SendResult> {
+    this.assertSessionAccess(input.sessionId ?? this.activeSessionId, actor);
     const slot = await this.ensureSlot(input.sessionId);
-    this.assertSessionAccess(slot.sessionId, actor);
-    const cached = getCachedRequest(slot, input.clientRequestId);
-    if (cached) return cached;
+    return withQueueLock(slot, async () => {
+      const cached = getCachedRequest(slot, input.clientRequestId);
+      if (cached) return cached;
 
-    if (input.attachments && input.attachments.length > 0) {
-      this.validateAttachmentPaths(input.attachments);
-    }
+      if (input.attachments && input.attachments.length > 0) {
+        this.validateAttachmentPaths(input.attachments);
+      }
 
-    slot.activeCapabilities = input.capabilities;
+      slot.activeCapabilities = input.capabilities;
 
-    const cleanText = uiAction ? input.text : stripUiActionMarker(input.text);
-    const attachmentNote =
-      input.attachments && input.attachments.length > 0
-        ? `\n\n[Attachments]\n${input.attachments.map((a) => `- ${sanitizeAttachmentName(a.name)} (${a.path})`).join("\n")}`
-        : "";
-    const marker = uiAction ? encodeUiActionMarker(uiAction) : "";
-    const promptText = `${marker}${cleanText}${attachmentNote}`;
-    const ts = nowIso();
+      const cleanText = uiAction ? input.text : stripUiActionMarker(input.text);
+      const attachmentNote =
+        input.attachments && input.attachments.length > 0
+          ? `\n\n[Attachments]\n${input.attachments.map((a) => `- ${sanitizeAttachmentName(a.name)} (${a.path})`).join("\n")}`
+          : "";
+      const marker = uiAction ? encodeUiActionMarker(uiAction) : "";
+      const promptText = `${marker}${cleanText}${attachmentNote}`;
+      const ts = nowIso();
 
-    const userMessage: ChatMessage = {
-      id: randomUUID(),
-      role: "user",
-      text: `${cleanText}${attachmentNote}`,
-      uiAction,
-      timestamp: ts,
-    };
+      const userMessage: ChatMessage = {
+        id: randomUUID(),
+        role: "user",
+        text: `${cleanText}${attachmentNote}`,
+        uiAction,
+        timestamp: ts,
+      };
 
-    if (!slot.firstMessage && !uiAction) {
-      slot.firstMessage = cleanText;
-    }
-    slot.updatedAt = ts;
-    slot.lastError = undefined;
-    if (this.meta.get(slot.sessionId).archived) {
-      this.meta.set(slot.sessionId, { archived: false });
-    }
+      if (!slot.firstMessage && !uiAction) {
+        slot.firstMessage = cleanText;
+      }
+      slot.updatedAt = ts;
+      slot.lastError = undefined;
+      if (this.meta.get(slot.sessionId).archived) {
+        this.meta.set(slot.sessionId, { archived: false });
+      }
 
-    if (slot.session.isStreaming) {
-      return withQueueLock(slot, async () => {
+      if (slot.session.isStreaming) {
         if (input.mode === "interrupt") {
           // Pause earlier queued items first so nothing is lost if abort fails, then run this prompt.
           pauseSessionQueue(slot, this.getQueueCallbacks());
@@ -989,14 +709,14 @@ export class CocoBridge {
         };
         cacheRequest(slot, input.clientRequestId, result);
         return result;
-      });
-    }
+      }
 
-    slot.messageCount += 1;
-    this.startIdlePrompt(slot, promptText, userMessage);
-    const result: SendResult = { accepted: true, dispatch: "started" };
-    cacheRequest(slot, input.clientRequestId, result);
-    return result;
+      slot.messageCount += 1;
+      this.startIdlePrompt(slot, promptText, userMessage);
+      const result: SendResult = { accepted: true, dispatch: "started" };
+      cacheRequest(slot, input.clientRequestId, result);
+      return result;
+    });
   }
 
   async withdrawQueued(
@@ -1207,27 +927,12 @@ export class CocoBridge {
     afterSeq: number | undefined,
     signal?: AbortSignal,
     focusSessionId?: string,
+    actor?: Principal,
   ): AsyncGenerator<CocoEvent> {
-    if (afterSeq !== undefined && focusSessionId) {
-      const oldestEventSeq = this.eventRingMeta[0]?.seq ?? this.events.lastSeq + 1;
-      const oldestControlSeq = this.controlEvents[0]?.seq ?? this.events.lastSeq + 1;
-      const evictedFocusDelta = this.evictedLastDeltaSeqBySession.get(focusSessionId) ?? 0;
-
-      if (
-        afterSeq < oldestEventSeq - 1 &&
-        afterSeq >= evictedFocusDelta &&
-        afterSeq >= oldestControlSeq - 1
-      ) {
-        for (const ev of this.controlEvents) {
-          if (ev.seq > afterSeq && ev.seq < oldestEventSeq) {
-            yield ev;
-          }
-        }
-        yield* this.events.subscribe(oldestEventSeq - 1, signal);
-        return;
-      }
+    if (focusSessionId) this.assertSessionAccess(focusSessionId, actor);
+    for await (const event of this.events.subscribe(afterSeq, signal, focusSessionId)) {
+      if (!event.sessionId || this.access.canRead(event.sessionId, actor, event)) yield event;
     }
-    yield* this.events.subscribe(afterSeq, signal);
   }
 
   emitUiActionUpdated(state: UiActionStateDto): void {

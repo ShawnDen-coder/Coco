@@ -59,6 +59,13 @@ export function getSlotActiveModel(slot: SessionSlot): ActiveModel | null {
   };
 }
 
+export function getPendingApprovals(slot: SessionSlot) {
+  return [
+    ...slot.approval.getPending(),
+    ...Array.from(slot.pendingUiApprovals.values(), (item) => item.record),
+  ];
+}
+
 export function buildSummaryFromSlot(slot: SessionSlot, meta: SessionMetaStore): SessionSummary {
   const entry = meta.get(slot.sessionId);
   return {
@@ -74,7 +81,7 @@ export function buildSummaryFromSlot(slot: SessionSlot, meta: SessionMetaStore):
     createdAt: slot.createdAt,
     updatedAt: slot.updatedAt,
     model: getSlotActiveModel(slot),
-    pendingApprovalCount: slot.approval.getPending().length,
+    pendingApprovalCount: getPendingApprovals(slot).length,
     queuedCount: slot.queuedMessages.length,
     lastError: slot.lastError,
     lastTurnFailure: slot.lastTurnFailure ?? entry.lastTurnFailure,

@@ -13,9 +13,7 @@ export const chatRouter = {
   getSnapshot: authed
     .input(z.object({ sessionId: z.string().min(1).max(128).optional() }).optional())
     .handler(({ input, context }) =>
-      context.bridge.getSnapshotOrLoad
-        ? context.bridge.getSnapshotOrLoad(input?.sessionId, context.principal)
-        : context.bridge.getSnapshot(input?.sessionId),
+      context.bridge.getSnapshotOrLoad(input?.sessionId, context.principal),
     ),
   send: operator
     .input(SendInputSchema)
@@ -61,7 +59,12 @@ export const chatRouter = {
     )
     .output(eventIterator(CocoEventSchema))
     .handler(async function* ({ input, context, signal }) {
-      yield* context.bridge.subscribe(input.afterSeq, signal, input.focusSessionId);
+      yield* context.bridge.subscribe(
+        input.afterSeq,
+        signal,
+        input.focusSessionId,
+        context.principal,
+      );
     }),
 };
 
@@ -95,22 +98,14 @@ export const actionRouter = {
         params: z.record(z.string(), z.unknown()).optional(),
       }),
     )
-    .handler(({ input, context }) =>
-      requireDep(context.uiActions, "UI action registry").execute({
-        sessionId: input.sessionId,
-        actionId: input.actionId,
-        actionType: input.actionType,
-        cardId: input.cardId,
-        operationId: input.operationId,
-        targetScope: input.targetScope,
-        entityUris: input.entityUris,
-        expectedPreimageHash: input.expectedPreimageHash,
-        approvalId: input.approvalId,
-        label: input.label,
+    .handler(({ input, context }) => {
+      context.bridge.assertSessionAccess(input.sessionId, context.principal);
+      return requireDep(context.uiActions, "UI action registry").execute({
+        ...input,
         params: input.params ?? {},
         actor: context.principal,
-      }),
-    ),
+      });
+    }),
   verifyUi: operator
     .input(
       z.object({
@@ -119,15 +114,19 @@ export const actionRouter = {
         targetScope: z.string().min(1).max(200).optional(),
       }),
     )
-    .handler(({ input, context }) =>
-      requireDep(context.uiActions, "UI action registry").verifyUnknown({
+    .handler(({ input, context }) => {
+      context.bridge.assertSessionAccess(input.sessionId, context.principal);
+      return requireDep(context.uiActions, "UI action registry").verifyUnknown({
         sessionId: input.sessionId,
         actionId: input.actionId,
         targetScope: input.targetScope,
         actor: context.principal,
-      }),
-    ),
+      });
+    }),
   listUiStates: authed
     .input(z.object({ sessionId: z.string().min(1).max(128) }))
-    .handler(({ input, context }) => context.uiActions?.listStates(input.sessionId) ?? []),
+    .handler(({ input, context }) => {
+      context.bridge.assertSessionAccess(input.sessionId, context.principal);
+      return context.uiActions?.listStates(input.sessionId) ?? [];
+    }),
 };
