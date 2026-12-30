@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
 import { MessageTranscript } from "../renderer/components/chat/MessageTranscript";
+import { ExtensionsPanel } from "../renderer/components/panels/ExtensionsPanel";
 import { WindowControls } from "../renderer/components/WindowControls";
 import { registerOpenUIComponent, unregisterOpenUIByOwner } from "../renderer/genui/library";
 import { OpenUIBlock } from "../renderer/genui/OpenUIBlock";
@@ -12,6 +13,7 @@ import type { CocoState } from "../renderer/hooks/useCoco";
 import { orpc } from "../renderer/lib/orpc";
 import { DEFAULT_APP_PREFERENCES } from "../renderer/lib/preferences";
 import { activateWebPlugin, deactivateWebPlugin } from "../renderer/plugins/loader";
+import { loadInstalledWebPlugins } from "../renderer/plugins/runtime";
 import {
   registerPluginSettingsCard,
   unregisterPluginSettingsCardByOwner,
@@ -38,6 +40,7 @@ vi.mock("../renderer/lib/orpc", () => ({
     extension: { listRevisions: vi.fn(async () => []) },
     finding: { list: vi.fn(async () => []) },
     plugin: {
+      install: vi.fn(),
       list: vi.fn(async () => ({
         active: [{ name: "studio.weather", version: "0.2.0", title: "Weather" }],
         issues: [],
@@ -330,6 +333,40 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     expect(unsubscribe).toHaveBeenCalledOnce();
     vi.stubGlobal("cocoDesktop", { platform: "darwin" });
     expect(render(createElement(WindowControls)).container.childElementCount).toBe(0);
+  });
+
+  it("reports directory picker failures and treats cancellation as a no-op", async () => {
+    const pickDirectory = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("IPC failed"))
+      .mockResolvedValue(null);
+    vi.stubGlobal("cocoDesktop", { pickDirectory });
+    render(createElement(ExtensionsPanel, { embedded: true }));
+    const add = await screen.findByRole("button", { name: "添加本地插件" });
+    fireEvent.click(add);
+    expect(await screen.findByText(/无法打开文件夹选择器/)).toBeTruthy();
+    fireEvent.click(add);
+    await waitFor(() => expect(screen.queryByText(/无法打开文件夹选择器/)).toBeNull());
+    expect(pickDirectory).toHaveBeenCalledTimes(2);
+    expect(orpc.plugin.install).not.toHaveBeenCalled();
+  });
+
+  it("renders the localized plugin interface failure label and its detail", async () => {
+    await loadInstalledWebPlugins({
+      force: true,
+      listPlugins: async () => {
+        throw new Error("列表不可用");
+      },
+    });
+    const view = render(createElement(ExtensionsPanel, { embedded: true }));
+    try {
+      expect(await screen.findByText("界面加载失败")).toBeTruthy();
+      expect(screen.getByText("列表不可用")).toBeTruthy();
+      expect(screen.queryByText("web_load_error")).toBeNull();
+    } finally {
+      view.unmount();
+      await loadInstalledWebPlugins({ force: true, listPlugins: async () => [] });
+    }
   });
 
   it("scales SettingsDialog responsively and collapses ExtensionsPanel plugin cards flush without double-boxing", async () => {

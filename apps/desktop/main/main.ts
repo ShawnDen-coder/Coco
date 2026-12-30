@@ -12,6 +12,7 @@ import {
   session,
   shell,
 } from "electron";
+import { isExternalHttpUrl } from "../shared/external-url.js";
 import { registerDesktopProtocol } from "./protocol.js";
 import { createRendererHangWatchdog } from "./renderer-hang-watchdog.js";
 import { type DesktopRuntime, startRuntime } from "./runtime-manager.js";
@@ -50,15 +51,6 @@ const THEME_BG_COLORS = {
 } as const;
 
 type ResolvedTheme = "light" | "dark";
-
-function isExternalHttpUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
 
 let mainWindow: BrowserWindow | null = null;
 

@@ -41,6 +41,7 @@ const ISSUE_REASON_LABEL: Record<string, string> = {
   missing_dir: "目录不存在",
   invalid_entry: "入口无效",
   load_error: "加载失败",
+  web_load_error: "界面加载失败",
 };
 
 function getInstalledStatus(plugin: InstalledPluginSummaryDto): { dot: string; label: string } {
@@ -65,26 +66,31 @@ export function pluginLists(plugins: PluginListDto) {
   return { installedList, catalogOnlyList, totalPluginCount };
 }
 
+async function pickPluginDirectory() {
+  try {
+    return await window.cocoDesktop.pickDirectory();
+  } catch (cause) {
+    throw new Error("无法打开文件夹选择器，请重试。", { cause });
+  }
+}
+
 export function usePluginTab(panel: TabData<PluginListDto>) {
   const { busyId, load, runMutation } = panel;
   const [expandedPlugins, setExpandedPlugins] = useState<Record<string, boolean>>({});
   const [removeTarget, setRemoveTarget] = useState<InstalledPluginSummaryDto | null>(null);
 
   const refreshPlugins = () => Promise.all([load(), loadInstalledWebPlugins({ force: true })]);
-  const installDir = (dir: string, busyKey = "__install__") =>
+  const installDir = (dir?: string, busyKey = "__install__") =>
     runMutation(
       busyKey,
       async () => {
-        await orpc.plugin.install({ dir });
+        const selectedDir = dir ?? (await pickPluginDirectory());
+        if (!selectedDir) return;
+        await orpc.plugin.install({ dir: selectedDir });
         await refreshPlugins();
       },
       "添加插件失败",
     );
-
-  const handleAddPlugin = async () => {
-    const picked = await window.cocoDesktop.pickDirectory();
-    if (picked) await installDir(picked);
-  };
 
   const handleTogglePlugin = (plugin: InstalledPluginSummaryDto, nextEnabled: boolean) =>
     runMutation(
@@ -117,7 +123,7 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
       title="添加本地插件"
       aria-label="添加本地插件"
       disabled={busyId === "__install__"}
-      onClick={() => void handleAddPlugin()}
+      onClick={() => void installDir()}
       className="text-muted-foreground hover:text-foreground"
     >
       <FolderPlus className="h-4 w-4" />
@@ -172,7 +178,7 @@ export function PluginsTab({
       name: i.name,
       version: i.version,
       reason: "web_load_error",
-      message: `界面加载失败：${i.message}`,
+      message: i.message,
     })),
   ];
 
