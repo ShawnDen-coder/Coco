@@ -78,7 +78,24 @@ await build({
         ],
       })),
     ],
-    win: { icon: join(desktop, "public/coco-icon.ico"), signExecutable: installer },
-    linux: { icon: join(desktop, "public/coco-icon.png"), category: "Utility" },
+    win: {
+      icon: join(desktop, "public/coco-icon.ico"),
+      signExecutable: Boolean(installer && process.env.CSC_LINK),
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder artifact macro
+      artifactName: "${productName}-${version}-${arch}-Setup.${ext}",
+    },
+    mac: {
+      icon: join(desktop, "public/coco-icon.png"),
+      category: "public.app-category.productivity",
+      identity: process.env.CSC_LINK ? undefined : null,
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder artifact macro
+      artifactName: "${productName}-${version}-${arch}.${ext}",
+    },
+    linux: {
+      icon: join(desktop, "public/coco-icon.png"),
+      category: "Utility",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder artifact macro
+      artifactName: "${productName}-${version}-${arch}.${ext}",
+    },
   },
 });

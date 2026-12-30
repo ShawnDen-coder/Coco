@@ -17,6 +17,7 @@ export default defineConfig({
     localeRedirect: "never",
     exclude: [
       "dist/**",
+      "public/**",
       "pages.mjs",
       "check-build.mjs",
       "rspress.config.ts",
@@ -26,13 +27,18 @@ export default defineConfig({
     ],
   },
   title: "Coco",
-  description: "Coco 本地桌面助手：安装、模型配置和数据迁移。",
+  description: "Coco 本地桌面助手：安装、模型配置、插件扩展与形式化验证。",
+  icon: "/coco-icon.png",
+  logo: {
+    light: "/coco-logo.svg",
+    dark: "/coco-logo.svg",
+  },
   locales: [
     { lang: "zh", label: labels.zh },
     {
       lang: "en",
       label: labels.en,
-      description: "Documentation for Coco, a Pi-based desktop assistant.",
+      description: "Documentation for Coco, a Pi-based personal desktop assistant.",
     },
   ],
   themeConfig: {

@@ -4,10 +4,15 @@ on:
   workflow_call:
   pull_request:
   push:
-    branches: [master]
+    branches-ignore: [master]
+    tags: ["**"]
 
 permissions:
   contents: read
+
+concurrency:
+  group: formal-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   models:

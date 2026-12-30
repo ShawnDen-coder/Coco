@@ -15,10 +15,19 @@ The default location is `data/` below Electron's user data directory, usually `%
 
 ## Build from source
 
-Install Node.js 24 and pnpm 10.30.3. Run `pnpm install --frozen-lockfile` and `pnpm dev` from the repository root. Use `pnpm build && pnpm start` for a compiled build. Use `pnpm package` for an unpacked app or `pnpm dist` for an installer under `release/`. A local build does not establish signing or installation on a clean machine.
+Install Node.js 24 and pnpm 10.30.3. Run the following from the repository root:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
 
 ### Plugin hot reload
 
 Run `pnpm dev` and turn on the plugin in Settings → Extensions. Coco installs it the first time you turn it on. For each installed, enabled plugin, Coco loads a temporary copy from the matching trusted workspace directory under `packages/plugin-*/`. Saving `web.js`, `web/`, `server.js`, `server/`, `contract.js` or `plugin.json` updates the running app without reloading the window. UI-only edits keep the plugin backend running. Check the development terminal for backend errors, then fix the source and save again.
 
 Reloads leave the installed copy and lockfile intact. Persistent plugin state still uses the current data directory, so use a separate `DATA_DIR` for development. Restart the development process for new plugin directories. Skill files still require a plugin reinstall and restart. Run `pnpm build && pnpm test:plugin-dev` to test reloads in a temporary profile.
+
+### Compile and package
+
+Use `pnpm build && pnpm start` for a compiled build. Use `pnpm package` for an unpacked app or `pnpm dist` for an installer under `release/`. A local build does not establish signing or installation on a clean machine.
