@@ -172,6 +172,7 @@ export class CocoBridge {
   private getEventHost() {
     return {
       meta: this.meta,
+      providers: this.providers,
       dataSnapshots: this.options.dataSnapshots,
       contextReceipts: this.options.contextReceipts,
       emit: (payload: RawEventPayload) => this.emit(payload),

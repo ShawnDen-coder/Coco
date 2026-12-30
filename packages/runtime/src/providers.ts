@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/models";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { type DeepSeekSnapshot, readDeepSeek } from "./deepseek.js";
+import { type DeepSeekSnapshot, deepSeekError, readDeepSeek } from "./deepseek.js";
 import { AppError } from "./errors.js";
-import type { ModelInfo, ProviderInfo } from "./rpc/types.js";
+import type { ActiveModel, ModelInfo, ProviderInfo } from "./rpc/types.js";
 
 // A Pi provider being installed is not permission to use its credentials or billing route.
 const desktopProviders = [{ id: "deepseek", billing: "usage" }] as const;
@@ -84,8 +84,10 @@ export function createProviderController(options: {
       job = (async () => {
         const key = (await modelRuntime.getAuth(id))?.auth.apiKey;
         if (!key || current !== connectionId(id)) return;
-        const next = await readDeepSeek(key, fetcher, snapshots.get(current) ?? {});
-        if (current === connectionId(id)) snapshots.set(current, next);
+        const previous = snapshots.get(current);
+        const next = await readDeepSeek(key, fetcher, previous ?? {});
+        if (current === connectionId(id) && snapshots.get(current) === previous)
+          snapshots.set(current, next);
       })().finally(() => refreshes.delete(current));
       refreshes.set(current, job);
     }
@@ -126,6 +128,21 @@ export function createProviderController(options: {
   return {
     list,
     listModels,
+    recordFailure(selection: ActiveModel | null, status?: number) {
+      const fallback = "模型请求失败。请检查连接和模型权限后重试。";
+      if (!selection?.connectionId || selection.provider !== "deepseek" || !status) return fallback;
+      const issue = deepSeekError(status);
+      if (!issue) return fallback;
+      const id = selection.connectionId;
+      if (status !== 429 && connectionId(selection.provider) === id) {
+        snapshots.set(id, {
+          ...snapshots.get(id),
+          unavailableReason: issue.message,
+          balanceError: "余额未更新",
+        });
+      }
+      return issue.message;
+    },
     connectionId,
     refresh,
     setApiKey: (id: string, key: string, verify = false) => changeKey(id, key.trim(), verify),

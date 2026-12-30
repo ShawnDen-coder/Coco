@@ -20,6 +20,13 @@ export interface DeepSeekSnapshot
   modelIds?: Set<string>;
 }
 
+export function deepSeekError(status: number) {
+  if (status === 401) return new AppError("UNAUTHORIZED", "DeepSeek API 密钥无效，请更换密钥。");
+  if (status === 402) return new AppError("BAD_REQUEST", "DeepSeek 余额不足，请充值后刷新。");
+  if (status === 429) return new AppError("TOO_MANY_REQUESTS", "请求过于频繁，请稍后重试。");
+  return undefined;
+}
+
 async function request(path: "models" | "user/balance", key: string, fetcher: typeof fetch) {
   try {
     const result = await fetcher(`https://api.deepseek.com/${path}`, {
@@ -28,12 +35,8 @@ async function request(path: "models" | "user/balance", key: string, fetcher: ty
       signal: AbortSignal.timeout(10000),
     });
     if (!result.ok) {
-      if (result.status === 401)
-        throw new AppError("UNAUTHORIZED", "DeepSeek API 密钥无效，请更换密钥。");
-      if (result.status === 402)
-        throw new AppError("BAD_REQUEST", "DeepSeek 余额不足，请充值后刷新。");
-      if (result.status === 429)
-        throw new AppError("TOO_MANY_REQUESTS", "请求过于频繁，请稍后刷新。");
+      const issue = deepSeekError(result.status);
+      if (issue) throw issue;
       throw new Error();
     }
     return await result.json();
@@ -79,7 +82,7 @@ export async function readDeepSeek(
         toppedUp: b.topped_up_balance,
       })),
     };
-    if (!next.balance.available) next.unavailableReason = "DeepSeek 余额不足，请充值后刷新。";
+    if (!next.balance.available) next.unavailableReason = deepSeekError(402)?.message;
   } catch (err) {
     if (!(err instanceof AppError) || (!previous && err.code === "UNAUTHORIZED")) throw err;
     next.balance = previous?.balance;

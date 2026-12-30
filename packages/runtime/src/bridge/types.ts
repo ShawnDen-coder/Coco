@@ -43,6 +43,7 @@ export interface SessionSlot {
   unsubscribe: () => void;
   status: SessionStatus;
   activeTurnId: string;
+  lastProviderStatus?: number;
   activeTurnText: string;
   activeTurnThinking: string;
   activeTools: Map<string, ToolCallView>;

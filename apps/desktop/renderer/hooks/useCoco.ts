@@ -81,6 +81,9 @@ export function useCoco() {
       }
 
       if (!acceptEvent(event)) return;
+      if (event.type === "turn_failure" && event.failure?.reason === "prompt_failed") {
+        void loadSnapshotAndModels().catch(() => {});
+      }
       if (event.type === "session_reset") {
         setState((prev) => reduceCocoEvent(prev, event));
         void refreshSessions();
