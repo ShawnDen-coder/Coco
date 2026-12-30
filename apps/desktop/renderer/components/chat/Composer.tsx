@@ -15,6 +15,7 @@ import type {
   SelectModelInput,
 } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
+import { ContextUsage } from "./ContextUsage";
 import { findCurrentModel } from "./ModelBrowser";
 import { ModelPicker } from "./ModelPicker";
 import { QueueBar } from "./QueueBar";
@@ -253,6 +254,13 @@ export function Composer({
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
+              {current && sessionId && (
+                <ContextUsage
+                  key={JSON.stringify([sessionId, current.connectionId, current.modelId])}
+                  sessionId={sessionId}
+                  running={isRunning}
+                />
+              )}
               {isRunning && (
                 <div className="inline-flex items-center rounded-full border border-border bg-muted/60 p-0.5 text-[11px]">
                   {(

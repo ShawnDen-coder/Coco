@@ -184,35 +184,13 @@ export function useCoco() {
 
   const createSession = useCallback(async () => {
     if (creatingSessionRef.current) return;
-    const current = stateRef.current;
-    const isCurrentEmpty =
-      Boolean(current.sessionId) &&
-      current.status === "idle" &&
-      current.messages.length === 0 &&
-      current.activeTurnText.length === 0 &&
-      current.activeTools.length === 0 &&
-      current.pendingApprovals.length === 0 &&
-      current.queuedMessages.length === 0;
-    if (isCurrentEmpty) return;
-
-    const existingEmpty = current.sessions.find(
-      (s) =>
-        !s.archived &&
-        !s.pinned &&
-        s.status === "idle" &&
-        !s.unread &&
-        s.messageCount === 0 &&
-        s.title === "新对话",
-    );
-    if (existingEmpty) {
-      await selectSession(existingEmpty.sessionId);
-      return;
-    }
-
     creatingSessionRef.current = true;
     const request = beginSnapshot();
     try {
-      const res = await runAction(() => orpc.session.create({}), "创建新对话失败");
+      const res = await runAction(
+        () => orpc.session.create({ reuseEmpty: true }),
+        "创建新对话失败",
+      );
       if (!res) return;
       const snapshot = await runAction(
         () => orpc.chat.getSnapshot({ sessionId: res.sessionId }),
@@ -227,7 +205,7 @@ export function useCoco() {
       cancelSnapshot(request);
       creatingSessionRef.current = false;
     }
-  }, [runAction, selectSession, beginSnapshot, cancelSnapshot, commitSnapshot]);
+  }, [runAction, beginSnapshot, cancelSnapshot, commitSnapshot]);
 
   const renameSession = useCallback(
     async (sessionId: string, title: string) => {

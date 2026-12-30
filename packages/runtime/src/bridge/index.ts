@@ -403,7 +403,17 @@ export class CocoBridge {
     const slot = this.slots.get(sessionId);
     if (!slot?.selection) return null;
     const { tokens, contextUsage } = slot.session.getSessionStats();
-    return { tokens, contextPercent: contextUsage?.percent ?? null };
+    // Pi normalizes uncached input, cache reads and cache writes into disjoint counts.
+    // A provider that omits cache metrics also produces zeroes, not evidence of a 0% hit rate.
+    const promptTokens = tokens.input + tokens.cacheRead + tokens.cacheWrite;
+    return {
+      tokens,
+      contextPercent: contextUsage?.percent ?? null,
+      contextTokens: contextUsage?.tokens ?? null,
+      contextWindow: contextUsage?.contextWindow ?? null,
+      cacheHitPercent:
+        tokens.cacheRead || tokens.cacheWrite ? (100 * tokens.cacheRead) / promptTokens : null,
+    };
   }
 
   getSnapshot(sessionId?: string): CocoSnapshot {
@@ -481,10 +491,46 @@ export class CocoBridge {
     return { slot, summary: buildSummaryFromSlot(slot, this.meta) };
   }
 
+  private reusableDraft(actor?: Principal) {
+    const preferred = this.getDefaultModel();
+    const matches = (slot: SessionSlot) => {
+      if (
+        busy(slot) ||
+        slot.isMutatingQueue ||
+        slot.messageCount ||
+        slot.firstMessage ||
+        slot.customTitle ||
+        slot.session.messages.length ||
+        slot.lastTurnFailure ||
+        this.deletingSessionIds.has(slot.sessionId) ||
+        !sameSelection(slot.selection, preferred) ||
+        !this.access.canRead(slot.sessionId, actor)
+      )
+        return false;
+      const meta = this.meta.get(slot.sessionId);
+      return !meta.pinned && !meta.archived && !meta.groupId && !meta.unread;
+    };
+    const active = this.getActiveSlot();
+    return matches(active) ? active : [...this.slots.values()].find(matches);
+  }
+
   async createSession(
     input?: CreateSessionInput,
     actor?: Principal,
-  ): Promise<{ sessionId: string; session: SessionSummary }> {
+  ): Promise<{ sessionId: string; session: SessionSummary; reused?: true }> {
+    // Never rebind a draft (possibly with unsent files) to a different billing source.
+    if (input?.reuseEmpty && !input.title && !input.groupId) {
+      const draft = this.reusableDraft(actor);
+      if (draft) {
+        draft.lastAccessAt = Date.now();
+        this.activeSessionId = draft.sessionId;
+        return {
+          sessionId: draft.sessionId,
+          session: buildSummaryFromSlot(draft, this.meta),
+          reused: true,
+        };
+      }
+    }
     const { slot, summary } = await this.createSessionSlot(input, actor?.actorId);
     this.emit({ type: "session_updated", sessionId: slot.sessionId, session: summary });
     return { sessionId: slot.sessionId, session: summary };
