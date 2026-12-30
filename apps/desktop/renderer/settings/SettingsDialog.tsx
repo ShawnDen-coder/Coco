@@ -1,4 +1,4 @@
-import { Blocks, Cpu, Info, LayoutGrid, ListFilter, SlidersHorizontal, X } from "lucide-react";
+import { Blocks, Cpu, FileText, Info, LayoutGrid, SlidersHorizontal, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PanelListSkeleton } from "@/components/skeletons";
 import type { AppPreferences } from "@/lib/preferences";
@@ -6,8 +6,8 @@ import type { ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import type { SidebarPreferences } from "@/sidebar/types";
 import { AboutPane } from "./AboutPane";
+import { AuditPane } from "./AuditPane";
 import { GenUIGalleryPane } from "./GenUIGalleryPane";
-import { ModelDefaultsPane } from "./ModelDefaultsPane";
 import { PreferencesPane } from "./PreferencesPane";
 import { ProvidersSettingsPane } from "./ProvidersPane";
 
@@ -16,7 +16,7 @@ const ExtensionsPanel = lazy(() =>
 );
 
 export type SettingsTabId =
-  "preferences" | "providers" | "models" | "extensions" | "genui" | "about";
+  "preferences" | "providers" | "extensions" | "genui" | "audit" | "about";
 
 export function SettingsDialog({
   open,
@@ -108,18 +108,20 @@ export function SettingsDialog({
       aria-modal="true"
       aria-label="设置"
     >
-      <button
-        type="button"
-        aria-label="关闭设置"
+      <div
+        aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 bg-black/40 backdrop-blur-md cursor-default"
+        className="fixed inset-0 bg-black/40 backdrop-blur-md"
       />
 
       <div
         ref={dialogRef}
         className="coco-glass-sheet relative z-10 flex h-[clamp(500px,82dvh,760px)] w-[clamp(320px,88vw,1080px)] flex-col overflow-hidden rounded-xl sm:flex-row"
       >
-        <nav className="flex shrink-0 flex-row items-center gap-2 overflow-x-auto border-b border-sidebar-border bg-sidebar/55 p-2.5 sm:w-[216px] sm:flex-col sm:items-stretch sm:border-b-0 sm:border-r sm:p-3">
+        <nav
+          aria-label="设置导航"
+          className="flex shrink-0 flex-row items-center gap-2 overflow-x-auto border-b border-sidebar-border bg-sidebar/55 p-2.5 sm:w-[216px] sm:flex-col sm:items-stretch sm:border-b-0 sm:border-r sm:p-3"
+        >
           <div className="hidden items-center gap-2 px-2 py-1 sm:mb-3 sm:flex">
             <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
               C
@@ -129,13 +131,14 @@ export function SettingsDialog({
             </span>
           </div>
 
-          <div className="flex flex-row items-center gap-1 text-[13px] sm:flex-col sm:items-stretch sm:gap-0 sm:space-y-5">
+          <div className="flex flex-row items-center gap-1 text-[13px] sm:flex-col sm:items-stretch sm:gap-0 sm:space-y-4">
             <button
               type="button"
+              aria-current={activeTab === "preferences" ? "page" : undefined}
               onClick={() => setActiveTab("preferences")}
               className={navButtonClass(activeTab === "preferences")}
             >
-              <SlidersHorizontal className="h-4 w-4 text-sidebar-muted" />
+              <SlidersHorizontal className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
               偏好设置
             </button>
 
@@ -145,34 +148,29 @@ export function SettingsDialog({
               </div>
               <button
                 type="button"
+                aria-current={activeTab === "providers" ? "page" : undefined}
                 onClick={() => setActiveTab("providers")}
                 className={navButtonClass(activeTab === "providers")}
               >
-                <Cpu className="h-4 w-4 text-sidebar-muted" />
+                <Cpu className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
                 AI Provider
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab("models")}
-                className={navButtonClass(activeTab === "models")}
-              >
-                <ListFilter className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
-                模型用途
-              </button>
-              <button
-                type="button"
+                aria-current={activeTab === "extensions" ? "page" : undefined}
                 onClick={() => setActiveTab("extensions")}
                 className={navButtonClass(activeTab === "extensions")}
               >
-                <Blocks className="h-4 w-4 text-sidebar-muted" />
+                <Blocks className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
                 扩展
               </button>
               <button
                 type="button"
+                aria-current={activeTab === "genui" ? "page" : undefined}
                 onClick={() => setActiveTab("genui")}
                 className={navButtonClass(activeTab === "genui")}
               >
-                <LayoutGrid className="h-4 w-4 text-sidebar-muted" />
+                <LayoutGrid className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
                 生成式 UI
               </button>
             </div>
@@ -183,10 +181,20 @@ export function SettingsDialog({
               </div>
               <button
                 type="button"
+                aria-current={activeTab === "audit" ? "page" : undefined}
+                onClick={() => setActiveTab("audit")}
+                className={navButtonClass(activeTab === "audit")}
+              >
+                <FileText className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
+                审计日志
+              </button>
+              <button
+                type="button"
+                aria-current={activeTab === "about" ? "page" : undefined}
                 onClick={() => setActiveTab("about")}
                 className={navButtonClass(activeTab === "about")}
               >
-                <Info className="h-4 w-4 text-sidebar-muted" />
+                <Info className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
                 关于
               </button>
             </div>
@@ -198,17 +206,12 @@ export function SettingsDialog({
             type="button"
             onClick={onClose}
             aria-label="关闭设置"
-            className="absolute right-5 top-4 z-20 inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+            className="absolute right-2.5 top-2.5 z-20 inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
 
-          <div
-            className={cn(
-              "coco-scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5 sm:px-7 sm:pb-7 sm:pt-5",
-              (activeTab === "genui" || activeTab === "providers") && "[scrollbar-gutter:stable]",
-            )}
-          >
+          <div className="coco-scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-6 [scrollbar-gutter:stable] sm:px-7 sm:pb-7 sm:pt-7">
             {activeTab === "preferences" && (
               <PreferencesPane
                 theme={theme}
@@ -220,13 +223,13 @@ export function SettingsDialog({
               />
             )}
             {activeTab === "providers" && <ProvidersSettingsPane onChanged={onProvidersChanged} />}
-            {activeTab === "models" && <ModelDefaultsPane />}
             {activeTab === "extensions" && (
               <Suspense fallback={<PanelListSkeleton rows={3} />}>
                 <ExtensionsPanel embedded />
               </Suspense>
             )}
             {activeTab === "genui" && <GenUIGalleryPane />}
+            {activeTab === "audit" && <AuditPane />}
             {activeTab === "about" && <AboutPane />}
           </div>
         </div>

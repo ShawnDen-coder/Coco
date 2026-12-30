@@ -101,7 +101,12 @@ try {
     const toggle = panel.getByRole("switch", { name: "Demo" });
     await toggle.click();
     await panel.locator('[role="switch"][aria-checked="true"]').waitFor();
-    assert.equal(await panel.getByRole("button", { name: "移除 Demo" }).count(), 0);
+    await click("移除 Demo");
+    const confirmRemove = panel.getByRole("button", { name: "确认移除" });
+    await confirmRemove.waitFor();
+    await click("取消");
+    await confirmRemove.waitFor({ state: "hidden" });
+    assert.equal(await toggle.getAttribute("aria-checked"), "true");
     await toggle.click();
     await panel.locator('[role="switch"][aria-checked="false"]').waitFor();
     const disabled = JSON.parse(await readFile(join(data, "plugins.lock.json"), "utf8"));
@@ -132,7 +137,10 @@ try {
 
     // The same toolbar must fit with or without a vertical scrollbar.
     await click("生成式 UI");
-    await click("显示基础组件");
+    const builtins = panel.getByRole("button", { name: "基础组件", exact: true });
+    assert.equal(await builtins.getAttribute("aria-pressed"), "false");
+    await builtins.click();
+    assert.equal(await builtins.getAttribute("aria-pressed"), "true");
     await panel.getByRole("button", { name: /^内置基础组件/ }).click();
     const toolbarBounds = () =>
       panel

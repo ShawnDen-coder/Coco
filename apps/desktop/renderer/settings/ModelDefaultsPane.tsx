@@ -12,7 +12,13 @@ const choices: Purpose[] = ["chat", "title"];
 const empty = { chat: "每次手动选择", title: "截取首条消息 · 本地免费" };
 const reset = { chat: "清除默认模型", title: "使用本地标题" };
 
-export function ModelDefaultsPane() {
+export function ModelDefaultsPane({
+  embedded = false,
+  refreshKey = 0,
+}: {
+  embedded?: boolean;
+  refreshKey?: number;
+} = {}) {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [defaults, setDefaults] = useState<Record<Purpose, ActiveModel | null>>({
     chat: null,
@@ -22,6 +28,7 @@ export function ModelDefaultsPane() {
   const [draft, setDraft] = useState<ActiveModel | null>(null);
   const { loading, busyId, error, setError, runLoad, runMutation } = useAsyncPanel();
   useEffect(() => {
+    void refreshKey;
     void runLoad(async () => {
       const [catalog, chat, title] = await Promise.all([
         orpc.model.list(),
@@ -31,7 +38,7 @@ export function ModelDefaultsPane() {
       setModels(catalog.filter((m) => m.configured));
       setDefaults({ chat, title });
     }, "无法读取模型设置。");
-  }, [runLoad]);
+  }, [runLoad, refreshKey]);
   const selected = findCurrentModel(models, draft);
   function save(purpose: Purpose, value: ActiveModel | null) {
     void runMutation(
@@ -52,7 +59,7 @@ export function ModelDefaultsPane() {
   if (loading) return <PanelListSkeleton rows={2} />;
   return (
     <section
-      className="w-full max-w-[680px]"
+      className={embedded ? "w-full space-y-2" : "w-full"}
       aria-label="模型用途"
       onKeyDown={(e) => {
         if (e.key === "Escape" && editing) {
@@ -61,9 +68,13 @@ export function ModelDefaultsPane() {
         }
       }}
     >
-      <h2 className="mb-5 flex min-h-8 items-center text-[18px] font-semibold tracking-tight">
-        模型用途
-      </h2>
+      {embedded ? (
+        <h3 className="px-1 text-[11px] font-medium text-muted-foreground">模型用途</h3>
+      ) : (
+        <h2 className="mb-5 flex min-h-8 items-center text-[18px] font-semibold tracking-tight">
+          模型用途
+        </h2>
+      )}
       {error && (
         <p role="alert" className="mb-3 text-[13px] text-destructive">
           {error}
@@ -161,12 +172,6 @@ export function ModelDefaultsPane() {
             </div>
           );
         })}
-        <div className="px-4 py-3 text-sm font-medium">
-          上下文压缩
-          <p className="mt-1 text-xs font-normal text-muted-foreground">
-            由 Pi 使用当前对话模型处理，消耗该连接的用量。
-          </p>
-        </div>
       </div>
     </section>
   );

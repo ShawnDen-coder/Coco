@@ -423,7 +423,11 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     const toggle = await screen.findByRole("switch", { name: "Demo" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(screen.queryByRole("button", { name: "接入" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "移除 Weather" })).toBeNull();
+    // Installed plugin exposes an inline remove action with confirmation.
+    fireEvent.click(screen.getByRole("button", { name: "移除 Weather" }));
+    expect(screen.getByRole("button", { name: "确认移除" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("button", { name: "确认移除" })).toBeNull();
     fireEvent.click(toggle);
     expect(await screen.findByText("插件安装失败")).toBeTruthy();
     expect(orpc.plugin.install).toHaveBeenCalledWith({ dir: "/catalog/demo" });
@@ -606,7 +610,10 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
       expect(screen.getByText("测试部件")).toBeTruthy();
 
       // Toggle built-in components on and filter with search.
-      fireEvent.click(screen.getByRole("button", { name: "显示基础组件" }));
+      const builtinsToggle = screen.getByRole("button", { name: "基础组件" });
+      expect(builtinsToggle.getAttribute("aria-pressed")).toBe("false");
+      fireEvent.click(builtinsToggle);
+      expect(builtinsToggle.getAttribute("aria-pressed")).toBe("true");
       expect(screen.getByText("SummaryChart")).toBeTruthy();
 
       const search = screen.getByPlaceholderText("搜索部件名、插件或功能组...");

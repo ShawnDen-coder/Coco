@@ -1,4 +1,4 @@
-import { Clock, MessageSquare, Pin, Search, SquarePen } from "lucide-react";
+import { Archive, Clock, MessageSquare, Pin, Search, SquarePen } from "lucide-react";
 import { lazy, useState } from "react";
 import { hasStartedSession } from "@/hooks/coco-state";
 import { DEFAULT_VISIBLE_SESSIONS_LIMIT } from "@/lib/constants";
@@ -186,6 +186,7 @@ export function ensureBuiltInSidebarModules(): void {
     id: "archived_sessions",
     label: "已完成",
     description: "归档后的历史对话，默认折叠",
+    icon: Archive,
     defaultVisible: true,
     defaultCollapsed: true,
     order: 90,
