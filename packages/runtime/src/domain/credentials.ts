@@ -37,31 +37,3 @@ export function createServerSecretCredentialPort(
     },
   };
 }
-
-export function createLocalKeyringCredentialPort(
-  reader: (system: string, scope: string) => Promise<string | null>,
-): CredentialPort {
-  return {
-    isAvailable: (mode) => mode === "local_keyring",
-    resolve: async ({ system, scope, mode }) => {
-      if (mode !== "local_keyring") return null;
-      const value = await reader(system, scope);
-      if (!value) return null;
-      return { mode, system, scope, value };
-    },
-  };
-}
-
-export function createCompositeCredentialPort(ports: readonly CredentialPort[]): CredentialPort {
-  return {
-    isAvailable: (mode) => ports.some((port) => port.isAvailable(mode)),
-    resolve: async (request) => {
-      for (const port of ports) {
-        if (!port.isAvailable(request.mode)) continue;
-        const resolved = await port.resolve(request);
-        if (resolved) return resolved;
-      }
-      return null;
-    },
-  };
-}

@@ -1,4 +1,5 @@
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -9,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
 import { assertInboxAttachment, importAttachment } from "../src/attachments.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
@@ -46,6 +48,39 @@ it("imports a closed personal backup once without modifying the source or copyin
   expect(readFileSync(join(source, "coco.sqlite"))).toEqual(original);
   await expect(importPersonalProfile(source, target)).rejects.toThrow(/存在/);
 });
+it("rejects a dangling top-level link instead of silently dropping the backup entry", async () => {
+  const { source, target, root } = await profile();
+  symlinkSync(join(root, "missing"), join(source, "workspaces"), "junction");
+  await expect(importPersonalProfile(source, target)).rejects.toThrow(/链接/);
+  expect(existsSync(target)).toBe(false);
+});
+
+it("recovers a committed WAL-only change from a backup without an SHM file", async () => {
+  const { source, target, root } = await profile();
+  const backup = join(root, "backup");
+  mkdirSync(backup);
+  const db = new DatabaseSync(join(source, "coco.sqlite"));
+  try {
+    db.exec("PRAGMA wal_autocheckpoint=0; UPDATE session_meta SET updated_at='wal-only'");
+    for (const file of ["coco.sqlite", "coco.sqlite-wal"]) {
+      copyFileSync(join(source, file), join(backup, file));
+    }
+  } finally {
+    db.close();
+  }
+
+  await importPersonalProfile(backup, target);
+  const imported = new DatabaseSync(join(target, "coco.sqlite"), { readOnly: true });
+  try {
+    expect(imported.prepare("SELECT updated_at FROM session_meta").get()?.updated_at).toBe(
+      "wal-only",
+    );
+  } finally {
+    imported.close();
+  }
+  expect(existsSync(join(backup, "coco.sqlite-shm"))).toBe(false);
+});
+
 it("never publishes a team directory or follows links from an imported tree", async () => {
   const { source, target, root } = await profile("other-owner");
   await expect(importPersonalProfile(source, target)).rejects.toThrow(/团队/);
@@ -54,6 +89,18 @@ it("never publishes a team directory or follows links from an imported tree", as
   await expect(importPersonalProfile(source, target)).rejects.toThrow(/链接/);
   expect(existsSync(target)).toBe(false);
 });
+it("distinguishes unrelated SQLite databases from damaged backups", async () => {
+  const { source, target } = await profile();
+  const db = new DatabaseSync(join(source, "coco.sqlite"));
+  try {
+    db.exec("DROP TABLE schema_migrations");
+  } finally {
+    db.close();
+  }
+  await expect(importPersonalProfile(source, target)).rejects.toThrow(/无法识别 Coco 数据库/);
+  expect(existsSync(target)).toBe(false);
+});
+
 it("refuses active, nested, and corrupt profiles", async () => {
   const { source, target } = await profile();
   await expect(importPersonalProfile(source, join(source, "new"))).rejects.toThrow(/内部/);
@@ -62,7 +109,7 @@ it("refuses active, nested, and corrupt profiles", async () => {
   rmSync(join(source, ".coco.lock"));
   writeFileSync(join(source, "coco.sqlite"), "bad");
   await expect(openDomainDb({ dbPath: join(source, "coco.sqlite") })).rejects.toThrow();
-  await expect(importPersonalProfile(source, target)).rejects.toThrow();
+  await expect(importPersonalProfile(source, target)).rejects.toThrow(/备份数据库校验失败/);
   expect(existsSync(target)).toBe(false);
 });
 it("refuses forged references and redirected inboxes", async () => {
