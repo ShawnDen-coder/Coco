@@ -22,8 +22,9 @@ import type { CocoState } from "@/hooks/useCoco";
 import { createActionDispatcher } from "@/lib/actions";
 import type { DEFAULT_PROVIDER_ID } from "@/lib/constants";
 import { getErrorMessage } from "@/lib/errors";
-import { type AttachmentRef, orpc, type QueuedMessage, type UiActionPayload } from "@/lib/orpc";
+import type { AttachmentRef, QueuedMessage, UiActionPayload } from "@/lib/orpc";
 import { type AppPreferences, loadAppPreferences, saveAppPreferences } from "@/lib/preferences";
+import { createRpcActionHandlers } from "@/lib/rpc-action-handlers";
 import { applyThemePreference, readThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import type { SettingsTabId } from "@/settings/SettingsDialog";
@@ -223,86 +224,7 @@ export function ChatView({
           setActionError(reason);
         },
         getActionState: (actionId) => uiActionStatesRef.current[actionId],
-        rpcHandlers: {
-          "scheduler.triggerManual": async (params) => {
-            if (typeof params?.jobId === "string") {
-              await orpc.scheduler.triggerManual({ jobId: params.jobId });
-            }
-          },
-          "finding.transitionStatus": async (params) => {
-            if (
-              typeof params?.findingId === "string" &&
-              (params.status === "open" ||
-                params.status === "ack" ||
-                params.status === "resolved" ||
-                params.status === "ignored")
-            ) {
-              await orpc.finding.transitionStatus({
-                findingId: params.findingId,
-                status: params.status,
-              });
-            }
-          },
-          "approval.resolve": async (params) => {
-            if (
-              typeof params?.approvalId === "string" &&
-              typeof params?.targetScope === "string" &&
-              (params.decision === "approve" || params.decision === "deny")
-            ) {
-              await orpc.approval.resolve({
-                approvalId: params.approvalId,
-                targetScope: params.targetScope,
-                decision: params.decision,
-                expectedCanonicalArgsHash:
-                  typeof params.expectedCanonicalArgsHash === "string"
-                    ? params.expectedCanonicalArgsHash
-                    : undefined,
-              });
-            }
-          },
-          "changeset.settleUnknown": async (params) => {
-            if (
-              typeof params?.changesetId === "string" &&
-              typeof params?.stepId === "string" &&
-              (params.resolution === "confirmed" || params.resolution === "rejected")
-            ) {
-              await orpc.changeset.settleUnknown({
-                changesetId: params.changesetId,
-                stepId: params.stepId,
-                resolution: params.resolution,
-              });
-            }
-          },
-          "action.runUi": async (params, action) => {
-            const actionId =
-              action?.actionId ??
-              (typeof params?.actionId === "string" ? params.actionId : undefined);
-            const actionType =
-              action?.operationId ??
-              (typeof params?.actionType === "string" ? params.actionType : undefined);
-            if (!actionId || !actionType || !state.sessionId) {
-              return undefined;
-            }
-            const rawParams =
-              action?.params ??
-              (params?.params && typeof params.params === "object"
-                ? (params.params as Record<string, unknown>)
-                : undefined);
-            return await orpc.action.runUi({
-              sessionId: state.sessionId,
-              actionId,
-              actionType,
-              cardId: action?.cardId,
-              operationId: action?.operationId,
-              targetScope: action?.targetScope,
-              entityUris: action?.entityUris,
-              expectedPreimageHash: action?.expectedPreimageHash,
-              approvalId: action?.approvalId,
-              label: action?.label,
-              params: rawParams,
-            });
-          },
-        },
+        rpcHandlers: createRpcActionHandlers(state.sessionId),
       }),
     [onSubmitUiAction, setDraftForSession, state.sessionId],
   );

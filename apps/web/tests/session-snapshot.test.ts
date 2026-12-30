@@ -36,7 +36,31 @@ vi.mock("../src/lib/orpc", () => ({
   },
 }));
 vi.mock("../src/plugins/runtime", () => ({ resetWebPluginRuntime: vi.fn() }));
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+it("keeps the latest selection when the previous snapshot finishes last", async () => {
+  const { result } = renderHook(useCoco);
+  await waitFor(() => expect(result.current.state.authenticated).toBe(true));
+  const delayed = Promise.withResolvers<never[]>();
+  const snapshot = await harness.snapshot();
+  harness.snapshot
+    .mockResolvedValueOnce({ ...snapshot, sessionId: "earlier" })
+    .mockResolvedValueOnce({ ...snapshot, sessionId: "later" });
+  harness.list.mockReturnValueOnce(delayed.promise);
+  const earlier = result.current.selectSession("earlier");
+  await waitFor(() => expect(harness.list).toHaveBeenCalledTimes(2));
+  await act(async () => {
+    await result.current.selectSession("later");
+  });
+  expect(result.current.state.sessionId).toBe("later");
+  await act(async () => {
+    delayed.resolve([]);
+    await earlier;
+  });
+  expect(result.current.state.sessionId).toBe("later");
+});
 it("retains a delta received while the rest of the snapshot loads, exactly once", async () => {
   const { result } = renderHook(useCoco);
   await waitFor(() => expect(result.current.state.authenticated).toBe(true));
