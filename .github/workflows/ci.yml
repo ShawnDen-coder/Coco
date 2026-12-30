@@ -29,7 +29,19 @@ jobs:
         run: cog check --ignore-merge-commits "$RANGE"
       - name: Check Conventional Commits (master)
         if: github.event_name != 'pull_request'
-        run: cog check --ignore-merge-commits
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          if [[ -n "$BEFORE" && "$BEFORE" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            cog check --ignore-merge-commits "$BEFORE..$SHA"
+          elif git describe --tags --abbrev=0 >/dev/null 2>&1; then
+            cog check --ignore-merge-commits --from-latest-tag
+          else
+            # Commit 7b84438 ("Feat/desktop UI (#19)") predates Conventional Commits enforcement on master.
+            cog check --ignore-merge-commits "7b84438..$SHA"
+          fi
 
   verify:
     runs-on: ubuntu-latest
