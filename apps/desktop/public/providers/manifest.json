@@ -1,0 +1,184 @@
+{
+  "source": "@lobehub/icons-static-svg@1.107.0",
+  "style": "monochrome currentColor, 24x24 viewBox",
+  "iconCount": 31,
+  "providerCount": 44,
+  "providers": {
+    "amazon-bedrock": {
+      "name": "Amazon Bedrock",
+      "icon": "amazon-bedrock.svg"
+    },
+    "ant-ling": {
+      "name": "Ant Ling",
+      "icon": "ant-ling.svg"
+    },
+    "anthropic": {
+      "name": "Anthropic",
+      "icon": "anthropic.svg"
+    },
+    "azure": {
+      "name": "Azure",
+      "icon": "azure.svg"
+    },
+    "baseten": {
+      "name": "Baseten",
+      "icon": "baseten.svg"
+    },
+    "cerebras": {
+      "name": "Cerebras",
+      "icon": "cerebras.svg"
+    },
+    "cloudflare-ai-gateway": {
+      "name": "Cloudflare AI Gateway",
+      "icon": "cloudflare.svg"
+    },
+    "cloudflare-workers-ai": {
+      "name": "Cloudflare Workers AI",
+      "icon": "cloudflare.svg"
+    },
+    "deepseek": {
+      "name": "DeepSeek",
+      "icon": "deepseek.svg"
+    },
+    "fireworks": {
+      "name": "Fireworks",
+      "icon": "fireworks.svg"
+    },
+    "github-copilot": {
+      "name": "GitHub Copilot",
+      "icon": "github-copilot.svg"
+    },
+    "google": {
+      "name": "Google",
+      "icon": "google.svg"
+    },
+    "google-ai-ultra": {
+      "name": "Google AI Ultra",
+      "icon": "google.svg"
+    },
+    "google-vertex": {
+      "name": "Google Vertex AI",
+      "icon": "google-vertex.svg"
+    },
+    "groq": {
+      "name": "Groq",
+      "icon": "groq.svg"
+    },
+    "huggingface": {
+      "name": "Hugging Face",
+      "icon": "huggingface.svg"
+    },
+    "kimi-coding": {
+      "name": "Kimi For Coding",
+      "icon": "kimi.svg"
+    },
+    "meta": {
+      "name": "Meta",
+      "icon": "meta.svg"
+    },
+    "minimax": {
+      "name": "MiniMax",
+      "icon": "minimax.svg"
+    },
+    "minimax-cn": {
+      "name": "MiniMax CN",
+      "icon": "minimax.svg"
+    },
+    "mistral": {
+      "name": "Mistral",
+      "icon": "mistral.svg"
+    },
+    "moonshotai": {
+      "name": "Moonshot AI",
+      "icon": "moonshotai.svg"
+    },
+    "moonshotai-cn": {
+      "name": "Moonshot AI CN",
+      "icon": "moonshotai.svg"
+    },
+    "nvidia": {
+      "name": "NVIDIA",
+      "icon": "nvidia.svg"
+    },
+    "openai": {
+      "name": "OpenAI",
+      "icon": "openai.svg"
+    },
+    "openai-codex": {
+      "name": "OpenAI Codex",
+      "icon": "openai.svg"
+    },
+    "opencode": {
+      "name": "OpenCode Zen",
+      "icon": "opencode.svg"
+    },
+    "opencode-go": {
+      "name": "OpenCode Go",
+      "icon": "opencode.svg"
+    },
+    "openrouter": {
+      "name": "OpenRouter",
+      "icon": "openrouter.svg"
+    },
+    "qwen-token-plan": {
+      "name": "Qwen Token Plan Team",
+      "icon": "qwen.svg"
+    },
+    "qwen-token-plan-cn": {
+      "name": "Qwen Token Plan Team CN",
+      "icon": "qwen.svg"
+    },
+    "qwen-token-plan-individual": {
+      "name": "Qwen Token Plan Individual",
+      "icon": "qwen.svg"
+    },
+    "qwen-token-plan-individual-cn": {
+      "name": "Qwen Token Plan Individual CN",
+      "icon": "qwen.svg"
+    },
+    "radius": {
+      "name": "Radius",
+      "icon": "radius.svg"
+    },
+    "together": {
+      "name": "Together",
+      "icon": "together.svg"
+    },
+    "typesafe": {
+      "name": "TypeSafe",
+      "icon": "typesafe.svg"
+    },
+    "vercel-ai-gateway": {
+      "name": "Vercel AI Gateway",
+      "icon": "vercel.svg"
+    },
+    "xai": {
+      "name": "xAI",
+      "icon": "xai.svg"
+    },
+    "xiaomi": {
+      "name": "Xiaomi",
+      "icon": "xiaomi.svg"
+    },
+    "xiaomi-token-plan-ams": {
+      "name": "Xiaomi Token Plan AMS",
+      "icon": "xiaomi.svg"
+    },
+    "xiaomi-token-plan-cn": {
+      "name": "Xiaomi Token Plan CN",
+      "icon": "xiaomi.svg"
+    },
+    "xiaomi-token-plan-sgp": {
+      "name": "Xiaomi Token Plan SGP",
+      "icon": "xiaomi.svg"
+    },
+    "zai": {
+      "name": "Z.AI",
+      "icon": "zai.svg"
+    },
+    "zai-coding-cn": {
+      "name": "Z.AI Coding CN",
+      "icon": "zai.svg"
+    }
+  }
+}
