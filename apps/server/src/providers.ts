@@ -13,6 +13,7 @@ export interface ProviderController {
 
 export function createProviderController(options: {
   modelRuntime: ModelRuntime;
+  saveKey?: (providerId: string, key: string | null) => Promise<void>;
   allowedProviderIds?: readonly string[];
   onProviderChanged?: (providerId: string) => Promise<void> | void;
 }): ProviderController {
@@ -48,6 +49,7 @@ export function createProviderController(options: {
     if (!trimmed) {
       throw new AppError("BAD_REQUEST", `${providerId} API key must not be empty`);
     }
+    await options.saveKey?.(providerId, trimmed);
     await modelRuntime.setRuntimeApiKey(providerId, trimmed);
     await options.onProviderChanged?.(providerId);
     return list();
@@ -55,6 +57,8 @@ export function createProviderController(options: {
 
   const logout = async (providerId: string): Promise<ProviderInfo[]> => {
     assertAllowed(providerId);
+    await options.saveKey?.(providerId, null);
+    await modelRuntime.removeRuntimeApiKey(providerId);
     await modelRuntime.logout(providerId);
     await options.onProviderChanged?.(providerId);
     return list();
