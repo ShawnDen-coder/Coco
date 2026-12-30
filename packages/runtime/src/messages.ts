@@ -120,6 +120,7 @@ export function normalizeMessages(rawMessages: readonly unknown[]): ChatMessage[
   const messages: ChatMessage[] = [];
   const toolIndex = new Map<string, ToolCallView>();
   const resolvedToolIds = new Set<string>();
+  let currentAssistant: ChatMessage | null = null;
 
   rawMessages.forEach((raw, idx) => {
     if (!raw || typeof raw !== "object") return;
@@ -132,6 +133,7 @@ export function normalizeMessages(rawMessages: readonly unknown[]): ChatMessage[
     const id = typeof msg.id === "string" ? msg.id : `msg-${idx}`;
 
     if (role === "user") {
+      currentAssistant = null;
       const rawText = extractTextContent(msg.content);
       const { text, uiAction } = parseUiActionMarker(rawText);
       messages.push({ id, role: "user", text, uiAction, timestamp: ts });
@@ -168,14 +170,27 @@ export function normalizeMessages(rawMessages: readonly unknown[]): ChatMessage[
         }
       }
 
-      messages.push({
-        id,
-        role: "assistant",
-        text,
-        thinking: thinking || undefined,
-        toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
-        timestamp: ts,
-      });
+      if (currentAssistant) {
+        currentAssistant.text += text;
+        if (thinking) {
+          currentAssistant.thinking = (currentAssistant.thinking ?? "") + thinking;
+        }
+        if (toolCalls.length > 0) {
+          currentAssistant.toolCalls = [...(currentAssistant.toolCalls ?? []), ...toolCalls];
+        }
+        currentAssistant.timestamp = ts;
+      } else {
+        const assistantMessage: ChatMessage = {
+          id,
+          role: "assistant",
+          text,
+          thinking: thinking || undefined,
+          toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+          timestamp: ts,
+        };
+        currentAssistant = assistantMessage;
+        messages.push(assistantMessage);
+      }
       return;
     }
 

@@ -84,6 +84,88 @@ describe("bridge pure helpers", () => {
       status: "completed",
     });
   });
+
+  it("merges consecutive assistant messages in the same turn so toolCalls and openui text stay together", () => {
+    const result = normalizeMessages([
+      { id: "u1", role: "user", content: "深圳的天气如何", timestamp: 1_700_000_000_000 },
+      {
+        id: "a1",
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "step1 " },
+          {
+            type: "toolCall",
+            id: "tc-weather",
+            name: "weather_current",
+            arguments: { city: "深圳" },
+          },
+        ],
+        timestamp: 1_700_000_001_000,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "tc-weather",
+        isError: false,
+        durationMs: 2,
+        content: [{ type: "text", text: '{"temp":18}' }],
+        details: {
+          dataRef: "ref_weather_1",
+          uiHint: {
+            pinned: true,
+            view: "record",
+            title: "深圳 · 实时天气",
+            system: "studio.weather",
+            operationId: "studio.weather.current",
+          },
+        },
+      },
+      {
+        id: "a2",
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "step2" },
+          {
+            type: "text",
+            text: '```openui\nroot = WeatherCard("ref_weather_1")\n```\n深圳现在大部晴朗。',
+          },
+        ],
+        timestamp: 1_700_000_002_000,
+      },
+      { id: "u2", role: "user", content: "明天呢", timestamp: 1_700_000_003_000 },
+      {
+        id: "a3",
+        role: "assistant",
+        content: [{ type: "text", text: "明天晴。" }],
+        timestamp: 1_700_000_004_000,
+      },
+    ]);
+
+    expect(result).toHaveLength(4);
+    expect(result[0]?.id).toBe("u1");
+    expect(result[1]).toMatchObject({
+      id: "a1",
+      role: "assistant",
+      thinking: "step1 step2",
+      text: '```openui\nroot = WeatherCard("ref_weather_1")\n```\n深圳现在大部晴朗。',
+      timestamp: new Date(1_700_000_002_000).toISOString(),
+    });
+    expect(result[1]?.toolCalls).toHaveLength(1);
+    expect(result[1]?.toolCalls?.[0]).toMatchObject({
+      toolCallId: "tc-weather",
+      dataRef: "ref_weather_1",
+      status: "completed",
+      durationMs: 2,
+      uiHint: {
+        pinned: true,
+        view: "record",
+        title: "深圳 · 实时天气",
+        system: "studio.weather",
+        operationId: "studio.weather.current",
+      },
+    });
+    expect(result[2]?.id).toBe("u2");
+    expect(result[3]).toMatchObject({ id: "a3", role: "assistant", text: "明天晴。" });
+  });
 });
 
 describe("CocoBridge monotonic seq across reset", () => {
