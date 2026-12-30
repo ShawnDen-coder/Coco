@@ -20,6 +20,7 @@ export interface ConfirmPromptRequest {
 
 export interface HeadlessUiBridge {
   confirm(req: ConfirmPromptRequest): Promise<boolean>;
+  confirmWithId?(req: ConfirmPromptRequest): Promise<{ approved: boolean; approvalId?: string }>;
   notifySettled(approvalId: string, approved: boolean): void;
   denyAllPending(): void;
 }
@@ -48,54 +49,59 @@ export function createHeadlessUiBridge(options: {
     options.onApprovalSettled?.(approvalId, decision);
   };
 
-  return {
-    confirm: async (req) => {
-      if (req.signal?.aborted) return false;
-      const timeoutMs = req.timeoutMs ?? options.defaultTimeoutMs;
-      const record = options.approvals.create({
-        kind: "tool_call",
-        requesterActorId: req.requesterActorId,
-        ownerActorId: req.ownerActorId,
-        targetScope: req.targetScope,
-        sessionId: req.sessionId,
-        entityUris: req.entityUris,
-        riskLevel: req.riskLevel ?? "draft_write",
-        canonicalArgsHash:
-          req.canonicalArgsHash ??
-          computeCanonicalArgsHash({ title: req.title, message: req.message }),
-        preimageHash: req.preimageHash,
-        serverComputedDiff: req.serverComputedDiff,
-        title: sanitizeInline(req.title, 160),
-        message: sanitizeInline(req.message, 1000),
-        ttlMs: timeoutMs,
-      });
+  const confirmWithId = async (
+    req: ConfirmPromptRequest,
+  ): Promise<{ approved: boolean; approvalId?: string }> => {
+    if (req.signal?.aborted) return { approved: false };
+    const timeoutMs = req.timeoutMs ?? options.defaultTimeoutMs;
+    const record = options.approvals.create({
+      kind: "tool_call",
+      requesterActorId: req.requesterActorId,
+      ownerActorId: req.ownerActorId,
+      targetScope: req.targetScope,
+      sessionId: req.sessionId,
+      entityUris: req.entityUris,
+      riskLevel: req.riskLevel ?? "draft_write",
+      canonicalArgsHash:
+        req.canonicalArgsHash ??
+        computeCanonicalArgsHash({ title: req.title, message: req.message }),
+      preimageHash: req.preimageHash,
+      serverComputedDiff: req.serverComputedDiff,
+      title: sanitizeInline(req.title, 160),
+      message: sanitizeInline(req.message, 1000),
+      ttlMs: timeoutMs,
+    });
 
+    const decision = await new Promise<"approve" | "deny" | "timeout">((resolve) => {
+      const timer = setTimeout(() => {
+        options.approvals.expireOverdue();
+        settleWaiter(record.approvalId, "timeout");
+      }, timeoutMs);
+      timer.unref?.();
+
+      const onAbort = () => {
+        options.approvals.markSuperseded(record.approvalId, "Request aborted");
+        settleWaiter(record.approvalId, "deny");
+      };
+      req.signal?.addEventListener("abort", onAbort, { once: true });
+
+      waiters.set(record.approvalId, {
+        timer,
+        resolve: (d) => {
+          req.signal?.removeEventListener("abort", onAbort);
+          resolve(d);
+        },
+      });
+      // Notify only after registering the waiter so synchronous handlers can settle immediately.
       options.onApprovalCreated?.(record);
+    });
 
-      const decision = await new Promise<"approve" | "deny" | "timeout">((resolve) => {
-        const timer = setTimeout(() => {
-          options.approvals.expireOverdue();
-          settleWaiter(record.approvalId, "timeout");
-        }, timeoutMs);
-        timer.unref?.();
+    return { approved: decision === "approve", approvalId: record.approvalId };
+  };
 
-        const onAbort = () => {
-          options.approvals.markSuperseded(record.approvalId, "Request aborted");
-          settleWaiter(record.approvalId, "deny");
-        };
-        req.signal?.addEventListener("abort", onAbort, { once: true });
-
-        waiters.set(record.approvalId, {
-          timer,
-          resolve: (d) => {
-            req.signal?.removeEventListener("abort", onAbort);
-            resolve(d);
-          },
-        });
-      });
-
-      return decision === "approve";
-    },
+  return {
+    confirm: async (req) => (await confirmWithId(req)).approved,
+    confirmWithId,
 
     notifySettled: (approvalId, approved) => {
       settleWaiter(approvalId, approved ? "approve" : "deny");

@@ -189,7 +189,7 @@ export const extensionRouter = {
         input.version,
       ),
     ),
-  activate: base
+  activate: operator
     .input(z.object({ extensionId: z.string().min(1), version: z.number().int().positive() }))
     .handler(({ input, context }) =>
       requireDep(context.extensions, "Extension registry").activate(
@@ -199,7 +199,7 @@ export const extensionRouter = {
         context.principal,
       ),
     ),
-  rollback: base
+  rollback: operator
     .input(z.object({ extensionId: z.string().min(1), targetVersion: z.number().int().positive() }))
     .handler(({ input, context }) =>
       requireDep(context.extensions, "Extension registry").rollback(
@@ -209,7 +209,7 @@ export const extensionRouter = {
         context.principal,
       ),
     ),
-  disable: base
+  disable: operator
     .input(z.object({ extensionId: z.string().min(1) }))
     .handler(({ input, context }) => ({
       ok: requireDep(context.extensions, "Extension registry").disable(
@@ -296,10 +296,37 @@ export const pluginRouter = {
         );
       }
       const startedAt = Date.now();
-      const result = await operations.execute(input.operationId, input.input ?? {}, {
-        principal: context.principal,
-        scope: `plugin:${input.pluginName}`,
-      });
+      const isReadOnly = operationPolicy(effectiveRisk).isReadOnly;
+      let result: Awaited<ReturnType<typeof operations.execute>>;
+      try {
+        result = await operations.execute(input.operationId, input.input ?? {}, {
+          principal: context.principal,
+          scope: `plugin:${input.pluginName}`,
+        });
+      } catch (err) {
+        if (!isReadOnly) {
+          context.audit?.record({
+            actorId: context.principal.actorId,
+            action: "plugin.invoke_operation",
+            targetUri: `coco:${input.pluginName}:op/${input.operationId}`,
+            outcome: "unknown",
+            cliName: input.pluginName,
+            commandPath: input.operationId,
+            mode: "execute",
+            durationMs: Date.now() - startedAt,
+            detail: {
+              riskLevel: effectiveRisk,
+              error: err instanceof Error ? err.message : String(err),
+            },
+          });
+          return {
+            outcome: "unknown" as const,
+            errorMessage: err instanceof Error ? err.message : String(err),
+            recoveryHint: `操作 "${input.operationId}" 执行结果不确定，请先只读核实，切勿盲目重试。`,
+          };
+        }
+        throw err;
+      }
       context.audit?.record({
         actorId: context.principal.actorId,
         action: "plugin.invoke_operation",
@@ -312,7 +339,7 @@ export const pluginRouter = {
               : "ok",
         cliName: input.pluginName,
         commandPath: input.operationId,
-        mode: operationPolicy(effectiveRisk).isReadOnly ? "read" : "execute",
+        mode: isReadOnly ? "read" : "execute",
         durationMs: Date.now() - startedAt,
         detail: { riskLevel: effectiveRisk },
       });

@@ -218,6 +218,8 @@ export function handlePiSessionEvent(
       const sliced = delta.slice(0, MAX_TOOL_OUTPUT_LEN);
       const toolView = slot.activeTools.get(event.toolCallId);
       if (toolView) toolView.output = sliced;
+      // NOTE: Pi emits accumulated `partialResult` snapshots here; `outputDelta` is kept
+      // for wire compatibility and carries the latest truncated snapshot (overwrite semantics).
       host.emit({
         type: "tool_update",
         sessionId,
@@ -305,6 +307,7 @@ export function handlePiSessionEvent(
       }
       host.resetSlotTurn(slot);
       slot.approval.denyAll("deny");
+      slot.uiBridge?.denyAllPending();
       if (!event.aborted && !failed && slot.inFlightReceiptIds.length > 0 && host.contextReceipts) {
         host.contextReceipts.markConsumed(slot.inFlightReceiptIds);
       }

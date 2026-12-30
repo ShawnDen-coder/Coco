@@ -4,6 +4,7 @@ import {
   type FormEvent,
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -259,11 +260,23 @@ export function ChatView({
   }, [state.sessionId]);
 
   const scrollKey = `${state.sessionId}:${state.messages.length}:${state.activeTurnText.length}:${state.pendingApprovals.length}`;
+  const scrollRafRef = useRef<number | null>(null);
   useEffect(() => {
-    if (scrollKey && pinnedToBottomRef.current) {
-      endRef.current?.scrollIntoView({ behavior: "auto" });
-    }
+    if (!scrollKey || !pinnedToBottomRef.current) return;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      if (pinnedToBottomRef.current) {
+        endRef.current?.scrollIntoView({ behavior: "auto" });
+      }
+    });
   }, [scrollKey]);
+  useEffect(
+    () => () => {
+      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
+    },
+    [],
+  );
 
   const handleScroll = () => {
     const el = scrollContainerRef.current;
@@ -358,12 +371,15 @@ export function ChatView({
     }
   };
 
-  const handleSafeAction = (action: Parameters<typeof dispatchAction>[0]) => {
-    setActionError(null);
-    void dispatchAction(action).catch((err) => {
-      setActionError(getErrorMessage(err, "执行操作失败"));
-    });
-  };
+  const handleSafeAction = useCallback(
+    (action: Parameters<typeof dispatchAction>[0]) => {
+      setActionError(null);
+      void dispatchAction(action).catch((err) => {
+        setActionError(getErrorMessage(err, "执行操作失败"));
+      });
+    },
+    [dispatchAction],
+  );
 
   const sidebarVersion = useSyncExternalStore(subscribeSidebarRegistry, getSidebarRegistryVersion);
   const activeNavItem = useMemo(() => {

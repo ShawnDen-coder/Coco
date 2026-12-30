@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   createPersistentApprovalStore,
   createStandingGrantStore,
@@ -7,6 +8,9 @@ import { createAuditLogger } from "../src/domain/audit.js";
 import type { UserPrincipal } from "../src/domain/auth.js";
 import { computeCanonicalArgsHash } from "../src/domain/canonical.js";
 import { createChangeSetEngine } from "../src/domain/changesets.js";
+import { invokeGuardedOperation } from "../src/domain/operation-tools.js";
+import { createOperationRegistry } from "../src/domain/operations.js";
+import { createHeadlessUiBridge } from "../src/domain/pi-ui-bridge.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
 
 const operatorUser: UserPrincipal = {
@@ -398,6 +402,78 @@ describe("ChangeSetEngine durable outbox & unknown halt", () => {
       });
       expect(orderLog).toEqual(["first", "second"]);
       expect(topoDone.status).toBe("completed");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("routes guarded operation writes through ChangeSetEngine and contains thrown errors as unknown", async () => {
+    const db = await openDomainDb({ dbPath: ":memory:" });
+    try {
+      const approvals = createPersistentApprovalStore(db);
+      const changesets = createChangeSetEngine(db, { approvals });
+      const operations = createOperationRegistry();
+      let shouldThrow = false;
+      operations.register({
+        operationId: "demo.write",
+        system: "demo",
+        description: "write op",
+        declaredRiskLevel: "prod_write",
+        hasWrites: true,
+        inputSchema: z.object({ id: z.string() }),
+        preview: async (input) => ({
+          targetUris: [`coco:demo:item/${input.id}`],
+          preimageHash: "h1",
+          diffs: [],
+          affectedRows: 1,
+        }),
+        execute: async () => {
+          if (shouldThrow) throw new Error("network dropped mid-write");
+          return { outcome: "confirmed" };
+        },
+      });
+
+      const uiBridge = createHeadlessUiBridge({
+        approvals,
+        defaultTimeoutMs: 5_000,
+        onApprovalCreated: (record) => {
+          approvals.resolve({
+            approvalId: record.approvalId,
+            targetScope: record.targetScope,
+            actor: approverUser,
+            decision: "approve",
+          });
+          uiBridge.notifySettled(record.approvalId, true);
+        },
+      });
+
+      const ok = await invokeGuardedOperation({
+        operations,
+        approvals,
+        changesets,
+        uiBridge,
+        operationId: "demo.write",
+        rawInput: { id: "1" },
+        principal: operatorUser,
+        scope: "scope-a",
+      });
+      expect(ok.outcome).toBe("confirmed");
+      expect(changesets.list(5)[0]?.status).toBe("completed");
+      expect(approvals.list({ status: "superseded" })).toHaveLength(1);
+
+      shouldThrow = true;
+      const unknownRes = await invokeGuardedOperation({
+        operations,
+        approvals,
+        changesets,
+        uiBridge,
+        operationId: "demo.write",
+        rawInput: { id: "2" },
+        principal: operatorUser,
+        scope: "scope-a",
+      });
+      expect(unknownRes.outcome).toBe("unknown");
+      expect(changesets.list(5)[0]?.status).toBe("blocked_unknown");
     } finally {
       db.close();
     }

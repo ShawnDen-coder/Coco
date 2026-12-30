@@ -1,10 +1,12 @@
-import type { StepOutcome } from "../types/primitives.js";
+import { toErrorMessage } from "../errors.js";
+import type { CanonicalUri, StepOutcome } from "../types/primitives.js";
 import type { PersistentApprovalStore, StandingGrantStore } from "./approvals.js";
 import type { Principal } from "./auth.js";
 import { sanitizeInline } from "./canonical.js";
+import type { ChangeSetEngine } from "./changesets.js";
 import type { DataSnapshotStore } from "./data-snapshots.js";
 import { operationPolicy } from "./operation-policy.js";
-import type { OperationRegistry } from "./operations.js";
+import type { OperationRegistry, StepExecutionResult } from "./operations.js";
 import type { HeadlessUiBridge } from "./pi-ui-bridge.js";
 
 export interface OperationToolInvocationResult {
@@ -24,6 +26,9 @@ export interface OperationToolInvocationResult {
  * - Always recomputes preview, diff, canonicalArgsHash, and effectiveRiskLevel server-side.
  * - For scheduler runs lacking a qualifying StandingGrant, creates a persistent approval
  *   and returns `deferredToApproval: true` immediately so the worker slot is freed!
+ * - Routes write operations through `ChangeSetEngine` (when supplied) so `in_flight` state
+ *   is persisted before dispatch, approvals are superseded on completion/drift, and crashes
+ *   recover cleanly as `unknown` without blind replay.
  * - Persists large structured `details.data` into DataSnapshotStore (`dataRef`) and sanitizes
  *   untrusted text before sending summaries back to the LLM.
  */
@@ -31,6 +36,7 @@ export async function invokeGuardedOperation(options: {
   operations: OperationRegistry;
   approvals: PersistentApprovalStore;
   grants?: StandingGrantStore;
+  changesets?: ChangeSetEngine;
   dataSnapshots?: DataSnapshotStore;
   uiBridge?: HeadlessUiBridge;
   operationId: string;
@@ -48,7 +54,10 @@ export async function invokeGuardedOperation(options: {
   });
 
   const preview = await prepared.preview();
-  if (!operationPolicy(preview.effectiveRiskLevel).isReadOnly) {
+  const isReadOnly = operationPolicy(preview.effectiveRiskLevel).isReadOnly;
+  let approvalId: string | undefined;
+
+  if (!isReadOnly) {
     let authorized = false;
 
     if (options.principal.kind === "scheduler" && options.principal.grantId && options.grants) {
@@ -96,7 +105,7 @@ export async function invokeGuardedOperation(options: {
         };
       }
 
-      const approved = await options.uiBridge.confirm({
+      const confirmRequest = {
         title: `Execute ${options.operationId}`,
         message: `Scope=${options.scope}, risk=${preview.effectiveRiskLevel}, affectedRows=${preview.affectedRows}`,
         targetScope: options.scope,
@@ -108,28 +117,99 @@ export async function invokeGuardedOperation(options: {
         preimageHash: preview.preimageHash,
         serverComputedDiff: preview.diffs,
         signal: options.signal,
-      });
-      if (!approved) {
+      };
+      const decision = options.uiBridge.confirmWithId
+        ? await options.uiBridge.confirmWithId(confirmRequest)
+        : { approved: await options.uiBridge.confirm(confirmRequest), approvalId: undefined };
+      approvalId = decision.approvalId;
+      if (!decision.approved) {
         return {
           summaryText: sanitizeInline(`Operation "${options.operationId}" denied or timed out.`),
           outcome: "rejected",
+          ...(approvalId ? { approvalId } : {}),
         };
       }
 
       // CAS preimage check right before execution to guard against TOCTOU drift!
       const freshPreview = await prepared.preview();
       if (freshPreview.preimageHash !== preview.preimageHash) {
+        if (approvalId) {
+          options.approvals.markSuperseded(approvalId, "Target state drifted after approval");
+        }
         return {
           summaryText: sanitizeInline(
             `Operation "${options.operationId}" aborted: target state drifted after approval.`,
           ),
           outcome: "rejected",
+          ...(approvalId ? { approvalId } : {}),
         };
       }
     }
   }
 
-  const execRes = await prepared.execute();
+  let execRes: StepExecutionResult;
+  if (!isReadOnly && options.changesets) {
+    const primaryUri = (preview.targetUris[0] ??
+      `coco:${options.scope}:op/${options.operationId}`) as CanonicalUri;
+    const draft = options.changesets.createDraft({
+      operationId: options.operationId,
+      requesterActorId: options.principal.actorId,
+      ownerActorId:
+        options.principal.kind === "scheduler" ? options.principal.ownerActorId : undefined,
+      targetScope: options.scope,
+      preimageHash: preview.preimageHash,
+      steps: [
+        {
+          stepId: "apply",
+          operationId: options.operationId,
+          targetUri: primaryUri,
+          args: prepared.args,
+          expectedPreimageHash: preview.preimageHash,
+          after: prepared.args,
+        },
+      ],
+    });
+    let capturedResult: StepExecutionResult | undefined;
+    const executed = await options.changesets.execute({
+      changesetId: draft.changesetId,
+      actor: options.principal,
+      approvalId,
+      readPreimage: async () => (await prepared.preview()).preimageHash,
+      runStep: async () => {
+        capturedResult = await prepared.execute();
+        return capturedResult;
+      },
+    });
+    const step = executed.steps[0];
+    if (capturedResult) {
+      execRes = capturedResult;
+    } else if (step?.outcome === "rejected") {
+      execRes = {
+        outcome: "rejected",
+        errorMessage: step.errorMessage ?? "Operation rejected",
+      };
+    } else {
+      execRes = {
+        outcome: "unknown",
+        errorMessage: step?.errorMessage ?? "Execution outcome is unknown",
+        recoveryHint: step?.recoveryHint ?? undefined,
+      };
+    }
+  } else {
+    try {
+      execRes = await prepared.execute();
+    } catch (err) {
+      if (!isReadOnly) {
+        execRes = {
+          outcome: "unknown",
+          errorMessage: toErrorMessage(err),
+          recoveryHint: `Verify remote state of "${options.operationId}" read-only before retrying`,
+        };
+      } else {
+        throw err;
+      }
+    }
+  }
 
   let dataRef: string | undefined;
   let hasMore = false;

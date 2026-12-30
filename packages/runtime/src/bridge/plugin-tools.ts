@@ -3,6 +3,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { PersistentApprovalStore, StandingGrantStore } from "../domain/approvals.js";
 import type { AuditLogger } from "../domain/audit.js";
 import type { Principal } from "../domain/auth.js";
+import type { ChangeSetEngine } from "../domain/changesets.js";
 import type { DataSnapshotStore } from "../domain/data-snapshots.js";
 import { operationPolicy } from "../domain/operation-policy.js";
 import { invokeGuardedOperation } from "../domain/operation-tools.js";
@@ -22,6 +23,8 @@ const DEFAULT_MAX_DIRECT_READ_TOOLS = 8;
 const COMPACT_PREVIEW_ROWS = 5;
 const STATUS_FIELD_SUFFIX_RE = /_status(_list)?$/i;
 
+// Kept as `kind: "user"` solely for plugin Principal contract compatibility while
+// strictly restricted to least-privilege viewer role and `plugin:read` scope.
 function createAgentReadPrincipal(): Principal {
   return {
     kind: "user",
@@ -208,6 +211,7 @@ export interface PluginToolRuntimeOptions {
   audit?: AuditLogger;
   approvals?: PersistentApprovalStore;
   grants?: StandingGrantStore;
+  changesets?: ChangeSetEngine;
   uiBridge?: HeadlessUiBridge;
   sessionId?: string;
   maxDirectReadTools?: number;
@@ -733,6 +737,7 @@ export function buildCliMetaTools(
         operations,
         approvals: options.approvals,
         grants: options.grants,
+        changesets: options.changesets,
         dataSnapshots: options.dataSnapshots,
         uiBridge: options.uiBridge,
         operationId,

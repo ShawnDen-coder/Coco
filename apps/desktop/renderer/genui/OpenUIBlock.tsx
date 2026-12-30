@@ -145,6 +145,7 @@ export function OpenUIBlock({
   const [panelError, setPanelError] = useState<string | null>(null);
   const [, setStateVersion] = useState(0);
   const submittedParamsRef = useRef<Map<string, Record<string, unknown>>>(new Map());
+  const resolvedApprovalsRef = useRef<Set<string>>(new Set());
 
   const stale = useMemo(() => {
     for (const uri of meta.entityUris) {
@@ -293,12 +294,19 @@ export function OpenUIBlock({
     setPanelError(null);
     setBusyActionId(actionState.actionId);
     try {
-      await orpc.approval.resolve({
-        approvalId: payload.approvalId,
-        targetScope: payload.targetScope,
-        decision,
-        expectedCanonicalArgsHash: payload.canonicalArgsHash,
-      });
+      const alreadyApproved =
+        decision === "approve" && resolvedApprovalsRef.current.has(payload.approvalId);
+      if (!alreadyApproved) {
+        await orpc.approval.resolve({
+          approvalId: payload.approvalId,
+          targetScope: payload.targetScope,
+          decision,
+          expectedCanonicalArgsHash: payload.canonicalArgsHash,
+        });
+        if (decision === "approve") {
+          resolvedApprovalsRef.current.add(payload.approvalId);
+        }
+      }
       if (decision === "approve") {
         // Replay exact server-captured (or in-memory submitted) params so canonicalArgsHash matches.
         const replayParams =

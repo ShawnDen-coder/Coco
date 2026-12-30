@@ -1,11 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -48,7 +51,7 @@ export function renameDirWithWinRetry(from, to) {
       // Brief synchronous pause for Windows file indexers/AV scanners releasing freshly copied dirs.
       const until = Date.now() + 25 * attempt;
       while (Date.now() < until) {
-        // bounded <= 100ms on win32 retry path only
+        // bounded <= 150ms total across win32 retry attempts
       }
     }
   }
@@ -61,7 +64,24 @@ export class PluginSymlinkError extends Error {
   }
 }
 
+function hashFileInto(hash, filePath) {
+  const fd = openSync(filePath, "r");
+  const buffer = Buffer.allocUnsafe(64 * 1024);
+  try {
+    let bytesRead = readSync(fd, buffer, 0, buffer.length, null);
+    while (bytesRead > 0) {
+      hash.update(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead));
+      bytesRead = readSync(fd, buffer, 0, buffer.length, null);
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function assertNoSymlinks(dir) {
+  if (lstatSync(dir).isSymbolicLink()) {
+    throw new PluginSymlinkError(dir);
+  }
   collectPluginFiles(dir);
 }
 
@@ -89,6 +109,9 @@ export function collectPluginFiles(rootDir, currentDir = rootDir, out = []) {
  */
 export function computePluginChecksum(pluginDir, manifest) {
   const rootDir = resolve(pluginDir);
+  if (lstatSync(rootDir).isSymbolicLink()) {
+    throw new PluginSymlinkError(rootDir);
+  }
   const declared = ["plugin.json"];
   for (const rel of [
     manifest.capabilities?.contract,
@@ -109,15 +132,18 @@ export function computePluginChecksum(pluginDir, manifest) {
   }
   const files = collectPluginFiles(rootDir, rootDir, []);
   const uniqueSorted = [...new Set(files)].sort();
-  const chunks = [];
-  for (const relPath of uniqueSorted) {
+  const hash = createHash("sha256");
+  for (let i = 0; i < uniqueSorted.length; i += 1) {
+    const relPath = uniqueSorted[i];
     const absPath = resolve(rootDir, relPath);
     if (!isInsideRoot(rootDir, absPath)) {
       throw new Error(`Plugin file "${relPath}" escapes plugin directory`);
     }
-    chunks.push(`${relPath}\n${readFileSync(absPath).toString("base64")}`);
+    if (i > 0) hash.update("\n--\n", "utf8");
+    hash.update(`${relPath}\0`, "utf8");
+    hashFileInto(hash, absPath);
   }
-  return sha256Hex(chunks.join("\n--\n"));
+  return hash.digest("hex");
 }
 
 export function savePluginLock(lockPath, lock) {
@@ -236,9 +262,16 @@ export function checkPluginDirectory(pluginDir, options = {}) {
       }
     }
     if (manifest.permissions && typeof manifest.permissions === "object") {
-      for (const key of Object.keys(manifest.permissions)) {
+      for (const [key, val] of Object.entries(manifest.permissions)) {
         if (!ALLOWED_PERMISSION_KEYS.has(key)) {
           findings.push(`plugin.json permissions contains disallowed key "${key}"`);
+          continue;
+        }
+        if (
+          !Array.isArray(val) ||
+          val.some((entry) => typeof entry !== "string" || !entry.trim())
+        ) {
+          findings.push(`plugin.json permissions.${key} must be an array of non-empty strings`);
         }
       }
     }

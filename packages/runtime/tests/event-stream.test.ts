@@ -78,8 +78,12 @@ describe("EventStream", () => {
     stream.emit((seq, ts) => ({ seq, ts, type: "msg", value: "2" }));
     stream.emit((seq, ts) => ({ seq, ts, type: "msg", value: "3" }));
     stream.emit((seq, ts) => ({ seq, ts, type: "msg", value: "4" }));
+    // Emit additional events while resyncPending is true before the consumer drains it.
+    stream.emit((seq, ts) => ({ seq, ts, type: "msg", value: "5" }));
+    stream.emit((seq, ts) => ({ seq, ts, type: "msg", value: "6" }));
     const first = await firstPromise;
     slowAbort.abort();
     expect(first.value?.type).toBe("resync_required");
+    expect(first.value?.seq).toBe(stream.lastSeq);
   });
 });

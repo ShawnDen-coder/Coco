@@ -1,4 +1,5 @@
 import type { PersistentApprovalStore, StandingGrantStore } from "./approvals.js";
+import type { ChangeSetEngine } from "./changesets.js";
 import { operationPolicy } from "./operation-policy.js";
 import { invokeGuardedOperation } from "./operation-tools.js";
 import type { OperationRegistry } from "./operations.js";
@@ -10,6 +11,7 @@ export function createScheduledOperationResolver(options: {
   operations: OperationRegistry;
   approvals: PersistentApprovalStore;
   grants?: StandingGrantStore;
+  changesets?: ChangeSetEngine;
 }) {
   return (operationId: string): RegisteredJobOperation | undefined => {
     const op = options.operations.getMetadata(operationId);

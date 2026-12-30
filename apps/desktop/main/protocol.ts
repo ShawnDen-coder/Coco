@@ -37,9 +37,18 @@ export function registerDesktopProtocol(root: string, runtime: DesktopRuntime, d
         file = await runtime.asset(name, checksum, path.join("/"));
         if (
           !file ||
-          ![".js", ".mjs", ".css", ".png", ".jpg", ".svg", ".webp", ".woff2", ".json"].includes(
-            extname(file).toLowerCase(),
-          )
+          ![
+            ".js",
+            ".mjs",
+            ".css",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".svg",
+            ".webp",
+            ".woff2",
+            ".json",
+          ].includes(extname(file).toLowerCase())
         )
           return missing();
       } else {
@@ -49,7 +58,8 @@ export function registerDesktopProtocol(root: string, runtime: DesktopRuntime, d
       const response = await net.fetch(pathToFileURL(file).href);
       if (!response.ok) return missing();
       const headers = new Headers(response.headers);
-      if (file.endsWith(".js") || file.endsWith(".mjs"))
+      const lowerFile = file.toLowerCase();
+      if (lowerFile.endsWith(".js") || lowerFile.endsWith(".mjs"))
         headers.set("Content-Type", "text/javascript; charset=utf-8");
       headers.set("Content-Security-Policy", policy);
       headers.set("X-Content-Type-Options", "nosniff");

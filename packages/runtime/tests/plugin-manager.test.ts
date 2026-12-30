@@ -364,4 +364,42 @@ describe("PluginManager & skillPaths discovery", () => {
     expect(removed.requiresRestart).toBe(false);
     expect(host.isLoaded("acme.hot")).toBe(false);
   });
+
+  it("keeps the previously active plugin live and reports hotLoadError when an upgrade fails to load", async () => {
+    const root = mkdtempSync(join(tmpdir(), "coco-plugin-keep-live-"));
+    tempDirs.push(root);
+    const dataDir = join(root, "data");
+    const sourceDir = join(root, "plugin-demo");
+    writeSamplePlugin(sourceDir);
+
+    const operations = createOperationRegistry();
+    const host = createPluginHost({ operations });
+    const manager = createPluginManager({ dataDir, host });
+
+    const v1 = await manager.hotInstallFromDir(sourceDir);
+    expect(v1.hotLoaded).toBe(true);
+    expect(host.ownsOperation("acme.demo", "acme.demo.ping")).toBe(true);
+
+    writeFileSync(
+      join(sourceDir, "plugin.json"),
+      JSON.stringify({
+        name: "acme.demo",
+        version: "0.2.0",
+        title: "Demo",
+        description: "Broken upgrade",
+        capabilities: {
+          server: "./server.js",
+          web: "./web.js",
+          skills: "./skills",
+        },
+      }),
+    );
+    writeFileSync(join(sourceDir, "server.js"), "export const broken = ;\n");
+
+    const v2 = await manager.hotInstallFromDir(sourceDir);
+    expect(v2.hotLoaded).toBe(false);
+    expect(v2.requiresRestart).toBe(true);
+    expect(v2.hotLoadError).toBeTruthy();
+    expect(host.ownsOperation("acme.demo", "acme.demo.ping")).toBe(true);
+  });
 });

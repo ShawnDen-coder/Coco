@@ -9,6 +9,7 @@ import {
   savePluginLock,
 } from "@coco/plugin-sdk/node";
 import { AppError, toErrorMessage } from "../errors.js";
+import { logWarn } from "../logger.js";
 import type { AuditLogger } from "./audit.js";
 import { createPluginDevelopment } from "./plugin-development.js";
 import {
@@ -80,7 +81,12 @@ export interface PluginManager {
   hotInstallFromDir(
     sourceDir: string,
     options?: { allowReserved?: boolean; actorId?: string },
-  ): Promise<{ entry: PluginLockEntry; requiresRestart: boolean; hotLoaded: boolean }>;
+  ): Promise<{
+    entry: PluginLockEntry;
+    requiresRestart: boolean;
+    hotLoaded: boolean;
+    hotLoadError?: string;
+  }>;
   setEnabled(
     name: string,
     enabled: boolean,
@@ -382,9 +388,10 @@ export function createPluginManager(options: {
     hotInstallFromDir: async (sourceDir, installOpts) => {
       const { entry, targetDir, manifest } = installCore(sourceDir, installOpts);
       let hotLoaded = true;
-      options.host.unload(manifest.name);
+      let hotLoadError: string | undefined;
       if (manifest.capabilities?.server) {
         try {
+          // Load and verify the replacement before retiring the live plugin.
           const facet = await loadServerPluginFacet({
             pluginDir: targetDir,
             manifest,
@@ -397,15 +404,24 @@ export function createPluginManager(options: {
             allowReserved: installOpts?.allowReserved ?? options.allowReserved,
             enabled: current.enabled,
           });
-        } catch {
+        } catch (err) {
           hotLoaded = false;
+          hotLoadError = toErrorMessage(err);
+          logWarn(`plugin hot-load failed for "${manifest.name}": ${hotLoadError}`);
         }
+      } else {
+        options.host.unload(manifest.name);
       }
       const needsRestart = !hotLoaded || Boolean(manifest.capabilities?.skills);
       if (needsRestart) {
         restartRequired = true;
       }
-      return { entry, requiresRestart: needsRestart, hotLoaded };
+      return {
+        entry,
+        requiresRestart: needsRestart,
+        hotLoaded,
+        ...(hotLoadError ? { hotLoadError } : {}),
+      };
     },
 
     setEnabled: (name, enabled, toggleOpts) => {
@@ -519,11 +535,13 @@ export function createPluginManager(options: {
         : null;
       const webParent = dirname(absWebEntry);
       const companionWebDir = join(webParent, basename(absWebEntry, extname(absWebEntry)));
+      const ext = extname(absPath).toLowerCase();
       const inWebSubdir =
-        webParent !== resolve(verified.pluginDir) && isInsideRoot(webParent, absPath);
+        webParent !== resolve(verified.pluginDir) &&
+        isInsideRoot(webParent, absPath) &&
+        ALLOWED_WEB_SUBDIR_EXTS.has(ext);
       const inCompanionWebDir =
-        isInsideRoot(companionWebDir, absPath) &&
-        ALLOWED_WEB_SUBDIR_EXTS.has(extname(absPath).toLowerCase());
+        isInsideRoot(companionWebDir, absPath) && ALLOWED_WEB_SUBDIR_EXTS.has(ext);
       if (
         absPath !== absWebEntry &&
         absPath !== absContractEntry &&
