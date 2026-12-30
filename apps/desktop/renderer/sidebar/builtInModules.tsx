@@ -189,6 +189,7 @@ export function ensureBuiltInSidebarModules(): void {
     defaultVisible: true,
     defaultCollapsed: true,
     order: 90,
+    hideWhenEmpty: true,
     headerVariant: "disclosure",
     getCount: (ctx) =>
       filterSessions(
@@ -200,13 +201,7 @@ export function ensureBuiltInSidebarModules(): void {
         ctx.sessions.filter((s) => s.archived),
         ctx.searchQuery,
       );
-      return (
-        <SessionListBlock
-          sessions={items}
-          ctx={ctx}
-          emptyLabel={ctx.searchQuery.trim() ? "没有匹配的归档" : "暂无已归档对话"}
-        />
-      );
+      return <SessionListBlock sessions={items} ctx={ctx} />;
     },
   });
 }

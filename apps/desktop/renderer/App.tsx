@@ -47,6 +47,11 @@ export function App() {
   useEffect(() => {
     if (coco.state.startup !== "ready") return;
     void loadInstalledWebPlugins();
+    if (import.meta.env.DEV) {
+      return window.cocoDesktop.onPluginsChanged(() => {
+        void loadInstalledWebPlugins({ force: true });
+      });
+    }
   }, [coco.state.startup]);
 
   if (coco.state.startup === "loading") {

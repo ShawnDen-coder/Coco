@@ -62,8 +62,6 @@ export type {
   CocoEvent,
   CocoSnapshot,
   DataSnapshotPageDto,
-  ExtensionRevisionDto,
-  FindingDto,
   InstalledPluginSummaryDto,
   JobRunSummaryDto,
   JobSummaryDto,

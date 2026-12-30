@@ -323,14 +323,21 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       const { manifest, declared } = validateAndCollect(manifestInput, facet, {
         allowReserved: regOpts?.allowReserved,
       });
-      if (active.has(manifest.name)) {
-        deactivateLive(manifest.name);
+      const previous = loaded.get(manifest.name);
+      const wasActive = deactivateLive(manifest.name);
+      try {
+        const activated = shouldEnable ? activateDeclared(manifest, declared) : null;
+        loaded.set(manifest.name, { manifest, facet, allowReserved: regOpts?.allowReserved });
+        return { loaded: true, activated };
+      } catch (error) {
+        if (wasActive && previous) {
+          const restore = validateAndCollect(previous.manifest, previous.facet, {
+            allowReserved: previous.allowReserved,
+          });
+          activateDeclared(restore.manifest, restore.declared);
+        }
+        throw error;
       }
-      loaded.set(manifest.name, { manifest, facet, allowReserved: regOpts?.allowReserved });
-      if (!shouldEnable) {
-        return { loaded: true, activated: null };
-      }
-      return { loaded: true, activated: activateDeclared(manifest, declared) };
     },
 
     setEnabled: (pluginName, enabled) => {

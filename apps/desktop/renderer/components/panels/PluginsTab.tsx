@@ -1,3 +1,4 @@
+import { Tooltip } from "@base-ui/react/tooltip";
 import {
   AlertTriangle,
   ChevronDown,
@@ -8,10 +9,8 @@ import {
   RotateCcw,
   Server,
   Sparkles,
-  Trash2,
 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PanelEmptyState } from "@/components/PanelLayout";
 import { PanelListSkeleton } from "@/components/skeletons";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -29,7 +28,7 @@ import {
   getPluginSettingsRegistryVersion,
   subscribePluginSettingsRegistry,
 } from "@/plugins/settings-registry";
-import { InsetDivider, StatusDot, type TabData } from "./extension-tab";
+import { InsetDivider, type TabData } from "./extension-tab";
 
 const ISSUE_REASON_LABEL: Record<string, string> = {
   disabled: "已停用",
@@ -57,13 +56,35 @@ function getInstalledStatus(plugin: InstalledPluginSummaryDto): { dot: string; l
   return { dot: "bg-amber-400", label: "待重启加载" };
 }
 
-export function pluginLists(plugins: PluginListDto) {
+function PluginWarning({ title, messages }: { title: string; messages: string[] }) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger
+        aria-label={`${title} 加载异常`}
+        aria-description={messages.join("；")}
+        className="-mx-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-amber-600 focus-visible:ring-2 focus-visible:ring-ring dark:text-amber-400"
+      >
+        <AlertTriangle className="size-3.5" aria-hidden="true" />
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner sideOffset={4} className="z-[60]">
+          <Tooltip.Popup
+            role="tooltip"
+            className="max-w-xs whitespace-pre-line rounded-lg bg-foreground px-3 py-2 text-xs leading-relaxed text-background shadow-md [overflow-wrap:anywhere]"
+          >
+            {messages.join("\n")}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+function pluginLists(plugins: PluginListDto) {
   const installedList = plugins.installed ?? [];
   const installedNames = new Set(installedList.map((p) => p.name));
   const catalogOnlyList = (plugins.available ?? []).filter((p) => !installedNames.has(p.name));
-  const totalPluginCount = installedList.length + catalogOnlyList.length;
-
-  return { installedList, catalogOnlyList, totalPluginCount };
+  return [...installedList, ...catalogOnlyList];
 }
 
 async function pickPluginDirectory() {
@@ -77,7 +98,6 @@ async function pickPluginDirectory() {
 export function usePluginTab(panel: TabData<PluginListDto>) {
   const { busyId, load, runMutation } = panel;
   const [expandedPlugins, setExpandedPlugins] = useState<Record<string, boolean>>({});
-  const [removeTarget, setRemoveTarget] = useState<InstalledPluginSummaryDto | null>(null);
 
   const refreshPlugins = () => Promise.all([load(), loadInstalledWebPlugins({ force: true })]);
   const installDir = (dir?: string, busyKey = "__install__") =>
@@ -102,27 +122,13 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
       nextEnabled ? "启用插件失败" : "停用插件失败",
     );
 
-  const handleConfirmRemovePlugin = async () => {
-    const target = removeTarget;
-    if (!target) return;
-    await runMutation(
-      target.name,
-      async () => {
-        await orpc.plugin.remove({ name: target.name });
-        setRemoveTarget(null);
-        await refreshPlugins();
-      },
-      "移除插件失败",
-    );
-  };
-
   const addButton = (
     <Button
       variant="ghost"
       size="icon-sm"
       title="添加本地插件"
       aria-label="添加本地插件"
-      disabled={busyId === "__install__"}
+      disabled={busyId !== null}
       onClick={() => void installDir()}
       className="text-muted-foreground hover:text-foreground"
     >
@@ -143,13 +149,11 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
     panel,
     installDir,
     handleTogglePlugin,
-    handleConfirmRemovePlugin,
-    removeTarget,
-    setRemoveTarget,
     isPluginExpanded,
     togglePluginExpanded,
   };
 }
+
 export function PluginsTab({
   state,
   embedded,
@@ -157,30 +161,30 @@ export function PluginsTab({
   state: ReturnType<typeof usePluginTab>;
   embedded: boolean;
 }) {
-  const {
-    panel,
-    installDir,
-    handleTogglePlugin,
-    handleConfirmRemovePlugin,
-    removeTarget,
-    setRemoveTarget,
-    isPluginExpanded,
-    togglePluginExpanded,
-  } = state;
+  const { panel, installDir, handleTogglePlugin, isPluginExpanded, togglePluginExpanded } = state;
   const { data: plugins, loading, busyId } = panel;
   const webIssues = useSyncExternalStore(subscribeWebPluginIssues, getWebPluginIssues);
   useSyncExternalStore(subscribePluginSettingsRegistry, getPluginSettingsRegistryVersion);
 
-  const { installedList, catalogOnlyList, totalPluginCount } = pluginLists(plugins);
+  const rows = pluginLists(plugins);
+  const totalPluginCount = rows.length;
+  const issuesByName = new Map<string, string[]>();
+  const unmatchedIssues = [];
+  const names = new Set(rows.map((plugin) => plugin.name));
   const allIssues = [
-    ...plugins.issues.filter((i) => i.reason !== "disabled"),
-    ...webIssues.map((i) => ({
-      name: i.name,
-      version: i.version,
-      reason: "web_load_error",
-      message: i.message,
-    })),
+    ...plugins.issues.filter((issue) => issue.reason !== "disabled"),
+    ...webIssues.map((issue) => ({ ...issue, reason: "web_load_error" })),
   ];
+  for (const issue of allIssues) {
+    if (!names.has(issue.name)) {
+      unmatchedIssues.push(issue);
+      continue;
+    }
+    const label = ISSUE_REASON_LABEL[issue.reason] ?? issue.reason;
+    const messages = issuesByName.get(issue.name) ?? [];
+    messages.push(issue.message ? `${label}：${issue.message}` : label);
+    issuesByName.set(issue.name, messages);
+  }
 
   const isInitialPluginsLoading = loading && totalPluginCount === 0 && allIssues.length === 0;
 
@@ -211,11 +215,14 @@ export function PluginsTab({
                 embedded ? "divide-y divide-border/60" : "coco-surface-card rounded-2xl py-1",
               )}
             >
-              {installedList.map((plugin, index) => {
-                const status = getInstalledStatus(plugin);
-                const SettingsCard = plugin.enabled
-                  ? getPluginSettingsCard(plugin.name)
-                  : undefined;
+              {rows.map((plugin, index) => {
+                const fromCatalog = "sourceDir" in plugin;
+                const enabled = !fromCatalog && plugin.enabled;
+                const warnings = issuesByName.get(plugin.name);
+                const status = fromCatalog
+                  ? { dot: "bg-muted-foreground/35", label: "未安装" }
+                  : getInstalledStatus(plugin);
+                const SettingsCard = enabled ? getPluginSettingsCard(plugin.name) : undefined;
                 const expanded = isPluginExpanded(plugin.name, Boolean(SettingsCard));
                 return (
                   <div key={plugin.name} className={embedded ? "py-2.5 first:pt-0.5" : undefined}>
@@ -235,12 +242,16 @@ export function PluginsTab({
                             <span className="truncate text-[13px] font-medium text-foreground">
                               {plugin.title}
                             </span>
-                            <span
-                              role="img"
-                              className={cn("h-1.5 w-1.5 shrink-0 rounded-full", status.dot)}
-                              title={status.label}
-                              aria-label={status.label}
-                            />
+                            {warnings ? (
+                              <PluginWarning title={plugin.title} messages={warnings} />
+                            ) : (
+                              <span
+                                role="img"
+                                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", status.dot)}
+                                title={status.label}
+                                aria-label={status.label}
+                              />
+                            )}
                             <span className="inline-flex items-center gap-1 text-muted-foreground/75">
                               {plugin.hasServer && <Server className="h-3 w-3" aria-label="后台" />}
                               {plugin.hasWeb && <Globe className="h-3 w-3" aria-label="界面" />}
@@ -275,24 +286,18 @@ export function PluginsTab({
                         )}
                         <Switch
                           size="sm"
-                          checked={plugin.enabled}
-                          disabled={busyId === plugin.name}
-                          aria-label={`${plugin.enabled ? "关闭" : "开启"} ${plugin.title}`}
-                          onCheckedChange={(checked) =>
-                            void handleTogglePlugin(plugin, Boolean(checked))
-                          }
+                          checked={enabled}
+                          disabled={busyId !== null}
+                          aria-label={plugin.title}
+                          title={fromCatalog ? "安装并启用" : enabled ? "停用" : "启用"}
+                          onCheckedChange={(checked) => {
+                            if (fromCatalog) {
+                              void installDir(plugin.sourceDir, plugin.name);
+                            } else {
+                              void handleTogglePlugin(plugin, checked);
+                            }
+                          }}
                         />
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          title="移除"
-                          aria-label={`移除 ${plugin.title}`}
-                          disabled={busyId === plugin.name}
-                          onClick={() => setRemoveTarget(plugin)}
-                          className="text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
                       </div>
                     </div>
                     {SettingsCard && expanded && (
@@ -303,93 +308,20 @@ export function PluginsTab({
                   </div>
                 );
               })}
-              {catalogOnlyList.map((plugin, index) => {
-                const rowIndex = installedList.length + index;
-                return (
-                  <div key={plugin.name} className={embedded ? "py-2.5 first:pt-0.5" : undefined}>
-                    {!embedded && rowIndex > 0 && <InsetDivider />}
-                    <div
-                      className={cn(
-                        "flex flex-wrap items-center justify-between gap-3 transition-colors",
-                        embedded ? "py-1" : "px-4 py-3 hover:bg-muted/35",
-                      )}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-[12px] font-semibold text-foreground">
-                          {plugin.title.slice(0, 1).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate text-[13px] font-medium text-foreground">
-                              {plugin.title}
-                            </span>
-                            <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/35"
-                              title="未接入"
-                            />
-                          </div>
-                          <div className="truncate font-mono text-[11px] text-muted-foreground/80">
-                            {plugin.name}@{plugin.version}
-                          </div>
-                        </div>
-                      </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={busyId === `install:${plugin.name}`}
-                        onClick={() => void installDir(plugin.sourceDir, `install:${plugin.name}`)}
-                      >
-                        {busyId === `install:${plugin.name}` ? "..." : "接入"}
-                      </Button>
-                    </div>
-                  </div>
-                );
-              })}
             </div>
           )}
-          {allIssues.length > 0 && (
-            <section className="space-y-2">
-              <h2 className="px-1 text-[11px] font-medium text-muted-foreground">
-                加载异常 ({allIssues.length})
-              </h2>
-              <div className="coco-surface-card rounded-2xl py-1">
-                {allIssues.map((issue, index) => (
-                  <div key={`${issue.name}:${issue.reason}:${issue.message}`}>
-                    {index > 0 && <InsetDivider />}
-                    <div className="space-y-1 px-4 py-3.5 text-xs" data-text-selectable>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-[12px] font-medium text-foreground">
-                          {issue.name}@{issue.version}
-                        </span>
-                        <StatusDot
-                          dot="bg-amber-400"
-                          label={ISSUE_REASON_LABEL[issue.reason] ?? issue.reason}
-                        />
-                      </div>
-                      <div className="text-[12px] leading-relaxed text-muted-foreground">
-                        {issue.message}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+          {unmatchedIssues.map((issue) => (
+            <Alert key={`${issue.name}:${issue.reason}:${issue.message}`} variant="warning">
+              <AlertTriangle className="size-3.5" />
+              <AlertDescription data-text-selectable>
+                {issue.name !== "runtime" && <span>{issue.name} · </span>}
+                <span>{ISSUE_REASON_LABEL[issue.reason] ?? issue.reason}</span>
+                <span>{issue.message}</span>
+              </AlertDescription>
+            </Alert>
+          ))}
         </div>
       )}
-
-      <ConfirmDialog
-        open={Boolean(removeTarget)}
-        onOpenChange={(open) => {
-          if (!open) setRemoveTarget(null);
-        }}
-        title="移除插件"
-        description={`确定移除插件「${removeTarget?.title ?? ""}」吗？相关文件和锁记录会被删除。`}
-        confirmLabel="移除"
-        destructive
-        busy={Boolean(removeTarget && busyId === removeTarget.name)}
-        onConfirm={handleConfirmRemovePlugin}
-      />
     </>
   );
 }

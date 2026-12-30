@@ -20,6 +20,7 @@ export interface WebPluginLoadIssue {
 
 let issues: WebPluginLoadIssue[] = [];
 let loadedOnce = false;
+let loadGeneration = 0;
 const loadedEntryUrlByName = new Map<string, string>();
 const listeners = new Set<() => void>();
 
@@ -60,12 +61,9 @@ export async function loadInstalledWebPlugins(options?: {
   listPlugins?: () => Promise<WebPluginDescriptorDto[]>;
   importModule?: (url: string) => Promise<Record<string, unknown>>;
 }): Promise<{ loaded: string[]; issues: WebPluginLoadIssue[] }> {
-  if (loadedOnce && !options?.force) {
-    return {
-      loaded: listActivatedWebPlugins().map((p) => p.name),
-      issues,
-    };
-  }
+  const snapshot = () => ({ loaded: listActivatedWebPlugins().map((p) => p.name), issues });
+  if (loadedOnce && !options?.force) return snapshot();
+  const generation = ++loadGeneration;
 
   const listPlugins = options?.listPlugins ?? (() => orpc.plugin.webList());
   const importModule =
@@ -75,7 +73,9 @@ export async function loadInstalledWebPlugins(options?: {
   let descriptors: WebPluginDescriptorDto[] = [];
   try {
     descriptors = await listPlugins();
+    if (generation !== loadGeneration) return snapshot();
   } catch (err) {
+    if (generation !== loadGeneration) return snapshot();
     const nextIssues = [
       { name: "runtime", version: "0.0.0", message: getErrorMessage(err, "获取前端插件列表失败") },
     ];
@@ -102,7 +102,7 @@ export async function loadInstalledWebPlugins(options?: {
       loaded.push(descriptor.name);
       continue;
     }
-    if (isActive) {
+    if (isActive && !import.meta.env.DEV) {
       deactivateWebPlugin(descriptor.name);
       loadedEntryUrlByName.delete(descriptor.name);
     }
@@ -110,6 +110,7 @@ export async function loadInstalledWebPlugins(options?: {
       const prefix = `coco://app/plugins/${encodeURIComponent(descriptor.name)}/`;
       if (!descriptor.entryUrl.startsWith(prefix)) throw new Error("插件资源地址无效");
       const mod = await importModule(descriptor.entryUrl);
+      if (generation !== loadGeneration) return snapshot();
       const facet = mod.webFacet ?? mod.default;
       if (!isWebPluginFacet(facet)) {
         throw new Error("前端入口必须导出 default 或 webFacet");
@@ -119,30 +120,35 @@ export async function loadInstalledWebPlugins(options?: {
           `前端插件身份 (${facet.name}@${facet.version}) 与清单 (${descriptor.name}@${descriptor.version}) 不一致`,
         );
       }
-      activateWebPlugin(facet, {
-        React,
-        invokeOperation: (operationId, input) =>
-          orpc.plugin.invokeOperation({
-            pluginName: descriptor.name,
-            operationId,
-            input,
-          }),
-        readSnapshotPage: (dataRef, opts) =>
-          orpc.dataRef.getPage({ dataRef, offset: opts?.offset, limit: opts?.limit }),
-        copyText: async (text) => {
-          await navigator.clipboard?.writeText(text);
+      activateWebPlugin(
+        facet,
+        {
+          React,
+          invokeOperation: (operationId, input) =>
+            orpc.plugin.invokeOperation({
+              pluginName: descriptor.name,
+              operationId,
+              input,
+            }),
+          readSnapshotPage: (dataRef, opts) =>
+            orpc.dataRef.getPage({ dataRef, offset: opts?.offset, limit: opts?.limit }),
+          copyText: async (text) => {
+            await navigator.clipboard?.writeText(text);
+          },
+          openui: {
+            defineComponent,
+            z,
+            useOpenUICardContext,
+            useDataSnapshot,
+            useIsStreaming,
+          },
         },
-        openui: {
-          defineComponent,
-          z,
-          useOpenUICardContext,
-          useDataSnapshot,
-          useIsStreaming,
-        },
-      });
+        import.meta.env.DEV && isActive,
+      );
       loadedEntryUrlByName.set(descriptor.name, descriptor.entryUrl);
       loaded.push(descriptor.name);
     } catch (err) {
+      if (generation !== loadGeneration) return snapshot();
       nextIssues.push({
         name: descriptor.name,
         version: descriptor.version,

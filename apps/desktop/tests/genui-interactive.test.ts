@@ -10,7 +10,7 @@ import { WindowControls } from "../renderer/components/WindowControls";
 import { registerOpenUIComponent, unregisterOpenUIByOwner } from "../renderer/genui/library";
 import { OpenUIBlock } from "../renderer/genui/OpenUIBlock";
 import type { CocoState } from "../renderer/hooks/useCoco";
-import { orpc } from "../renderer/lib/orpc";
+import { orpc, type SessionSummary } from "../renderer/lib/orpc";
 import { DEFAULT_APP_PREFERENCES } from "../renderer/lib/preferences";
 import { activateWebPlugin, deactivateWebPlugin } from "../renderer/plugins/loader";
 import { loadInstalledWebPlugins } from "../renderer/plugins/runtime";
@@ -340,7 +340,7 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
       .fn()
       .mockRejectedValueOnce(new Error("IPC failed"))
       .mockResolvedValue(null);
-    vi.stubGlobal("cocoDesktop", { pickDirectory });
+    vi.stubGlobal("cocoDesktop", { pickDirectory, onPluginsChanged: vi.fn() });
     render(createElement(ExtensionsPanel, { embedded: true }));
     const add = await screen.findByRole("button", { name: "添加本地插件" });
     fireEvent.click(add);
@@ -352,6 +352,7 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
   });
 
   it("renders the localized plugin interface failure label and its detail", async () => {
+    vi.stubGlobal("cocoDesktop", { onPluginsChanged: vi.fn() });
     await loadInstalledWebPlugins({
       force: true,
       listPlugins: async () => {
@@ -369,9 +370,69 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     }
   });
 
+  it("shows a single warning per affected plugin and ignores disabled status", async () => {
+    vi.stubGlobal("cocoDesktop", { onPluginsChanged: vi.fn() });
+    const plugins = await orpc.plugin.list();
+    const plugin = { name: "studio.weather", version: "0.2.0" };
+    vi.mocked(orpc.plugin.list).mockResolvedValueOnce({
+      ...plugins,
+      issues: [
+        { ...plugin, reason: "checksum_mismatch", message: "校验失败" },
+        { ...plugin, reason: "load_error", message: "入口不可用" },
+        { ...plugin, reason: "disabled", message: "已停用" },
+      ],
+    });
+    render(createElement(ExtensionsPanel, { embedded: true }));
+    const warning = await screen.findByRole("button", { name: "Weather 加载异常" });
+    expect(screen.queryByText(/加载异常 \(/)).toBeNull();
+    fireEvent.keyDown(document, { key: "Tab" });
+    warning.focus();
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toContain("文件校验不一致：校验失败");
+    expect(tooltip.textContent).toContain("加载失败：入口不可用");
+    expect(tooltip.textContent).not.toContain("已停用");
+    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Weather 加载异常" })).toBeNull(),
+    );
+  });
+
+  it("uses an off switch to install a catalog plugin and stays off if installation fails", async () => {
+    vi.stubGlobal("cocoDesktop", { onPluginsChanged: vi.fn() });
+    const plugins = await orpc.plugin.list();
+    vi.mocked(orpc.plugin.list).mockResolvedValueOnce({
+      ...plugins,
+      available: [
+        {
+          name: "test.demo",
+          title: "Demo",
+          description: "Sample",
+          version: "1.0.0",
+          sourceDir: "/catalog/demo",
+          installed: false,
+          enabled: false,
+          activated: false,
+          hasServer: false,
+          hasWeb: true,
+          hasSkills: false,
+        },
+      ],
+    });
+    vi.mocked(orpc.plugin.install).mockRejectedValueOnce(new Error("插件安装失败"));
+    render(createElement(ExtensionsPanel, { embedded: true }));
+    const toggle = await screen.findByRole("switch", { name: "Demo" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("button", { name: "接入" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "移除 Weather" })).toBeNull();
+    fireEvent.click(toggle);
+    expect(await screen.findByText("插件安装失败")).toBeTruthy();
+    expect(orpc.plugin.install).toHaveBeenCalledWith({ dir: "/catalog/demo" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
   it("scales SettingsDialog responsively and collapses ExtensionsPanel plugin cards flush without double-boxing", async () => {
     const pickDirectory = vi.fn(async () => null);
-    vi.stubGlobal("cocoDesktop", { pickDirectory });
+    vi.stubGlobal("cocoDesktop", { pickDirectory, onPluginsChanged: vi.fn() });
     registerPluginSettingsCard("studio.weather", () =>
       createElement("div", { "data-testid": "weather-settings-body" }, "Weather Preview"),
     );
@@ -408,34 +469,63 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     const body = await screen.findByTestId("weather-settings-body");
     expect(body.parentElement?.className).not.toContain("bg-muted/25");
     expect(body.parentElement?.className).not.toContain("border-border/60");
-    fireEvent.click(screen.getByRole("tab", { name: /异常发现/ }));
-    expect(await screen.findByText("暂无异常发现")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: /^插件/ }));
-    expect(screen.getByTestId("weather-settings-body")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(orpc.extension.listRevisions).not.toHaveBeenCalled();
+    expect(orpc.finding.list).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Weather 加载异常" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "收起配置" }));
+    expect(screen.queryByTestId("weather-settings-body")).toBeNull();
+  });
+
+  function sidebar(sessions: SessionSummary[], onChangePrefs = vi.fn()) {
+    return createElement(Sidebar, {
+      prefs: { ...TEST_SIDEBAR_PREFS, width: 280 },
+      onChangePrefs,
+      mobileOpen: false,
+      onCloseMobile: () => {},
+      sessions,
+      activeSessionId: "",
+      searchOpen: false,
+      onSetSearchOpen: () => {},
+      hasConfiguredModel: true,
+      onOpenSettings: () => {},
+      onCreateSession: async () => {},
+      onSelectSession: async () => {},
+      onRenameSession: async () => {},
+      onArchiveSession: async () => {},
+      onPinSession: async () => {},
+      onDeleteSession: async () => {},
+    });
+  }
+
+  it("shows the completed section only while archived conversations exist", () => {
+    const archived: SessionSummary = {
+      sessionId: "archived",
+      title: "Completed work",
+      archived: true,
+      status: "idle",
+      messageCount: 2,
+      pinned: false,
+      unread: false,
+      model: null,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      pendingApprovalCount: 0,
+      queuedCount: 0,
+    };
+    const view = render(sidebar([]));
+    expect(screen.getByRole("button", { name: "对话" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^已完成/ })).toBeNull();
+    view.rerender(sidebar([archived]));
+    expect(screen.getByRole("button", { name: /^已完成\s*1$/ })).toBeTruthy();
+    view.rerender(sidebar([{ ...archived, archived: false }]));
+    expect(screen.queryByRole("button", { name: /^已完成/ })).toBeNull();
+    expect(screen.getByText("Completed work")).toBeTruthy();
   });
 
   it("supports keyboard resize, drag resize, clamping, and double-click reset on Sidebar", () => {
     const onChangePrefs = vi.fn();
-    render(
-      createElement(Sidebar, {
-        prefs: { ...TEST_SIDEBAR_PREFS, width: 280 },
-        onChangePrefs,
-        mobileOpen: false,
-        onCloseMobile: () => {},
-        sessions: [],
-        activeSessionId: "",
-        searchOpen: false,
-        onSetSearchOpen: () => {},
-        hasConfiguredModel: true,
-        onOpenSettings: () => {},
-        onCreateSession: async () => {},
-        onSelectSession: async () => {},
-        onRenameSession: async () => {},
-        onArchiveSession: async () => {},
-        onPinSession: async () => {},
-        onDeleteSession: async () => {},
-      }),
-    );
+    render(sidebar([], onChangePrefs));
 
     const handle = screen.getByRole("separator", { name: "调整侧边栏宽度" });
     expect(handle.getAttribute("aria-valuenow")).toBe("280");
@@ -459,7 +549,7 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     expect(onChangePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ width: 280 }));
   });
 
-  it("groups plugin and built-in widgets in the dedicated GenUI gallery settings tab", () => {
+  it("groups widgets by plugin and navigates to inline details without losing search or focus", async () => {
     const owner = "test.gallery.plugin";
     registerOpenUIComponent(
       defineComponent({
@@ -478,6 +568,15 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
       },
     );
 
+    registerOpenUIComponent(
+      defineComponent({
+        name: "GalleryOtherChip",
+        description: "Second test group",
+        props: z.object({}),
+        component: () => null,
+      }),
+      { ownerId: owner, group: "另一组" },
+    );
     const onClose = vi.fn();
     try {
       render(
@@ -495,7 +594,11 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
         }),
       );
 
-      expect(screen.getByText("test.gallery.plugin")).toBeTruthy();
+      expect(screen.getByRole("button", { name: /test\.gallery\.plugin\s+2/ })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "生成式 UI" })).toBeTruthy();
+      expect(screen.queryByText(/个插件部件/)).toBeNull();
+      expect(screen.queryByText(/按插件或功能组预览/)).toBeNull();
+      expect(screen.getByText("GalleryOtherChip")).toBeTruthy();
       expect(screen.getByText("GalleryDemoChip")).toBeTruthy();
 
       // Switch grouping mode to by-group.
@@ -511,14 +614,25 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
       expect(screen.queryByText("SummaryChart")).toBeNull();
       expect(screen.getByText("GalleryDemoChip")).toBeTruthy();
 
-      // Clicking thumbnail opens detail modal; Escape closes only the detail modal.
-      fireEvent.click(screen.getByRole("button", { name: "查看 GalleryDemoChip 详情" }));
-      expect(screen.getByRole("dialog", { name: "GalleryDemoChip 部件详情" })).toBeTruthy();
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { clipboard: { writeText } });
+      const openDetail = () => screen.getByRole("button", { name: "查看 GalleryDemoChip 详情" });
+      fireEvent.click(openDetail());
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expect(screen.getByRole("region", { name: "GalleryDemoChip 部件详情" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "复制示例" }));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(expect.stringContaining('GalleryDemoChip("Hi")')),
+      );
       expect(screen.getByText("GalleryDemoChip(label*: string)")).toBeTruthy();
       expect(screen.getByText("Display label")).toBeTruthy();
 
       fireEvent.keyDown(window, { key: "Escape" });
-      expect(screen.queryByRole("dialog", { name: "GalleryDemoChip 部件详情" })).toBeNull();
+      expect(screen.getByDisplayValue("GalleryDemoChip")).toBeTruthy();
+      expect(document.activeElement).toBe(openDetail());
+      fireEvent.click(openDetail());
+      fireEvent.click(screen.getByRole("button", { name: "返回部件列表" }));
+      expect(document.activeElement).toBe(openDetail());
       expect(onClose).not.toHaveBeenCalled();
     } finally {
       unregisterOpenUIByOwner(owner);

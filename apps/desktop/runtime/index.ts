@@ -44,6 +44,9 @@ async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
     COCO_PLUGIN_CATALOG_DIR: command.catalogDir,
     DEEPSEEK_API_KEY: command.apiKey,
   });
+  if (command.watchPlugins) {
+    config.onDevelopmentPluginsChanged = (error) => send({ type: "plugins-changed", error });
+  }
   runtime = await createCocoRuntime(config, saveKey);
   if (stopping) return;
   runtime.start();

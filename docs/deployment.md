@@ -22,4 +22,12 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
+### 插件热重载
+
+运行 `pnpm dev` 后，在「设置 → 扩展」中打开插件开关，首次开启会自动安装插件。启动时，Coco 会为已安装且启用的同名插件加载可信工作区 `packages/plugin-*/` 下的开发副本。保存 `web.js`、`web/`、`server.js`、`server/`、`contract.js` 或 `plugin.json` 后自动更新，无需刷新窗口。修改界面不会重新初始化插件后端。后端加载失败时请查看开发终端；修正后再次保存即可。
+
+热重载不会改写已安装副本或锁文件。插件持久化状态仍使用当前数据目录，建议设置独立的 `DATA_DIR`。新增插件目录后请重启开发进程。技能文件不参与热重载，修改后仍需重新安装插件并重启。运行 `pnpm build && pnpm test:plugin-dev` 可在临时目录验证热重载。
+
+### 编译与打包
+
 `pnpm build && pnpm start` 启动编译版。运行 `pnpm package` 生成解包目录，或运行 `pnpm dist` 生成当前平台的安装包。产物位于 `release/`。本地构建不代表已签名或完成系统安装验收。

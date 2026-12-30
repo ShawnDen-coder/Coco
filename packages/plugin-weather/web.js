@@ -14,13 +14,11 @@ import {
 import {
   createSharedWidgetLoader,
   createStandalonePart,
-  renderAlertsThumbnail,
   renderAtmosphereCard,
   renderDailyList,
   renderHeroSection,
   renderHourlyStrip,
   renderMetricsGrid,
-  renderSkyShell,
   renderSunCard,
   renderUvCard,
   renderWindCard,
@@ -52,202 +50,6 @@ function getSpecRegistrationOpts(name) {
   };
 }
 
-const PREVIEW_CITIES = ["深圳", "上海", "北京", "东京"];
-
-function createWeatherGalleryCard(React, loadWidgetShared, Workbench) {
-  const h = React.createElement;
-  const RENDERERS = {
-    WeatherHero: (widget) => renderHeroSection(h, widget, true),
-    WeatherMetrics: (widget) => renderMetricsGrid(h, widget, true),
-    WeatherHourly: (widget) => renderHourlyStrip(h, widget, 8),
-    WeatherDaily: (widget) => renderDailyList(h, widget, 5),
-    WeatherWind: (widget) => renderWindCard(h, widget),
-    WeatherUv: (widget) => renderUvCard(h, widget),
-    WeatherSun: (widget) => renderSunCard(h, widget),
-    WeatherAtmosphere: (widget) => renderAtmosphereCard(h, widget),
-  };
-
-  return function WeatherGalleryCard() {
-    const [city, setCity] = React.useState("深圳");
-    const [showWorkbench, setShowWorkbench] = React.useState(false);
-    const [widget, setWidget] = React.useState(null);
-    const [errorMsg, setErrorMsg] = React.useState("");
-    const [loading, setLoading] = React.useState(true);
-
-    React.useEffect(() => {
-      if (showWorkbench) return undefined;
-      let cancelled = false;
-      setLoading(true);
-      setErrorMsg("");
-      loadWidgetShared(city).then((res) => {
-        if (cancelled) return;
-        if (res && typeof res === "object" && res.ok === false) {
-          setErrorMsg(res.error || "获取天气失败");
-        } else if (res) {
-          setWidget(res);
-        }
-        setLoading(false);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }, [city, showWorkbench]);
-
-    if (showWorkbench) {
-      return h(
-        "div",
-        { className: "space-y-2.5" },
-        h(
-          "div",
-          { className: "flex items-center justify-between gap-2" },
-          h("span", { className: "text-[11.5px] text-muted-foreground" }, "完整交互工作台"),
-          h(
-            "button",
-            {
-              type: "button",
-              onClick: () => setShowWorkbench(false),
-              className:
-                "rounded-lg border border-border/70 bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer",
-            },
-            "返回部件缩略图",
-          ),
-        ),
-        h(Workbench, { city, compact: false }),
-      );
-    }
-
-    const grouped = new Map();
-    for (const spec of WEATHER_OPENUI_COMPONENTS) {
-      const groupName = spec.group || "通用部件";
-      const list = grouped.get(groupName) ?? [];
-      list.push(spec);
-      grouped.set(groupName, list);
-    }
-
-    return h(
-      "div",
-      { className: "space-y-3" },
-      h(
-        "div",
-        { className: "flex flex-wrap items-center justify-between gap-2" },
-        h(
-          "div",
-          { className: "flex flex-wrap items-center gap-1" },
-          ...PREVIEW_CITIES.map((name) =>
-            h(
-              "button",
-              {
-                key: name,
-                type: "button",
-                onClick: () => setCity(name),
-                className: `rounded-full px-2.5 py-0.5 text-[11px] transition-colors cursor-pointer ${
-                  city === name
-                    ? "bg-foreground text-background font-medium"
-                    : "border border-border/70 bg-background/60 text-muted-foreground hover:text-foreground"
-                }`,
-              },
-              name,
-            ),
-          ),
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            onClick: () => setShowWorkbench(true),
-            className:
-              "rounded-lg border border-border/70 bg-background/80 px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer",
-          },
-          "打开完整工作台",
-        ),
-      ),
-      errorMsg
-        ? h(
-            "div",
-            {
-              className:
-                "rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-700 dark:text-red-300",
-            },
-            errorMsg,
-          )
-        : null,
-      ...[...grouped.entries()].map(([groupName, specs]) =>
-        h(
-          "div",
-          { key: groupName, className: "space-y-1.5" },
-          h(
-            "div",
-            {
-              className:
-                "flex items-center gap-1.5 px-0.5 text-[11px] font-medium text-muted-foreground",
-            },
-            h("span", null, groupName),
-            h("span", { className: "font-mono text-[10px] opacity-70" }, String(specs.length)),
-          ),
-          h(
-            "div",
-            { className: "grid grid-cols-1 gap-2 sm:grid-cols-2" },
-            ...specs.map((spec) => {
-              const renderBody = RENDERERS[spec.name];
-              const previewNode =
-                spec.name === "WeatherAlerts"
-                  ? renderAlertsThumbnail(h, city)
-                  : widget && renderBody
-                    ? renderSkyShell(h, widget, renderBody(widget))
-                    : renderSkyShell(
-                        h,
-                        null,
-                        h(
-                          "div",
-                          { className: "py-4 text-center text-[11px] text-white/80" },
-                          loading ? `正在加载 ${city}...` : "暂无预览",
-                        ),
-                      );
-              return h(
-                "div",
-                {
-                  key: spec.name,
-                  className:
-                    "overflow-hidden rounded-xl border border-border/60 bg-background/50 p-2 space-y-1.5",
-                },
-                h(
-                  "div",
-                  { className: "relative h-[116px] overflow-hidden rounded-lg" },
-                  h(
-                    "div",
-                    {
-                      className: "pointer-events-none origin-top-left",
-                      style: { width: "138%", transform: "scale(0.72)" },
-                    },
-                    previewNode,
-                  ),
-                ),
-                h(
-                  "div",
-                  { className: "flex items-center justify-between gap-2 px-0.5" },
-                  h(
-                    "span",
-                    { className: "truncate font-mono text-[11px] font-medium text-foreground" },
-                    spec.name,
-                  ),
-                  h(
-                    "span",
-                    {
-                      className:
-                        "shrink-0 rounded bg-muted px-1.5 py-0.5 text-[9.5px] text-muted-foreground",
-                    },
-                    groupName,
-                  ),
-                ),
-              );
-            }),
-          ),
-        ),
-      ),
-    );
-  };
-}
-
 export const webFacet = {
   name: PLUGIN_NAME,
   version: PLUGIN_VERSION,
@@ -261,11 +63,7 @@ export const webFacet = {
       (ce, widget, opts) => renderHeroSection(ce, widget, Boolean(opts.compact)),
     );
 
-    const WeatherGallery = createWeatherGalleryCard(host.React, loadWidgetShared, Workbench);
-    builder.settingsCard?.(() => h(WeatherGallery));
-
     // Lightweight fallback card when the Agent calls `studio_weather_current` without composing OpenUI parts.
-    // The full 4-tab Workbench lives in Extensions settings and explicit ```weather-card blocks.
     builder.toolCardRenderer?.(OP_CURRENT, ({ tool }) => {
       const city = extractCityFromTool(tool) || "上海";
       return h(FallbackHeroPart, {

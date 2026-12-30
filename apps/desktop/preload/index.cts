@@ -9,6 +9,13 @@ electron.ipcRenderer.on("coco:runtime-port", (event) => {
 const bridge: CocoDesktopBridge = {
   platform: process.platform,
   connectRuntime: () => electron.ipcRenderer.send("coco:connect-runtime"),
+  onPluginsChanged: (listener) => {
+    const handler = () => listener();
+    electron.ipcRenderer.on("coco:plugins-changed", handler);
+    return () => {
+      electron.ipcRenderer.removeListener("coco:plugins-changed", handler);
+    };
+  },
   setThemeOverlay: (theme) => {
     if (theme === "light" || theme === "dark") {
       electron.ipcRenderer.send("coco:theme-changed", theme);

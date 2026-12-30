@@ -1,8 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createOperationRegistry } from "../src/domain/operations.js";
 import { discoverAndActivatePlugins } from "../src/domain/plugin-discovery.js";
 import { createPluginHost } from "../src/domain/plugin-loader.js";
@@ -135,6 +143,83 @@ describe("PluginManager & skillPaths discovery", () => {
     expect(manager.listInstalled()).toEqual([]);
     expect(existsSync(join(dataDir, "plugins", "acme.demo"))).toBe(false);
   });
+
+  it("overlays enabled workspace plugins without replacing their install or caching server children", async () => {
+    const root = mkdtempSync(join(tmpdir(), "coco-plugin-dev-"));
+    tempDirs.push(root);
+    const catalog = join(root, "packages");
+    const source = join(catalog, "plugin-demo");
+    const dataDir = join(root, "data");
+    writeSamplePlugin(source);
+    const server = join(source, "server.js");
+    const helper = join(source, "server", "helper.js");
+    mkdirSync(join(source, "server"));
+    writeFileSync(helper, 'export const label = "installed"');
+    writeFileSync(
+      server,
+      'import { label } from "./server/helper.js";\n' +
+        readFileSync(server, "utf8").replace('description: "ping"', "description: label"),
+    );
+    const operations = createOperationRegistry();
+    const host = createPluginHost({ operations });
+    const manager = createPluginManager({ dataDir, host, catalogDirs: [catalog] });
+    const { entry } = await manager.hotInstallFromDir(source);
+    const lock = join(dataDir, "plugins.lock.json");
+    const originalLock = readFileSync(lock, "utf8");
+    const operation = () => operations.get("acme.demo.ping");
+    writeFileSync(helper, 'export const label = "startup"');
+    expect(operation()?.description).toBe("installed");
+    const changed = vi.fn();
+    const wait = (check: () => void) => vi.waitFor(check, { timeout: 4000 });
+    const stop = await manager.watchDevelopmentPlugins(changed);
+    try {
+      expect(operation()?.description).toBe("startup");
+      const serverBefore = operation();
+      const webBefore = manager.listWebPlugins()[0]?.entryUrl;
+      writeFileSync(join(source, "web", "theme.js"), 'export const THEME = "night"');
+      await wait(() => expect(manager.listWebPlugins()[0]?.entryUrl).not.toBe(webBefore));
+      expect(operation()).toBe(serverBefore);
+      expect(manager.resolvePluginAsset(entry.name, "web.js", entry.checksum)).toBeNull();
+      expect(manager.resolvePluginAsset(entry.name, "server/helper.js")).toBeNull();
+      const current = manager.listWebPlugins();
+      writeFileSync(helper, "export const label = ;");
+      await wait(() => expect(changed).toHaveBeenCalledWith(expect.stringContaining("acme.demo")));
+      expect(operation()).toBe(serverBefore);
+      expect(manager.listWebPlugins()).toEqual(current);
+      writeFileSync(helper, 'export const label = "middle"');
+      writeFileSync(helper, 'export const label = "final"');
+      await wait(() => expect(operation()?.description).toBe("final"));
+      expect(readFileSync(lock, "utf8")).toBe(originalLock);
+      expect(
+        readFileSync(join(dataDir, "plugins", entry.dir, "server", "helper.js"), "utf8"),
+      ).toContain("installed");
+      manager.setEnabled(entry.name, false);
+      writeFileSync(helper, 'export const label = "disabled"');
+      expect(manager.listWebPlugins()).toEqual([]);
+      expect(operation()).toBeUndefined();
+      manager.setEnabled(entry.name, true);
+      await wait(() => expect(operation()?.description).toBe("disabled"));
+      // Remove during a real asynchronous module import. The late result must
+      // not restore the operation or recreate the removed plugin.
+      const marker = join(root, "importing");
+      writeFileSync(
+        helper,
+        `
+        import { writeFileSync } from "node:fs";
+        writeFileSync(${JSON.stringify(marker)}, "ready");
+        await new Promise(resolve => setTimeout(resolve, 300));
+        export const label = "removed";
+      `,
+      );
+      await wait(() => expect(existsSync(marker)).toBe(true));
+      manager.remove(entry.name);
+      expect(manager.listInstalled()).toEqual([]);
+    } finally {
+      await stop();
+    }
+    expect(operation()).toBeUndefined();
+    expect(host.isLoaded(entry.name)).toBe(false);
+  }, 15000);
 
   it("rejects a linked plugin directory before copying or activating it", async () => {
     const root = mkdtempSync(join(tmpdir(), "coco-plugin-link-"));

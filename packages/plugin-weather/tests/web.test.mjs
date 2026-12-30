@@ -59,7 +59,7 @@ describe("studio.weather contract and manifest parity", () => {
 });
 
 describe("studio.weather webFacet registration", () => {
-  it("registers settingsCard and weather-card blockRenderer parsing optional JSON safely", () => {
+  it("keeps weather cards in chat without registering an expandable settings panel", () => {
     assert.equal(webFacet.name, PLUGIN_NAME);
     assert.equal(webFacet.version, PLUGIN_VERSION);
 
@@ -86,10 +86,7 @@ describe("studio.weather webFacet registration", () => {
       },
     );
 
-    assert.equal(typeof registered.settingsCard, "function");
-    const settingsEl = registered.settingsCard();
-    assert.equal(typeof settingsEl.type, "function");
-    assert.equal(settingsEl.type.name, "WeatherGalleryCard");
+    assert.equal(registered.settingsCard, null);
 
     // Pinned tool card renderer mounts lightweight standalone HeroPart (not the full 4-tab Workbench).
     const pinnedRenderer = registered.toolCards.get(OP_CURRENT);
@@ -99,7 +96,6 @@ describe("studio.weather webFacet registration", () => {
         uiHint: { retryReadParams: { city: "苏州" } },
       },
     });
-    assert.notEqual(pinnedEl.type, settingsEl.type);
     assert.equal(pinnedEl.props.city, "苏州");
     assert.equal(pinnedEl.props.initialTab, undefined);
     assert.deepEqual(pinnedEl.props.options, { compact: true });
@@ -123,6 +119,8 @@ describe("studio.weather webFacet registration", () => {
       code: JSON.stringify({ city: "上海", compact: false }),
     });
     assert.equal(expanded.props.compact, false);
+    assert.equal(typeof expanded.type, "function");
+    assert.notEqual(pinnedEl.type, expanded.type);
 
     // Invalid JSON, empty code, and streaming unclosed blocks degrade gracefully.
     const invalid = blockRenderer({ closed: true, code: "{bad json" });

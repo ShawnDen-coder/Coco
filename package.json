@@ -14,6 +14,7 @@
     "package": "node scripts/package.mjs",
     "dist": "node scripts/package.mjs --installer",
     "test:e2e": "node scripts/smoke.mjs --settings",
+    "test:plugin-dev": "node scripts/smoke-plugin-dev.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:watch": "vitest",

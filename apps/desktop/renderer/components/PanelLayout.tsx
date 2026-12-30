@@ -1,7 +1,6 @@
 import { AlertCircle, type LucideIcon, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
 export function PanelErrorBanner({ message }: { message: string }) {
@@ -35,39 +34,6 @@ export function PanelEmptyState({
       <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">{description}</p>
       {action && <div className="mt-2">{action}</div>}
     </div>
-  );
-}
-
-export function PanelTabs<T extends string>({
-  tabs,
-  activeTab,
-  onSelect,
-}: {
-  tabs: ReadonlyArray<{ id: T; label: string; count?: number; icon?: LucideIcon }>;
-  activeTab: T;
-  onSelect: (id: T) => void;
-}) {
-  return (
-    <Tabs value={activeTab} onValueChange={(value) => onSelect(value as T)} className="gap-0">
-      <TabsList variant="line">
-        {tabs.map(({ id, label, count, icon: Icon }) => (
-          <TabsTrigger key={id} value={id}>
-            {Icon && <Icon className="h-3.5 w-3.5" />}
-            <span>{label}</span>
-            {count !== undefined && (
-              <span
-                className={cn(
-                  "rounded-full px-1.5 py-px text-[11px] leading-4 tabular-nums",
-                  activeTab === id ? "bg-muted text-foreground/85" : "text-muted-foreground/80",
-                )}
-              >
-                {count}
-              </span>
-            )}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
   );
 }
 

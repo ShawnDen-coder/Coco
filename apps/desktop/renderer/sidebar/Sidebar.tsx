@@ -192,7 +192,7 @@ export function Sidebar({
 
       {/* Extensible top nav items (crisp compact desktop rows) */}
       {navItems.length > 0 && (
-        <nav className="shrink-0 space-y-0.5 px-2 pb-2">
+        <nav className="shrink-0 space-y-0.5 px-2 pb-4">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = item.isActive?.(ctx) ?? false;
