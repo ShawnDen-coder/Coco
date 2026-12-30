@@ -4,7 +4,7 @@ import { assertApprovalUsable } from "./approvals.js";
 import { computeCanonicalArgsHash } from "./canonical.js";
 import { operationPolicy } from "./operation-policy.js";
 import type { StepExecutionResult } from "./operations.js";
-import { rowToState, type UiActionStateStore } from "./ui-action-state.js";
+import { rowToState, shouldReuseAction, type UiActionStateStore } from "./ui-action-state.js";
 import type {
   ExecuteUiActionInput,
   UiActionRegistryOptions,
@@ -84,12 +84,7 @@ export async function executeUiOperation(
   const { sessionId, actionId, actionType, cardId, approvalId } = input;
   const requestHash = requestFingerprint(input);
   const targetScope = normalizeScope(input.targetScope, def.system);
-  if (row?.requestHash && row.requestHash !== requestHash)
-    throw new AppError(
-      "CONFLICT",
-      `UI action "${actionId}" was already submitted with different parameters`,
-    );
-  if (prior && ["pending", "in_flight", "applied", "unknown"].includes(prior.status)) return prior;
+  if (prior && shouldReuseAction(row, requestHash)) return prior;
   if (approvalId && (prior?.status !== "needs_approval" || prior.approvalId !== approvalId)) {
     throw new AppError("CONFLICT", "Approval does not match pending UI action");
   }

@@ -4,7 +4,7 @@ import { hasRole } from "./auth.js";
 import { computeCanonicalArgsHash } from "./canonical.js";
 import type { DomainDb } from "./storage/db.js";
 import { executeUiOperation, normalizeScope, toCanonicalUri } from "./ui-action-execution.js";
-import { createUiActionStateStore, parseEntityUris, rowToState } from "./ui-action-state.js";
+import { createUiActionStateStore, rowToState, shouldReuseAction } from "./ui-action-state.js";
 import type {
   UiActionHandlerDef,
   UiActionRegistry,
@@ -90,24 +90,9 @@ export function createUiActionRegistry(
       });
 
       const existingRow = getRow(input.sessionId, input.actionId);
-      if (existingRow) {
-        if (existingRow.requestHash && existingRow.requestHash !== requestHash) {
-          throw new AppError(
-            "CONFLICT",
-            `UI action "${input.actionId}" was already submitted with different parameters`,
-          );
-        }
-        if (
-          existingRow.status === "pending" ||
-          existingRow.status === "in_flight" ||
-          existingRow.status === "applied" ||
-          existingRow.status === "unknown"
-        ) {
-          return rowToState(existingRow);
-        }
-      }
-
-      upsertState({
+      if (existingRow && shouldReuseAction(existingRow, requestHash))
+        return rowToState(existingRow);
+      const base = {
         sessionId: input.sessionId,
         actionId: input.actionId,
         actionType: input.actionType,
@@ -115,9 +100,8 @@ export function createUiActionRegistry(
         requestHash,
         entityUris,
         expectedPreimageHash: input.expectedPreimageHash ?? null,
-        status: "in_flight",
-        result: null,
-      });
+      };
+      upsertState({ ...base, status: "in_flight", result: null });
       try {
         const result = await def.execute({
           params: parsed.data,
@@ -126,13 +110,7 @@ export function createUiActionRegistry(
           actionId: input.actionId,
         });
         const record = upsertState({
-          sessionId: input.sessionId,
-          actionId: input.actionId,
-          actionType: input.actionType,
-          cardId: input.cardId,
-          requestHash,
-          entityUris,
-          expectedPreimageHash: input.expectedPreimageHash ?? null,
+          ...base,
           status: "applied",
           result,
         });
@@ -148,13 +126,7 @@ export function createUiActionRegistry(
         return record;
       } catch (err) {
         return upsertState({
-          sessionId: input.sessionId,
-          actionId: input.actionId,
-          actionType: input.actionType,
-          cardId: input.cardId,
-          requestHash,
-          entityUris,
-          expectedPreimageHash: input.expectedPreimageHash ?? null,
+          ...base,
           status: "failed",
           result: { error: toErrorMessage(err, String(err)) },
         });
@@ -183,7 +155,7 @@ export function createUiActionRegistry(
           `Operation "${opId}" does not support read-only verification`,
         );
       }
-      const entityUris = parseEntityUris(existingRow.entityUrisJson);
+      const { entityUris } = rowToState(existingRow);
       const targetUri = toCanonicalUri(entityUris[0] ?? actionId, def.system);
       const outcome = await def.verify(targetUri, {
         principal: actor,
@@ -204,23 +176,10 @@ export function createUiActionRegistry(
         });
       }
       const nextStatus: UiActionStatus = outcome === "confirmed" ? "applied" : "rejected";
-      const record = upsertState({
-        sessionId,
-        actionId,
-        actionType: existingRow.actionType,
-        cardId: existingRow.cardId,
-        operationId: existingRow.operationId,
-        requestHash: existingRow.requestHash,
+      const record = store.updateOutcome(existingRow, nextStatus, {
+        outcome,
+        verified: true,
         changesetId: existingRow.changesetId,
-        approvalId: existingRow.approvalId,
-        entityUris,
-        expectedPreimageHash: existingRow.expectedPreimageHash,
-        status: nextStatus,
-        result: {
-          outcome,
-          verified: true,
-          changesetId: existingRow.changesetId,
-        },
       });
       recordOutcomeEffects({
         sessionId,

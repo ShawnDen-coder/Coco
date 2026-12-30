@@ -4,6 +4,7 @@ import {
   checkPluginDirectory,
   copyPluginDirAtomically,
   isInsideRoot,
+  PluginSymlinkError,
   SKIP_COPY_NAMES,
   savePluginLock,
 } from "@coco/plugin-sdk/node";
@@ -192,7 +193,7 @@ export function createPluginManager(options: {
         copyPluginDirAtomically(resolvedSource, targetDir, pluginsRootDir);
       } catch (err) {
         const msg = toErrorMessage(err);
-        const code = msg.includes("disallowed symlink") ? "BAD_REQUEST" : "INTERNAL";
+        const code = err instanceof PluginSymlinkError ? "BAD_REQUEST" : "INTERNAL";
         throw new AppError(code, `Failed to copy plugin: ${msg}`);
       }
     }

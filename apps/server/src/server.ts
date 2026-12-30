@@ -98,6 +98,8 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 const MAX_MULTIPART_BYTES = DEFAULT_UPLOAD_MAX_BYTES + DEFAULT_UPLOAD_OVERHEAD_BYTES;
 
+class UploadTooLargeError extends Error {}
+
 function createLimitedRequest(req: Request, maxBytes: number): Request {
   if (!req.body) return req;
   let totalBytes = 0;
@@ -105,7 +107,7 @@ function createLimitedRequest(req: Request, maxBytes: number): Request {
     transform(chunk, controller) {
       totalBytes += chunk.byteLength;
       if (totalBytes > maxBytes) {
-        controller.error(new Error("UPLOAD_TOO_LARGE"));
+        controller.error(new UploadTooLargeError());
         return;
       }
       controller.enqueue(chunk);
@@ -273,10 +275,8 @@ export function createHttpApp(options: {
       formData = await createLimitedRequest(c.req.raw, MAX_MULTIPART_BYTES).formData();
     } catch (err) {
       if (
-        (err instanceof Error && err.message === "UPLOAD_TOO_LARGE") ||
-        (err instanceof TypeError &&
-          err.cause instanceof Error &&
-          err.cause.message === "UPLOAD_TOO_LARGE")
+        err instanceof UploadTooLargeError ||
+        (err instanceof TypeError && err.cause instanceof UploadTooLargeError)
       ) {
         return c.json({ error: `File exceeds ${DEFAULT_UPLOAD_MAX_BYTES} bytes` }, 413);
       }
@@ -302,7 +302,7 @@ export function createHttpApp(options: {
       transform(chunk: Buffer, _encoding, callback) {
         writtenBytes += chunk.length;
         if (writtenBytes > DEFAULT_UPLOAD_MAX_BYTES) {
-          callback(new Error("UPLOAD_TOO_LARGE"));
+          callback(new UploadTooLargeError());
           return;
         }
         callback(null, chunk);
@@ -315,7 +315,7 @@ export function createHttpApp(options: {
       await pipeline(source, byteGuard, createWriteStream(targetPath));
     } catch (err) {
       await unlink(targetPath).catch(() => {});
-      if (err instanceof Error && err.message === "UPLOAD_TOO_LARGE") {
+      if (err instanceof UploadTooLargeError) {
         return c.json({ error: `File exceeds ${DEFAULT_UPLOAD_MAX_BYTES} bytes` }, 413);
       }
       throw err;

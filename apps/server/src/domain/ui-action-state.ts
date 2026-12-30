@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { AppError } from "../errors.js";
 import type { UiActionStatus } from "../types/primitives.js";
 import { nowIso, parseJsonOrNull } from "../utils.js";
 import type { DomainDb } from "./storage/db.js";
@@ -11,7 +12,17 @@ import type {
 
 type UiActionStateRow = typeof uiActionStates.$inferSelect;
 
-export function parseEntityUris(raw: string | null): string[] {
+export function shouldReuseAction(row: UiActionStateRow | undefined, requestHash: string): boolean {
+  if (!row) return false;
+  if (row.requestHash && row.requestHash !== requestHash)
+    throw new AppError(
+      "CONFLICT",
+      `UI action "${row.actionId}" was already submitted with different parameters`,
+    );
+  return ["pending", "in_flight", "applied", "unknown"].includes(row.status);
+}
+
+function parseEntityUris(raw: string | null): string[] {
   const parsed = parseJsonOrNull<unknown>(raw);
   return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
 }
@@ -88,6 +99,9 @@ export function createUiActionStateStore(domainDb: DomainDb, options: UiActionRe
     return record;
   };
 
+  const updateOutcome = (row: UiActionStateRow, status: UiActionStatus, result: unknown) =>
+    upsertState({ ...rowToState(row), requestHash: row.requestHash, status, result });
+
   const recordOutcomeEffects = (input: {
     sessionId: string;
     actionId: string;
@@ -133,20 +147,7 @@ export function createUiActionStateStore(domainDb: DomainDb, options: UiActionRe
         )
         .all();
       for (const row of rows) {
-        upsertState({
-          sessionId: row.sessionId,
-          actionId: row.actionId,
-          actionType: row.actionType,
-          cardId: row.cardId,
-          operationId: row.operationId,
-          requestHash: row.requestHash,
-          changesetId: row.changesetId,
-          approvalId: row.approvalId,
-          entityUris: parseEntityUris(row.entityUrisJson),
-          expectedPreimageHash: row.expectedPreimageHash,
-          status: "rejected",
-          result: { outcome: "rejected", error: reason || "Approval denied" },
-        });
+        updateOutcome(row, "rejected", { outcome: "rejected", error: reason || "Approval denied" });
       }
       return rows.length;
     },
@@ -169,7 +170,6 @@ export function createUiActionStateStore(domainDb: DomainDb, options: UiActionRe
         .all();
       let recovered = 0;
       for (const row of rows) {
-        const state = rowToState(row);
         const approval = row.approvalId ? options.approvals?.get(row.approvalId) : undefined;
         if (row.status === "needs_approval") {
           if (
@@ -178,19 +178,9 @@ export function createUiActionStateStore(domainDb: DomainDb, options: UiActionRe
             Date.parse(approval.expiresAt) > Date.now()
           )
             continue;
-          upsertState({
-            ...state,
-            requestHash: row.requestHash,
-            status: "rejected",
-            result: { error: "Approval no longer valid" },
-          });
+          updateOutcome(row, "rejected", { error: "Approval no longer valid" });
         } else if (row.status === "pending") {
-          upsertState({
-            ...state,
-            requestHash: row.requestHash,
-            status: "failed",
-            result: { error: "Interrupted before dispatch; safe to retry" },
-          });
+          updateOutcome(row, "failed", { error: "Interrupted before dispatch; safe to retry" });
         } else {
           const step = row.changesetId
             ? options.changesets?.get(row.changesetId)?.steps[0]
@@ -201,24 +191,22 @@ export function createUiActionStateStore(domainDb: DomainDb, options: UiActionRe
               : step?.outcome === "rejected"
                 ? "rejected"
                 : "unknown";
-          upsertState({
-            ...state,
-            requestHash: row.requestHash,
+          updateOutcome(
+            row,
             status,
-            result:
-              status === "unknown"
-                ? {
-                    outcome: "unknown",
-                    error: "Interrupted during server restart; read-only verification required",
-                  }
-                : { outcome: step?.outcome, recovered: true },
-          });
+            status === "unknown"
+              ? {
+                  outcome: "unknown",
+                  error: "Interrupted during server restart; read-only verification required",
+                }
+              : { outcome: step?.outcome, recovered: true },
+          );
         }
         recovered++;
       }
       return recovered;
     },
   };
-  return { getRow, upsertState, recordOutcomeEffects, maintenance };
+  return { getRow, upsertState, updateOutcome, recordOutcomeEffects, maintenance };
 }
 export type UiActionStateStore = ReturnType<typeof createUiActionStateStore>;
