@@ -50,6 +50,7 @@ async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
     connectionIds.set(providerId, connectionId);
   }
   config.providerConnectionIds = connectionIds;
+  config.openAuthorizationUrl = (url) => send({ type: "authorize", url });
   if (command.watchPlugins) {
     config.onDevelopmentPluginsChanged = (error) => send({ type: "plugins-changed", error });
   }

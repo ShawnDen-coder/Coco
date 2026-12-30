@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ApiProviderId } from "./config.js";
+import type { ApiProviderId, UsageProvider } from "./config.js";
 import { AppError } from "./errors.js";
 import type { ProviderInfo } from "./rpc/types.js";
 
@@ -26,7 +26,8 @@ const modelsUrl = {
   openai: "https://api.openai.com/v1/models",
   anthropic: "https://api.anthropic.com/v1/models?limit=1000",
   mistral: "https://api.mistral.ai/v1/models",
-} satisfies Record<ApiProviderId, string>;
+  openrouter: "https://openrouter.ai/api/v1/key",
+} satisfies Record<UsageProvider, string>;
 
 export function providerError(id: ApiProviderId, status: number) {
   if (status === 401) return new AppError("UNAUTHORIZED", "API 密钥无效，请更换密钥。");
@@ -61,14 +62,21 @@ async function request(id: ApiProviderId, url: string, key: string, fetcher: typ
 
 // Verification never sends a prompt. An account can have valid auth but no readable balance.
 export async function readProviderMetadata(
-  id: ApiProviderId,
+  id: UsageProvider,
   key: string,
   fetcher: typeof fetch,
   previous?: ProviderSnapshot,
 ): Promise<ProviderSnapshot> {
   const next: ProviderSnapshot = {};
   try {
-    const parsed = catalog.safeParse(await request(id, modelsUrl[id], key, fetcher));
+    const result = await request(id, modelsUrl[id], key, fetcher);
+    // OpenRouter's public catalog is not a key check. Keep Pi's native model IDs.
+    if (id === "openrouter") {
+      if (!z.object({ data: z.object({}) }).safeParse(result).success)
+        throw new AppError("INTERNAL", "无法验证 OpenRouter 密钥。");
+      return next;
+    }
+    const parsed = catalog.safeParse(result);
     if (!parsed.success) throw new AppError("INTERNAL", "无法读取模型列表。");
     next.modelIds = new Set(parsed.data.data.map((m) => m.id));
   } catch (err) {

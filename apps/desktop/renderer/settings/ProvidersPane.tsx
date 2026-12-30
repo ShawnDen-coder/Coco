@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAsyncPanel } from "@/hooks/useAsyncPanel";
 import { orpc, type ProviderInfo } from "@/lib/orpc";
+import { ProviderCatalog } from "./ProviderCatalog";
 
 function Balance({ provider, detail = false }: { provider: ProviderInfo; detail?: boolean }) {
   const { balance, balanceError } = provider;
@@ -68,11 +69,19 @@ function ProviderActions({
       <Menu.Portal>
         <Menu.Positioner className="z-[70]" align="end" sideOffset={4}>
           <Menu.Popup className="coco-glass-popover min-w-40 rounded-xl p-1 shadow-lg">
-            <Menu.Item className={item} onClick={refresh}>
-              <RefreshCw size={14} />
-              {provider.providerId === "deepseek" ? "刷新模型与余额" : "刷新模型"}
-            </Menu.Item>
-            <Menu.Separator className="mx-1 my-1 border-t border-border" />
+            {provider.billing !== "subscription" && (
+              <>
+                <Menu.Item className={item} onClick={refresh}>
+                  <RefreshCw size={14} />
+                  {provider.providerId === "deepseek"
+                    ? "刷新模型与余额"
+                    : provider.browserLogin
+                      ? "检查密钥"
+                      : "刷新模型"}
+                </Menu.Item>
+                <Menu.Separator className="mx-1 my-1 border-t border-border" />
+              </>
+            )}
             <Menu.Item className={`${item} text-destructive`} onClick={disconnect}>
               <Unplug size={14} />
               断开连接
@@ -90,6 +99,13 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
   const [adding, setAdding] = useState(false);
   const [disconnectId, confirmDisconnect] = useState<string>();
   const [key, setKey] = useState("");
+  const [query, setQuery] = useState("");
+  const attempt = useRef<string | null>(null);
+  const cancelLogin = useCallback(() => {
+    if (attempt.current)
+      void orpc.provider.cancelLogin({ attemptId: attempt.current }).catch(() => {});
+  }, []);
+  useEffect(() => cancelLogin, [cancelLogin]);
   const { loading, error, setError, runLoad, runMutation, busyId } = useAsyncPanel();
   const backButton = useRef<HTMLButtonElement>(null);
   const origin = useRef<HTMLElement | null>(null);
@@ -135,6 +151,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
   }
   function open(id: string | undefined, target: HTMLElement) {
     setAdding(!id);
+    setQuery("");
     origin.current = target;
     scroll.current = pane.current?.parentElement?.scrollTop ?? 0;
     setError(null);
@@ -177,7 +194,8 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
         )
           return;
         event.preventDefault();
-        if (!busyId) goBack();
+        if (attempt.current) cancelLogin();
+        else if (!busyId) goBack();
       }}
     >
       <div className="mb-5 flex min-h-8 items-center gap-2 pr-9">
@@ -219,38 +237,15 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
         </div>
       )}
       {inCatalog ? (
-        <div className="space-y-3">
-          {!available.length && providers.length > 0 && (
-            <p className="text-[13px] text-muted-foreground">
-              已连接全部 Provider，可选择一项更换密钥。
-            </p>
-          )}
-          <div className="coco-surface-card divide-y divide-border rounded-xl px-4">
-            {(available.length ? available : connected).map((p) => (
-              <button
-                key={p.providerId}
-                type="button"
-                data-provider={p.providerId}
-                className="flex w-full items-center gap-2.5 py-3 cursor-pointer text-left text-sm font-medium hover:text-primary"
-                onClick={() => {
-                  select(p.providerId);
-                  setError(null);
-                }}
-              >
-                <span className="grid size-6 place-items-center">
-                  <ProviderIcon provider={p.providerId} />
-                </span>
-                {p.name}
-                <span
-                  aria-hidden="true"
-                  className="ml-auto text-xs font-normal text-muted-foreground"
-                >
-                  {p.configured ? "已连接" : "API 密钥 · 按量付费"}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <ProviderCatalog
+          providers={providers}
+          query={query}
+          onQuery={setQuery}
+          onSelect={(id) => {
+            select(id);
+            setError(null);
+          }}
+        />
       ) : selected ? (
         <form
           className="coco-surface-card min-w-0 flex-1 rounded-xl p-4"
@@ -266,11 +261,45 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
         >
           <div className="flex items-center gap-2 text-sm font-medium">
             <ProviderIcon provider={selected.providerId} />
-            {selected.name} API · 按量付费
+            {selected.name} {selected.billing === "subscription" ? "· 订阅" : "API · 按量付费"}
           </div>
           <Balance provider={selected} detail />
+          {selected.browserLogin && !selected.configured && (
+            <div className="mt-4 space-y-2 border-b border-border pb-4">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!!busyId && !attempt.current}
+                onClick={() => {
+                  if (attempt.current) {
+                    cancelLogin();
+                    return;
+                  }
+                  const attemptId = crypto.randomUUID();
+                  attempt.current = attemptId;
+                  setKey("");
+                  mutate(selected.providerId, () =>
+                    orpc.provider.loginOpenRouter({ attemptId }).finally(() => {
+                      attempt.current = null;
+                    }),
+                  );
+                }}
+              >
+                {attempt.current ? "取消授权" : "使用 OpenRouter 登录"}
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                在浏览器授权生成 API 密钥，使用 OpenRouter
+                账户余额，不是订阅。也可直接填写已有密钥。
+              </p>
+            </div>
+          )}
+          {selected.subscriptionLogin && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              {selected.subscriptionLogin} 登录暂未开放。
+            </p>
+          )}
           <label className="mt-5 block text-[13px] font-medium" htmlFor="provider-key">
-            API 密钥
+            {selected.billing === "subscription" ? "套餐密钥" : "API 密钥"}
           </label>
           <Input
             id="provider-key"
@@ -280,13 +309,23 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
             onChange={(e) => setKey(e.target.value)}
             autoComplete="off"
             className="mt-2"
-            placeholder={selected.configured ? "输入新密钥以替换现有连接" : "输入 API 密钥"}
+            placeholder={
+              selected.configured
+                ? "输入新密钥以替换现有连接"
+                : selected.billing === "subscription"
+                  ? "输入套餐专用密钥"
+                  : "输入 API 密钥"
+            }
           />
           <p className="mt-2 text-xs leading-5 text-muted-foreground">
             {selected.providerId === "openai" && "OpenAI API 单独计费，不使用 ChatGPT 套餐。"}
             {selected.providerId === "anthropic" && "Anthropic API 单独计费，不使用 Claude 订阅。"}
-            验证只查询模型{selected.providerId === "deepseek" && "和余额"}
-            ，不发送对话。密钥由本机系统加密保存。
+            {selected.billing === "subscription"
+              ? "仅限个人交互使用。保存时不联网验证，模型来自 Pi，实际权限与超额计费由套餐决定。"
+              : selected.browserLogin
+                ? "仅验证密钥，不发送对话。"
+                : `验证只查询模型${selected.providerId === "deepseek" ? "和余额" : ""}，不发送对话。`}
+            密钥由本机系统加密保存。
             {selected.configured && "更换后，已有对话需要重新确认连接。"}
           </p>
           <div className="mt-4 flex justify-end gap-2">
@@ -294,7 +333,13 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
               取消
             </Button>
             <Button type="submit" disabled={!!busyId || !key.trim()}>
-              {busyId ? "正在验证…" : "验证并保存"}
+              {selected.billing === "subscription"
+                ? busyId
+                  ? "正在保存…"
+                  : "保存套餐密钥"
+                : busyId
+                  ? "正在验证…"
+                  : "验证并保存"}
             </Button>
           </div>
         </form>
@@ -368,19 +413,39 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
         !error && (
           <div className="flex flex-col items-center gap-4 py-12">
             <p className="text-[13px] text-muted-foreground">还没有连接 AI Provider</p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {available.map((p) => (
-                <Button
-                  variant="ghost"
-                  className="rounded-full"
-                  key={p.providerId}
-                  onClick={(e) => open(p.providerId, e.currentTarget)}
-                >
-                  <ProviderIcon provider={p.providerId} />
-                  {p.name}
-                </Button>
-              ))}
-            </div>
+            {(["subscription", "usage"] as const).map((kind) => {
+              const group = available.filter((p) => p.billing === kind);
+              if (!group.length) return null;
+              return (
+                <div key={kind} className="space-y-2 text-center">
+                  <h3 className="text-xs text-muted-foreground">
+                    {kind === "subscription" ? "订阅套餐" : "按量付费"}
+                  </h3>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {group.slice(0, 5).map((p) => (
+                      <Button
+                        variant="ghost"
+                        className="rounded-full"
+                        key={p.providerId}
+                        onClick={(e) => open(p.providerId, e.currentTarget)}
+                      >
+                        <ProviderIcon provider={p.providerId} />
+                        {p.name}
+                      </Button>
+                    ))}
+                    {group.length > 5 && (
+                      <Button
+                        variant="ghost"
+                        className="rounded-full"
+                        onClick={(e) => open(undefined, e.currentTarget)}
+                      >
+                        更多套餐
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )
       )}

@@ -114,6 +114,7 @@ export interface SessionEventHost {
   setSlotStatus(slot: SessionSlot, next: SessionStatus): void;
   clearStartTimer(slot: SessionSlot): void;
   resetSlotTurn(slot: SessionSlot): void;
+  finishTitle(slot: SessionSlot, succeeded: boolean): void;
 }
 
 /**
@@ -332,6 +333,14 @@ export function handlePiSessionEvent(
       if (failed && slot.lastTurnFailure)
         host.emit({ type: "turn_failure", sessionId, failure: slot.lastTurnFailure });
       host.emitSessionUpdated(slot);
+      host.finishTitle(
+        slot,
+        !!finishedTurnId &&
+          !event.aborted &&
+          !failed &&
+          last?.role === "assistant" &&
+          last.stopReason === "stop",
+      );
       break;
     }
 

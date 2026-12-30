@@ -2,7 +2,25 @@ import { resolve } from "node:path";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "./constants.js";
 
 // Shared allowlist for encrypted credentials and Pi API-key connections.
-export const apiProviderIds = ["deepseek", "openai", "anthropic", "mistral"] as const;
+const usageProviders = ["deepseek", "openai", "anthropic", "mistral", "openrouter"] as const;
+export type UsageProvider = (typeof usageProviders)[number];
+const planProviders = [
+  "kimi-coding",
+  "qwen-token-plan-individual-cn",
+  "qwen-token-plan-cn",
+  "qwen-token-plan-individual",
+  "qwen-token-plan",
+  "xiaomi-token-plan-cn",
+  "xiaomi-token-plan-sgp",
+  "xiaomi-token-plan-ams",
+  "opencode-go",
+  "zai",
+  "zai-coding-cn",
+] as const;
+export const apiProviderIds = [...usageProviders, ...planProviders] as const;
+export function usesPlanKey(id: ApiProviderId): id is (typeof planProviders)[number] {
+  return planProviders.some((p) => p === id);
+}
 export type ApiProviderId = (typeof apiProviderIds)[number];
 export function isApiProvider(id: string): id is ApiProviderId {
   return apiProviderIds.some((provider) => provider === id);
@@ -27,6 +45,19 @@ const STRIP_SECRET_ENV_NAMES = [
   "GEMINI_API_KEY",
   "GOOGLE_API_KEY",
   "OPENROUTER_API_KEY",
+  "OPENCODE_API_KEY",
+  "KIMI_API_KEY",
+  "ZAI_API_KEY",
+  "ZAI_CODING_CN_API_KEY",
+  "QWEN_TOKEN_PLAN_API_KEY",
+  "QWEN_TOKEN_PLAN_CN_API_KEY",
+  "QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY",
+  "QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY",
+  "QWEN_TOKEN_PLAN_TEAM_API_KEY",
+  "QWEN_TOKEN_PLAN_TEAM_CN_API_KEY",
+  "XIAOMI_TOKEN_PLAN_CN_API_KEY",
+  "XIAOMI_TOKEN_PLAN_AMS_API_KEY",
+  "XIAOMI_TOKEN_PLAN_SGP_API_KEY",
   "XAI_API_KEY",
   "GROQ_API_KEY",
   "MISTRAL_API_KEY",
@@ -37,6 +68,7 @@ const STRIP_SECRET_ENV_NAMES = [
 
 export function stripSecrets(env: NodeJS.ProcessEnv) {
   delete env.COCO_ACCESS_TOKEN;
+  delete env.PI_OAUTH_CALLBACK_HOST;
   for (const name of STRIP_SECRET_ENV_NAMES) delete env[name];
 }
 export const DEFAULT_LOCAL_PLUGIN_ALLOWED_URLS = [
@@ -51,6 +83,7 @@ export interface RuntimeConfig {
   pluginAllowedCommands: string[];
   pluginAllowedUrls: string[];
   providerApiKeys: Map<string, string>;
+  openAuthorizationUrl?: (url: string) => void;
   providerConnectionIds?: ReadonlyMap<string, string>;
   approvalTimeoutMs: number;
 }

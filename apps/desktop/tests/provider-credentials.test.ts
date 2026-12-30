@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { createCredentialStore } from "../main/credentials";
+import { isOpenRouterAuthorization } from "../main/provider-authorization";
 
 vi.mock("electron", () => ({
   safeStorage: {
@@ -13,6 +14,21 @@ vi.mock("electron", () => ({
   },
 }));
 
+it("accepts only Pi OpenRouter authorization with a private loopback callback", () => {
+  const url = new URL("https://openrouter.ai/auth");
+  url.searchParams.set(
+    "callback_url",
+    `http://127.0.0.1:4123/oauth/callback/${crypto.randomUUID()}`,
+  );
+  url.searchParams.set("code_challenge_method", "S256");
+  url.searchParams.set("code_challenge", "a".repeat(43));
+  expect(isOpenRouterAuthorization(url.href)).toBe(true);
+  expect(
+    isOpenRouterAuthorization(url.href.replace("openrouter.ai", "openrouter.ai.example.com")),
+  ).toBe(false);
+  expect(isOpenRouterAuthorization(url.href.replace("127.0.0.1", "example.com"))).toBe(false);
+  expect(isOpenRouterAuthorization(url.href.replace("S256", "plain"))).toBe(false);
+});
 it("restores independent connections, rejects swapped files and preserves legacy DeepSeek keys", async () => {
   const dir = await mkdtemp(join(tmpdir(), "coco-api-keys-"));
   const path = (name: string) => join(dir, "secrets", `${name}.enc`);

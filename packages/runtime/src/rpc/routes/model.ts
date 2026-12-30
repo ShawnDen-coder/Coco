@@ -9,6 +9,15 @@ export const modelRouter = {
     .handler(({ input, context }) =>
       context.bridge.getModelUsage(input.sessionId, context.principal),
     ),
+  getTitleModel: base.handler(({ context }) => context.bridge.getTitleModel()),
+  setTitleModel: operator
+    .input(
+      z.union([
+        z.object({ model: ActiveModelSchema, confirmSendingFirstMessage: z.literal(true) }),
+        z.null(),
+      ]),
+    )
+    .handler(({ context, input }) => context.bridge.setTitleModel(input?.model ?? null)),
   getDefault: base.handler(({ context }) => context.bridge.getDefaultModel()),
   setDefault: operator
     .input(ActiveModelSchema.nullable())
@@ -27,6 +36,13 @@ export const modelRouter = {
 };
 
 export const providerRouter = {
+  catalog: base.handler(({ context }) => context.providers.catalog()),
+  loginOpenRouter: admin
+    .input(z.object({ attemptId: z.uuid() }))
+    .handler(({ context, input }) => context.providers.loginOpenRouter(input.attemptId)),
+  cancelLogin: admin
+    .input(z.object({ attemptId: z.uuid() }))
+    .handler(({ context, input }) => context.providers.cancelLogin(input.attemptId)),
   list: base.handler(({ context }) => context.providers.list()),
   refresh: admin
     .input(z.object({ providerId: z.string().min(1) }))

@@ -63,6 +63,7 @@ import {
 import { SessionAccess } from "./session-access.js";
 import { SessionEvents } from "./session-events.js";
 import { mountPiSession, type SessionSeed } from "./session-runtime.js";
+import { generateTitle } from "./session-title.js";
 import type {
   CocoBridgeOptions,
   RawEventPayload,
@@ -181,6 +182,21 @@ export class CocoBridge {
       setSlotStatus: (slot: SessionSlot, next: SessionStatus) => this.setSlotStatus(slot, next),
       clearStartTimer: (slot: SessionSlot) => this.clearStartTimer(slot),
       resetSlotTurn: (slot: SessionSlot) => this.resetSlotTurn(slot),
+      finishTitle: (slot: SessionSlot, succeeded: boolean) => {
+        const request = slot.titleRequest;
+        slot.titleRequest = undefined;
+        if (
+          !succeeded ||
+          !request ||
+          slot.customTitle ||
+          this.disposed ||
+          this.deletingSessionIds.has(slot.sessionId)
+        )
+          return;
+        void generateTitle(slot, request, this.options.modelRuntime, this.providers, () =>
+          this.emitSessionUpdated(slot),
+        );
+      },
     };
   }
 
@@ -230,6 +246,7 @@ export class CocoBridge {
         message: `启动超时（${Math.round(timeoutMs / 1000)}s 内未收到响应），已自动停止。`,
         at: nowIso(),
       };
+      slot.titleRequest = undefined;
       this.resetSlotTurn(slot);
       slot.inFlightReceiptIds = [];
       slot.approval.denyAll("deny");
@@ -305,6 +322,7 @@ export class CocoBridge {
       if (!oldest) break;
       this.clearStartTimer(oldest);
       oldest.unsubscribe();
+      oldest.titleJob?.abort.abort();
       oldest.session.dispose();
       this.slots.delete(oldest.sessionId);
     }
@@ -506,6 +524,7 @@ export class CocoBridge {
       throw new AppError("BAD_REQUEST", "Session title cannot be empty");
     }
     const slot = await this.ensureSlot(sessionId);
+    slot.titleJob?.abort.abort();
     slot.sessionManager.appendSessionInfo(trimmed);
     slot.customTitle = trimmed;
     slot.updatedAt = nowIso();
@@ -558,6 +577,7 @@ export class CocoBridge {
 
       const filePath = diskInfo?.path ?? slot?.diskPath;
       if (slot) {
+        slot.titleJob?.abort.abort();
         this.clearStartTimer(slot);
         slot.approval.denyAll("deny");
         if (slot.session.isStreaming) {
@@ -607,6 +627,7 @@ export class CocoBridge {
       this.clearStartTimer(slot);
       if (this.disposed) return;
       const message = toErrorMessage(err);
+      slot.titleRequest = undefined;
       const failure: TurnFailure = { reason: "prompt_failed", message, at: nowIso() };
       this.resetSlotTurn(slot);
       slot.inFlightReceiptIds = [];
@@ -664,6 +685,15 @@ export class CocoBridge {
 
       if (!slot.firstMessage && !uiAction) {
         slot.firstMessage = cleanText;
+        if (
+          !slot.customTitle &&
+          !slot.messageCount &&
+          cleanText.trim() &&
+          !slot.session.isStreaming
+        ) {
+          const model = this.getTitleModel();
+          if (model) slot.titleRequest = { model, text: cleanText.slice(0, 500) };
+        }
       }
       slot.updatedAt = ts;
       slot.lastError = undefined;
@@ -871,7 +901,9 @@ export class CocoBridge {
   }
 
   isProviderInUse(id: string) {
-    return [...this.slots.values()].some((slot) => slot.selection?.provider === id && busy(slot));
+    return [...this.slots.values()].some(
+      (slot) => slot.titleJob?.provider === id || (slot.selection?.provider === id && busy(slot)),
+    );
   }
 
   private requireCurrentModel(slot: SessionSlot) {
@@ -887,6 +919,20 @@ export class CocoBridge {
 
   listModels(): ModelInfo[] {
     return this.providers.listModels();
+  }
+
+  getTitleModel() {
+    return getDefaultModel(this.options.agentDir, "title");
+  }
+  setTitleModel(selection: ActiveModel | null) {
+    if (selection && requireSelection(this.providers, selection).billing === "subscription")
+      throw new AppError("BAD_REQUEST", "交互式套餐不用于自动生成标题。");
+    saveDefaultModel(this.options.agentDir, selection, "title");
+    for (const slot of this.slots.values()) {
+      slot.titleRequest = undefined;
+      slot.titleJob?.abort.abort();
+    }
+    return selection;
   }
 
   getDefaultModel() {
@@ -970,6 +1016,7 @@ export class CocoBridge {
   async dispose(): Promise<void> {
     this.disposed = true;
     for (const slot of this.slots.values()) {
+      slot.titleJob?.abort.abort();
       this.clearStartTimer(slot);
       slot.approval.denyAll("deny");
       slot.unsubscribe();

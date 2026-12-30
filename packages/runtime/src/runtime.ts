@@ -259,6 +259,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       modelRuntime,
       saveKey,
       initialConnectionIds,
+      openAuthorizationUrl: config.openAuthorizationUrl,
       isInUse: (id) => bridge?.isProviderInUse(id) ?? false,
     });
     bridge = await CocoBridge.create({

@@ -80,6 +80,81 @@ it("rejects subscription tokens before model discovery", async () => {
   expect(fetcher).not.toHaveBeenCalled();
   expect(saveKey).not.toHaveBeenCalled();
 });
+it("keeps dedicated plan keys on subscription endpoints with no paid verification request", async () => {
+  const rows = await providers.setApiKey("qwen-token-plan-individual-cn", "sk-sp-test", true);
+  expect(rows.find((p) => p.configured)?.billing).toBe("subscription");
+  const models = providers.listModels().filter((m) => m.configured);
+  expect(models.length).toBeGreaterThan(0);
+  expect(
+    models.every(
+      (m) => m.billing === "subscription" && m.provider === "qwen-token-plan-individual-cn",
+    ),
+  ).toBe(true);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+it("uses Pi OpenRouter PKCE on loopback and only persists the exchanged key", async () => {
+  const opened = Promise.withResolvers<string>();
+  const controller = createProviderController({
+    modelRuntime: rt,
+    saveKey,
+    openAuthorizationUrl: opened.resolve,
+  });
+  const transport = vi.fn(async () => Response.json({ key: "sk-or-fake" }));
+  vi.stubGlobal("fetch", transport);
+  try {
+    const pending = controller.loginOpenRouter("attempt");
+    const url = new URL(await opened.promise);
+    expect(url.origin).toBe("https://openrouter.ai");
+    const callback = new URL(url.searchParams.get("callback_url") ?? "");
+    expect(callback.hostname).toBe("127.0.0.1");
+    callback.searchParams.set("code", "fixture");
+    const { get } = await import("node:http");
+    const done = new Promise<void>((resolve, reject) =>
+      get(callback, (res) => {
+        res.resume();
+        res.on("end", resolve);
+      }).on("error", reject),
+    );
+    const rows = await pending;
+    await done;
+    expect(transport).toHaveBeenCalledWith(
+      "https://openrouter.ai/api/v1/auth/keys",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(saveKey).toHaveBeenCalledWith("openrouter", "sk-or-fake", expect.any(String));
+    expect(JSON.stringify(rows)).not.toContain("sk-or-fake");
+    expect(rows.find((p) => p.configured)?.billing).toBe("usage");
+  } finally {
+    controller.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+it("discards a late sign-in after cancellation", async () => {
+  const controller = createProviderController({
+    modelRuntime: rt,
+    saveKey,
+    openAuthorizationUrl: vi.fn(),
+  });
+  const oauth = rt.getProvider("openrouter")?.auth.oauth;
+  if (!oauth) throw Error("missing OpenRouter");
+  const done = Promise.withResolvers<Awaited<ReturnType<typeof oauth.login>>>();
+  const stub = vi.spyOn(oauth, "login").mockReturnValue(done.promise);
+  try {
+    const pending = controller.loginOpenRouter("attempt");
+    controller.cancelLogin("attempt");
+    done.resolve({
+      type: "oauth",
+      access: "sk-fake",
+      refresh: "",
+      expires: Number.MAX_SAFE_INTEGER,
+    });
+    await expect(pending).rejects.toThrow(/取消/);
+    expect(saveKey).not.toHaveBeenCalled();
+  } finally {
+    stub.mockRestore();
+    controller.dispose();
+  }
+});
 describe("DeepSeek metadata (no inference)", () => {
   it("limits discovery to Pi models, preserves decimal amounts and does not expose credentials", async () => {
     fetcher

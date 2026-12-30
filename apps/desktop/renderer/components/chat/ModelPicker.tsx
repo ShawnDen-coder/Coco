@@ -1,9 +1,8 @@
 import { Popover } from "@base-ui/react/popover";
-import { Check, ChevronDown, Settings2, Star } from "lucide-react";
+import { ChevronDown, Settings2, Star, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { getErrorMessage } from "@/lib/errors";
 import {
   type ActiveModel,
@@ -12,31 +11,10 @@ import {
   type SelectModelInput,
   type ThinkingLevel,
 } from "@/lib/orpc";
+import { billing, findCurrentModel, levels, ModelBrowser } from "./ModelBrowser";
 
-const levels: Record<ThinkingLevel, string> = {
-  off: "关闭",
-  minimal: "极低",
-  low: "低",
-  medium: "中",
-  high: "高",
-  xhigh: "极高",
-  max: "最高",
-};
-const billing = (m: ModelInfo) => (m.billing === "usage" ? "按量付费" : "订阅");
 const option =
-  "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] hover:bg-accent disabled:opacity-45 focus-visible:outline-ring";
-export function findCurrentModel(models: ModelInfo[], active: ActiveModel | null) {
-  return (
-    active &&
-    models.find(
-      (m) =>
-        m.provider === active.provider &&
-        m.connectionId === active.connectionId &&
-        m.modelId === active.modelId,
-    )
-  );
-}
-
+  "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] hover:bg-accent disabled:opacity-45 focus-visible:outline-ring";
 export function ModelPicker({
   sessionId,
   models,
@@ -53,7 +31,6 @@ export function ModelPicker({
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
   const [pending, setPending] = useState<ModelInfo>();
   const [saving, setSaving] = useState(false);
   const [defaultModel, setDefault] = useState<ActiveModel | null>();
@@ -97,7 +74,6 @@ export function ModelPicker({
   }, [sessionId, disabled, current]);
   function toggle(next: boolean) {
     setOpen(next);
-    setQuery("");
     setConfirmDefault(false);
     setPending(undefined);
     setError("");
@@ -143,9 +119,6 @@ export function ModelPicker({
         连接 AI 提供方
       </Button>
     );
-  const choices = models.filter((m) =>
-    `${m.provider} ${m.label} ${m.modelId}`.toLowerCase().includes(query.trim().toLowerCase()),
-  );
   return (
     <Popover.Root open={open} onOpenChange={toggle}>
       <Popover.Trigger
@@ -153,7 +126,7 @@ export function ModelPicker({
         disabled={disabled}
         aria-label="选择模型"
         title={disabled ? "请先结束运行并处理队列" : (current?.unavailableReason ?? current?.label)}
-        className="flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs hover:bg-accent disabled:opacity-45"
+        className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-full border border-border px-2.5 text-xs hover:bg-accent disabled:opacity-45"
       >
         {current && <ProviderIcon provider={current.provider} size={14} />}
         <span className="max-w-44 truncate">
@@ -174,12 +147,22 @@ export function ModelPicker({
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={8} className="z-50">
-          <Popover.Popup className="coco-glass-popover max-h-[min(460px,var(--available-height))] w-80 max-w-[90vw] overflow-y-auto rounded-xl p-1.5 shadow-lg">
-            <Popover.Title className="sr-only">当前对话模型</Popover.Title>
+          <Popover.Popup className="coco-glass-popover max-h-[min(520px,var(--available-height))] w-[540px] max-w-[90vw] overflow-y-auto rounded-xl shadow-lg">
+            <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+              <Popover.Title className="flex-1 text-sm font-semibold">选择模型</Popover.Title>
+              <Popover.Close
+                aria-label="关闭模型选择"
+                className="cursor-pointer rounded-md p-1 text-muted-foreground hover:bg-accent"
+              >
+                <X size={16} />
+              </Popover.Close>
+            </div>
             {pending || confirmDefault ? (
-              <div className="space-y-3 p-2 text-[13px]">
+              <div className="space-y-3 p-4 text-[13px]">
                 <p className="font-medium">
-                  {pending ? `改用 ${pending.label}？` : `设为新对话默认模型？`}
+                  {pending
+                    ? `改用 ${pending.providerName ?? pending.provider} · ${pending.label}？`
+                    : `设为新对话默认模型？`}
                 </p>
                 <p>
                   {pending
@@ -212,82 +195,36 @@ export function ModelPicker({
               </div>
             ) : (
               <>
-                {models.length >= 6 && (
-                  <Input
-                    aria-label="搜索模型"
-                    placeholder="搜索模型"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                )}
-                <div className="max-h-48 overflow-y-auto">
-                  {!choices.length && (
-                    <p className="p-3 text-xs text-muted-foreground">没有匹配的模型</p>
-                  )}
-                  {choices.map((m) => (
+                <ModelBrowser
+                  models={models}
+                  value={active}
+                  onChoose={choose}
+                  disabled={disabled}
+                />
+                <div className="flex items-center justify-between gap-2 border-t border-border p-1.5">
+                  {current && !current.unavailableReason && (
                     <button
-                      key={`${m.provider}:${m.modelId}`}
                       type="button"
+                      disabled={defaultModel === undefined || saving}
                       className={option}
-                      disabled={disabled || !!m.unavailableReason}
-                      aria-pressed={m === current}
-                      onClick={() => choose(m, m === current ? level : undefined)}
+                      onClick={() => void saveDefault()}
                     >
-                      <ProviderIcon provider={m.provider} />
-                      <span className="min-w-0 flex-1 truncate">{m.label}</span>
-                      <span className="text-xs text-muted-foreground">{billing(m)}</span>
-                      {m === current && <Check size={14} />}
+                      <Star size={14} />
+                      {isDefault ? "取消新对话默认模型" : "设为新对话默认"}
                     </button>
-                  ))}
-                </div>
-                {current?.unavailableReason && (
-                  <p className="px-2 py-1 text-xs text-amber-700 dark:text-amber-400">
-                    {current.unavailableReason}
-                  </p>
-                )}
-                {current && current.thinkingLevels.length > 1 && (
-                  <div className="mx-1 border-t border-border py-2">
-                    <p className="mb-1 px-1 text-xs text-muted-foreground">推理强度</p>
-                    <div className="flex flex-wrap gap-1">
-                      {current.thinkingLevels.map((l) => (
-                        <Button
-                          key={l}
-                          type="button"
-                          size="sm"
-                          variant={level === l ? "secondary" : "ghost"}
-                          aria-pressed={level === l}
-                          disabled={disabled || !!current.unavailableReason}
-                          onClick={() => choose(current, l)}
-                        >
-                          {levels[l]}
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                <div className="mx-1 border-t border-border" />
-                {current && !current.unavailableReason && (
+                  )}
                   <button
                     type="button"
-                    disabled={defaultModel === undefined || saving}
                     className={option}
-                    onClick={() => void saveDefault()}
+                    onClick={() => {
+                      toggle(false);
+                      onManage();
+                    }}
                   >
-                    <Star size={14} />
-                    {isDefault ? "取消新对话默认模型" : "设为新对话默认"}
+                    <Settings2 size={14} />
+                    管理 AI 提供方
                   </button>
-                )}
-                <button
-                  type="button"
-                  className={option}
-                  onClick={() => {
-                    toggle(false);
-                    onManage();
-                  }}
-                >
-                  <Settings2 size={14} />
-                  管理 AI 提供方
-                </button>
+                </div>
                 {usage && usage.tokens.total > 0 && (
                   <p className="border-t border-border px-2 py-2 text-xs text-muted-foreground tabular-nums">
                     本对话已记录 {usage.tokens.total.toLocaleString()} Token

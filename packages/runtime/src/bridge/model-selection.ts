@@ -9,8 +9,14 @@ import type { SessionSlot } from "./types.js";
 
 const connectionEntry = "coco.model-connection";
 
-export function getDefaultModel(agentDir: string): ActiveModel | null {
-  const path = join(agentDir, "coco-default-model.json");
+function preferencePath(agentDir: string, purpose: "chat" | "title") {
+  return join(agentDir, purpose === "chat" ? "coco-default-model.json" : "coco-title-model.json");
+}
+export function getDefaultModel(
+  agentDir: string,
+  purpose: "chat" | "title" = "chat",
+): ActiveModel | null {
+  const path = preferencePath(agentDir, purpose);
   if (!existsSync(path)) return null;
   try {
     return ActiveModelSchema.parse(JSON.parse(readFileSync(path, "utf8")));
@@ -18,8 +24,12 @@ export function getDefaultModel(agentDir: string): ActiveModel | null {
     return null;
   }
 }
-export function saveDefaultModel(agentDir: string, selection: ActiveModel | null) {
-  const path = join(agentDir, "coco-default-model.json");
+export function saveDefaultModel(
+  agentDir: string,
+  selection: ActiveModel | null,
+  purpose: "chat" | "title" = "chat",
+) {
+  const path = preferencePath(agentDir, purpose);
   if (!selection) {
     rmSync(path, { force: true });
     return;

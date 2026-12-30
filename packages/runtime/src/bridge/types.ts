@@ -60,6 +60,8 @@ export interface SessionSlot {
   lastAccessAt: number;
   customTitle?: string;
   firstMessage: string;
+  titleRequest?: { model: ActiveModel; text: string };
+  titleJob?: { provider: string; abort: AbortController };
   messageCount: number;
   lastError?: string;
   lastTurnFailure?: TurnFailure;

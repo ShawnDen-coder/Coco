@@ -15,7 +15,8 @@ import type {
   SelectModelInput,
 } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
-import { findCurrentModel, ModelPicker } from "./ModelPicker";
+import { findCurrentModel } from "./ModelBrowser";
+import { ModelPicker } from "./ModelPicker";
 import { QueueBar } from "./QueueBar";
 import type { SendMode } from "./useChatDrafts";
 

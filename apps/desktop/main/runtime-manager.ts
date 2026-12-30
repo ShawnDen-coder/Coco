@@ -1,7 +1,8 @@
 import { dirname, join } from "node:path";
-import { MessageChannelMain, utilityProcess, type WebContents } from "electron";
+import { MessageChannelMain, shell, utilityProcess, type WebContents } from "electron";
 import type { RuntimeCommand, RuntimeEvent } from "../shared/runtime-messages.js";
 import { createCredentialStore } from "./credentials.js";
+import { isOpenRouterAuthorization } from "./provider-authorization.js";
 
 export async function startRuntime(options: {
   dataDir: string;
@@ -36,6 +37,10 @@ export async function startRuntime(options: {
   });
   child.on("message", (message: RuntimeEvent) => {
     switch (message.type) {
+      case "authorize":
+        if (!stopping && isOpenRouterAuthorization(message.url))
+          void shell.openExternal(message.url).catch(() => console.warn("[coco] 无法打开授权页面"));
+        break;
       case "ready":
         ready.resolve();
         break;
