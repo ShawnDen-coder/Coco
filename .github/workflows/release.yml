@@ -1,0 +1,269 @@
+name: Release
+
+on:
+  # Runs as a top-level workflow after CI (including Windows desktop e2e and formal checks)
+  # succeeds on master, mirroring shotgrid-js-sdk's gated release pipeline.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build/publish (leave empty to preview auto-bump from master)"
+        required: false
+        type: string
+      version:
+        description: "Preview increment when tag is empty"
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+      platforms:
+        description: "Desktop installer platforms to build"
+        type: choice
+        options: [all, windows, linux, macos]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || 'auto-master' }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'master') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      publish: ${{ steps.plan.outputs.publish }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Use requested existing tag
+        id: manual_tag
+        if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          node -e 'const tag = process.env.TAG; if (!/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag)) { throw new Error("Expected tag vX.Y.Z"); } console.log("tag=" + tag);' >> "$GITHUB_OUTPUT"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_run' || inputs.tag == ''
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: ${{ github.event_name == 'workflow_run' }}
+
+      - uses: ./.github/actions/setup-cog
+        if: github.event_name == 'workflow_run' || inputs.tag == ''
+
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'workflow_run' || inputs.tag == ''
+        with:
+          node-version-file: .node-version
+
+      - name: Compute desktop version and release notes
+        id: bump
+        if: github.event_name == 'workflow_run' || inputs.tag == ''
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INCREMENT: ${{ inputs.version || 'auto' }}
+        shell: bash
+        run: |
+          if [[ "$EVENT_NAME" == workflow_run ]]; then
+            # Avoid non-fast-forward bump races; the newer master CI run releases both commits.
+            if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/master)" ]]; then
+              echo "Skipping superseded commit; newer master CI will release." >> "$GITHUB_STEP_SUMMARY"
+              echo "tag=" >> "$GITHUB_OUTPUT"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          [[ "$INCREMENT" =~ ^(auto|patch|minor|major)$ ]]
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          base=$(git rev-parse HEAD)
+          if cog bump "--$INCREMENT" > "$RUNNER_TEMP/bump.log" 2>&1; then
+            cat "$RUNNER_TEMP/bump.log"
+          else
+            status=$?
+            if [[ "$INCREMENT" != auto || "$status" != 1 ]] ||
+               ! grep -Fxq 'cause: No conventional commit found to bump current version.' "$RUNNER_TEMP/bump.log"; then
+              cat "$RUNNER_TEMP/bump.log" >&2
+              exit "$status"
+            fi
+          fi
+          if [[ "$(git rev-parse HEAD)" == "$base" ]]; then
+            echo "No release needed for Coco." >> "$GITHUB_STEP_SUMMARY"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag=$(git tag --points-at HEAD)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          node scripts/release-notes.mjs "$tag" "$RUNNER_TEMP/notes.md"
+          git diff --exit-code "$base" HEAD -- . ':!CHANGELOG.md' ':!apps/desktop/package.json'
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [[ "$EVENT_NAME" == workflow_run ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push version commit and tag atomically
+        if: github.event_name == 'workflow_run' && steps.bump.outputs.tag != ''
+        env:
+          TAG: ${{ steps.bump.outputs.tag }}
+        shell: bash
+        run: git push --atomic origin HEAD:refs/heads/master "refs/tags/$TAG"
+
+      - name: Emit release plan
+        id: plan
+        env:
+          MANUAL_TAG: ${{ steps.manual_tag.outputs.tag }}
+          MANUAL_PUBLISH: ${{ steps.manual_tag.outputs.publish }}
+          BUMP_TAG: ${{ steps.bump.outputs.tag }}
+          BUMP_PUBLISH: ${{ steps.bump.outputs.publish }}
+          PLATFORMS: ${{ inputs.platforms || 'all' }}
+        shell: bash
+        run: |
+          if [[ -n "$MANUAL_TAG" ]]; then
+            echo "tag=$MANUAL_TAG" >> "$GITHUB_OUTPUT"
+            echo "publish=$MANUAL_PUBLISH" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=$BUMP_TAG" >> "$GITHUB_OUTPUT"
+            echo "publish=${BUMP_PUBLISH:-false}" >> "$GITHUB_OUTPUT"
+          fi
+          node -e '
+            const all = [
+              { id: "windows", os: "windows-latest", ext: ".exe" },
+              { id: "linux", os: "ubuntu-latest", ext: ".AppImage" },
+              { id: "macos", os: "macos-latest", ext: ".dmg" },
+            ];
+            const choice = process.env.PLATFORMS || "all";
+            const selected = choice === "all" ? all : all.filter((p) => p.id === choice);
+            if (!selected.length) throw new Error("Unknown platforms choice: " + choice);
+            console.log("matrix=" + JSON.stringify(selected));
+          ' >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.tag != ''
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Validate tag and extract release notes
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          node scripts/release-notes.mjs "$TAG" "$RUNNER_TEMP/release/notes.md"
+      - run: pnpm install --frozen-lockfile
+      - name: Build desktop installer
+        run: pnpm dist
+      - name: Smoke test packaged Windows app
+        if: matrix.id == 'windows'
+        run: pnpm test:e2e release/win-unpacked/Coco.exe
+      - name: Smoke test built Linux app
+        if: matrix.id == 'linux'
+        run: xvfb-run -a pnpm smoke
+      - name: Stage installer artifact and checksum
+        env:
+          PLATFORM_ID: ${{ matrix.id }}
+          EXT: ${{ matrix.ext }}
+          RELEASE_DIR: ${{ runner.temp }}/release
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const crypto = require("node:crypto");
+            const ext = process.env.EXT;
+            const releaseDir = process.env.RELEASE_DIR;
+            const platformId = process.env.PLATFORM_ID;
+            const entries = fs.readdirSync("release", { withFileTypes: true })
+              .filter((e) => e.isFile() && e.name.endsWith(ext))
+              .map((e) => e.name)
+              .sort();
+            if (!entries.length) {
+              throw new Error(`No *${ext} artifact found in release/`);
+            }
+            const lines = [];
+            for (const name of entries) {
+              const src = path.join("release", name);
+              const dst = path.join(releaseDir, name);
+              fs.copyFileSync(src, dst);
+              const hash = crypto.createHash("sha256").update(fs.readFileSync(dst)).digest("hex");
+              lines.push(`${hash}  ${name}`);
+            }
+            fs.writeFileSync(path.join(releaseDir, `SHA256SUMS-${platformId}.txt`), lines.join("\n") + "\n");
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.id }}-${{ needs.prepare.outputs.tag }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: release-*
+          merge-multiple: true
+      - name: Merge checksums and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          checksum_files=(artifacts/SHA256SUMS-*.txt)
+          if [[ "${#checksum_files[@]}" -gt 0 ]]; then
+            cat "${checksum_files[@]}" | sort -k2 > artifacts/SHA256SUMS.txt
+            rm -f "${checksum_files[@]}"
+          fi
+          assets=()
+          for file in artifacts/*; do
+            [[ "$(basename "$file")" == "notes.md" ]] && continue
+            assets+=("$file")
+          done
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG already exists; uploading missing/updated assets."
+            if [[ "${#assets[@]}" -gt 0 ]]; then
+              gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            fi
+          else
+            gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file artifacts/notes.md --title "$TAG"
+          fi

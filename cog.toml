@@ -1,15 +1,11 @@
 # One application release for the whole workspace.
 branch_whitelist = ["master"]
 ignore_merge_commits = true
+tag_prefix = "v"
 
+# Keep bump hooks fast and deterministic for CI; `pnpm release` runs all local gates before bumping.
 pre_bump_hooks = [
-  "pnpm check:commits",
-  "pnpm check",
-  "pnpm check:boundaries",
-  "pnpm test",
-  "pnpm typecheck",
-  "pnpm build",
-  "pnpm smoke",
+  "node scripts/release-notes.mjs --sync-version {{version}} --expected {{latest|0.1.0}}",
 ]
 
 [changelog]

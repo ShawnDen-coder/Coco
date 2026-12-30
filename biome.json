@@ -39,5 +39,13 @@
       "quoteStyle": "double",
       "semicolons": "always"
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["docs/index.md", "docs/en/index.md"],
+      "formatter": {
+        "enabled": false
+      }
+    }
+  ]
 }

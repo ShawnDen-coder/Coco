@@ -15,4 +15,6 @@ Only install trusted code. Process separation keeps the UI responsive; it does n
 
 `packages/openui-catalog` defines component signatures and examples. Streaming and JSONL preserve raw text. The renderer uses `splitter.ts` and `BlockRegistry.tsx` for rendering and `renderer/lib/actions.ts` for actions.
 
+## Dependency Checks
+
 Run `pnpm check:boundaries`. The renderer may only import types from `@coco/runtime/rpc`, never Node, Pi, Electron or runtime implementations. Packages may not import apps. The domain kernel must not depend on transports or concrete connectors.

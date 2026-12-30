@@ -18,6 +18,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:release": "vitest run --project scripts",
     "check": "biome check .",
     "format": "biome check --write .",
     "check:boundaries": "node scripts/check-boundaries.mjs",
@@ -27,6 +28,7 @@
     "plugin:test": "node --test packages/*/tests/*.test.mjs",
     "eval:genui": "node scripts/eval-genui.mjs",
     "check:commits": "cog check --ignore-merge-commits",
+    "docs:check": "node scripts/check-docs.mjs",
     "docs:dev": "rspress dev docs -c docs/rspress.config.ts --host 127.0.0.1",
     "docs:build": "rspress build docs -c docs/rspress.config.ts && node docs/check-build.mjs",
     "docs:preview": "rspress preview docs -c docs/rspress.config.ts --host 127.0.0.1",
@@ -41,7 +43,7 @@
     "smoke": "node scripts/smoke.mjs",
     "hooks:install": "lefthook install",
     "release:preview": "cog bump --auto --dry-run",
-    "release": "cog bump --auto"
+    "release": "pnpm check:commits && pnpm check && pnpm check:boundaries && pnpm docs:check && pnpm typecheck && pnpm test && pnpm build && pnpm plugin:check:all && pnpm plugin:test && pnpm smoke && cog bump --auto"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
