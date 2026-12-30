@@ -1,0 +1,114 @@
+# Changelog
+All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
+
+- - -
+## [v0.1.0](https://github.com/ShawnDen-coder/Coco/compare/f17e285cba45a1d794cad1406e3b3384135cf84e..v0.1.0) - 2026-12-30
+#### Features
+- (**desktop**) integrate model preferences, audit logs and extension management in settings - ([5d12fca](https://github.com/ShawnDen-coder/Coco/commit/5d12fca7919bad926a41e3188a4250df19b8487b)) - ShawnDen-coder
+- (**desktop**) connect ChatGPT subscriptions and expose native Pi reasoning levels - ([58b65dd](https://github.com/ShawnDen-coder/Coco/commit/58b65dd1146a761314e33e31b404bb6d4bdd6d13)) - ShawnDen-coder
+- (**desktop**) separate plan access, browser authorization and model purposes - ([abe72cc](https://github.com/ShawnDen-coder/Coco/commit/abe72cc207337c06be3c129a418f4f3ee9758a42)) - ShawnDen-coder
+- (**desktop**) keep the AI Provider catalog accessible and support multiple API keys - ([858672f](https://github.com/ShawnDen-coder/Coco/commit/858672f189c40f050b702839282b9d54f46f12d4)) - ShawnDen-coder
+- (**desktop**) manage DeepSeek balances, model choices and reasoning in place - ([20ceac7](https://github.com/ShawnDen-coder/Coco/commit/20ceac7947f001fc245b94cbec85c51269143940)) - ShawnDen-coder
+- (**desktop**) add reusable icons for Pi model providers - ([867a777](https://github.com/ShawnDen-coder/Coco/commit/867a77740cdc0acd2c67b134b8efef9d3e4dceee)) - ShawnDen-coder
+- ![BREAKING](https://img.shields.io/badge/BREAKING-red) (**desktop**) replace standalone web and HTTP server with a local Electron runtime - ([dacb147](https://github.com/ShawnDen-coder/Coco/commit/dacb147969565d71a3ca5476235609c41057b4d7)) - ShawnDen-coder
+- (**electron**) set runtime dock and taskbar icon from Coco logo - ([9e9fe53](https://github.com/ShawnDen-coder/Coco/commit/9e9fe53527197e381fd1f497c82138a98fe2808b)) - ShawnDeng-code
+- (**genui**) add component groups, widget thumbnails, and GenUI gallery tab - ([a4ef9d6](https://github.com/ShawnDen-coder/Coco/commit/a4ef9d666d5a91e74791d66dd2ddba8273ee0bbe)) - ShawnDeng-code
+- (**genui**) split weather into 9 composable widgets and steer OpenUI selection - ([032b381](https://github.com/ShawnDen-coder/Coco/commit/032b381675403414f1a3e33bc4ba0f2289f6e945)) - ShawnDeng-code
+- (**genui**) support plugin-declared composable OpenUI widgets and split weather - ([a44a4f6](https://github.com/ShawnDen-coder/Coco/commit/a44a4f6455ea289d7a22f5babf0364d25f9bab78)) - ShawnDeng-code
+- (**plugin-shotgrid**) add schema-driven ShotGrid plugin with in-memory env auth and form UI - ([d9078c5](https://github.com/ShawnDen-coder/Coco/commit/d9078c5091ab3e75ac2914617fe4dea606ea00ba)) - ShawnDen-coder
+- (**plugins**) move extensions to settings, add catalog discovery, settingsCard, and read-only Pi tools - ([4ad2edb](https://github.com/ShawnDen-coder/Coco/commit/4ad2edbb227240e716a83da65e746e7dfdbf6eab)) - ShawnDen-coder
+- (**plugins,verify**) complete plugin lifecycle, web runtime, sample plugin, and formal model - ([61125c0](https://github.com/ShawnDen-coder/Coco/commit/61125c0d30d47c74fd153bf81992a841a9d36e4d)) - ShawnDen-coder
+- (**runtime**) bind sessions to explicit model and credential selections - ([4beab85](https://github.com/ShawnDen-coder/Coco/commit/4beab8564c9ddd5db71bfaa1880c62685633121f)) - ShawnDen-coder
+- (**runtime**) import offline personal profiles and validate local attachments - ([921c252](https://github.com/ShawnDen-coder/Coco/commit/921c252af895c9f41fb841fa15111c46271e4de4)) - ShawnDen-coder
+- (**server**) add extensions, findings, dataRef snapshots, Pi UI bridge, maintenance, and streaming upload - ([6611a59](https://github.com/ShawnDen-coder/Coco/commit/6611a599ddc3c7860b4003875054e5a2c3d0114d)) - ShawnDen-coder
+- (**server**) add Slice 3A approvals, grants, ChangeSet outbox, and fail-closed tool guard - ([c9ebb22](https://github.com/ShawnDen-coder/Coco/commit/c9ebb22dcbd5442a28206e5671a29c8c775372be)) - ShawnDen-coder
+- (**server**) harden session concurrency, queueing, and restart recovery - ([14db790](https://github.com/ShawnDen-coder/Coco/commit/14db790ce1fbba38b2e617be8cbd79192c945dc1)) - ShawnDeng-code
+- (**server**) add concurrent multi-session bridge and RPC endpoints - ([45b857e](https://github.com/ShawnDen-coder/Coco/commit/45b857e272e2cbaaba2e8fb78c9fe8699d430dd4)) - ShawnDeng-code
+- (**server,web**) add Slice 2A entity links, CredentialPort, ConnectorRegistry, DatasetStore, Scheduler, and foundation panels - ([e9f7e58](https://github.com/ShawnDen-coder/Coco/commit/e9f7e58a0f182b4180c1f795828bc622484a7bd7)) - ShawnDen-coder
+- (**server,web**) add Slice 1 SQLite WAL kernel, instance lock, AuthPort, audit log, and drain guard - ([f1fded0](https://github.com/ShawnDen-coder/Coco/commit/f1fded01e890a5a78a41f4dec62d9623c5341ddc)) - ShawnDen-coder
+- (**weather**) upgrade to live Open-Meteo data and iOS widget UI - ([5a713ce](https://github.com/ShawnDen-coder/Coco/commit/5a713ce7611fb1cf050d56752fabdc4a9d1c9568)) - ShawnDeng-code
+- (**web**) make settings dialog proportional and sidebar drag-resizable - ([74fbcaf](https://github.com/ShawnDen-coder/Coco/commit/74fbcaf87d37aa2525b9ab64a27feff2a3aa46f3)) - ShawnDeng-code
+- (**web**) animate empty-chat Coco mascot and swap sidebar toggle icons - ([b7c15b1](https://github.com/ShawnDen-coder/Coco/commit/b7c15b123a792e59f02eea3c849a3565314cd7cd)) - ShawnDeng-code
+- (**web**) add Electron desktop shell and Lody-inspired UI polish - ([314413c](https://github.com/ShawnDen-coder/Coco/commit/314413c3962f018549e13d6080a33c3d25396a86)) - ShawnDen-coder
+- (**web**) preserve drafts on failure and add queue and failure UX - ([9e5ff03](https://github.com/ShawnDen-coder/Coco/commit/9e5ff03b36ff1853489ebd6e3ecbf49e2f396997)) - ShawnDeng-code
+- (**web**) add extensible sidebar, settings dialog, and Lody-inspired UI - ([587821e](https://github.com/ShawnDen-coder/Coco/commit/587821e7d138b7f1c35e51a3400d448cac319abe)) - ShawnDeng-code
+- (**web,verify**) add governance/extensions panels, rpcHandlers, boundary guard, and formal models - ([73bf6eb](https://github.com/ShawnDen-coder/Coco/commit/73bf6ebc6307a9bbbea654890f35279b21a966a8)) - ShawnDen-coder
+- remove governance and datasets UI and fix cli_preview/cli_call GenUI hints - ([a3e3d49](https://github.com/ShawnDen-coder/Coco/commit/a3e3d49fa3cec21b72c040ca23014e01dec64d23)) - ShawnDeng-code
+- wire HeadlessUiBridge, CLI factory, audit UI, and weather demo plugin - ([7abaa9f](https://github.com/ShawnDen-coder/Coco/commit/7abaa9fc95f9248039de9a589eb12854fe92ccec)) - ShawnDeng-code
+- audit fixes, ReUI refresh, Bloub logo, and CLI GenUI pipeline - ([13341f5](https://github.com/ShawnDen-coder/Coco/commit/13341f532d680b46db22cdae10c8c9d0c22cb4fd)) - ShawnDeng-code
+- add plugin package contract, lockfile discovery, and CliConnector - ([abcd349](https://github.com/ShawnDen-coder/Coco/commit/abcd3498fd6e0f5ce4e7a14259a16c1a26318db9)) - ShawnDen-coder
+- add OpenUI safe-mutation foundation and harden registries - ([0d3b6a1](https://github.com/ShawnDen-coder/Coco/commit/0d3b6a1eb6bc8dd18ab695adcbe52d00017d4ea9)) - ShawnDen-coder
+- support multi-provider oauth and runtime api keys - ([11488fc](https://github.com/ShawnDen-coder/Coco/commit/11488fc4b5c2074a894a23344f8419f18ffaab44)) - ShawnDeng-code
+- scaffold coco mvp - ([c7178a7](https://github.com/ShawnDen-coder/Coco/commit/c7178a79654e29bdd3a0fb011ad7bd052a157e34)) - ShawnDeng-code
+#### Bug Fixes
+- (**ci**) scope master conventional-commits check to pushed range - ([c221ed5](https://github.com/ShawnDen-coder/Coco/commit/c221ed5d876fd5802ff00a9755e99d96e94cda79)) - ShawnDeng-code
+- (**desktop**) prevent stale Vite startup failures and restore Coco taskbar branding - ([c74f857](https://github.com/ShawnDen-coder/Coco/commit/c74f857f6174de235debe3c1f23b7a71c2c5cbd8)) - ShawnDen-coder
+- (**desktop**) match the provider shortcut to composer toolbar icons - ([f62ef6c](https://github.com/ShawnDen-coder/Coco/commit/f62ef6cf835cd24c6a4ec16bfb04fc463ac52f08)) - ShawnDen-coder
+- (**desktop**) respect new chat defaults and separate context and cache usage from model selection - ([a8ebc5d](https://github.com/ShawnDen-coder/Coco/commit/a8ebc5dc4450c90854f55893faf5449a9bcb19eb)) - ShawnDen-coder
+- (**desktop**) report plugin errors and require absolute HTTP links - ([8599f7a](https://github.com/ShawnDen-coder/Coco/commit/8599f7ac01e8e773e7a133b74172d54adfb6fcbe)) - ShawnDen-coder
+- (**desktop**) reconnect closed runtime ports without retrying writes - ([6192c66](https://github.com/ShawnDen-coder/Coco/commit/6192c664d0c785fd48e5bc6c5a2a15d476d12b43)) - ShawnDen-coder
+- (**docs**) exclude agent-cli-contract spec from rspress build - ([fcb4af6](https://github.com/ShawnDen-coder/Coco/commit/fcb4af6cadec322b46383e223f3d9b49ed08618f)) - ShawnDeng-code
+- (**domain**) unify operation execution and recover approval and plugin state - ([d2b4a77](https://github.com/ShawnDen-coder/Coco/commit/d2b4a778d6df1e56d2ad9cfdff2071e5b7675429)) - ShawnDen-coder
+- (**genui**) parse inline openui fences, dedup pinned cards, add forecast UV - ([196418c](https://github.com/ShawnDen-coder/Coco/commit/196418cd37457f3e2e5275f08e41356c3068eeb7)) - ShawnDeng-code
+- (**genui**) omit outer Card box around self-framed plugin widgets - ([88b8e87](https://github.com/ShawnDen-coder/Coco/commit/88b8e87bb177f0689aecc8d43ecd9755d51d3178)) - ShawnDeng-code
+- (**genui**) instruct models not to re-wrap pinned tool dataRefs in OpenUI - ([6cb2da4](https://github.com/ShawnDen-coder/Coco/commit/6cb2da40f4051dc10cdfb497b339adee05e94c60)) - ShawnDeng-code
+- (**genui**) fix OpenUI streaming lock, action IDs, and expand tests - ([5b2eae7](https://github.com/ShawnDen-coder/Coco/commit/5b2eae7fc4ee48e0d57bc15b73c29c1ff84f0307)) - ShawnDeng-code
+- (**genui**) enforce positional OpenUI syntax in server and web prompts - ([e8b1c7b](https://github.com/ShawnDen-coder/Coco/commit/e8b1c7b81b8cd0b2e4cfdfd84d570a394cc480da)) - ShawnDeng-code
+- (**plugins**) serve companion web subdir; polish settings layout and DeepSeek card - ([68dc782](https://github.com/ShawnDen-coder/Coco/commit/68dc782b0e38813a6bdc2e73d0e98d405dd292b3)) - ShawnDeng-code
+- (**plugins**) cache-bust web plugin entryUrl and reload on checksum change - ([845bf30](https://github.com/ShawnDen-coder/Coco/commit/845bf30fad31c427ddf2d2c5e96563e4c6524567)) - ShawnDeng-code
+- (**release**) checkout master branch and parse linked changelog headings - ([0938dad](https://github.com/ShawnDen-coder/Coco/commit/0938dadcbb4818e03b0201ba1b781538fd1d17f5)) - ShawnDeng-code
+- (**runtime**) merge consecutive assistant messages per turn in normalizeMessages - ([d3ae923](https://github.com/ShawnDen-coder/Coco/commit/d3ae923da49a615f8517d0630bea375d968d3ad6)) - ShawnDen-coder
+- (**runtime**) surface terminal Pi failures and pause exhausted connections - ([e9c729e](https://github.com/ShawnDen-coder/Coco/commit/e9c729eaccf156173aa59a0f3898302a8f19f791)) - ShawnDen-coder
+- (**runtime**) validate offline backups before migration and retire unused credential adapters - ([c9ebe31](https://github.com/ShawnDen-coder/Coco/commit/c9ebe312fa64eae22ef42f2ca0fffae608cc626c)) - ShawnDen-coder
+- (**sessions**) isolate team events and preserve concurrent sends and snapshot deltas - ([4f86bba](https://github.com/ShawnDen-coder/Coco/commit/4f86bbac72dacf63f7cce319bcf699f0c6dbe029)) - ShawnDen-coder
+- (**verify**) extend Naturals, add terminal Done states, and avoid BEq warnings in formal models - ([127d71d](https://github.com/ShawnDen-coder/Coco/commit/127d71de12b13f6a0425771ebc13c13638a00ec3)) - ShawnDen-coder
+- (**verify**) replace deprecated if_pos/if_neg with ite_eq_left/ite_eq_right - ([47999ef](https://github.com/ShawnDen-coder/Coco/commit/47999ef44319af3a3c47c0945a8843fa71a165a1)) - ShawnDeng-code
+- (**verify**) rewrite conditional explicitly in emit_keeps_buffer_bounded - ([040bef7](https://github.com/ShawnDen-coder/Coco/commit/040bef779e56dbc90d1fd821ddfc585af81b328a)) - ShawnDeng-code
+- (**verify**) handle resync and terminal state in EventStream model - ([8af9479](https://github.com/ShawnDen-coder/Coco/commit/8af94797069e714fe463247eca5007070072e861)) - ShawnDeng-code
+- (**weather**) render pinned plugin widget in chat and tighten SummaryChart prompt - ([760ca23](https://github.com/ShawnDen-coder/Coco/commit/760ca237c77960d706e9d03d06119cfce0ad8d21)) - ShawnDeng-code
+- (**web**) fill settings panes symmetrically and align header baseline - ([1dee2d8](https://github.com/ShawnDen-coder/Coco/commit/1dee2d8c5904c2aaeba8c9ced76b031c3c9307da)) - ShawnDeng-code
+- (**web**) keep custom plugin widgets visible even when OpenUI echoes dataRef - ([de39ed6](https://github.com/ShawnDen-coder/Coco/commit/de39ed6f6b5cc79636f15bfbebf1e6daa6d721d5)) - ShawnDeng-code
+- (**web**) hide unsent draft sessions from sidebar and search - ([4708180](https://github.com/ShawnDen-coder/Coco/commit/4708180838d273aaabdf2d751a11c5b4a8598fdb)) - ShawnDeng-code
+- harden approval, scheduler, stream, plugin, and desktop reliability - ([876d452](https://github.com/ShawnDen-coder/Coco/commit/876d452b999df4e8b14ee1cb6ddbc20cb1aa5a68)) - ShawnDeng-code
+#### Documentation
+- (**desktop**) describe local setup, credential handling and profile imports - ([fbe90e0](https://github.com/ShawnDen-coder/Coco/commit/fbe90e0b569f324b9ceb25d804532d1be0a7f23d)) - ShawnDen-coder
+- (**readme**) describe Coco desktop architecture, setup and verification - ([6073c99](https://github.com/ShawnDen-coder/Coco/commit/6073c9963ee6ab3d853b69df968a17482d4ecd0c)) - ShawnDen-coder
+- (**readme**) center the Coco app logo above the title - ([c623004](https://github.com/ShawnDen-coder/Coco/commit/c623004cf84296579eaa61b420157145ca4e9551)) - ShawnDen-coder
+- (**research**) add domain data, OpenUI, and multi-platform CLI foundation research - ([7630891](https://github.com/ShawnDen-coder/Coco/commit/76308912cf10c7581fd3f09f47f86db7298f5102)) - ShawnDeng-code
+- (**rfc**) define provider connections, model selection and billing safeguards - ([49fe80f](https://github.com/ShawnDen-coder/Coco/commit/49fe80f0e594eb9338c2b99612492311c21d56a5)) - ShawnDen-coder
+- (**rfc**) add P0 domain ADE foundation contract - ([01cada2](https://github.com/ShawnDen-coder/Coco/commit/01cada25452b8d95eeab2677ec3002293e63dee2)) - ShawnDen-coder
+- (**web**) add design baseline and Lody design rules reference - ([b45990c](https://github.com/ShawnDen-coder/Coco/commit/b45990c648be684f9f0c86dfc682c98dce75e278)) - ShawnDeng-code
+- document panel toggle icons, OpenUI syntax, and draft session rules - ([66a51bb](https://github.com/ShawnDen-coder/Coco/commit/66a51bb47bc508492e8a86fa0cb435a6f983e94a)) - ShawnDeng-code
+#### Tests
+- (**genui**) add parity, jsdom, eval tests; split weather web modules and widen settings - ([8252169](https://github.com/ShawnDen-coder/Coco/commit/8252169193bf1f4cca46d36cc719df911a180352)) - ShawnDeng-code
+- (**runtime**) verify ChatGPT tool and usage limit handling offline with Pi - ([6022760](https://github.com/ShawnDen-coder/Coco/commit/6022760fc80324d379b5da05a2108d505b9d56fb)) - ShawnDen-coder
+- add unit coverage for protocol, runtime host, attachments, and session helpers - ([a34794c](https://github.com/ShawnDen-coder/Coco/commit/a34794cee14aa97e29d87fc6d2dfdfed33459df9)) - ShawnDeng-code
+#### Continuous Integration
+- harden multi-platform release checksums, smoke tests, and signing config - ([66bbc46](https://github.com/ShawnDen-coder/Coco/commit/66bbc46be0da23a4352df9f26a4f4564848b3867)) - ShawnDeng-code
+- align docs, verification, and release workflows with shotgrid-js-sdk - ([7c8e31b](https://github.com/ShawnDen-coder/Coco/commit/7c8e31b5071a09de7f126f334e527540df1423c9)) - ShawnDeng-code
+#### Refactoring
+- (**desktop**) remove browser fallbacks and obsolete renderer code - ([768a966](https://github.com/ShawnDen-coder/Coco/commit/768a966899affbe36abc90e0756c4fb5e768b23e)) - ShawnDen-coder
+- (**packages**) share OpenUI catalog and typed plugin facets - ([0a17234](https://github.com/ShawnDen-coder/Coco/commit/0a17234558bef9b9ecc143f65d4afe5eeacf8624)) - ShawnDen-coder
+- (**plugin-sdk**) extract shared plugin SDK and deduplicate server logic - ([634c3bf](https://github.com/ShawnDen-coder/Coco/commit/634c3bf35c71e3319447dc0b4b7e43bf7b5b179e)) - ShawnDeng-code
+- (**plugins**) split facets by responsibility and isolate recent creates by actor - ([5caba7c](https://github.com/ShawnDen-coder/Coco/commit/5caba7c031656ac11a8308c2b0af9c98a49d0e6a)) - ShawnDen-coder
+- (**runtime**) remove retired login schemas and standalone server assumptions - ([3902887](https://github.com/ShawnDen-coder/Coco/commit/390288751c051e6bc085beff17b08a81fb5faca7)) - ShawnDen-coder
+- (**runtime**) extract an embeddable Pi lifecycle from HTTP startup - ([5f39cf5](https://github.com/ShawnDen-coder/Coco/commit/5f39cf579ed376c612d4469e2a7bc4cce77364b1)) - ShawnDen-coder
+- (**server**) centralize UI action transitions and use typed errors - ([cbdb402](https://github.com/ShawnDen-coder/Coco/commit/cbdb4027e67f90791062114e246a9f5554af189d)) - ShawnDen-coder
+- (**server**) replace custom cron parser with croner - ([7ac2043](https://github.com/ShawnDen-coder/Coco/commit/7ac2043697d72ff7991c21eaf2dc8d332c2dcc58)) - ShawnDen-coder
+- (**web**) share OpenUI action builders and separate extension tabs - ([3a817d7](https://github.com/ShawnDen-coder/Coco/commit/3a817d71c59a2284b90145690189f52add7e521d)) - ShawnDen-coder
+- (**web**) centralize owner registries and shared data views - ([8f29ea0](https://github.com/ShawnDen-coder/Coco/commit/8f29ea030e8f2e6d7118a4d00731e5941614abde)) - ShawnDeng-code
+- (**web**) unify left/right panel toggles with square-padding icons - ([c318973](https://github.com/ShawnDen-coder/Coco/commit/c318973093171fa43aac0645be7dc80a68dbd005)) - ShawnDeng-code
+- (**web**) move governance panel from sidebar into settings - ([01491c1](https://github.com/ShawnDen-coder/Coco/commit/01491c1e86e54c7a1e9b5a959963aea0251a38f5)) - ShawnDeng-code
+- split large server and web modules and lazy-load views - ([dd2b630](https://github.com/ShawnDen-coder/Coco/commit/dd2b6304ce851a523c46fedcd6bdc2680ddc46f8)) - ShawnDen-coder
+- adopt Drizzle ORM and consolidate types, errors, and helpers - ([d51607e](https://github.com/ShawnDen-coder/Coco/commit/d51607e1501c1744fb208fb3b653f65abd29c194)) - ShawnDen-coder
+- restrict provider support to deepseek api key only - ([15032f6](https://github.com/ShawnDen-coder/Coco/commit/15032f67b22118d98ef9509d1ae09d982ee03a08)) - ShawnDeng-code
+- extract core abstractions, add tests, and allow tokenless dev mode - ([5c605c7](https://github.com/ShawnDen-coder/Coco/commit/5c605c780d14e5c4403e841fe6da655c2e547c2f)) - ShawnDeng-code
+#### Miscellaneous Chores
+- (**verify**) add tla+ and lean 4 formal verification specs and ci - ([67a1c24](https://github.com/ShawnDen-coder/Coco/commit/67a1c2430631222dd66f97953d31d533bbd48c18)) - ShawnDeng-code
+- retire container deployment and podman commands - ([a2ea60c](https://github.com/ShawnDen-coder/Coco/commit/a2ea60c387363d644582d00304c515691ba15bdf)) - ShawnDen-coder
+- add rspress docs site and dev-only react-grab - ([c5ddba8](https://github.com/ShawnDen-coder/Coco/commit/c5ddba873c1a09330aae7d78e2ba118e749ee6d6)) - ShawnDeng-code
+- initial commit - ([f17e285](https://github.com/ShawnDen-coder/Coco/commit/f17e285cba45a1d794cad1406e3b3384135cf84e)) - ShawnDeng-code
+
+- - -
+
+Changelog generated by [cocogitto](https://github.com/cocogitto/cocogitto).
