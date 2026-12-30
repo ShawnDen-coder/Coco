@@ -40,7 +40,10 @@ export interface DataSnapshotStore {
     data: unknown;
     ttlMs?: number;
   }): DataSnapshotRecord;
-  readPage(dataRef: string, opts?: { offset?: number; limit?: number }): DataSnapshotPage;
+  readPage(
+    dataRef: string,
+    opts?: { offset?: number; limit?: number; assertSessionAccess?: (sessionId: string) => void },
+  ): DataSnapshotPage;
   cleanupExpired(nowMs?: number): number;
 }
 
@@ -125,6 +128,7 @@ export function createDataSnapshotStore(
       if (!row || Date.parse(row.expiresAt) <= now() || !existsSync(row.payloadPath)) {
         throw new AppError("NOT_FOUND", `Data snapshot not found or expired: ${dataRef}`);
       }
+      if (row.sessionId) opts?.assertSessionAccess?.(row.sessionId);
       const parsed = JSON.parse(readFileSync(row.payloadPath, "utf8")) as unknown;
       const offset = clampOffset(opts?.offset);
       const limit = clampLimit(opts?.limit);

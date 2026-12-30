@@ -135,11 +135,41 @@ function findCycles(graph) {
   return cycles;
 }
 
+function createAliasResolver(configPath) {
+  if (!existsSync(configPath)) return (_file, specifier) => specifier;
+  const config = ts.getParsedCommandLineOfConfigFile(
+    configPath,
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+      },
+    },
+  );
+  const options = config.options;
+  const paths = Object.keys(options.paths ?? {});
+  return (filePath, specifier) => {
+    const isAlias = paths.some((pattern) => {
+      if (!pattern.includes("*")) return pattern === specifier;
+      const [prefix, suffix] = pattern.split("*");
+      return specifier.startsWith(prefix) && specifier.endsWith(suffix);
+    });
+    if (!isAlias) return specifier;
+    const target = ts.resolveModuleName(specifier, filePath, options, ts.sys).resolvedModule;
+    if (!target || target.isExternalLibraryImport) return specifier;
+    return `./${normalizePosix(relative(dirname(filePath), target.resolvedFileName))}`;
+  };
+}
+
 export function checkBoundaries(rootDir = resolve(process.cwd())) {
   const violations = [];
   const webRoot = resolve(rootDir, "apps/web/src");
   const electronRoot = resolve(rootDir, "apps/web/electron");
   const serverRoot = resolve(rootDir, "apps/server");
+  const resolveWeb = createAliasResolver(resolve(webRoot, "../tsconfig.json"));
+  const resolveElectron = createAliasResolver(resolve(electronRoot, "../tsconfig.electron.json"));
+  const resolveServer = createAliasResolver(resolve(serverRoot, "tsconfig.json"));
   const webGraph = new Map();
   const serverGraph = new Map();
 
@@ -161,7 +191,8 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
     webGraph.set(nodeKey, edges);
     const content = readFileSync(filePath, "utf8");
     for (const imp of collectImports(filePath, content)) {
-      const { specifier, typeOnly, line } = imp;
+      const { typeOnly, line } = imp;
+      const specifier = resolveWeb(filePath, imp.specifier);
 
       if (
         FORBIDDEN_WEB_PACKAGES.has(specifier) ||
@@ -207,10 +238,9 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
         );
         continue;
       }
-      if (imp.specifier.startsWith(".")) {
-        const relTarget = normalizePosix(
-          relative(rootDir, resolve(dirname(filePath), imp.specifier)),
-        );
+      const localPath = resolveElectron(filePath, imp.specifier);
+      if (localPath.startsWith(".")) {
+        const relTarget = normalizePosix(relative(rootDir, resolve(dirname(filePath), localPath)));
         if (relTarget.startsWith("apps/server/") || relTarget.startsWith("apps/web/src/")) {
           violations.push(
             `${relFile}:${imp.line} electron must not import "${imp.specifier}" -> "${relTarget}"`,
@@ -245,15 +275,16 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
           );
           continue;
         }
-        if (imp.specifier.startsWith(".")) {
-          const target = resolve(dirname(filePath), imp.specifier);
+        const localPath = resolveServer(filePath, imp.specifier);
+        if (localPath.startsWith(".")) {
+          const target = resolve(dirname(filePath), localPath);
           const relTarget = normalizePosix(relative(rootDir, target));
           if (!relTarget.startsWith("apps/server/src/types/")) {
             violations.push(
               `${relFile}:${imp.line} base types must not import upper layers ("${imp.specifier}" -> "${relTarget}")`,
             );
           } else if (!imp.typeOnly) {
-            const edge = resolveGraphEdge(filePath, imp.specifier, serverFileSet);
+            const edge = resolveGraphEdge(filePath, localPath, serverFileSet);
             if (edge && edge !== nodeKey) edges.push(edge);
           }
         }
@@ -269,8 +300,9 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
         );
         continue;
       }
-      if (imp.specifier.startsWith(".")) {
-        const target = resolve(dirname(filePath), imp.specifier);
+      const localPath = resolveServer(filePath, imp.specifier);
+      if (localPath.startsWith(".")) {
+        const target = resolve(dirname(filePath), localPath);
         const relTarget = normalizePosix(relative(rootDir, target));
         const strippedTarget = stripExt(relTarget);
         if (relTarget.startsWith("apps/web/")) {
@@ -295,7 +327,7 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
             `${relFile}:${imp.line} domain kernel must not import outer layer ("${imp.specifier}" -> "${relTarget}")`,
           );
         } else if (!imp.typeOnly) {
-          const edge = resolveGraphEdge(filePath, imp.specifier, serverFileSet);
+          const edge = resolveGraphEdge(filePath, localPath, serverFileSet);
           if (edge && edge !== nodeKey) edges.push(edge);
         }
       }

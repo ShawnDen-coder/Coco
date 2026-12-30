@@ -39,7 +39,7 @@ function createFakeProviders(): ProviderController {
 function createFakeBridge(): CocoBridge {
   return {
     getStatus: () => "idle",
-    getSnapshot: () => ({
+    getSnapshotOrLoad: async () => ({
       sessionId: "sess-1",
       status: "idle",
       messages: [],

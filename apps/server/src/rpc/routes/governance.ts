@@ -27,7 +27,16 @@ export const approvalRouter = {
         })
         .optional(),
     )
-    .handler(({ input, context }) => context.approvals?.list(input) ?? []),
+    .handler(
+      ({ input, context }) =>
+        context.approvals
+          ?.list(input)
+          .filter(
+            (record) =>
+              !record.sessionId ||
+              context.bridge.canReadSession(record.sessionId, context.principal),
+          ) ?? [],
+    ),
   resolve: authed
     .input(
       z.object({
@@ -39,7 +48,11 @@ export const approvalRouter = {
       }),
     )
     .handler(({ input, context }) => {
-      const resolved = requireDep(context.approvals, "Persistent approval store").resolve({
+      const store = requireDep(context.approvals, "Persistent approval store");
+      const record = store.get(input.approvalId);
+      if (record?.sessionId)
+        context.bridge.assertSessionAccess(record.sessionId, context.principal);
+      const resolved = store.resolve({
         ...input,
         actor: context.principal,
       });

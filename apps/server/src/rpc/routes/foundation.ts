@@ -71,6 +71,7 @@ export const dataRefRouter = {
     )
     .handler(({ input, context }) =>
       requireDep(context.dataSnapshots, "Data snapshot store").readPage(input.dataRef, {
+        assertSessionAccess: (id) => context.bridge.assertSessionAccess(id, context.principal),
         offset: input.offset,
         limit: input.limit,
       }),

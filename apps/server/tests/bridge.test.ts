@@ -299,6 +299,62 @@ describe("CocoBridge P0/P1 session resilience", () => {
     }
   });
 
+  it("applies session ownership to default snapshots, replay, live events and deletion", async () => {
+    const root = mkdtempSync(join(tmpdir(), "coco-stream-iso-"));
+    const runtime = await ModelRuntime.create({
+      credentials: {
+        read: async () => undefined,
+        list: async () => [],
+        modify: async (_id, fn) => fn(undefined),
+        delete: async () => {},
+      },
+      modelsPath: null,
+      refreshOnCreate: false,
+    });
+    const bridge = await CocoBridge.create({
+      workspaceDir: root,
+      agentDir: join(root, ".pi"),
+      sessionsDir: join(root, ".pi", "sessions"),
+      modelRuntime: runtime,
+      approvalTimeoutMs: 5_000,
+      authMode: "team",
+    });
+
+    const person = (actorId: string) => ({
+      kind: "user" as const,
+      actorId,
+      authMode: "team" as const,
+      displayName: actorId,
+      roles: ["operator" as const],
+      scopes: ["*"],
+    });
+    const alice = person("alice"),
+      bob = person("bob");
+    const abort = new AbortController();
+    try {
+      const a = await bridge.createSession({}, alice);
+      const baseline = bridge.getSnapshot(a.sessionId).lastSeq;
+      const b = await bridge.createSession({}, bob);
+      await bridge.renameSession(a.sessionId, "Alice only", alice);
+      const stream = bridge.subscribe(baseline, abort.signal, a.sessionId, alice);
+      expect((await stream.next()).value?.sessionId).toBe(a.sessionId);
+      const next = stream.next();
+      await bridge.renameSession(b.sessionId, "Bob only", bob);
+      await bridge.renameSession(a.sessionId, "Alice again", alice);
+      expect((await next).value?.sessionId).toBe(a.sessionId);
+      await expect(bridge.getSnapshotOrLoad(b.sessionId, alice)).rejects.toThrow(/access/);
+      expect((await bridge.getSnapshotOrLoad(undefined, alice)).sessionId).toBe(a.sessionId);
+      expect((await bridge.listSessions(alice)).map((x) => x.sessionId)).toEqual([a.sessionId]);
+      await bridge.deleteSession(a.sessionId, alice);
+      expect((await stream.next()).value?.type).toBe("session_deleted");
+      await stream.return(undefined);
+    } finally {
+      abort.abort();
+      await bridge.dispose();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("replays control events without resync when only background deltas overflow the ring buffer", async () => {
     const root = mkdtempSync(join(tmpdir(), "coco-stream-iso-"));
     const runtime = await ModelRuntime.create({
@@ -604,12 +660,17 @@ describe("CocoBridge P0/P1 session resilience", () => {
         slot.session.abort = async () => {};
       }
 
-      const q1 = await bridge.send({
-        sessionId: sid,
-        text: "第一条排队",
-        mode: "follow_up",
-        capabilities: { genui: "none" },
-      });
+      const retry = () =>
+        bridge.send({
+          sessionId: sid,
+          text: "第一条排队",
+          mode: "follow_up",
+          capabilities: { genui: "none" },
+          clientRequestId: "same",
+        });
+      const [q1, duplicate] = await Promise.all([retry(), retry()]);
+      expect(duplicate).toEqual(q1);
+      expect(followUp).toHaveLength(1);
       const q2 = await bridge.send({
         sessionId: sid,
         text: "第二条排队",

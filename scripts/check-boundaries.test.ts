@@ -19,6 +19,26 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
 }
 
 describe("checkBoundaries", () => {
+  it("resolves configured aliases for cycles and server edges without treating types as values", () => {
+    const config = JSON.stringify({
+      compilerOptions: { paths: { "@/*": ["./src/*"], "server/*": ["../server/src/*"] } },
+    });
+    const files = {
+      "apps/web/tsconfig.json": config,
+      "apps/server/src/rpc/router.ts": "export const router={};",
+      "apps/web/src/a.ts": 'export { b } from "@/b";',
+      "apps/web/src/b.ts": 'import type { router } from "server/rpc/router";export const b=1;',
+    };
+    withTempRepo(files, (root) => expect(checkBoundaries(root)).toEqual([]));
+    withTempRepo(
+      { ...files, "apps/web/src/b.ts": 'import "@/a";import "server/rpc/router";' },
+      (root) => {
+        const issues = checkBoundaries(root);
+        expect(issues.some((issue) => issue.includes("circular dependency"))).toBe(true);
+        expect(issues.some((issue) => issue.includes("import type"))).toBe(true);
+      },
+    );
+  });
   it("allows type-only import of apps/server/src/rpc/router from web", () => {
     withTempRepo(
       {
