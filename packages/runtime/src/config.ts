@@ -1,6 +1,13 @@
 import { resolve } from "node:path";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "./constants.js";
 
+// Shared allowlist for encrypted credentials and Pi API-key connections.
+export const apiProviderIds = ["deepseek", "openai", "anthropic", "mistral"] as const;
+export type ApiProviderId = (typeof apiProviderIds)[number];
+export function isApiProvider(id: string): id is ApiProviderId {
+  return apiProviderIds.some((provider) => provider === id);
+}
+
 export const PROVIDER_ENV_MAP = {
   DEEPSEEK_API_KEY: "deepseek",
 } as const;
@@ -9,6 +16,10 @@ export const PROVIDER_ENV_MAP = {
 // never inherit unrelated host credentials.
 const STRIP_SECRET_ENV_NAMES = [
   "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_OAUTH_TOKEN",
+  "ANTHROPIC_FEDERATION_RULE_ID",
+  "ANTHROPIC_IDENTITY_TOKEN_FILE",
   "OPENAI_API_KEY",
   "CODEX_API_KEY",
   "CODEBUDDY_API_KEY",
@@ -40,7 +51,7 @@ export interface RuntimeConfig {
   pluginAllowedCommands: string[];
   pluginAllowedUrls: string[];
   providerApiKeys: Map<string, string>;
-  deepseekConnectionId?: string;
+  providerConnectionIds?: ReadonlyMap<string, string>;
   approvalTimeoutMs: number;
 }
 export function loadAndStripEnv(

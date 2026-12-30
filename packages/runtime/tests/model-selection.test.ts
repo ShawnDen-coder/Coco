@@ -28,7 +28,7 @@ describe("explicit model selection", () => {
     await runtime.setRuntimeApiKey("deepseek", "test-only");
     providers = createProviderController({
       modelRuntime: runtime,
-      initialConnectionId: "original",
+      initialConnectionIds: new Map([["deepseek", "original"]]),
       isInUse: (id) => bridge?.isProviderInUse(id) ?? false,
     });
     bridge = await CocoBridge.create({
@@ -155,6 +155,24 @@ describe("explicit model selection", () => {
       }
     },
   );
+  it("requires confirmation before switching from DeepSeek to OpenAI and keeps both identities", async () => {
+    const original = await bridge.selectModel(selection());
+    const rows = await providers.setApiKey("openai", "sk-offline");
+    const openai = rows.find((p) => p.providerId === "openai");
+    expect(bridge.getSnapshot().activeModel).toEqual(original);
+    const target = {
+      sessionId: bridge.getSnapshot().sessionId,
+      provider: "openai",
+      modelId: "gpt-5.4",
+      connectionId: openai?.connectionId,
+    };
+    await expect(bridge.selectModel(target)).rejects.toThrow(/确认切换/);
+    expect(bridge.getSnapshot().activeModel).toEqual(original);
+    const switched = await bridge.selectModel({ ...target, confirmConnectionChange: true });
+    await providers.logout("deepseek");
+    expect(bridge.getSnapshot().activeModel).toEqual(switched);
+    expect(providers.connectionId("openai")).toBe(switched.connectionId);
+  });
   it("restores an explicitly confirmed connection from the Pi branch", async () => {
     const selected = await bridge.selectModel({ ...selection(), thinkingLevel: "high" });
     current().sessionManager.appendMessage({

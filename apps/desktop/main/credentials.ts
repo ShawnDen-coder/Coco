@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { type ApiProviderId, apiProviderIds, isApiProvider } from "@coco/runtime/environment";
 import { safeStorage } from "electron";
 
 async function requireEncryption() {
@@ -12,39 +13,52 @@ async function requireEncryption() {
 }
 export function createCredentialStore(dataDir: string) {
   const dir = join(dataDir, "secrets");
-  const path = join(dir, "deepseek.enc");
+  const pathFor = (providerId: ApiProviderId) => join(dir, `${providerId}.enc`);
   let tail = Promise.resolve();
-  async function save(key: string | null, connectionId: string) {
+  async function save(providerId: string, key: string | null, connectionId: string) {
+    if (!isApiProvider(providerId)) throw new Error("不支持该 Provider。");
+    const path = pathFor(providerId);
     if (key === null) {
       await rm(path, { force: true });
       return;
     }
     await requireEncryption();
-    const encrypted = await safeStorage.encryptStringAsync(JSON.stringify({ key, connectionId }));
+    const encrypted = await safeStorage.encryptStringAsync(
+      JSON.stringify({ providerId, key, connectionId }),
+    );
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const temp = `${path}.tmp`;
     await writeFile(temp, encrypted, { mode: 0o600 });
     await rename(temp, path);
   }
+  async function loadOne(providerId: ApiProviderId) {
+    let encrypted: Buffer;
+    try {
+      encrypted = await readFile(pathFor(providerId));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    }
+    await requireEncryption();
+    const value = (await safeStorage.decryptStringAsync(encrypted)).result;
+    if (providerId === "deepseek" && !value.startsWith("{"))
+      return { providerId, key: value, connectionId: "legacy-deepseek" };
+    const parsed = JSON.parse(value);
+    if (
+      (parsed?.providerId ?? "deepseek") !== providerId ||
+      typeof parsed?.key !== "string" ||
+      typeof parsed.connectionId !== "string"
+    )
+      throw new Error("无法识别已保存的连接。");
+    return { providerId, key: parsed.key, connectionId: parsed.connectionId };
+  }
   return {
     async load() {
-      let encrypted: Buffer;
-      try {
-        encrypted = await readFile(path);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-        throw error;
-      }
-      await requireEncryption();
-      const value = (await safeStorage.decryptStringAsync(encrypted)).result;
-      if (!value.startsWith("{")) return { key: value, connectionId: "legacy-deepseek" };
-      const parsed = JSON.parse(value);
-      if (typeof parsed?.key !== "string" || typeof parsed.connectionId !== "string")
-        throw new Error("无法识别已保存的连接。");
-      return { key: parsed.key, connectionId: parsed.connectionId };
+      const entries = await Promise.all(apiProviderIds.map(loadOne));
+      return entries.filter((entry) => entry !== undefined);
     },
-    save(key: string | null, connectionId: string) {
-      const job = tail.then(() => save(key, connectionId));
+    save(providerId: string, key: string | null, connectionId: string) {
+      const job = tail.then(() => save(providerId, key, connectionId));
       tail = job.catch(() => {});
       return job;
     },

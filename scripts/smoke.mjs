@@ -143,6 +143,18 @@ try {
     );
     assert.equal(providers[0].configured, true);
     assert(!JSON.stringify(providers).includes(secret));
+    const other = await page.evaluate(() =>
+      globalThis.smokeRpc.provider.setApiKey({
+        providerId: "openai",
+        apiKey: "sk-offline-fixture",
+      }),
+    );
+    assert.equal(other.filter((p) => p.configured).length, 2);
+    assert.equal(other[0].connectionId, providers[0].connectionId);
+    const secondFile = join(dataDir, "secrets", "openai.enc");
+    assert(!(await readFile(secondFile)).includes("sk-offline-fixture"));
+    await page.evaluate(() => globalThis.smokeRpc.provider.logout({ providerId: "openai" }));
+    await assert.rejects(readFile(secondFile), { code: "ENOENT" });
     const status = await page.evaluate(async () => {
       const rpc = globalThis.smokeRpc;
       const plugins = await rpc.plugin.list();
@@ -188,6 +200,20 @@ try {
       await picker.click();
       await page.getByRole("button", { name: "取消新对话默认模型" }).waitFor();
       await page.getByRole("button", { name: "管理 AI 提供方" }).click();
+      await page.getByRole("button", { name: "AI Provider", exact: true }).waitFor();
+      await page.getByRole("heading", { name: "AI Provider" }).waitFor();
+      const add = page.getByRole("button", { name: "添加 Provider" });
+      await add.click();
+      const openAI = page.getByRole("button", { name: "OpenAI", exact: true });
+      await openAI.click();
+      await page.getByLabel("API 密钥").fill("sk-do-not-submit");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Anthropic", exact: true }).click();
+      assert.equal(await page.getByLabel("API 密钥").inputValue(), "");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Mistral", exact: true }).waitFor();
+      await page.keyboard.press("Escape");
+      await add.waitFor();
       await page.getByRole("button", { name: "管理 DeepSeek" }).click();
       await page.getByRole("menuitem", { name: "断开连接" }).click();
       await page.getByRole("button", { name: "确认断开" }).click();
