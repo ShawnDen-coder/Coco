@@ -105,6 +105,7 @@ export function buildSummaryFromDisk(info: SessionInfo, meta: SessionMetaStore):
 
 export interface SessionEventHost {
   meta: SessionMetaStore;
+  providers: import("../providers.js").ProviderController;
   dataSnapshots?: DataSnapshotStore;
   contextReceipts?: ContextReceiptStore;
   emit(payload: RawEventPayload): CocoEvent;
@@ -130,6 +131,7 @@ export function handlePiSessionEvent(
       host.clearStartTimer(slot);
       host.resetSlotTurn(slot);
       slot.activeTurnId = randomUUID();
+      slot.lastProviderStatus = undefined;
       slot.lastError = undefined;
       slot.lastTurnFailure = undefined;
       slot.updatedAt = nowIso();
@@ -288,9 +290,17 @@ export function handlePiSessionEvent(
     case "agent_settled": {
       host.clearStartTimer(slot);
       const finishedTurnId = slot.activeTurnId;
+      const last = slot.session.messages.at(-1);
+      // Pi can resolve prompt() with a terminal assistant error rather than rejecting.
+      const failed = !event.aborted && last?.role === "assistant" && last.stopReason === "error";
+      if (failed) {
+        const message = host.providers.recordFailure(slot.selection, slot.lastProviderStatus);
+        slot.lastError = message;
+        slot.lastTurnFailure = { reason: "prompt_failed", message, at: nowIso() };
+      }
       host.resetSlotTurn(slot);
       slot.approval.denyAll("deny");
-      if (!event.aborted && slot.inFlightReceiptIds.length > 0 && host.contextReceipts) {
+      if (!event.aborted && !failed && slot.inFlightReceiptIds.length > 0 && host.contextReceipts) {
         host.contextReceipts.markConsumed(slot.inFlightReceiptIds);
       }
       slot.inFlightReceiptIds = [];
@@ -298,10 +308,14 @@ export function handlePiSessionEvent(
       slot.messageCount = slot.session.messages.length;
       slot.diskPath = slot.sessionManager.getSessionFile() ?? slot.diskPath;
       // The renderer marks the active session read only while its window is visible.
-      host.meta.set(sessionId, { unread: true, inFlightTurn: undefined });
+      host.meta.set(sessionId, {
+        unread: true,
+        inFlightTurn: undefined,
+        lastTurnFailure: slot.lastTurnFailure,
+      });
 
-      // Preserve any undelivered queued messages as paused drafts when a turn ends aborted.
-      if (event.aborted && slot.queuedMessages.some((item) => !item.paused)) {
+      // Failed and aborted turns leave undelivered messages paused.
+      if ((event.aborted || failed) && slot.queuedMessages.some((item) => !item.paused)) {
         for (const item of slot.queuedMessages) {
           item.paused = true;
         }
@@ -313,8 +327,10 @@ export function handlePiSessionEvent(
         type: "turn_end",
         sessionId,
         turnId: finishedTurnId,
-        stopReason: event.aborted ? "aborted" : "completed",
+        stopReason: event.aborted ? "aborted" : failed ? "error" : "completed",
       });
+      if (failed && slot.lastTurnFailure)
+        host.emit({ type: "turn_failure", sessionId, failure: slot.lastTurnFailure });
       host.emitSessionUpdated(slot);
       break;
     }

@@ -121,6 +121,40 @@ describe("explicit model selection", () => {
     await listener;
     expect(events).toEqual([expect.objectContaining(active)]);
   });
+  it.each([
+    [401, /密钥无效/],
+    [402, /余额不足/],
+    [429, /频繁/],
+  ] as const)(
+    "handles Pi HTTP %i without exposing the upstream response body",
+    async (status, reason) => {
+      const model = await bridge.selectModel(selection());
+      const transport = vi.fn(async () =>
+        Response.json({ error: { message: "private-details" } }, { status }),
+      );
+      const stream = runtime.streamSimple.bind(runtime);
+      vi.spyOn(runtime, "streamSimple").mockImplementation((m, c, options) =>
+        stream(m, c, { ...options, fetch: transport, maxRetries: 0 }),
+      );
+      const settled = Promise.withResolvers<void>();
+      const slot = current();
+      slot.session.setAutoRetryEnabled(false);
+      const unsubscribe = slot.session.subscribe((event) => {
+        if (event.type === "agent_settled") settled.resolve();
+      });
+      try {
+        await bridge.send({ ...request, expectedModel: model });
+        await settled.promise;
+        expect(transport).toHaveBeenCalledTimes(1);
+        expect(bridge.getSnapshot().lastTurnFailure?.message).toMatch(reason);
+        expect(JSON.stringify(bridge.getSnapshot())).not.toContain("private-details");
+        if (status === 429) expect(bridge.listModels()[0].unavailableReason).toBeUndefined();
+        else await expect(bridge.send(request)).rejects.toThrow(reason);
+      } finally {
+        unsubscribe();
+      }
+    },
+  );
   it("restores an explicitly confirmed connection from the Pi branch", async () => {
     const selected = await bridge.selectModel({ ...selection(), thinkingLevel: "high" });
     current().sessionManager.appendMessage({

@@ -28,6 +28,10 @@ function createClientContextExtension(
   getSlot: () => SessionSlot | undefined,
 ): ExtensionFactory {
   return (pi) => {
+    pi.on("after_provider_response", (event) => {
+      const slot = getSlot();
+      if (slot?.activeTurnId) slot.lastProviderStatus = event.status;
+    });
     pi.on("before_agent_start", async (event) => {
       const slot = getSlot();
       const capabilities = slot?.activeCapabilities ?? { genui: "none" };
