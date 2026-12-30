@@ -1,4 +1,3 @@
-import type { z } from "zod";
 import type { UiActionStatus } from "../types/primitives.js";
 import type { PersistentApprovalStore } from "./approvals.js";
 import type { UserPrincipal } from "./auth.js";
@@ -23,7 +22,11 @@ export interface UiActionStateRecord {
 
 export interface UiActionHandlerDef<TParams = unknown> {
   actionType: string;
-  paramsSchema: z.ZodType<TParams>;
+  paramsSchema: {
+    safeParse(
+      input: unknown,
+    ): { success: true; data: TParams } | { success: false; error: { message: string } };
+  };
   execute(input: {
     params: TParams;
     actor: UserPrincipal;

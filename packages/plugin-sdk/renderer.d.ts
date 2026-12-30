@@ -1,0 +1,33 @@
+/** The host supplies React and all native capabilities; plugins need no runtime imports. */
+export interface RendererPluginHost<ReactApi = unknown, OpenUI = unknown> {
+  readonly React: ReactApi;
+  invokeOperation(operationId: string, input?: unknown): Promise<unknown>;
+  readSnapshotPage?(dataRef: string, opts?: { offset?: number; limit?: number }): Promise<unknown>;
+  copyText?(text: string): Promise<void>;
+  readonly openui?: OpenUI;
+}
+export interface RendererPluginBuilder<
+  Nav = unknown,
+  Section = unknown,
+  Block = unknown,
+  Tool = unknown,
+  Component = unknown,
+  Action = unknown,
+  Settings = () => unknown,
+> {
+  sidebarNavItem(item: Nav): void;
+  sidebarSection(section: Section): void;
+  blockRenderer(lang: string, renderer: Block): void;
+  toolCardRenderer(toolName: string, renderer: Tool): void;
+  openuiComponent(
+    component: Component,
+    options?: { slots?: string[]; selfFramed?: boolean; group?: string; example?: string },
+  ): void;
+  openuiAction(action: Action): void;
+  settingsCard(renderer: Settings): void;
+}
+export interface RendererPluginFacet<Builder = RendererPluginBuilder, Host = RendererPluginHost> {
+  name: string;
+  version: string;
+  declare(builder: Builder, host: Host): void;
+}

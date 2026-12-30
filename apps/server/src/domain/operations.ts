@@ -1,48 +1,22 @@
-import type { z } from "zod";
+import type {
+  OperationCallContext as PluginContext,
+  OperationDefinition as PluginOperation,
+} from "@coco/plugin-sdk/runtime";
+
+export type { OperationPreview, StepExecutionResult } from "@coco/plugin-sdk/runtime";
+
+import type { OperationPreview, StepExecutionResult } from "@coco/plugin-sdk/runtime";
 import { AppError } from "../errors.js";
-import type { CanonicalUri, DiffEntry, RiskLevel, StepOutcome } from "../types/primitives.js";
+import type { RiskLevel } from "../types/primitives.js";
 import type { Principal } from "./auth.js";
 import { computeCanonicalArgsHash, maxRiskLevel } from "./canonical.js";
 
-export interface OperationPreview {
-  targetUris: CanonicalUri[];
-  preimageHash: string;
-  diffs: DiffEntry[];
-  affectedRows: number;
-  effectiveRiskLevel: RiskLevel;
-  canonicalArgsHash: string;
-}
-
-export interface StepExecutionResult<TData = unknown> {
-  outcome: StepOutcome;
-  data?: TData;
-  details?: Record<string, unknown>;
-  recoveryHint?: string;
-  errorMessage?: string;
-}
-
-export interface OperationCallContext {
-  principal: Principal;
-  scope: string;
-  signal?: AbortSignal;
-}
-
-export interface OperationDefinition<TInput = unknown, TOutput = unknown> {
-  operationId: string;
-  description: string;
-  system: string;
-  declaredRiskLevel: RiskLevel;
-  hasWrites: boolean;
-  referencedOperationIds?: string[];
-  parameterSchema?: Record<string, unknown>;
-  inputSchema: z.ZodType<TInput>;
-  preview(
-    input: TInput,
-    ctx: OperationCallContext,
-  ): Promise<Omit<OperationPreview, "effectiveRiskLevel" | "canonicalArgsHash">>;
-  execute(input: TInput, ctx: OperationCallContext): Promise<StepExecutionResult<TOutput>>;
-  verify?(targetUri: CanonicalUri, ctx: OperationCallContext): Promise<StepOutcome>;
-}
+export type OperationDefinition<TInput = unknown, TOutput = unknown> = PluginOperation<
+  TInput,
+  TOutput,
+  Principal
+>;
+export type OperationCallContext = PluginContext<Principal>;
 
 export interface OperationMetadata {
   operationId: string;

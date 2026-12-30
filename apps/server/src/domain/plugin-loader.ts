@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { RuntimePluginDeclarationBuilder, RuntimePluginFacet } from "@coco/plugin-sdk/runtime";
 import type { ConnectorDescriptor } from "../connectors/types.js";
 import { AppError } from "../errors.js";
 import {
@@ -9,6 +10,7 @@ import {
 } from "../genui/catalog.js";
 import { nowIso } from "../utils.js";
 import type { AuditLogger } from "./audit.js";
+import type { Principal, UserPrincipal } from "./auth.js";
 import type { ConnectorRegistry } from "./connector-registry.js";
 import type { OperationDefinition, OperationRegistry } from "./operations.js";
 import {
@@ -25,22 +27,11 @@ import type { UiActionHandlerDef, UiActionRegistry } from "./ui-actions.js";
  * Server-side plugin facet following the rule: "A factory only declares; host activates."
  * Plugins never mutate global registries directly.
  */
-export interface ServerPluginDeclarationBuilder {
-  /** Writable state directory outside the checksum-verified plugin directory, when provided by host. */
-  readonly stateDir?: string;
-  operation<TInput, TOutput>(def: OperationDefinition<TInput, TOutput>): void;
-  connector(descriptor: ConnectorDescriptor): void;
-  uiAction<TParams>(def: UiActionHandlerDef<TParams>): void;
-  openuiComponent?(spec: OpenUIComponentCatalogEntry): void;
-  runsOf(target: RunTarget): void;
-  onDispose(fn: () => void): void;
-}
-
-export interface ServerPluginFacet {
-  name: string;
-  version: string;
-  declare(builder: ServerPluginDeclarationBuilder): void;
-}
+export type ServerPluginDeclarationBuilder = RuntimePluginDeclarationBuilder<
+  Principal,
+  UserPrincipal
+>;
+export type ServerPluginFacet = RuntimePluginFacet<Principal, UserPrincipal>;
 
 export interface ActivatedPluginRecord {
   name: string;
