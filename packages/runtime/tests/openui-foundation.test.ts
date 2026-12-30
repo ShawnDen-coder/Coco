@@ -23,7 +23,7 @@ const approver: UserPrincipal = {
   displayName: "Alice",
   roles: ["approver"],
   scopes: ["scope-a"],
-  authMode: "team",
+  authMode: "local",
 };
 
 const operator: UserPrincipal = {
@@ -32,7 +32,7 @@ const operator: UserPrincipal = {
   displayName: "Bob",
   roles: ["operator"],
   scopes: ["scope-a"],
-  authMode: "team",
+  authMode: "local",
 };
 
 async function createTestHarness() {

@@ -8,6 +8,8 @@ export function resolveDesktopOwner(db: DomainDb) {
     .prepare(`SELECT owner_actor_id AS id FROM session_meta
  UNION SELECT owner_actor_id FROM jobs
  UNION SELECT owner_actor_id FROM standing_grants
+ UNION SELECT owner_actor_id FROM approvals
+ UNION SELECT owner_actor_id FROM changesets
  UNION SELECT owner_actor_id FROM extension_revisions`)
     .all()
     .map((row) => row.id)

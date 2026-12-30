@@ -81,6 +81,5 @@ export interface CocoBridgeOptions {
   extensions?: ExtensionRegistry;
   operations?: OperationRegistry;
   pluginHost?: PluginHost;
-  authMode?: "local" | "team";
   additionalSkillPaths?: string[];
 }

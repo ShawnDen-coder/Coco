@@ -163,7 +163,6 @@ export async function mountPiSession(
     : undefined;
 
   const pluginToolOpts = {
-    authMode: options.authMode,
     dataSnapshots: options.dataSnapshots,
     audit: options.audit,
     approvals: options.approvals,

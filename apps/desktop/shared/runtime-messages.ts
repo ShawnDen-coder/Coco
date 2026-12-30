@@ -1,6 +1,6 @@
 // Private control plane. Never forwarded to the page or exposed through preload.
 export type RuntimeCommand =
-  | { type: "start"; dataDir: string; catalogDir: string; apiKey?: string }
+  | { type: "start"; dataDir: string; catalogDir: string; importFrom?: string; apiKey?: string }
   | { type: "connect" }
   | { type: "allow-plugin"; dir: string }
   | { type: "asset"; id: number; name: string; checksum: string; path: string }

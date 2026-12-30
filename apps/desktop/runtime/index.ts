@@ -1,4 +1,10 @@
-import { appRouter, type CocoRuntime, createCocoRuntime, loadAndStripEnv } from "@coco/runtime";
+import {
+  appRouter,
+  type CocoRuntime,
+  createCocoRuntime,
+  importPersonalProfile,
+  loadAndStripEnv,
+} from "@coco/runtime";
 import { RPCHandler } from "@orpc/server/message-port";
 import type { RuntimeCommand, RuntimeEvent } from "../shared/runtime-messages.js";
 
@@ -31,6 +37,7 @@ function saveKey(provider: string, key: string | null) {
   });
 }
 async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
+  if (command.importFrom) await importPersonalProfile(command.importFrom, command.dataDir);
   const config = loadAndStripEnv({
     ...process.env,
     DATA_DIR: command.dataDir,

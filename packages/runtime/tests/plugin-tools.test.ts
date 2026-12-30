@@ -101,7 +101,7 @@ describe("buildReadOnlyPluginTools", () => {
       },
     });
 
-    const tools = buildReadOnlyPluginTools(operations, host, { authMode: "team" });
+    const tools = buildReadOnlyPluginTools(operations, host);
     expect(tools.map((t) => t.name)).toEqual(["studio_mock_entities"]);
     const tool = tools[0];
     if (!tool) throw new Error("Expected tool to be defined");
@@ -115,7 +115,7 @@ describe("buildReadOnlyPluginTools", () => {
       outcome: "applied",
       data: { hasToken: true, filter: "Shot" },
     });
-    expect(observedPrincipal).toEqual({ authMode: "team", scopes: ["plugin:read"] });
+    expect(observedPrincipal).toEqual({ authMode: "local", scopes: ["plugin:read"] });
     expect(token).toBe("in-memory-secret");
 
     // Hot-disable prevents stale tool invocations inside already-open sessions.

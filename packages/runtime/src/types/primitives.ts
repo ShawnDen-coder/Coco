@@ -17,7 +17,7 @@ export type CredentialMode = z.infer<typeof CredentialModeSchema>;
 export const RoleSchema = z.enum(["viewer", "operator", "approver", "admin"]);
 export type Role = z.infer<typeof RoleSchema>;
 
-export const AuthModeSchema = z.enum(["local", "team"]);
+export const AuthModeSchema = z.literal("local");
 export type AuthMode = z.infer<typeof AuthModeSchema>;
 
 export type CanonicalUri = `${string}:${string}:${string}/${string}`;

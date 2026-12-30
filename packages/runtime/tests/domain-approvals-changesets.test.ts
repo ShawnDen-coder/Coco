@@ -15,7 +15,7 @@ const operatorUser: UserPrincipal = {
   displayName: "Operator",
   roles: ["operator"],
   scopes: ["scope-a"],
-  authMode: "team",
+  authMode: "local",
 };
 
 const approverUser: UserPrincipal = {
@@ -24,7 +24,7 @@ const approverUser: UserPrincipal = {
   displayName: "Approver",
   roles: ["approver"],
   scopes: ["scope-a"],
-  authMode: "team",
+  authMode: "local",
 };
 
 describe("PersistentApprovalStore & StandingGrantStore", () => {

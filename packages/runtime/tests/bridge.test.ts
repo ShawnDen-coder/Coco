@@ -317,13 +317,12 @@ describe("CocoBridge P0/P1 session resilience", () => {
       sessionsDir: join(root, ".pi", "sessions"),
       modelRuntime: runtime,
       approvalTimeoutMs: 5_000,
-      authMode: "team",
     });
 
     const person = (actorId: string) => ({
       kind: "user" as const,
       actorId,
-      authMode: "team" as const,
+      authMode: "local" as const,
       displayName: actorId,
       roles: ["operator" as const],
       scopes: ["*"],
