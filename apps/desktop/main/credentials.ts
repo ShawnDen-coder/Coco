@@ -14,13 +14,13 @@ export function createCredentialStore(dataDir: string) {
   const dir = join(dataDir, "secrets");
   const path = join(dir, "deepseek.enc");
   let tail = Promise.resolve();
-  async function save(key: string | null) {
+  async function save(key: string | null, connectionId: string) {
     if (key === null) {
       await rm(path, { force: true });
       return;
     }
     await requireEncryption();
-    const encrypted = await safeStorage.encryptStringAsync(key);
+    const encrypted = await safeStorage.encryptStringAsync(JSON.stringify({ key, connectionId }));
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const temp = `${path}.tmp`;
     await writeFile(temp, encrypted, { mode: 0o600 });
@@ -36,10 +36,15 @@ export function createCredentialStore(dataDir: string) {
         throw error;
       }
       await requireEncryption();
-      return (await safeStorage.decryptStringAsync(encrypted)).result;
+      const value = (await safeStorage.decryptStringAsync(encrypted)).result;
+      if (!value.startsWith("{")) return { key: value, connectionId: "legacy-deepseek" };
+      const parsed = JSON.parse(value);
+      if (typeof parsed?.key !== "string" || typeof parsed.connectionId !== "string")
+        throw new Error("无法识别已保存的连接。");
+      return { key: parsed.key, connectionId: parsed.connectionId };
     },
-    save(key: string | null) {
-      const job = tail.then(() => save(key));
+    save(key: string | null, connectionId: string) {
+      const job = tail.then(() => save(key, connectionId));
       tail = job.catch(() => {});
       return job;
     },

@@ -50,13 +50,7 @@ export function deriveSessionTitle(customTitle?: string, firstMessage?: string):
 }
 
 export function getSlotActiveModel(slot: SessionSlot): ActiveModel | null {
-  const model = slot.session?.model;
-  if (!model) return null;
-  return {
-    provider: model.provider,
-    modelId: model.id,
-    thinkingLevel: slot.session.thinkingLevel,
-  };
+  return slot.selection;
 }
 
 export function getPendingApprovals(slot: SessionSlot) {

@@ -22,7 +22,7 @@ function consumePluginSelection(dir: string) {
   selectedPluginDir = undefined;
   return true;
 }
-function saveKey(provider: string, key: string | null) {
+function saveKey(provider: string, key: string | null, connectionId: string) {
   if (provider !== "deepseek" || stopping) throw new Error("无法保存凭证");
   const id = ++nextId;
   return new Promise<void>((resolve, reject) => {
@@ -33,7 +33,7 @@ function saveKey(provider: string, key: string | null) {
       if (ok) resolve();
       else reject(new Error("无法使用系统安全存储，请检查系统密钥环。"));
     });
-    send({ type: "save", id, key });
+    send({ type: "save", id, key, connectionId });
   });
 }
 async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
@@ -44,6 +44,7 @@ async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
     COCO_PLUGIN_CATALOG_DIR: command.catalogDir,
     DEEPSEEK_API_KEY: command.apiKey,
   });
+  config.deepseekConnectionId = command.connectionId;
   if (command.watchPlugins) {
     config.onDevelopmentPluginsChanged = (error) => send({ type: "plugins-changed", error });
   }

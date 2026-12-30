@@ -30,7 +30,7 @@ import { openDomainDb } from "./domain/storage/db.js";
 import { acquireInstanceLock } from "./domain/storage/lock.js";
 import { createUiActionRegistry } from "./domain/ui-actions.js";
 import { logInfo } from "./logger.js";
-import { createProviderController } from "./providers.js";
+import { createProviderController, type SaveKey } from "./providers.js";
 
 async function ensureDataLayout(dataDir: string) {
   const brainDir = join(dataDir, "brain");
@@ -100,10 +100,7 @@ async function ensureDataLayout(dataDir: string) {
   };
 }
 
-export async function createCocoRuntime(
-  config: RuntimeConfig,
-  saveKey?: (providerId: string, key: string | null) => Promise<void>,
-) {
+export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey) {
   const instanceLock = acquireInstanceLock(config.dataDir);
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
   let modelRuntime: ModelRuntime | undefined;
@@ -240,11 +237,10 @@ export async function createCocoRuntime(
       );
     }
 
-    const modelsPath = join(dirs.agentDir, "models.json");
     const authPath = join(dirs.secretsDir, "auth.json");
     modelRuntime = await ModelRuntime.create({
       authPath,
-      modelsPath: existsSync(modelsPath) ? modelsPath : null,
+      modelsPath: null,
       refreshOnCreate: false,
     });
 
@@ -253,7 +249,14 @@ export async function createCocoRuntime(
       await modelRuntime.setRuntimeApiKey(providerId, apiKey);
     }
 
+    providers = createProviderController({
+      modelRuntime,
+      saveKey,
+      initialConnectionId: config.deepseekConnectionId,
+      isInUse: (id) => bridge?.isProviderInUse(id) ?? false,
+    });
     bridge = await CocoBridge.create({
+      providers,
       workspaceDir: dirs.brainDir,
       agentDir: dirs.agentDir,
       sessionsDir: dirs.sessionsDir,
@@ -271,14 +274,6 @@ export async function createCocoRuntime(
       pluginHost,
 
       additionalSkillPaths: discovered.skillPaths,
-    });
-
-    providers = createProviderController({
-      saveKey,
-      modelRuntime,
-      onProviderChanged: async (providerId) => {
-        await bridge?.syncModelAfterAuthChange(providerId);
-      },
     });
 
     let started = false;

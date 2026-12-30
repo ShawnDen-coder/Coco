@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CocoBridge } from "../src/bridge.js";
 import {
   encodeUiActionMarker,
@@ -11,6 +11,18 @@ import {
   sanitizeAttachmentName,
   stripUiActionMarker,
 } from "../src/messages.js";
+
+async function selectOfflineModel(bridge: CocoBridge) {
+  const slot = (
+    bridge as unknown as {
+      slots: Map<string, { session: { prompt: (input: string) => Promise<void> } }>;
+    }
+  ).slots.get(bridge.getSnapshot().sessionId);
+  if (!slot) throw Error("missing test session");
+  vi.spyOn(slot.session, "prompt").mockResolvedValue();
+  const model = bridge.listModels()[0];
+  await bridge.selectModel({ ...model, sessionId: bridge.getSnapshot().sessionId });
+}
 
 describe("bridge pure helpers", () => {
   it("strips spoofed ui_action markers from normal user input", () => {
@@ -515,6 +527,7 @@ describe("CocoBridge P0/P1 session resilience", () => {
       modelsPath: null,
       refreshOnCreate: false,
     });
+    await runtime.setRuntimeApiKey("deepseek", "offline-fake");
     const bridge = await CocoBridge.create({
       workspaceDir: root,
       agentDir: join(root, ".pi"),
@@ -524,6 +537,7 @@ describe("CocoBridge P0/P1 session resilience", () => {
     });
 
     try {
+      await selectOfflineModel(bridge);
       const sid = bridge.getSnapshot().sessionId;
       const first = await bridge.send({
         sessionId: sid,
@@ -559,6 +573,7 @@ describe("CocoBridge P0/P1 session resilience", () => {
       modelsPath: null,
       refreshOnCreate: false,
     });
+    await runtime.setRuntimeApiKey("deepseek", "offline-fake");
     const bridge = await CocoBridge.create({
       workspaceDir: root,
       agentDir: join(root, ".pi"),
@@ -569,6 +584,7 @@ describe("CocoBridge P0/P1 session resilience", () => {
     });
 
     try {
+      await selectOfflineModel(bridge);
       const sid = bridge.getSnapshot().sessionId;
       const internal = bridge as unknown as {
         slots: Map<
@@ -614,6 +630,7 @@ describe("CocoBridge P0/P1 session resilience", () => {
       modelsPath: null,
       refreshOnCreate: false,
     });
+    await runtime.setRuntimeApiKey("deepseek", "offline-fake");
     const bridge = await CocoBridge.create({
       workspaceDir: root,
       agentDir: join(root, ".pi"),
@@ -623,6 +640,7 @@ describe("CocoBridge P0/P1 session resilience", () => {
     });
 
     try {
+      await selectOfflineModel(bridge);
       const sid = bridge.getSnapshot().sessionId;
       const steering: string[] = [];
       const followUp: string[] = [];

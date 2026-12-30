@@ -108,7 +108,16 @@ export function Composer({
     }
   };
 
-  const activeModelValue = activeModel ? `${activeModel.provider}::${activeModel.modelId}` : "";
+  const activeModelValue =
+    activeModel &&
+    configuredModels.some(
+      (m) =>
+        m.connectionId === activeModel.connectionId &&
+        m.provider === activeModel.provider &&
+        m.modelId === activeModel.modelId,
+    )
+      ? `${activeModel.provider}::${activeModel.modelId}`
+      : "";
 
   return (
     <footer

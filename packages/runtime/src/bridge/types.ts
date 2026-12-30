@@ -10,6 +10,7 @@ import type { HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
 import type { PluginHost } from "../domain/plugin-loader.js";
 import type { DomainDb } from "../domain/storage/db.js";
 import type {
+  ActiveModel,
   ApprovalRecord,
   ClientCapabilities,
   CocoEvent,
@@ -31,6 +32,7 @@ export interface TrackedQueuedMessage extends QueuedMessage {
 export interface SessionSlot {
   sessionId: string;
   session: AgentSession;
+  selection: ActiveModel | null;
   sessionManager: SessionManager;
   approval: ApprovalController;
   uiBridge?: HeadlessUiBridge;
@@ -70,6 +72,7 @@ export interface CocoBridgeOptions {
   inboxDir?: string;
   maxLoadedSlots?: number;
   modelRuntime: ModelRuntime;
+  providers?: import("../providers.js").ProviderController;
   approvalTimeoutMs: number;
   startTimeoutMs?: number;
   domainDb?: DomainDb;

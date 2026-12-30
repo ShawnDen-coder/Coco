@@ -14,7 +14,7 @@ import {
   sanitizeAttachmentName,
   stripUiActionMarker,
 } from "../messages.js";
-import { ALLOWED_PROVIDER_ID } from "../providers.js";
+import { createProviderController, type ProviderController } from "../providers.js";
 import type {
   ActionInput,
   ActionResult,
@@ -46,6 +46,14 @@ import {
   toQueuedDto,
 } from "./event-mapper.js";
 import {
+  bindSelection,
+  busy,
+  getDefaultModel,
+  requireSelection,
+  sameSelection,
+  saveDefaultModel,
+} from "./model-selection.js";
+import {
   cacheRequest,
   getCachedRequest,
   pauseSessionQueue,
@@ -70,6 +78,7 @@ export type { CocoBridgeOptions } from "./types.js";
  */
 export class CocoBridge {
   private readonly options: CocoBridgeOptions;
+  private readonly providers: ProviderController;
   private readonly domainDb: DomainDb;
   private readonly ownsDomainDb: boolean;
   private readonly serverEpoch: number;
@@ -85,6 +94,12 @@ export class CocoBridge {
 
   private constructor(options: CocoBridgeOptions, domainDb: DomainDb, ownsDomainDb: boolean) {
     this.options = options;
+    this.providers =
+      options.providers ??
+      createProviderController({
+        modelRuntime: options.modelRuntime,
+        isInUse: (id) => this.isProviderInUse(id),
+      });
     this.domainDb = domainDb;
     this.ownsDomainDb = ownsDomainDb;
     this.serverEpoch = nextServerEpoch(domainDb);
@@ -421,10 +436,6 @@ export class CocoBridge {
     input?: CreateSessionInput,
     ownerActorId?: string,
   ): Promise<{ slot: SessionSlot; summary: SessionSummary }> {
-    const prevSlot = this.slots.get(this.activeSessionId);
-    const prevModel = prevSlot?.session.model;
-    const prevThinking = prevSlot?.session.thinkingLevel;
-
     const manager = SessionManager.create(this.options.workspaceDir, this.options.sessionsDir);
     const customTitle = input?.title?.trim() || undefined;
     if (customTitle) {
@@ -437,17 +448,6 @@ export class CocoBridge {
         ...(input?.groupId ? { groupId: input.groupId } : {}),
         ...(ownerActorId ? { ownerActorId } : {}),
       });
-    }
-
-    if (
-      prevModel &&
-      prevModel.provider === ALLOWED_PROVIDER_ID &&
-      this.options.modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID)
-    ) {
-      await slot.session.setModel(prevModel);
-      if (prevThinking) {
-        slot.session.setThinkingLevel(prevThinking);
-      }
     }
 
     this.activeSessionId = slot.sessionId;
@@ -626,6 +626,9 @@ export class CocoBridge {
     return withQueueLock(slot, async () => {
       const cached = getCachedRequest(slot, input.clientRequestId);
       if (cached) return cached;
+      if (input.expectedModel !== undefined && !sameSelection(input.expectedModel, slot.selection))
+        throw new AppError("CONFLICT", "模型已更改，请确认后再发送。");
+      this.requireCurrentModel(slot);
 
       if (input.attachments && input.attachments.length > 0) {
         this.validateAttachmentPaths(input.attachments);
@@ -665,6 +668,7 @@ export class CocoBridge {
           pauseSessionQueue(slot, this.getQueueCallbacks());
           slot.approval.denyAll("deny");
           await slot.session.abort();
+          this.requireCurrentModel(slot);
           slot.messageCount += 1;
           this.startIdlePrompt(slot, promptText, userMessage);
           const result: SendResult = { accepted: true, dispatch: "interrupt_requested" };
@@ -734,7 +738,11 @@ export class CocoBridge {
     capabilities: ClientCapabilities,
     actor?: Principal,
   ): Promise<SendResult> {
-    const withdrawn = await this.withdrawQueued(sessionId, itemId, actor);
+    const slot = await this.ensureSlot(sessionId);
+    this.assertSessionAccess(slot.sessionId, actor);
+    this.requireCurrentModel(slot);
+    const expectedModel = slot.selection;
+    const withdrawn = await this.withdrawQueued(slot.sessionId, itemId, actor);
     if (!withdrawn.ok || !withdrawn.item) {
       throw new AppError(
         "CONFLICT",
@@ -749,7 +757,8 @@ export class CocoBridge {
           : "auto";
     return this.send(
       {
-        sessionId,
+        sessionId: slot.sessionId,
+        expectedModel,
         text: withdrawn.item.text,
         mode: targetMode,
         capabilities,
@@ -852,73 +861,63 @@ export class CocoBridge {
     return { sessionId: slot.sessionId };
   }
 
-  async syncModelAfterAuthChange(providerId: string): Promise<void> {
-    if (providerId !== ALLOWED_PROVIDER_ID) return;
-    if (!this.options.modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID)) return;
-    const candidate = this.options.modelRuntime.getModels(ALLOWED_PROVIDER_ID)[0];
-    if (!candidate) return;
+  isProviderInUse(id: string) {
+    return [...this.slots.values()].some((slot) => slot.selection?.provider === id && busy(slot));
+  }
 
-    for (const slot of this.slots.values()) {
-      const current = slot.session.model;
-      if (current && current.provider === ALLOWED_PROVIDER_ID) continue;
-      await slot.session.setModel(candidate);
-      this.emit({
-        type: "model_changed",
-        sessionId: slot.sessionId,
-        provider: candidate.provider,
-        modelId: candidate.id,
-        thinkingLevel: slot.session.thinkingLevel,
-      });
-      this.emitSessionUpdated(slot);
+  private requireCurrentModel(slot: SessionSlot) {
+    const entry = requireSelection(this.providers, slot.selection);
+    if (
+      slot.session.model?.provider !== entry.provider ||
+      slot.session.model.id !== entry.modelId ||
+      slot.session.thinkingLevel !== slot.selection?.thinkingLevel
+    ) {
+      throw new AppError("CONFLICT", "模型已更改，请重新选择模型。");
     }
   }
 
   listModels(): ModelInfo[] {
-    const configured = this.options.modelRuntime.hasConfiguredAuth(ALLOWED_PROVIDER_ID);
-    return this.options.modelRuntime
-      .getModels(ALLOWED_PROVIDER_ID)
-      .map((model) => ({
-        provider: model.provider,
-        modelId: model.id,
-        label: model.name || `${model.provider}/${model.id}`,
-        configured,
-        supportsThinking: Boolean(model.reasoning),
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label));
+    return this.providers.listModels();
+  }
+
+  getDefaultModel() {
+    return getDefaultModel(this.options.agentDir);
+  }
+  setDefaultModel(selection: ActiveModel | null) {
+    if (selection) requireSelection(this.providers, selection);
+    saveDefaultModel(this.options.agentDir, selection);
+    return selection;
   }
 
   async selectModel(input: SelectModelInput, actor?: Principal): Promise<ActiveModel> {
-    if (input.provider !== ALLOWED_PROVIDER_ID) {
-      throw new AppError("BAD_REQUEST", `Only the ${ALLOWED_PROVIDER_ID} provider is supported`);
-    }
-    const model = this.options.modelRuntime
-      .getModels(ALLOWED_PROVIDER_ID)
-      .find((m) => m.id === input.modelId);
-    if (!model) {
-      throw new AppError("NOT_FOUND", `Model not found: ${input.provider}/${input.modelId}`);
-    }
-
     const slot = await this.ensureSlot(input.sessionId);
     this.assertSessionAccess(slot.sessionId, actor);
-    await slot.session.setModel(model);
-    if (input.thinkingLevel) {
-      slot.session.setThinkingLevel(input.thinkingLevel);
-    }
-
-    const active: ActiveModel = {
-      provider: model.provider,
-      modelId: model.id,
-      thinkingLevel: slot.session.thinkingLevel,
-    };
-    this.emit({
-      type: "model_changed",
-      sessionId: slot.sessionId,
-      provider: active.provider,
-      modelId: active.modelId,
-      thinkingLevel: active.thinkingLevel,
+    return withQueueLock(slot, async () => {
+      if (busy(slot)) throw new AppError("CONFLICT", "请先结束运行并处理队列，再切换模型。");
+      const entry = requireSelection(this.providers, input);
+      if (
+        slot.selection &&
+        (slot.selection.provider !== input.provider ||
+          slot.selection.connectionId !== input.connectionId) &&
+        !input.confirmConnectionChange
+      )
+        throw new AppError("CONFLICT", "请确认切换计费来源和对话历史的接收方。");
+      const model = this.options.modelRuntime.getModel(entry.provider, entry.modelId);
+      if (!model) throw new AppError("NOT_FOUND", "模型不可用。");
+      await slot.session.setModel(model);
+      requireSelection(this.providers, input);
+      if (input.thinkingLevel) slot.session.setThinkingLevel(input.thinkingLevel);
+      const active = {
+        provider: model.provider,
+        modelId: model.id,
+        connectionId: entry.connectionId,
+        thinkingLevel: slot.session.thinkingLevel,
+      };
+      bindSelection(slot, active);
+      this.emit({ type: "model_changed", sessionId: slot.sessionId, ...active });
+      this.emitSessionUpdated(slot);
+      return active;
     });
-    this.emitSessionUpdated(slot);
-    return active;
   }
 
   async *subscribe(

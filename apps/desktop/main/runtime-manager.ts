@@ -12,7 +12,7 @@ export async function startRuntime(options: {
   onPluginsChanged?: () => void;
 }) {
   const credentials = createCredentialStore(options.dataDir);
-  const apiKey = (await credentials.load()) ?? options.apiKey;
+  const saved = await credentials.load();
   const child = utilityProcess.fork(join(import.meta.dirname, "../runtime/index.js"), [], {
     serviceName: "Coco Runtime",
     cwd: options.importFrom ? dirname(options.dataDir) : options.dataDir,
@@ -51,7 +51,7 @@ export async function startRuntime(options: {
         break;
       case "save": {
         const reply = (ok: boolean) => send({ type: "saved", id: message.id, ok });
-        void credentials.save(message.key).then(
+        void credentials.save(message.key, message.connectionId).then(
           () => reply(true),
           () => reply(false),
         );
@@ -80,7 +80,8 @@ export async function startRuntime(options: {
   try {
     send({
       type: "start",
-      apiKey,
+      apiKey: saved?.key ?? options.apiKey,
+      connectionId: saved?.connectionId,
       importFrom: options.importFrom,
       dataDir: options.dataDir,
       catalogDir: options.catalogDir,
