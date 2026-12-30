@@ -7,7 +7,15 @@ import { ProvidersSettingsPane } from "../renderer/settings/ProvidersPane";
 
 vi.mock("../renderer/lib/orpc", () => ({
   orpc: {
-    provider: { list: vi.fn(), setApiKey: vi.fn(), logout: vi.fn(), refresh: vi.fn() },
+    provider: {
+      catalog: vi.fn(async () => []),
+      loginOpenRouter: vi.fn(),
+      cancelLogin: vi.fn(),
+      list: vi.fn(),
+      setApiKey: vi.fn(),
+      logout: vi.fn(),
+      refresh: vi.fn(),
+    },
     model: { list: vi.fn(async () => []), getDefault: vi.fn(async () => null) },
   },
 }));
@@ -68,10 +76,24 @@ it("keeps the add action after connecting, opens a catalog and submits the selec
   });
   fireEvent.click(add());
   expect(screen.getByText(/已连接全部/)).toBeTruthy();
-  fireEvent.keyDown(screen.getByRole("group", { name: "AI Provider" }), { key: "Escape" });
+  fireEvent.keyDown(screen.getByRole("button", { name: "返回 AI Provider" }), { key: "Escape" });
   expect(add()).toBeTruthy();
 });
 
+it("distinguishes a plan key from OpenRouter browser authorization and clears secrets on back", async () => {
+  vi.mocked(orpc.provider.list).mockResolvedValue([
+    { ...empty, name: "Kimi Code", providerId: "kimi-coding", billing: "subscription" },
+    { ...empty, name: "OpenRouter", providerId: "openrouter", browserLogin: true },
+  ]);
+  render(createElement(ProvidersSettingsPane, { onChanged: async () => {} }));
+  fireEvent.click(await screen.findByRole("button", { name: "Kimi Code" }));
+  expect(screen.getByLabelText("套餐密钥")).toBeTruthy();
+  expect(screen.queryByText(/按量付费/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "返回 AI Provider" }));
+  fireEvent.click(screen.getByRole("button", { name: "OpenRouter" }));
+  expect(screen.getByRole("button", { name: "使用 OpenRouter 登录" })).toBeTruthy();
+  expect(orpc.provider.loginOpenRouter).not.toHaveBeenCalled();
+});
 it("renders a stale balance as last known, not remaining quota", async () => {
   vi.mocked(orpc.provider.list).mockResolvedValue([
     {

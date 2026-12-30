@@ -22,12 +22,18 @@ describe("createProviderController", () => {
 
     try {
       const initial = await controller.list();
-      expect(initial.map((p) => p.providerId)).toEqual([
+      expect(initial.map((p) => p.providerId).slice(0, 4)).toEqual([
         "deepseek",
         "openai",
         "anthropic",
         "mistral",
       ]);
+      expect(initial.find((p) => p.providerId === "kimi-coding")).toMatchObject({
+        billing: "subscription",
+        subscriptionLogin: "Kimi Code (subscription)",
+      });
+      expect(initial.find((p) => p.providerId === "openai")?.subscriptionLogin).toMatch(/ChatGPT/);
+      expect(initial.find((p) => p.providerId === "openrouter")?.browserLogin).toBe(true);
       expect(initial[0]?.providerId).toBe("deepseek");
       expect(initial[0]?.configured).toBe(false);
       expect(initial[0]?.modelCount).toBeGreaterThan(0);

@@ -27,6 +27,7 @@ export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
 
 export const ModelInfoSchema = z.object({
   provider: z.string(),
+  providerName: z.string().optional(),
   modelId: z.string(),
   label: z.string(),
   configured: z.boolean(),
@@ -368,6 +369,8 @@ export const PinSessionInputSchema = z.object({
 export type PinSessionInput = z.infer<typeof PinSessionInputSchema>;
 
 export const ProviderInfoSchema = z.object({
+  subscriptionLogin: z.string().optional(),
+  browserLogin: z.boolean().optional(),
   providerId: z.string(),
   connectionId: z.string().optional(),
   billing: z.enum(["usage", "subscription"]),

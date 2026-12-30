@@ -189,7 +189,7 @@ try {
         document.querySelector('button[aria-label="选择模型"]')?.textContent.includes("Flash"),
       );
       await picker.click();
-      await page.getByRole("button", { name: "最高", exact: true }).click();
+      await page.getByRole("slider", { name: "推理强度" }).press("End");
       await page.waitForFunction(() =>
         document.querySelector('button[aria-label="选择模型"]')?.textContent.includes("最高"),
       );
@@ -202,6 +202,15 @@ try {
       await page.getByRole("button", { name: "管理 AI 提供方" }).click();
       await page.getByRole("button", { name: "AI Provider", exact: true }).waitFor();
       await page.getByRole("heading", { name: "AI Provider" }).waitFor();
+      const defaultsTab = page.getByRole("button", { name: "模型用途", exact: true });
+      if (await defaultsTab.isVisible()) await defaultsTab.click();
+      await page.getByRole("button", { name: "对话标题" }).click();
+      await page.getByRole("button", { name: /DeepSeek.*Flash/i }).click();
+      await page.getByText(/首条消息的前 500/).waitFor();
+      await page.getByRole("button", { name: "确认使用" }).click();
+      await page.getByRole("button", { name: "使用本地标题" }).click();
+      if (await defaultsTab.isVisible())
+        await page.getByRole("button", { name: "AI Provider", exact: true }).click();
       const add = page.getByRole("button", { name: "添加 Provider" });
       await add.click();
       const openAI = page.getByRole("button", { name: "OpenAI", exact: true });

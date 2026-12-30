@@ -173,6 +173,54 @@ describe("explicit model selection", () => {
     expect(bridge.getSnapshot().activeModel).toEqual(switched);
     expect(providers.connectionId("openai")).toBe(switched.connectionId);
   });
+  it.each(["automatic", "manual", "disabled"] as const)(
+    "keeps the %s title after a successful first reply and a duplicate send",
+    async (mode) => {
+      const choice = await bridge.selectModel(selection());
+      expect(bridge.getTitleModel()).toBeNull();
+      const result = Promise.withResolvers<Awaited<ReturnType<typeof runtime.completeSimple>>>();
+      const complete = vi.spyOn(runtime, "completeSimple").mockReturnValue(result.promise);
+      const transport = vi.fn(
+        async () =>
+          new Response(
+            'data: {"choices":[{"index":0,"delta":{"content":"private assistant response"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+            { headers: { "content-type": "text/event-stream" } },
+          ),
+      );
+      const stream = runtime.streamSimple.bind(runtime);
+      vi.spyOn(runtime, "streamSimple").mockImplementation((m, c, o) =>
+        stream(m, c, { ...o, fetch: transport, maxRetries: 0 }),
+      );
+      if (mode !== "disabled") bridge.setTitleModel({ ...choice, thinkingLevel: "off" });
+      expect(bridge.getDefaultModel()).toBeNull();
+
+      await bridge.send({ ...request, clientRequestId: "a" });
+
+      if (mode === "disabled") {
+        await vi.waitFor(() => expect(bridge.getSnapshot().status).toBe("idle"));
+        expect(bridge.getSnapshot().title).toBe("hello");
+        expect(complete).not.toHaveBeenCalled();
+        return;
+      }
+      await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+      const [, context, options] = complete.mock.calls[0];
+      expect(context.messages).toEqual([
+        { role: "user", content: "hello", timestamp: expect.any(Number) },
+      ]);
+      expect(context.tools).toBeUndefined();
+      expect(options).toMatchObject({ maxRetries: 0, reasoning: undefined });
+      if (mode === "manual") await bridge.renameSession(current().sessionId, "我的标题");
+      result.resolve({
+        content: [{ type: "text", text: "自动标题" }],
+        stopReason: "stop",
+      } as Awaited<ReturnType<typeof runtime.completeSimple>>);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(bridge.getSnapshot().title).toBe(mode === "manual" ? "我的标题" : "自动标题");
+      await bridge.send({ ...request, clientRequestId: "a" });
+      expect(complete).toHaveBeenCalledTimes(1);
+      bridge.setTitleModel(null);
+    },
+  );
   it("restores an explicitly confirmed connection from the Pi branch", async () => {
     const selected = await bridge.selectModel({ ...selection(), thinkingLevel: "high" });
     current().sessionManager.appendMessage({

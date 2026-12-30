@@ -1,4 +1,4 @@
-import { Blocks, Cpu, Info, LayoutGrid, SlidersHorizontal, X } from "lucide-react";
+import { Blocks, Cpu, Info, LayoutGrid, ListFilter, SlidersHorizontal, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PanelListSkeleton } from "@/components/skeletons";
 import type { AppPreferences } from "@/lib/preferences";
@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type { SidebarPreferences } from "@/sidebar/types";
 import { AboutPane } from "./AboutPane";
 import { GenUIGalleryPane } from "./GenUIGalleryPane";
+import { ModelDefaultsPane } from "./ModelDefaultsPane";
 import { PreferencesPane } from "./PreferencesPane";
 import { ProvidersSettingsPane } from "./ProvidersPane";
 
@@ -14,7 +15,8 @@ const ExtensionsPanel = lazy(() =>
   import("@/components/panels/ExtensionsPanel").then((m) => ({ default: m.ExtensionsPanel })),
 );
 
-export type SettingsTabId = "preferences" | "providers" | "extensions" | "genui" | "about";
+export type SettingsTabId =
+  "preferences" | "providers" | "models" | "extensions" | "genui" | "about";
 
 export function SettingsDialog({
   open,
@@ -151,6 +153,14 @@ export function SettingsDialog({
               </button>
               <button
                 type="button"
+                onClick={() => setActiveTab("models")}
+                className={navButtonClass(activeTab === "models")}
+              >
+                <ListFilter className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
+                模型用途
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab("extensions")}
                 className={navButtonClass(activeTab === "extensions")}
               >
@@ -210,6 +220,7 @@ export function SettingsDialog({
               />
             )}
             {activeTab === "providers" && <ProvidersSettingsPane onChanged={onProvidersChanged} />}
+            {activeTab === "models" && <ModelDefaultsPane />}
             {activeTab === "extensions" && (
               <Suspense fallback={<PanelListSkeleton rows={3} />}>
                 <ExtensionsPanel embedded />

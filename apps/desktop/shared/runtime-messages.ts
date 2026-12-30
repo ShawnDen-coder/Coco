@@ -16,6 +16,7 @@ export type RuntimeCommand =
   | { type: "stop" };
 export type RuntimeEvent =
   | { type: "ready" }
+  | { type: "authorize"; url: string }
   | { type: "plugins-changed"; error?: string }
   | { type: "failed"; message: string }
   | { type: "asset"; id: number; file: string | null }
