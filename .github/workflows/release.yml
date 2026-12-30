@@ -185,44 +185,55 @@ jobs:
           node scripts/release-notes.mjs "$TAG" "$RUNNER_TEMP/release/notes.md"
       - run: pnpm install --frozen-lockfile
       - name: Build desktop installer
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: pnpm dist
       - name: Smoke test packaged Windows app
         if: matrix.id == 'windows'
         run: pnpm test:e2e release/win-unpacked/Coco.exe
-      - name: Smoke test built Linux app
+      - name: Smoke test packaged Linux app
         if: matrix.id == 'linux'
-        run: xvfb-run -a pnpm smoke
+        shell: bash
+        run: |
+          BIN=$(node -e '
+            const fs = require("node:fs");
+            const candidates = ["release/linux-unpacked/coco", "release/linux-unpacked/Coco"];
+            const found = candidates.find((p) => fs.existsSync(p));
+            if (!found) throw new Error("Packaged Linux binary not found in release/linux-unpacked/");
+            process.stdout.write(found);
+          ')
+          xvfb-run -a pnpm smoke "$BIN"
+      - name: Smoke test packaged macOS app
+        if: matrix.id == 'macos'
+        shell: bash
+        run: |
+          BIN=$(node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const dir = fs.readdirSync("release", { withFileTypes: true })
+              .filter((e) => e.isDirectory() && e.name.startsWith("mac"))
+              .map((e) => path.join("release", e.name, "Coco.app", "Contents", "MacOS", "Coco"))
+              .find((p) => fs.existsSync(p));
+            if (!dir) throw new Error("Packaged macOS binary not found in release/mac*/Coco.app/");
+            process.stdout.write(dir);
+          ')
+          pnpm smoke "$BIN"
       - name: Stage installer artifact and checksum
         env:
           PLATFORM_ID: ${{ matrix.id }}
           EXT: ${{ matrix.ext }}
           RELEASE_DIR: ${{ runner.temp }}/release
         shell: bash
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const path = require("node:path");
-            const crypto = require("node:crypto");
-            const ext = process.env.EXT;
-            const releaseDir = process.env.RELEASE_DIR;
-            const platformId = process.env.PLATFORM_ID;
-            const entries = fs.readdirSync("release", { withFileTypes: true })
-              .filter((e) => e.isFile() && e.name.endsWith(ext))
-              .map((e) => e.name)
-              .sort();
-            if (!entries.length) {
-              throw new Error(`No *${ext} artifact found in release/`);
-            }
-            const lines = [];
-            for (const name of entries) {
-              const src = path.join("release", name);
-              const dst = path.join(releaseDir, name);
-              fs.copyFileSync(src, dst);
-              const hash = crypto.createHash("sha256").update(fs.readFileSync(dst)).digest("hex");
-              lines.push(`${hash}  ${name}`);
-            }
-            fs.writeFileSync(path.join(releaseDir, `SHA256SUMS-${platformId}.txt`), lines.join("\n") + "\n");
-          '
+        run: node scripts/release-checksums.mjs stage "$PLATFORM_ID" "$EXT" "$RELEASE_DIR"
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.id }}-${{ needs.prepare.outputs.tag }}
@@ -237,6 +248,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -249,17 +268,27 @@ jobs:
         shell: bash
         run: |
           shopt -s nullglob
-          checksum_files=(artifacts/SHA256SUMS-*.txt)
-          if [[ "${#checksum_files[@]}" -gt 0 ]]; then
-            cat "${checksum_files[@]}" | sort -k2 > artifacts/SHA256SUMS.txt
-            rm -f "${checksum_files[@]}"
+          release_exists=false
+          existing_checksums=""
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            release_exists=true
+            mkdir -p existing
+            if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir existing --clobber >/dev/null 2>&1; then
+              existing_checksums="existing/SHA256SUMS.txt"
+            fi
           fi
+          if [[ -n "$existing_checksums" ]]; then
+            node scripts/release-checksums.mjs merge artifacts "$existing_checksums"
+          else
+            node scripts/release-checksums.mjs merge artifacts
+          fi
+          rm -f artifacts/SHA256SUMS-*.txt
           assets=()
           for file in artifacts/*; do
             [[ "$(basename "$file")" == "notes.md" ]] && continue
             assets+=("$file")
           done
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if [[ "$release_exists" == true ]]; then
             echo "GitHub Release $TAG already exists; uploading missing/updated assets."
             if [[ "${#assets[@]}" -gt 0 ]]; then
               gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber

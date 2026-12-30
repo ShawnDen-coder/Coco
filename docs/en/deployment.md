@@ -1,6 +1,8 @@
 # Installation & Data
 
-On Windows, use the installer or keep the complete unpacked directory alongside `Coco.exe`. Both include Electron and the runtime. The optional ShotGrid plugin requires a separate CLI and account.
+GitHub Releases provide Windows (`.exe`), macOS (`.dmg`), and Linux (`.AppImage`) installers alongside `SHA256SUMS.txt`. All builds bundle Electron and the local runtime. When using an unpacked directory, keep all files alongside the executable. Configure a model provider in Settings on first launch. The optional ShotGrid plugin requires a separate CLI and account.
+
+Builds produced without signing and notarization credentials trigger OS warnings: on Windows SmartScreen, choose "Run anyway"; on macOS, allow the app in Privacy & Security or run `xattr -cr /Applications/Coco.app`; on Linux, mark the AppImage executable first (`chmod +x Coco-*.AppImage`).
 
 ## Import an old personal profile
 
@@ -11,7 +13,7 @@ Import before the destination `data` directory exists. Only use trusted backups:
 3. Coco validates and migrates a temporary copy before moving it into place. It refuses active locks, symbolic links, team or mixed owners, and existing destinations. It does not merge profiles.
 4. Configure credentials again and check your sessions, plugins and schedules. Import excludes `secrets/` and old browser preferences. It does not rewrite absolute paths in historical messages. Keep your backup.
 
-The default location is `data/` below Electron's user data directory, usually `%APPDATA%\Coco\data` on Windows. Developers can set `DATA_DIR` for isolated tests. Never share a writable directory between builds.
+The default location is `data/` below Electron's user data directory (`%APPDATA%\Coco\data` on Windows, `~/Library/Application Support/Coco/data` on macOS, and `~/.config/Coco/data` on Linux). Developers can set `DATA_DIR` for isolated tests. Never share a writable directory between builds.
 
 ## Build from source
 
@@ -30,4 +32,4 @@ Reloads leave the installed copy and lockfile intact. Persistent plugin state st
 
 ### Compile and package
 
-Use `pnpm build && pnpm start` for a compiled build. Use `pnpm package` for an unpacked app or `pnpm dist` for an installer under `release/`. A local build does not establish signing or installation on a clean machine.
+Use `pnpm build && pnpm start` for a compiled build. Use `pnpm package` for an unpacked app or `pnpm dist` for an installer under `release/`. The release workflow automatically enables signing and notarization when `CSC_LINK` / `WIN_CSC_LINK` and Apple notarization secrets are configured; a local build without credentials does not establish signing or installation on a clean machine.
