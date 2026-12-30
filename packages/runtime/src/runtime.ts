@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -244,15 +245,20 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       refreshOnCreate: false,
     });
 
-    // Register stripped env keys via setRuntimeApiKey so they stay in memory only.
+    // Only explicitly registered credentials become desktop connections.
+    const initialConnectionIds = new Map<string, string>();
     for (const [providerId, apiKey] of config.providerApiKeys.entries()) {
       await modelRuntime.setRuntimeApiKey(providerId, apiKey);
+      initialConnectionIds.set(
+        providerId,
+        config.providerConnectionIds?.get(providerId) ?? randomUUID(),
+      );
     }
 
     providers = createProviderController({
       modelRuntime,
       saveKey,
-      initialConnectionId: config.deepseekConnectionId,
+      initialConnectionIds,
       isInUse: (id) => bridge?.isProviderInUse(id) ?? false,
     });
     bridge = await CocoBridge.create({

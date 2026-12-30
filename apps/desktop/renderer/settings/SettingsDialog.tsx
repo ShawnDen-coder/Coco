@@ -147,7 +147,7 @@ export function SettingsDialog({
                 className={navButtonClass(activeTab === "providers")}
               >
                 <Cpu className="h-4 w-4 text-sidebar-muted" />
-                AI 提供方
+                AI Provider
               </button>
               <button
                 type="button"

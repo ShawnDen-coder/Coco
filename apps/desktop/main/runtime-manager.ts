@@ -51,7 +51,7 @@ export async function startRuntime(options: {
         break;
       case "save": {
         const reply = (ok: boolean) => send({ type: "saved", id: message.id, ok });
-        void credentials.save(message.key, message.connectionId).then(
+        void credentials.save(message.providerId, message.key, message.connectionId).then(
           () => reply(true),
           () => reply(false),
         );
@@ -80,8 +80,8 @@ export async function startRuntime(options: {
   try {
     send({
       type: "start",
-      apiKey: saved?.key ?? options.apiKey,
-      connectionId: saved?.connectionId,
+      apiKey: options.apiKey,
+      credentials: saved,
       importFrom: options.importFrom,
       dataDir: options.dataDir,
       catalogDir: options.catalogDir,

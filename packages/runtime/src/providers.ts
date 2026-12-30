@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/models";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { type DeepSeekSnapshot, deepSeekError, readDeepSeek } from "./deepseek.js";
+import { apiProviderIds, isApiProvider } from "./config.js";
 import { AppError } from "./errors.js";
+import { type ProviderSnapshot, providerError, readProviderMetadata } from "./provider-metadata.js";
 import type { ActiveModel, ModelInfo, ProviderInfo } from "./rpc/types.js";
 
-// A Pi provider being installed is not permission to use its credentials or billing route.
-const desktopProviders = [{ id: "deepseek", billing: "usage" }] as const;
 export type SaveKey = (
   providerId: string,
   key: string | null,
@@ -18,7 +17,7 @@ export function createProviderController(options: {
   modelRuntime: ModelRuntime;
   saveKey?: SaveKey;
   fetch?: typeof fetch;
-  initialConnectionId?: string;
+  initialConnectionIds?: ReadonlyMap<string, string>;
   isInUse?: (id: string) => boolean;
   onProviderChanged?: (providerId: string) => Promise<void> | void;
 }) {
@@ -26,12 +25,15 @@ export function createProviderController(options: {
   let disposed = false;
   const connections = new Map<string, string>();
   const changing = new Set<string>();
-  const snapshots = new Map<string, DeepSeekSnapshot>();
+  const snapshots = new Map<string, ProviderSnapshot>();
   const refreshes = new Map<string, Promise<void>>();
   const fetcher = options.fetch ?? globalThis.fetch;
-  for (const { id } of desktopProviders) {
-    if (modelRuntime.hasConfiguredAuth(id))
-      connections.set(id, options.initialConnectionId ?? randomUUID());
+  // Legacy standalone bridge callers only supplied a preconfigured DeepSeek runtime.
+  // The desktop always supplies an explicit map, including when it is empty.
+  if (!options.initialConnectionIds && modelRuntime.hasConfiguredAuth("deepseek"))
+    connections.set("deepseek", randomUUID());
+  for (const [id, connection] of options.initialConnectionIds ?? []) {
+    if (isApiProvider(id)) connections.set(id, connection);
   }
   function connectionId(id: string) {
     return !changing.has(id) && modelRuntime.hasConfiguredAuth(id)
@@ -39,7 +41,7 @@ export function createProviderController(options: {
       : undefined;
   }
   function listModels(): ModelInfo[] {
-    return desktopProviders.flatMap(({ id, billing }) => {
+    return apiProviderIds.flatMap((id) => {
       const current = connectionId(id);
       const snapshot = current ? snapshots.get(current) : undefined;
       return modelRuntime
@@ -50,7 +52,7 @@ export function createProviderController(options: {
           provider: id,
           modelId: model.id,
           label: model.name || model.id,
-          billing,
+          billing: "usage" as const,
           configured: !!current,
           connectionId: current,
           supportsThinking: Boolean(model.reasoning),
@@ -59,7 +61,8 @@ export function createProviderController(options: {
     });
   }
   async function list(): Promise<ProviderInfo[]> {
-    return desktopProviders.map(({ id, billing }) => {
+    const models = listModels();
+    return apiProviderIds.map((id) => {
       const current = connectionId(id);
       const snapshot = current ? snapshots.get(current) : undefined;
       return {
@@ -69,23 +72,23 @@ export function createProviderController(options: {
         modelError: snapshot?.modelError,
         unavailableReason: snapshot?.unavailableReason,
         name: modelRuntime.getProvider(id)?.name || id,
-        billing,
+        billing: "usage",
         connectionId: current,
         configured: !!current,
-        modelCount: listModels().filter((m) => m.provider === id).length,
+        modelCount: models.filter((m) => m.provider === id).length,
       };
     });
   }
   async function refresh(id: string) {
     const current = connectionId(id);
-    if (!current || id !== "deepseek") throw new AppError("BAD_REQUEST", "请先连接提供方。");
+    if (!current || !isApiProvider(id)) throw new AppError("BAD_REQUEST", "请先连接提供方。");
     let job = refreshes.get(current);
     if (!job) {
       job = (async () => {
         const key = (await modelRuntime.getAuth(id))?.auth.apiKey;
         if (!key || current !== connectionId(id)) return;
         const previous = snapshots.get(current);
-        const next = await readDeepSeek(key, fetcher, previous ?? {});
+        const next = await readProviderMetadata(id, key, fetcher, previous ?? {});
         if (current === connectionId(id) && snapshots.get(current) === previous)
           snapshots.set(current, next);
       })().finally(() => refreshes.delete(current));
@@ -96,14 +99,20 @@ export function createProviderController(options: {
   }
 
   async function changeKey(id: string, key: string | null, verify = false) {
-    if (!desktopProviders.some((provider) => provider.id === id))
-      throw new AppError("BAD_REQUEST", `仅支持 ${desktopProviders.map((p) => p.id).join("、")}`);
+    if (!isApiProvider(id))
+      throw new AppError("BAD_REQUEST", `仅支持 ${apiProviderIds.join("、")}`);
     if (key === "") throw new AppError("BAD_REQUEST", "请输入 API 密钥");
+    if (
+      key &&
+      ((id === "openai" && !key.startsWith("sk-")) ||
+        (id === "anthropic" && !key.startsWith("sk-ant-api")))
+    )
+      throw new AppError("BAD_REQUEST", "请输入开发者 API 密钥，不支持订阅令牌。");
     if (changing.has(id) || options.isInUse?.(id))
       throw new AppError("CONFLICT", "连接正在使用，请先结束运行并处理队列。");
     changing.add(id);
     try {
-      const snapshot = verify && key ? await readDeepSeek(key, fetcher) : undefined;
+      const snapshot = verify && key ? await readProviderMetadata(id, key, fetcher) : undefined;
       if (disposed) throw new AppError("CONFLICT", "运行时已关闭。");
       const nextId = randomUUID();
       await options.saveKey?.(id, key, nextId);
@@ -130,15 +139,16 @@ export function createProviderController(options: {
     listModels,
     recordFailure(selection: ActiveModel | null, status?: number) {
       const fallback = "模型请求失败。请检查连接和模型权限后重试。";
-      if (!selection?.connectionId || selection.provider !== "deepseek" || !status) return fallback;
-      const issue = deepSeekError(status);
+      if (!selection?.connectionId || !isApiProvider(selection.provider) || !status)
+        return fallback;
+      const issue = providerError(selection.provider, status);
       if (!issue) return fallback;
       const id = selection.connectionId;
       if (status !== 429 && connectionId(selection.provider) === id) {
         snapshots.set(id, {
           ...snapshots.get(id),
           unavailableReason: issue.message,
-          balanceError: "余额未更新",
+          balanceError: snapshots.get(id)?.balance ? "余额未更新" : undefined,
         });
       }
       return issue.message;

@@ -23,7 +23,7 @@ function consumePluginSelection(dir: string) {
   return true;
 }
 function saveKey(provider: string, key: string | null, connectionId: string) {
-  if (provider !== "deepseek" || stopping) throw new Error("无法保存凭证");
+  if (stopping) throw new Error("无法保存凭证");
   const id = ++nextId;
   return new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => pendingSaves.get(id)?.(false), 30000);
@@ -33,7 +33,7 @@ function saveKey(provider: string, key: string | null, connectionId: string) {
       if (ok) resolve();
       else reject(new Error("无法使用系统安全存储，请检查系统密钥环。"));
     });
-    send({ type: "save", id, key, connectionId });
+    send({ type: "save", id, providerId: provider, key, connectionId });
   });
 }
 async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
@@ -44,7 +44,12 @@ async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
     COCO_PLUGIN_CATALOG_DIR: command.catalogDir,
     DEEPSEEK_API_KEY: command.apiKey,
   });
-  config.deepseekConnectionId = command.connectionId;
+  const connectionIds = new Map<string, string>();
+  for (const { providerId, key, connectionId } of command.credentials) {
+    config.providerApiKeys.set(providerId, key);
+    connectionIds.set(providerId, connectionId);
+  }
+  config.providerConnectionIds = connectionIds;
   if (command.watchPlugins) {
     config.onDevelopmentPluginsChanged = (error) => send({ type: "plugins-changed", error });
   }

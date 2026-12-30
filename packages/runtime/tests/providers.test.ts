@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createProviderController } from "../src/providers.js";
 
 describe("createProviderController", () => {
-  it("exposes only deepseek and keeps API keys in memory without writing to auth.json", async () => {
+  it("exposes only approved API providers and keeps API keys in memory without writing to auth.json", async () => {
     const dir = mkdtempSync(join(tmpdir(), "coco-providers-"));
     const authPath = join(dir, "auth.json");
     const runtime = await ModelRuntime.create({
@@ -22,13 +22,18 @@ describe("createProviderController", () => {
 
     try {
       const initial = await controller.list();
-      expect(initial).toHaveLength(1);
+      expect(initial.map((p) => p.providerId)).toEqual([
+        "deepseek",
+        "openai",
+        "anthropic",
+        "mistral",
+      ]);
       expect(initial[0]?.providerId).toBe("deepseek");
       expect(initial[0]?.configured).toBe(false);
       expect(initial[0]?.modelCount).toBeGreaterThan(0);
 
-      await expect(controller.setApiKey("openai", "sk-nope")).rejects.toThrow(/deepseek/i);
-      await expect(controller.logout("anthropic")).rejects.toThrow(/deepseek/i);
+      await expect(controller.setApiKey("openai-codex", "sk-nope")).rejects.toThrow(/deepseek/i);
+      await expect(controller.logout("../anthropic")).rejects.toThrow(/deepseek/i);
 
       const secretKey = "sk-deepseek-fake-test-key";
       const updated = await controller.setApiKey("deepseek", secretKey);
