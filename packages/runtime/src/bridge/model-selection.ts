@@ -70,6 +70,7 @@ export function requireSelection(providers: ProviderController, selection: Activ
   if (!entry) throw new AppError("NOT_FOUND", "模型不可用，请重新选择模型。");
   if (!entry.connectionId || selection.connectionId !== entry.connectionId)
     throw new AppError("CONFLICT", "连接已变更，请重新选择模型并确认计费来源。");
+  if (entry.unavailableReason) throw new AppError("CONFLICT", entry.unavailableReason);
   if (selection.thinkingLevel !== undefined) {
     const level = ThinkingLevelSchema.safeParse(selection.thinkingLevel);
     if (!level.success || !entry.thinkingLevels.includes(level.data))

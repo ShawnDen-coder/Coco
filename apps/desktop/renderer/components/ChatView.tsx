@@ -20,9 +20,8 @@ import { ViewPaneSkeleton } from "@/components/skeletons";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import type { CocoState } from "@/hooks/useCoco";
 import { createActionDispatcher } from "@/lib/actions";
-import type { DEFAULT_PROVIDER_ID } from "@/lib/constants";
 import { getErrorMessage } from "@/lib/errors";
-import type { AttachmentRef, QueuedMessage, UiActionPayload } from "@/lib/orpc";
+import type { AttachmentRef, QueuedMessage, SelectModelInput, UiActionPayload } from "@/lib/orpc";
 import { type AppPreferences, loadAppPreferences, saveAppPreferences } from "@/lib/preferences";
 import { createRpcActionHandlers } from "@/lib/rpc-action-handlers";
 import { applyThemePreference, readThemePreference, type ThemePreference } from "@/lib/theme";
@@ -76,7 +75,7 @@ export function ChatView({
   onWithdrawQueued: (itemId: string) => Promise<QueuedMessage | undefined>;
   onDispatchQueued: (itemId: string, mode?: "auto" | "interrupt") => Promise<boolean>;
   onStop: () => Promise<void>;
-  onSelectModel: (provider: typeof DEFAULT_PROVIDER_ID, modelId: string) => Promise<void>;
+  onSelectModel: (selection: SelectModelInput) => Promise<void>;
   onResolveApproval: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
   onSubmitUiAction: (payload: UiActionPayload) => Promise<void>;
   onUploadFile: (file: File) => Promise<AttachmentRef>;
@@ -503,6 +502,8 @@ export function ChatView({
             )}
 
             <Composer
+              sessionId={state.sessionId}
+              onManageProviders={() => openSettings("providers")}
               fullWidth={appPrefs.fullWidth}
               input={input}
               onChangeInput={setInput}

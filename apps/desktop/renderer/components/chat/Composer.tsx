@@ -7,9 +7,15 @@ import {
   useRef,
   useState,
 } from "react";
-import { DEFAULT_PROVIDER_ID } from "@/lib/constants";
-import type { ActiveModel, AttachmentRef, ModelInfo, QueuedMessage } from "@/lib/orpc";
+import type {
+  ActiveModel,
+  AttachmentRef,
+  ModelInfo,
+  QueuedMessage,
+  SelectModelInput,
+} from "@/lib/orpc";
 import { cn } from "@/lib/utils";
+import { findCurrentModel, ModelPicker } from "./ModelPicker";
 import { QueueBar } from "./QueueBar";
 import type { SendMode } from "./useChatDrafts";
 
@@ -35,6 +41,8 @@ export function Composer({
   onDispatchQueued,
   onWithdrawQueued,
   configuredModels,
+  sessionId,
+  onManageProviders,
   activeModel,
   onSelectModel,
   onUploadFiles,
@@ -59,7 +67,9 @@ export function Composer({
   onWithdrawQueued: (item: QueuedMessage) => Promise<void>;
   configuredModels: ModelInfo[];
   activeModel: ActiveModel | null;
-  onSelectModel: (provider: typeof DEFAULT_PROVIDER_ID, modelId: string) => Promise<void>;
+  onSelectModel: (selection: SelectModelInput) => Promise<void>;
+  sessionId: string;
+  onManageProviders: () => void;
   onUploadFiles: (files: File[]) => Promise<void>;
   onStop: () => Promise<void>;
   onSubmit: (e?: FormEvent) => Promise<void>;
@@ -101,23 +111,14 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [input, textareaRef]);
 
+  const current = findCurrentModel(configuredModels, activeModel);
+  const canSend = !!input.trim() && !sending && !!current && !current.unavailableReason;
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      void onSubmit();
+      if (canSend) void onSubmit();
     }
   };
-
-  const activeModelValue =
-    activeModel &&
-    configuredModels.some(
-      (m) =>
-        m.connectionId === activeModel.connectionId &&
-        m.provider === activeModel.provider &&
-        m.modelId === activeModel.modelId,
-    )
-      ? `${activeModel.provider}::${activeModel.modelId}`
-      : "";
 
   return (
     <footer
@@ -239,29 +240,15 @@ export function Composer({
                 )}
               </div>
 
-              {configuredModels.length > 0 && (
-                <select
-                  value={activeModelValue}
-                  onChange={(e) => {
-                    const [provider, modelId] = e.target.value.split("::");
-                    if (provider === DEFAULT_PROVIDER_ID && modelId) {
-                      void onSelectModel(provider, modelId);
-                    }
-                  }}
-                  aria-label="选择模型"
-                  className="ml-0.5 h-[26px] max-w-40 truncate rounded-md bg-muted/70 px-2 text-[11px] font-medium text-foreground/85 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:max-w-52 cursor-pointer"
-                >
-                  {!activeModelValue && <option value="">选择模型</option>}
-                  {configuredModels.map((m) => (
-                    <option
-                      key={`${m.provider}::${m.modelId}`}
-                      value={`${m.provider}::${m.modelId}`}
-                    >
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              )}
+              <ModelPicker
+                key={sessionId}
+                sessionId={sessionId}
+                models={configuredModels}
+                active={activeModel}
+                onSelect={onSelectModel}
+                onManage={onManageProviders}
+                disabled={isRunning || sending || queuedMessages.length > 0}
+              />
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
@@ -305,7 +292,7 @@ export function Composer({
 
               <button
                 type="submit"
-                disabled={!input.trim() || sending}
+                disabled={!canSend}
                 title={
                   isRunning
                     ? sendMode === "steer"
@@ -318,7 +305,7 @@ export function Composer({
                 aria-label="发送消息"
                 className={cn(
                   "inline-flex h-9 w-9 items-center justify-center rounded-full transition-all duration-150 active:scale-[0.95] md:h-7 md:w-7 cursor-pointer",
-                  input.trim() && !sending
+                  canSend
                     ? "bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] hover:opacity-90"
                     : "bg-muted text-muted-foreground/60 cursor-not-allowed",
                 )}

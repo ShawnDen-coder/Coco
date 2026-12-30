@@ -4,8 +4,6 @@ export const STORAGE_KEYS = {
   sidebarPrefs: "coco:sidebar:prefs:v1",
 } as const;
 
-export const DEFAULT_PROVIDER_ID = "deepseek" as const;
-
 export const DEFAULT_THEME_COLORS = {
   dark: "#111113",
   light: "#ececef",

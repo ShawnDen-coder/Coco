@@ -32,7 +32,7 @@ const dev = !app.isPackaged && Number.isInteger(devPort) && devPort > 0 && devPo
 const startUrl = dev ? `http://127.0.0.1:${devPort}/` : "coco://app/index.html";
 let runtime: DesktopRuntime | undefined;
 let starting: Promise<DesktopRuntime> | undefined;
-const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
+const apiKey = dev ? process.env.DEEPSEEK_API_KEY?.trim() : undefined;
 stripSecrets(process.env);
 if (!app.isPackaged && process.env.COCO_TEST_PROFILE) {
   app.setPath("userData", resolve(process.env.COCO_TEST_PROFILE));

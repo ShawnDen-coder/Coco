@@ -166,7 +166,41 @@ try {
       ),
       secret,
     );
-    await page.evaluate(() => globalThis.smokeRpc.provider.logout({ providerId: "deepseek" }));
+    if (process.argv.includes("--settings")) {
+      // Load the isolated fake credential without ever sending it to a provider.
+      await page.reload();
+      await ready();
+      const picker = page.getByRole("button", { name: "选择模型", exact: true });
+      await picker.click();
+      await page.getByRole("button", { name: /DeepSeek.*Flash/i }).click();
+      await page.waitForFunction(() =>
+        document.querySelector('button[aria-label="选择模型"]')?.textContent.includes("Flash"),
+      );
+      await picker.click();
+      await page.getByRole("button", { name: "最高", exact: true }).click();
+      await page.waitForFunction(() =>
+        document.querySelector('button[aria-label="选择模型"]')?.textContent.includes("最高"),
+      );
+      await picker.click();
+      await page.getByRole("button", { name: "设为新对话默认", exact: true }).click();
+      await page.getByRole("button", { name: "设为默认", exact: true }).click();
+      await page.getByText("设为默认", { exact: true }).waitFor({ state: "hidden" });
+      await picker.click();
+      await page.getByRole("button", { name: "取消新对话默认模型" }).waitFor();
+      await page.getByRole("button", { name: "管理 AI 提供方" }).click();
+      await page.getByRole("button", { name: "管理 DeepSeek" }).click();
+      await page.getByRole("menuitem", { name: "断开连接" }).click();
+      await page.getByRole("button", { name: "确认断开" }).click();
+      await page.getByRole("button", { name: "DeepSeek", exact: true }).click();
+      await page.getByLabel("API 密钥").fill("not-saved");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "DeepSeek", exact: true }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "连接 AI 提供方" }).waitFor();
+      console.log("Model selection, reasoning, default and disconnect passed.");
+    } else {
+      await page.evaluate(() => globalThis.smokeRpc.provider.logout({ providerId: "deepseek" }));
+    }
     await assert.rejects(readFile(join(dataDir, "secrets", "deepseek.enc")), { code: "ENOENT" });
   }
   const loaded = page.waitForResponse(

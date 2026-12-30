@@ -8,7 +8,6 @@ import {
 } from "@/hooks/coco-state";
 import { useCocoStream } from "@/hooks/useCocoStream";
 import { useSessionSnapshot } from "@/hooks/useSessionSnapshot";
-import type { DEFAULT_PROVIDER_ID } from "@/lib/constants";
 import { getErrorMessage } from "@/lib/errors";
 import {
   type AttachmentRef,
@@ -16,6 +15,7 @@ import {
   type CocoEvent,
   orpc,
   type QueuedMessage,
+  type SelectModelInput,
   type UiActionPayload,
   type UiActionStateDto,
 } from "@/lib/orpc";
@@ -368,30 +368,10 @@ export function useCoco() {
   }, [createSession]);
 
   const selectModel = useCallback(
-    async (provider: typeof DEFAULT_PROVIDER_ID, modelId: string) => {
-      const { models, activeModel } = stateRef.current;
-      const connectionId = models.find(
-        (m) => m.provider === provider && m.modelId === modelId,
-      )?.connectionId;
-      const changed = !!activeModel && activeModel.connectionId !== connectionId;
-      if (
-        changed &&
-        !window.confirm("切换后，将使用新的连接计费，并向其发送对话上下文。确定切换？")
-      )
-        return;
-      await runAction(
-        () =>
-          orpc.model.select({
-            provider,
-            modelId,
-            connectionId,
-            confirmConnectionChange: changed,
-            sessionId: activeSessionIdRef.current,
-          }),
-        "切换模型失败",
-      );
+    async (selection: SelectModelInput) => {
+      await runAction(() => orpc.model.select(selection), "切换模型失败");
     },
-    [runAction, activeSessionIdRef],
+    [runAction],
   );
 
   const resolveApproval = useCallback(
