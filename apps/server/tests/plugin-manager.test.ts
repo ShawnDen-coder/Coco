@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createOperationRegistry } from "../src/domain/operations.js";
 import { discoverAndActivatePlugins } from "../src/domain/plugin-discovery.js";
@@ -133,6 +134,48 @@ describe("PluginManager & skillPaths discovery", () => {
     expect(manager.listInstalled()).toEqual([]);
     expect(existsSync(join(dataDir, "plugins", "acme.demo"))).toBe(false);
   });
+
+  it("rejects a linked plugin directory before copying or activating it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "coco-plugin-link-"));
+    tempDirs.push(root);
+    const source = join(root, "source");
+    writeSamplePlugin(source);
+    symlinkSync(
+      join(source, "skills"),
+      join(source, "linked"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const host = createPluginHost({ operations: createOperationRegistry() });
+    const manager = createPluginManager({ dataDir: join(root, "data"), host });
+    await expect(manager.hotInstallFromDir(source)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(manager.listInstalled()).toEqual([]);
+    expect(host.isLoaded("acme.demo")).toBe(false);
+  });
+
+  it.each([
+    ["shotgrid", "authStatus", "cli.js", "auth-card.js"],
+    ["weather", "current", "open-meteo.js", undefined],
+  ] as const)(
+    "loads installed %s facets without exposing server modules",
+    async (plugin, operation, serverModule, webModule) => {
+      const dataDir = mkdtempSync(join(tmpdir(), "coco-installed-"));
+      tempDirs.push(dataDir);
+      const host = createPluginHost({ operations: createOperationRegistry() });
+      const manager = createPluginManager({ dataDir, host, allowReserved: true });
+      const name = `studio.${plugin}`;
+      const source = join(import.meta.dirname, "../../../packages", `plugin-${plugin}`);
+      const installed = await manager.hotInstallFromDir(source);
+      expect(installed.hotLoaded).toBe(true);
+      expect(host.ownsOperation(name, `${name}.${operation}`)).toBe(true);
+      expect(manager.resolvePluginAsset(name, `server/${serverModule}`)).toBeNull();
+      if (webModule)
+        expect(manager.resolvePluginAsset(name, `web/${webModule}`)?.pluginName).toBe(name);
+      const entry = manager.resolvePluginAsset(name, "web.js");
+      if (!entry) throw new Error("Missing installed web facet");
+      const web = await import(/* @vite-ignore */ pathToFileURL(entry.absPath).href);
+      expect(web.webFacet.name).toBe(name);
+    },
+  );
 
   it("hot-installs and logically toggles server/web plugins without restart", async () => {
     const root = mkdtempSync(join(tmpdir(), "coco-plugin-hot-"));

@@ -140,6 +140,34 @@ describe("studio.shotgrid serverFacet", () => {
     assert.equal(recent.data.items[0].status, "unknown");
   });
 
+  it("limits recent creates to the requesting actor without exposing actor keys", async () => {
+    const ops = collectOps(
+      createShotGridServerFacet({
+        runCli: async () => ({
+          exitCode: 0,
+          stdout: JSON.stringify({ ok: true, data: { type: "Ticket", id: 42 } }),
+          stderr: "",
+        }),
+      }),
+    );
+    const alice = { principal: { actorId: "alice", authMode: "team" } };
+    const bob = { principal: { actorId: "bob", authMode: "team" } };
+    const request = { entity: "Ticket", data: { title: "Private" }, returnFields: [] };
+    const preview = await ops.get(OP_PREVIEW_CREATE).execute(request, alice);
+    const result = await ops
+      .get(OP_CREATE)
+      .execute({ ...request, previewToken: preview.data.previewToken, confirmed: true }, alice);
+    assert.equal(result.outcome, "confirmed");
+    const recent = ops.get(OP_RECENT_CREATES);
+    assert.deepEqual((await recent.execute({}, bob)).data.items, []);
+    const {
+      data: { items },
+    } = await recent.execute({}, alice);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].summary, "Private");
+    assert.equal("actorKey" in items[0], false);
+  });
+
   it("isolates team-mode in-memory credentials per actor and keeps filters immutable", async () => {
     const ops = collectOps(
       createShotGridServerFacet({
