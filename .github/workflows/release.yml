@@ -89,6 +89,8 @@ jobs:
               exit 0
             fi
           fi
+          # cog.toml whitelists "master", while checking out a raw SHA creates a detached HEAD.
+          git checkout -B master HEAD
           [[ "$INCREMENT" =~ ^(auto|patch|minor|major)$ ]]
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
