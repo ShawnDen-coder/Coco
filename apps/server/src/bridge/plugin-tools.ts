@@ -4,6 +4,7 @@ import type { PersistentApprovalStore, StandingGrantStore } from "../domain/appr
 import type { AuditLogger } from "../domain/audit.js";
 import type { Principal } from "../domain/auth.js";
 import type { DataSnapshotStore } from "../domain/data-snapshots.js";
+import { operationPolicy } from "../domain/operation-policy.js";
 import { invokeGuardedOperation } from "../domain/operation-tools.js";
 import type { OperationMetadata, OperationRegistry } from "../domain/operations.js";
 import type { HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
@@ -17,7 +18,6 @@ import {
 
 export { sanitizePluginToolName };
 
-const READ_ONLY_RISK_LEVELS = new Set<string>(["read", "R0"]);
 const DEFAULT_MAX_DIRECT_READ_TOOLS = 8;
 const COMPACT_PREVIEW_ROWS = 5;
 const STATUS_FIELD_SUFFIX_RE = /_status(_list)?$/i;
@@ -33,8 +33,9 @@ function createAgentReadPrincipal(authMode: "local" | "team" = "local"): Princip
   };
 }
 
-function isReadOnlyOperation(declaredRiskLevel: string, hasWrites: boolean): boolean {
-  return !hasWrites && READ_ONLY_RISK_LEVELS.has(declaredRiskLevel);
+// Pi accepts JSON Schema at runtime but types the parameter as a TypeBox schema.
+function toolParameters(schema: Record<string, unknown>): ToolDefinition["parameters"] {
+  return schema as unknown as ToolDefinition["parameters"];
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -406,7 +407,7 @@ export function buildReadOnlyPluginTools(
     a.operationId.localeCompare(b.operationId),
   );
   for (const op of sortedOps) {
-    if (!isReadOnlyOperation(String(op.declaredRiskLevel), op.hasWrites)) continue;
+    if (!operationPolicy(op.effectiveRiskLevel).isReadOnly) continue;
     const owner = activated.find((p) => pluginHost.ownsOperation(p.name, op.operationId));
     if (!owner) continue;
     if (tools.length >= limit) break;
@@ -419,11 +420,13 @@ export function buildReadOnlyPluginTools(
     }
     usedNames.add(toolName);
 
-    const parameters = (op.parameterSchema ?? {
-      type: "object",
-      additionalProperties: true,
-      properties: {},
-    }) as unknown as ToolDefinition["parameters"];
+    const parameters = toolParameters(
+      op.parameterSchema ?? {
+        type: "object",
+        additionalProperties: true,
+        properties: {},
+      },
+    );
 
     tools.push({
       name: toolName,
@@ -432,7 +435,10 @@ export function buildReadOnlyPluginTools(
       promptSnippet: `${op.description} (plugin: ${owner.title})`,
       parameters,
       execute: async (toolCallId, params, signal) => {
-        if (!pluginHost.ownsOperation(owner.name, op.operationId)) {
+        if (
+          !pluginHost.ownsOperation(owner.name, op.operationId) ||
+          !operationPolicy(operations.computeEffectiveRiskLevel(op.operationId)).isReadOnly
+        ) {
           const disabledResult = {
             outcome: "failed",
             errorMessage: `Plugin "${owner.name}" is currently disabled`,
@@ -492,7 +498,7 @@ export function buildCliMetaTools(
     description:
       "Search or list enabled plugin/CLI operations without loading every tool schema into context.",
     promptSnippet: "Discover enabled CLI/plugin operations",
-    parameters: {
+    parameters: toolParameters({
       type: "object",
       properties: {
         search: { type: "string", description: "Optional keyword match on id/description" },
@@ -505,7 +511,7 @@ export function buildCliMetaTools(
         limit: { type: "integer", minimum: 1, maximum: 50 },
       },
       additionalProperties: false,
-    } as unknown as ToolDefinition["parameters"],
+    }),
     execute: async (_toolCallId, rawParams) => {
       const p = isPlainRecord(rawParams) ? rawParams : {};
       const q = typeof p.search === "string" ? p.search.trim().toLowerCase() : "";
@@ -553,19 +559,19 @@ export function buildCliMetaTools(
     label: "cli_inspect",
     description: "Fetch the full parameterSchema and risk metadata for one plugin/CLI operation.",
     promptSnippet: "Inspect a single CLI/plugin operation schema",
-    parameters: {
+    parameters: toolParameters({
       type: "object",
       required: ["operationId"],
       properties: {
         operationId: { type: "string" },
       },
       additionalProperties: false,
-    } as unknown as ToolDefinition["parameters"],
+    }),
     execute: async (_toolCallId, rawParams) => {
       const p = isPlainRecord(rawParams) ? rawParams : {};
       const operationId = typeof p.operationId === "string" ? p.operationId.trim() : "";
       const owner = findOwner(operationId);
-      const op = operations.list().find((item) => item.operationId === operationId);
+      const op = operations.getMetadata(operationId);
       if (!owner || !op) {
         const err = { ok: false, error: `Operation not enabled or not found: ${operationId}` };
         return {
@@ -594,7 +600,7 @@ export function buildCliMetaTools(
     description:
       "Preview a plugin/CLI operation server-side to obtain authoritative diffs, preimageHash, and risk level before any write.",
     promptSnippet: "Preview CLI/plugin changes with server-computed diff",
-    parameters: {
+    parameters: toolParameters({
       type: "object",
       required: ["operationId"],
       properties: {
@@ -603,14 +609,14 @@ export function buildCliMetaTools(
         scope: { type: "string" },
       },
       additionalProperties: false,
-    } as unknown as ToolDefinition["parameters"],
+    }),
     execute: async (toolCallId, rawParams, signal) => {
       const p = isPlainRecord(rawParams) ? rawParams : {};
       const operationId = typeof p.operationId === "string" ? p.operationId.trim() : "";
       const inputParams = isPlainRecord(p.params) ? p.params : {};
       const scope = typeof p.scope === "string" && p.scope.trim() ? p.scope.trim() : "agent";
       const owner = findOwner(operationId);
-      const op = operations.list().find((item) => item.operationId === operationId);
+      const op = operations.getMetadata(operationId);
       if (!owner || !op) {
         const err = { ok: false, error: `Operation not enabled or not found: ${operationId}` };
         return {
@@ -670,7 +676,7 @@ export function buildCliMetaTools(
     description:
       "Execute an enabled plugin/CLI operation. Read operations persist large outputs into dataRef with uiHint; write operations are strictly gated by server preview, approval, and CAS checks.",
     promptSnippet: "Call an enabled CLI/plugin operation safely",
-    parameters: {
+    parameters: toolParameters({
       type: "object",
       required: ["operationId"],
       properties: {
@@ -679,14 +685,14 @@ export function buildCliMetaTools(
         scope: { type: "string" },
       },
       additionalProperties: false,
-    } as unknown as ToolDefinition["parameters"],
+    }),
     execute: async (toolCallId, rawParams, signal) => {
       const p = isPlainRecord(rawParams) ? rawParams : {};
       const operationId = typeof p.operationId === "string" ? p.operationId.trim() : "";
       const inputParams = isPlainRecord(p.params) ? p.params : {};
       const scope = typeof p.scope === "string" && p.scope.trim() ? p.scope.trim() : "agent";
       const owner = findOwner(operationId);
-      const op = operations.list().find((item) => item.operationId === operationId);
+      const op = operations.getMetadata(operationId);
       if (!owner || !op) {
         const err = { ok: false, error: `Operation not enabled or not found: ${operationId}` };
         return {
@@ -695,7 +701,7 @@ export function buildCliMetaTools(
         };
       }
 
-      if (isReadOnlyOperation(String(op.declaredRiskLevel), op.hasWrites)) {
+      if (operationPolicy(op.effectiveRiskLevel).isReadOnly) {
         const result = await operations.execute(operationId, inputParams, {
           principal: agentPrincipal,
           scope,

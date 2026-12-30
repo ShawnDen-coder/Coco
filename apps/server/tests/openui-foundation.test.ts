@@ -253,6 +253,86 @@ describe("OpenUI safe-mutation foundation", () => {
     }
   });
 
+  it("keeps normalized approval arguments and original card identity through replay", async () => {
+    const h = await createTestHarness();
+    try {
+      const writes: string[] = [];
+      h.operations.register({
+        operationId: "item.save",
+        system: "sys",
+        description: "Save",
+        declaredRiskLevel: "prod_write",
+        hasWrites: true,
+        inputSchema: z.object({ id: z.string().trim() }),
+        preview: async () => ({
+          targetUris: ["sys:scope:Item/1"],
+          preimageHash: "v1",
+          affectedRows: 1,
+          diffs: [],
+        }),
+        execute: async ({ id }) => {
+          writes.push(id);
+          return { outcome: "confirmed" };
+        },
+      });
+      const input = {
+        actor: approver,
+        sessionId: "s",
+        actionId: "card:save",
+        actionType: "item.save",
+        targetScope: "scope-a",
+        entityUris: [],
+        params: { id: " 1 " },
+      };
+      const pending = await h.uiActions.execute(input);
+      const approvalId = pending.approvalId as string;
+      h.approvals.resolve({
+        approvalId,
+        actor: approver,
+        decision: "approve",
+        targetScope: input.targetScope,
+      });
+      await expect(
+        h.uiActions.execute({ ...input, approvalId, params: { id: "2" } }),
+      ).rejects.toThrow(/different parameters/);
+      await expect(
+        h.uiActions.execute({ ...input, approvalId, actionId: "other" }),
+      ).rejects.toThrow(/approval/i);
+      const replay = {
+        ...input,
+        approvalId,
+        entityUris: pending.entityUris,
+        expectedPreimageHash: pending.expectedPreimageHash ?? undefined,
+      };
+      expect((await h.uiActions.execute(replay)).status).toBe("applied");
+      expect((await h.uiActions.execute(input)).status).toBe("applied");
+      expect(writes).toEqual(["1"]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  it("recovers a reservation interrupted before preview without replaying a write", async () => {
+    const h = await createTestHarness();
+    try {
+      h.db.orm
+        .insert(uiActionStates)
+        .values({
+          sessionId: "s",
+          actionId: "a",
+          actionType: "item.save",
+          status: "pending",
+          updatedAt: new Date().toISOString(),
+        })
+        .run();
+      expect(h.uiActions.recoverOnStartup()).toBe(1);
+      expect(h.uiActions.listStates("s")[0]?.status).toBe("failed");
+      expect(h.uiActions.recoverOnStartup()).toBe(0);
+    } finally {
+      h.db.close();
+    }
+  });
+
   it("blocks auto-replay on unknown outcomes, recovers in_flight rows on startup, and settles via verifyUnknown", async () => {
     const h = await createTestHarness();
     try {

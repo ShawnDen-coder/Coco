@@ -250,7 +250,8 @@ export function createPersistentApprovalStore(
     },
 
     resolve: (input) => {
-      return domainDb.runTransaction(() => {
+      // Business denials must commit their audit/expiry writes before surfacing the error.
+      const result = domainDb.runTransaction(() => {
         const existing = getById(input.approvalId);
         if (!existing) {
           throw new AppError("NOT_FOUND", `Approval not found: ${input.approvalId}`);
@@ -263,7 +264,7 @@ export function createPersistentApprovalStore(
             outcome: "denied",
             detail: { reason: "scope_mismatch", expectedScope: existing.targetScope },
           });
-          throw new AppError("UNAUTHORIZED", "Approval targetScope mismatch");
+          return new AppError("UNAUTHORIZED", "Approval targetScope mismatch");
         }
         if (!hasRole(input.actor, existing.requiredRole)) {
           options.audit?.record({
@@ -273,7 +274,7 @@ export function createPersistentApprovalStore(
             outcome: "denied",
             detail: { reason: "insufficient_role", requiredRole: existing.requiredRole },
           });
-          throw new AppError(
+          return new AppError(
             "UNAUTHORIZED",
             `Role "${existing.requiredRole}" is required to resolve this approval`,
           );
@@ -295,7 +296,7 @@ export function createPersistentApprovalStore(
             .set({ status: "expired", decidedAt: currentIso })
             .where(eq(approvals.approvalId, existing.approvalId))
             .run();
-          throw new AppError("CONFLICT", "Approval has expired");
+          return new AppError("CONFLICT", "Approval has expired");
         }
 
         const nextStatus: PersistentApprovalStatus =
@@ -333,6 +334,8 @@ export function createPersistentApprovalStore(
         if (!updated) throw new AppError("INTERNAL", "Failed to load resolved approval");
         return updated;
       });
+      if (result instanceof AppError) throw result;
+      return result;
     },
 
     markSuperseded: (approvalId, reason) => {

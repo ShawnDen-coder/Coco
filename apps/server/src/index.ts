@@ -27,6 +27,7 @@ import {
 } from "./domain/plugin-discovery.js";
 import { createPluginHost, type PluginHost } from "./domain/plugin-loader.js";
 import { createPluginManager, type PluginManager } from "./domain/plugin-manager.js";
+import { createScheduledOperationResolver } from "./domain/scheduled-operations.js";
 import { createScheduler } from "./domain/scheduler.js";
 import { openDomainDb } from "./domain/storage/db.js";
 import { acquireInstanceLock } from "./domain/storage/lock.js";
@@ -191,7 +192,12 @@ async function main() {
         `plugins loaded=${discovered.loaded.length}, skills=${discovered.skillPaths.length}, issues=${discovered.issues.length}`,
       );
     }
-    scheduler = createScheduler({ domainDb, audit, grants });
+    scheduler = createScheduler({
+      domainDb,
+      audit,
+      grants,
+      resolveOperation: createScheduledOperationResolver({ operations, approvals, grants }),
+    });
     maintenance = createMaintenanceWorker({
       domainDb,
       approvals,
