@@ -4,36 +4,79 @@
 
 # Coco
 
-Coco is a single-user Electron desktop assistant built on [Pi](https://github.com/earendil-works/pi). Sessions, tools, approvals, plugins and scheduled jobs run on your computer. Model requests and connected services still require network access.
+Coco 是一个基于 [Pi](https://github.com/earendil-works/pi) 的基础 **ADE（Agentic Desktop Environment）底座**。
 
-## Run Coco
+它以单个 Electron 桌面应用承载完整的本地 Agent 运行时、交互界面、插件宿主、审批门控与定时调度，不依赖独立 HTTP 服务。会话、工具、审批、审计、变更集与插件都在本机运行；模型请求与外部连接服务仍需联网。
 
-On Windows, run the setup executable or open `Coco.exe` in the complete unpacked folder. Open **Settings → Models** to enter your DeepSeek API key. You do not need a local web server, Node.js, pnpm or an environment file to run the packaged app. Optional plugins may need their own CLI and account.
+## 核心能力
 
-Coco stores personal data in the Electron user data directory under `data/`. Closing the last window shuts down the runtime and scheduler. To import a personal backup, read [Installation & Data](docs/en/deployment.md) **before first launch**.
+- **Pi 原生基础设施**：直接复用 `@earendil-works/pi-coding-agent`（`ModelRuntime`、`SessionManager`、`DefaultResourceLoader`、`createAgentSession` 等），不重复造 Agent 循环、模型注册表或会话存储。
+- **三层隔离与 MessagePort 通信**：Electron Main 负责窗口、单实例锁、系统凭证与受控资源协议；Renderer 启用沙箱与上下文隔离，仅通过 `@coco/runtime/rpc` 类型导入经 oRPC MessagePort 调用本地运行时；嵌入式运行时独立运行在 Utility Process 中，不依赖 Electron 与 React。
+- **插件化扩展底座**：通过 `@coco/plugin-sdk` 提供统一契约与双端入口（运行时 `server.js`、界面 `web.js`），支持从内置目录或授权本地目录安装可信插件；资源通过带校验和的协议加载。仓库内置 ShotGrid、Weather 插件及 `examples/plugin-hello` 示例。
+- **生成式 UI（OpenUI）**：`packages/openui-catalog` 与 Renderer 的 `genui/library.tsx` 保持同步；后端文本流与 JSONL 保持原始文本，前端经 `splitter.ts` + `BlockRegistry.tsx` 渲染，交互事件统一经 `apps/desktop/renderer/lib/actions.ts` 分发。
+- **安全基线**：启动前剥离 `COCO_ACCESS_TOKEN` 与 LLM Provider API Key，通过 `modelRuntime.setRuntimeApiKey(...)` 注入，避免 `bash` 等子进程继承密钥；持久化密钥使用 Electron `safeStorage`；高危工具调用经 `packages/runtime/src/approval.ts` 拦截，并强制超时自动拒绝。
+- **形式化验证**：`verification/` 提供 `EventStream`、`Approval`、`PersistentApproval`、`ChangeSet`、`SchedulerLease`、`PluginLifecycle` 的 TLA+ 与 Lean 4 模型，校验事件流、审批幂等、租约与插件生命周期等关键不变量。
 
-## Develop
+## 仓库结构
 
-Use Node.js 24 and pnpm 10.30.3 from the repository root:
+```text
+apps/
+  desktop/               Electron 主进程、受限 preload、沙箱 React Renderer 与 Utility Process 适配器
+packages/
+  runtime/               嵌入式 Pi 运行时（会话、SQLite、调度、审批、审计、ChangeSet、插件与 oRPC 路由）
+  openui-catalog/        OpenUI 组件定义、签名与示例（与 Renderer library 保持同步）
+  plugin-sdk/            插件契约与类型（runtime / renderer / node 入口）
+  plugin-shotgrid/       内置 ShotGrid CLI 插件
+  plugin-weather/        内置 Weather 插件（Open-Meteo）
+examples/
+  plugin-hello/          最小插件示例
+verification/            TLA+（tla/）与 Lean 4（lean/）形式化规范
+docs/                    中英文架构、部署、验证与 RFC 文档
+```
+
+边界约束由 `pnpm check:boundaries` 强制检查：Renderer 只能从 `@coco/runtime/rpc` 导入类型，禁止直接引入 Node、Electron、Pi、运行时实现或跨包私有模块；共享包不得反向依赖 `apps/`。
+
+## 快速开始
+
+### 从源码开发
+
+环境要求：**Node.js 24**、**pnpm 10.30.3**。在仓库根目录执行：
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-- `apps/desktop`: Electron main process, sandboxed React renderer, preload and utility-process adapter. Vite serves the renderer on loopback only during development.
-- `packages/runtime`: Pi sessions, SQLite, scheduler, approvals, audit, plugins and the typed oRPC router. MessagePort carries requests and event streams. No HTTP API listens for clients.
-- `packages/openui-catalog` and `packages/plugin-sdk`: shared component definitions and plugin contracts. The bundled ShotGrid and Weather plugins remain independently installable JavaScript packages.
+开发模式下 Vite 仅在本机回环地址提供 Renderer 资源，不暴露后端 HTTP API。不要将开发构建指向你唯一一份正式数据目录。
 
-| Command                                                   | Purpose                                                                  |
-| --------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `pnpm build && pnpm start`                                | Compile and open the desktop app without Vite                            |
-| `pnpm package` / `pnpm dist`                              | Build an unpacked app / installer for the host platform under `release/` |
-| `pnpm check` / `pnpm check:boundaries` / `pnpm typecheck` | Check formatting, imports and TypeScript                                 |
-| `pnpm test`                                               | Run Vitest                                                               |
-| `pnpm plugin:check:all && pnpm plugin:test`               | Validate plugin contracts and run plugin tests                           |
-| `pnpm smoke`                                              | Launch the built Electron app with a temporary profile                   |
-| `pnpm test:e2e release/win-unpacked/Coco.exe`             | Exercise a Windows package, including settings and the CLI shim          |
-| `pnpm docs:build`                                         | Build and check both language editions of the docs                       |
+### 运行打包版
 
-See [Architecture](docs/en/architecture.md) and [Verification](docs/en/verification.md). Do not point a development build at the only copy of your data.
+在 Windows 上运行安装程序，或从完整解包目录启动 `Coco.exe`，在 **设置 → 模型** 中填写 API Key（如 DeepSeek）即可使用。无需单独安装 Node.js、pnpm 或启动本地服务。
+
+数据默认存放在 Electron 用户数据目录下的 `data/`（Windows 通常为 `%APPDATA%\Coco\data`）。关闭最后一个窗口会停止运行时与调度器。如需迁移旧数据，请在首次启动前阅读[安装与数据迁移](docs/deployment.md)。
+
+## 常用命令
+
+| 命令                                          | 用途                                                 |
+| --------------------------------------------- | ---------------------------------------------------- |
+| `pnpm dev`                                    | 构建运行时并启动桌面开发模式                         |
+| `pnpm build && pnpm start`                    | 编译并启动生产版桌面应用                             |
+| `pnpm package` / `pnpm dist`                  | 构建当前平台的解包目录 / 安装包（输出至 `release/`） |
+| `pnpm check`                                  | 运行 Biome 格式与静态检查                            |
+| `pnpm check:boundaries`                       | 检查模块依赖与架构边界                               |
+| `pnpm typecheck`                              | 全仓库 TypeScript 类型检查                           |
+| `pnpm test`                                   | 运行 Vitest 单元测试                                 |
+| `pnpm plugin:check:all && pnpm plugin:test`   | 校验插件契约并运行插件测试                           |
+| `pnpm smoke`                                  | 使用临时配置启动真实 Electron 窗口执行冒烟测试       |
+| `pnpm test:e2e release/win-unpacked/Coco.exe` | 测试 Windows 解包版（含设置面板与 CLI shim）         |
+| `pnpm eval:genui`                             | 运行 GenUI 评测脚本                                  |
+| `pnpm formal`                                 | 运行全套 TLA+ / Lean 4 形式化验证                    |
+| `pnpm docs:build`                             | 构建并校验中英文文档站点                             |
+
+提交或发起 PR 前请确认通过：`pnpm check`、`pnpm check:boundaries`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm smoke`。
+
+## 文档
+
+- **中文**：[首页](docs/index.md) · [架构与边界](docs/architecture.md) · [安装与数据迁移](docs/deployment.md) · [测试与形式化验证](docs/verification.md)
+- **English**：[Home](docs/en/index.md) · [Architecture](docs/en/architecture.md) · [Installation & Data](docs/en/deployment.md) · [Verification](docs/en/verification.md)
+- **工程约定**：[AGENTS.md](AGENTS.md)（架构边界、安全基线、UI 与 GenUI 规范）
