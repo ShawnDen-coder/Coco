@@ -26,3 +26,31 @@ export function isOpenRouterAuthorization(value: string) {
     return false;
   }
 }
+export function isChatGPTAuthorization(value: string) {
+  const url = URL.parse(value);
+  if (
+    url?.origin !== "https://auth.openai.com" ||
+    url.pathname !== "/api/accounts/authorize" ||
+    url.username ||
+    url.password ||
+    url.hash
+  )
+    return false;
+  const p = url.searchParams;
+  const client = p.get("client_id") ?? "";
+  const first = client === "dynamic_agent_client";
+  const callback = URL.parse(p.get("redirect_uri") ?? "");
+  return (
+    p.size === (first ? 11 : 10) &&
+    (first ? p.get("agent_name_hint") === "Coco" : /^[\w.-]{1,256}$/.test(client)) &&
+    /^urn:uuid:[0-9a-f-]{36}$/.test(p.get("ext_agent_host_id") ?? "") &&
+    p.get("response_type") === "code" &&
+    p.get("code_challenge_method") === "S256" &&
+    p.get("resource") === "https://api.openai.com/v1" &&
+    p.get("scope") ===
+      "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct" &&
+    ["code_challenge", "state", "nonce"].every((name) => /^[\w-]{43}$/.test(p.get(name) ?? "")) &&
+    !!callback?.port &&
+    callback.href === `http://127.0.0.1:${callback.port}/auth/callback`
+  );
+}

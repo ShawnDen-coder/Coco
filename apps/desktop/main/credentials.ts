@@ -13,10 +13,12 @@ async function requireEncryption() {
 }
 export function createCredentialStore(dataDir: string) {
   const dir = join(dataDir, "secrets");
-  const pathFor = (providerId: ApiProviderId) => join(dir, `${providerId}.enc`);
+  type StoredProvider = ApiProviderId | "chatgpt";
+  const pathFor = (providerId: StoredProvider) => join(dir, `${providerId}.enc`);
   let tail = Promise.resolve();
   async function save(providerId: string, key: string | null, connectionId: string) {
-    if (!isApiProvider(providerId)) throw new Error("不支持该 Provider。");
+    if (providerId !== "chatgpt" && !isApiProvider(providerId))
+      throw new Error("不支持该 Provider。");
     const path = pathFor(providerId);
     if (key === null) {
       await rm(path, { force: true });
@@ -31,7 +33,7 @@ export function createCredentialStore(dataDir: string) {
     await writeFile(temp, encrypted, { mode: 0o600 });
     await rename(temp, path);
   }
-  async function loadOne(providerId: ApiProviderId) {
+  async function loadOne(providerId: StoredProvider) {
     let encrypted: Buffer;
     try {
       encrypted = await readFile(pathFor(providerId));
@@ -54,7 +56,7 @@ export function createCredentialStore(dataDir: string) {
   }
   return {
     async load() {
-      const entries = await Promise.all(apiProviderIds.map(loadOne));
+      const entries = await Promise.all([...apiProviderIds.map(loadOne), loadOne("chatgpt")]);
       return entries.filter((entry) => entry !== undefined);
     },
     save(providerId: string, key: string | null, connectionId: string) {

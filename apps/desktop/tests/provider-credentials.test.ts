@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { createCredentialStore } from "../main/credentials";
-import { isOpenRouterAuthorization } from "../main/provider-authorization";
+import { isChatGPTAuthorization, isOpenRouterAuthorization } from "../main/provider-authorization";
 
 vi.mock("electron", () => ({
   safeStorage: {
@@ -14,6 +14,34 @@ vi.mock("electron", () => ({
   },
 }));
 
+it("accepts only the exact ChatGPT grant, including on reauthorization", () => {
+  const url = new URL("https://auth.openai.com/api/accounts/authorize");
+  url.search = new URLSearchParams({
+    client_id: "dynamic_agent_client",
+    agent_name_hint: "Coco",
+    ext_agent_host_id: `urn:uuid:${crypto.randomUUID()}`,
+    response_type: "code",
+    redirect_uri: "http://127.0.0.1:4000/auth/callback",
+    scope: "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
+    resource: "https://api.openai.com/v1",
+    state: "a".repeat(43),
+    nonce: "b".repeat(43),
+    code_challenge: "c".repeat(43),
+    code_challenge_method: "S256",
+  }).toString();
+  expect(isChatGPTAuthorization(url.href)).toBe(true);
+  url.searchParams.set("client_id", "oaiapp_demo");
+  expect(isChatGPTAuthorization(url.href)).toBe(false);
+  url.searchParams.delete("agent_name_hint");
+  expect(isChatGPTAuthorization(url.href)).toBe(true);
+  for (const bad of [
+    url.href.replace("127.0.0.1", "example.com"),
+    url.href.replace("auth.openai.com", "example.com"),
+    `${url.href}&token=test`,
+    url.href.replace("S256", "plain"),
+  ])
+    expect(isChatGPTAuthorization(bad)).toBe(false);
+});
 it("accepts only Pi OpenRouter authorization with a private loopback callback", () => {
   const url = new URL("https://openrouter.ai/auth");
   url.searchParams.set(

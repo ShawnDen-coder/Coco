@@ -94,6 +94,30 @@ it("distinguishes a plan key from OpenRouter browser authorization and clears se
   expect(screen.getByRole("button", { name: "使用 OpenRouter 登录" })).toBeTruthy();
   expect(orpc.provider.loginOpenRouter).not.toHaveBeenCalled();
 });
+it("groups regional plans under one brand and offers ChatGPT only inside OpenAI", async () => {
+  vi.mocked(orpc.provider.list).mockResolvedValue([
+    { ...empty, providerId: "openai", name: "OpenAI", browserLogin: true, accounts: [] },
+    ...["cn", "sgp", "ams"].map((region) => ({
+      ...empty,
+      providerId: `xiaomi-token-plan-${region}`,
+      name: `MiMo ${region}`,
+      billing: "subscription" as const,
+    })),
+  ]);
+  render(createElement(ProvidersSettingsPane, { onChanged: async () => {} }));
+  await screen.findByRole("button", { name: "OpenAI" });
+  fireEvent.click(screen.getByRole("button", { name: "添加 Provider" }));
+  expect(screen.queryByText(/订阅套餐|按量付费|API 密钥/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "MiMo" }));
+  expect(screen.getAllByRole("option")).toHaveLength(3);
+  fireEvent.change(screen.getByLabelText("套餐密钥"), { target: { value: "secret" } });
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "xiaomi-token-plan-ams" } });
+  expect((screen.getByLabelText("套餐密钥") as HTMLInputElement).value).toBe("");
+  fireEvent.click(screen.getByRole("button", { name: "返回添加 Provider" }));
+  fireEvent.click(screen.getByRole("button", { name: "OpenAI" }));
+  expect(screen.getByRole("button", { name: "使用 ChatGPT 登录" })).toBeTruthy();
+  expect(screen.getByLabelText("API 密钥")).toBeTruthy();
+});
 it("renders a stale balance as last known, not remaining quota", async () => {
   vi.mocked(orpc.provider.list).mockResolvedValue([
     {

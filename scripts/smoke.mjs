@@ -188,22 +188,53 @@ try {
       await page.waitForFunction(() =>
         document.querySelector('button[aria-label="选择模型"]')?.textContent.includes("Flash"),
       );
-      await picker.click();
-      await page.getByRole("slider", { name: "推理强度" }).press("End");
-      await page.waitForFunction(() =>
-        document.querySelector('button[aria-label="选择模型"]')?.textContent.includes("最高"),
+      const slider = page.getByRole("slider", { name: "推理强度" });
+      await slider.waitFor();
+      assert.equal(await page.getByPlaceholder("搜索模型").count(), 0);
+      assert.equal(await page.getByRole("button", { name: "管理 AI 提供方" }).count(), 0);
+      await page.getByRole("button", { name: /DeepSeek.*Pro/i }).click();
+      await page.waitForFunction(
+        () => document.querySelector('[aria-label="推理强度"]')?.getAttribute("max") === "2",
       );
-      await picker.click();
-      await page.getByRole("button", { name: "设为新对话默认", exact: true }).click();
-      await page.getByRole("button", { name: "设为默认", exact: true }).click();
-      await page.getByText("设为默认", { exact: true }).waitFor({ state: "hidden" });
-      await picker.click();
-      await page.getByRole("button", { name: "取消新对话默认模型" }).waitFor();
-      await page.getByRole("button", { name: "管理 AI 提供方" }).click();
+      const bounds = await slider.boundingBox();
+      assert(bounds);
+      const y = bounds.y + bounds.height / 2;
+      await page.mouse.move(bounds.x + 4, y);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x + bounds.width - 4, y, { steps: 10 });
+      await page.mouse.up();
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[aria-label="推理强度"]')?.getAttribute("aria-valuetext") ===
+          "max",
+      );
+      await slider.press("Home");
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[aria-label="推理强度"]')?.getAttribute("aria-valuetext") ===
+          "off",
+      );
+      await slider.press("End");
+      await page.waitForFunction(() =>
+        document.querySelector('button[aria-label="选择模型"]')?.textContent.includes("max"),
+      );
+      await slider.press("ArrowLeft");
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[aria-label="推理强度"]')?.getAttribute("aria-valuetext") ===
+          "high",
+      );
+      await page.keyboard.press("Escape");
+      await page.locator('button[aria-label="设置"]').first().click();
+      await page.getByRole("button", { name: "AI Provider", exact: true }).click();
       await page.getByRole("button", { name: "AI Provider", exact: true }).waitFor();
       await page.getByRole("heading", { name: "AI Provider" }).waitFor();
       const defaultsTab = page.getByRole("button", { name: "模型用途", exact: true });
       if (await defaultsTab.isVisible()) await defaultsTab.click();
+      await page.getByRole("button", { name: "新对话默认模型" }).click();
+      await page.getByRole("button", { name: /DeepSeek.*Flash/i }).click();
+      await page.getByRole("button", { name: "确认使用" }).click();
+      await page.getByRole("button", { name: "清除默认模型" }).waitFor();
       await page.getByRole("button", { name: "对话标题" }).click();
       await page.getByRole("button", { name: /DeepSeek.*Flash/i }).click();
       await page.getByText(/首条消息的前 500/).waitFor();
@@ -215,6 +246,42 @@ try {
       await add.click();
       const openAI = page.getByRole("button", { name: "OpenAI", exact: true });
       await openAI.click();
+      // Exercise the real private control plane without opening an external browser.
+      await app.evaluate(({ shell }) => {
+        globalThis.originalOpenExternal = shell.openExternal;
+        shell.openExternal = async (value) => {
+          const url = new URL(value);
+          globalThis.cocoAuthObserved =
+            url.origin === "https://auth.openai.com" &&
+            url.searchParams.get("agent_name_hint") === "Coco";
+        };
+      });
+      try {
+        await page.getByRole("button", { name: "使用 ChatGPT 登录" }).click();
+        for (let i = 0; i < 80 && !(await app.evaluate(() => globalThis.cocoAuthObserved)); i++)
+          await page.waitForTimeout(50);
+        assert.equal(await app.evaluate(() => globalThis.cocoAuthObserved), true);
+        await page.getByRole("button", { name: "取消授权" }).click();
+        await page.getByRole("button", { name: "使用 ChatGPT 登录" }).waitFor();
+        const profile = await readFile(join(dataDir, "secrets", "chatgpt.enc"));
+        assert(!profile.includes("urn:uuid:"));
+        assert(
+          await app.evaluate(
+            async ({ safeStorage }, bytes) => {
+              const envelope = JSON.parse(
+                (await safeStorage.decryptStringAsync(Buffer.from(bytes))).result,
+              );
+              const state = JSON.parse(envelope.key);
+              return state.hostId.startsWith("urn:uuid:") && !state.active;
+            },
+            [...profile],
+          ),
+        );
+      } finally {
+        await app.evaluate(({ shell }) => {
+          shell.openExternal = globalThis.originalOpenExternal;
+        });
+      }
       await page.getByLabel("API 密钥").fill("sk-do-not-submit");
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Anthropic", exact: true }).click();

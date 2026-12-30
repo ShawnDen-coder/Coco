@@ -371,6 +371,9 @@ export type PinSessionInput = z.infer<typeof PinSessionInputSchema>;
 export const ProviderInfoSchema = z.object({
   subscriptionLogin: z.string().optional(),
   browserLogin: z.boolean().optional(),
+  accountId: z.string().optional(),
+  accounts: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+  notice: z.string().optional(),
   providerId: z.string(),
   connectionId: z.string().optional(),
   billing: z.enum(["usage", "subscription"]),

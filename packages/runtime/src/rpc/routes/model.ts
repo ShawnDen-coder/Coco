@@ -37,6 +37,11 @@ export const modelRouter = {
 
 export const providerRouter = {
   catalog: base.handler(({ context }) => context.providers.catalog()),
+  loginChatGPT: admin
+    .input(z.object({ attemptId: z.uuid(), accountId: z.uuid().optional() }))
+    .handler(({ context, input }) =>
+      context.providers.loginChatGPT(input.attemptId, input.accountId),
+    ),
   loginOpenRouter: admin
     .input(z.object({ attemptId: z.uuid() }))
     .handler(({ context, input }) => context.providers.loginOpenRouter(input.attemptId)),

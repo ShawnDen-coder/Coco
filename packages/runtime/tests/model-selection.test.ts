@@ -155,6 +155,57 @@ describe("explicit model selection", () => {
       }
     },
   );
+  it.each([
+    ["deepseek-v4-pro", ["off", "high", "max"]],
+    ["deepseek-flash", ["off", "low", "high", "max"]],
+  ] as const)(
+    "sends every supported %s level through Pi without changing the model",
+    async (modelId, levels) => {
+      const model = bridge.listModels().find((m) => m.modelId === modelId);
+      expect(model?.thinkingLevels).toEqual(levels);
+      const session = current().session;
+      const setModel = vi.spyOn(session, "setModel");
+      session.setAutoRetryEnabled(false);
+      const stream = runtime.streamSimple.bind(runtime);
+      const bodies: Array<{ thinking: unknown; reasoning_effort?: string }> = [];
+      vi.spyOn(runtime, "streamSimple").mockImplementation((m, c, options) =>
+        stream(m, c, {
+          ...options,
+          maxRetries: 0,
+          fetch: async (_, init) => {
+            bodies.push(JSON.parse(String(init?.body)));
+            return new Response(
+              'data: {"id":"sample","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+              { headers: { "content-type": "text/event-stream" } },
+            );
+          },
+        }),
+      );
+      for (const thinkingLevel of levels) {
+        const selected = await bridge.selectModel({ ...selection(), modelId, thinkingLevel });
+        expect(selected.thinkingLevel).toBe(thinkingLevel);
+        const settled = Promise.withResolvers<void>();
+        const unsubscribe = session.subscribe((e) => {
+          if (e.type === "agent_settled") settled.resolve();
+        });
+        try {
+          await bridge.send({ ...request, expectedModel: selected });
+          await settled.promise;
+          expect(bridge.getSnapshot().lastTurnFailure).toBeFalsy();
+          expect(bodies.at(-1)?.thinking).toEqual({
+            type: thinkingLevel === "off" ? "disabled" : "enabled",
+          });
+          expect(bodies.at(-1)?.reasoning_effort).toBe(
+            thinkingLevel === "off" ? undefined : thinkingLevel,
+          );
+        } finally {
+          unsubscribe();
+        }
+      }
+      expect(bodies).toHaveLength(levels.length);
+      expect(setModel).toHaveBeenCalledTimes(1);
+    },
+  );
   it("requires confirmation before switching from DeepSeek to OpenAI and keeps both identities", async () => {
     const original = await bridge.selectModel(selection());
     const rows = await providers.setApiKey("openai", "sk-offline");
