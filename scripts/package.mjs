@@ -78,7 +78,7 @@ await build({
         ],
       })),
     ],
-    win: { icon: join(desktop, "public/coco-icon.ico"), signAndEditExecutable: installer },
+    win: { icon: join(desktop, "public/coco-icon.ico"), signExecutable: installer },
     linux: { icon: join(desktop, "public/coco-icon.png"), category: "Utility" },
   },
 });

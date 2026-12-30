@@ -29,6 +29,8 @@ const RENDERER_DIR = join(DESKTOP_ROOT, "dist");
 const PRELOAD_PATH = join(DESKTOP_ROOT, "dist-electron/preload/index.cjs");
 const devPort = Number(process.env.COCO_DEV_PORT);
 const dev = !app.isPackaged && Number.isInteger(devPort) && devPort > 0 && devPort <= 65535;
+// Vite can replace optimized dependencies while Chromium still has immutable imports.
+if (dev) app.commandLine.appendSwitch("disable-http-cache");
 const startUrl = dev ? `http://127.0.0.1:${devPort}/` : "coco://app/index.html";
 let runtime: DesktopRuntime | undefined;
 let starting: Promise<DesktopRuntime> | undefined;
@@ -37,11 +39,13 @@ stripSecrets(process.env);
 if (!app.isPackaged && process.env.COCO_TEST_PROFILE) {
   app.setPath("userData", resolve(process.env.COCO_TEST_PROFILE));
 }
-const APP_USER_MODEL_ID = "dev.coco.app";
+const APP_USER_MODEL_ID = app.isPackaged ? "dev.coco.app" : "dev.coco.app.development";
 
 function resolveAppIconPath(platform: NodeJS.Platform = process.platform): string | undefined {
   const iconFile = platform === "win32" ? "coco-icon.ico" : "coco-icon.png";
-  const candidates = [join(RENDERER_DIR, iconFile), join(DESKTOP_ROOT, "public", iconFile)];
+  const candidates = dev
+    ? [join(DESKTOP_ROOT, "public", iconFile), join(RENDERER_DIR, iconFile)]
+    : [join(RENDERER_DIR, iconFile)];
   return candidates.find((candidate) => existsSync(candidate));
 }
 
@@ -132,6 +136,18 @@ function createMainWindow(startUrl: string, iconPath?: string): BrowserWindow {
       spellcheck: false,
     },
   });
+
+  if (process.platform === "win32") {
+    // The taskbar menu uses the window's relaunch details, not its caption or small icon.
+    win.setAppDetails({
+      appId: APP_USER_MODEL_ID,
+      appIconPath: iconPath,
+      relaunchDisplayName: app.getName(),
+      relaunchCommand: app.isPackaged
+        ? `"${process.execPath}"`
+        : `"${process.execPath}" "${DESKTOP_ROOT}"`,
+    });
+  }
 
   const watchdog = createRendererHangWatchdog({
     showDialog: async () => {

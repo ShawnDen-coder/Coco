@@ -58,8 +58,22 @@ try {
  }};`,
   );
   const { createServer } = require("vite");
+  // Model a Vite dependency URL whose imports change after re-optimization.
+  let dependencyVersion = 1;
   vite = await createServer({
     root: desktop,
+    plugins: [
+      {
+        name: "coco-test-dependency-cache",
+        configureServer(server) {
+          server.middlewares.use("/cache-probe.js", (_req, res) => {
+            res.setHeader("Cache-Control", "max-age=31536000, immutable");
+            res.setHeader("Content-Type", "text/javascript");
+            res.end(`export default ${dependencyVersion}`);
+          });
+        },
+      },
+    ],
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
   });
@@ -95,7 +109,17 @@ try {
     await panel.getByText(label, { exact: true }).waitFor();
   };
   try {
-    await page.locator('button[aria-label="设置"]').first().click();
+    const settings = page.locator('button[aria-label="设置"]').first();
+    await settings.waitFor();
+    const readDependency = () => page.evaluate(async () => (await fetch("/cache-probe.js")).text());
+    assert.equal(await readDependency(), "export default 1");
+    dependencyVersion = 2;
+    assert.equal(
+      await readDependency(),
+      "export default 2",
+      "Stale Vite dependency in Chromium's HTTP cache",
+    );
+    await settings.click();
     const click = (name) => panel.getByRole("button", { name, exact: true }).click();
     await click("扩展");
     const toggle = panel.getByRole("switch", { name: "Demo" });
