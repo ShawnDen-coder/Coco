@@ -1,16 +1,10 @@
 import { Popover } from "@base-ui/react/popover";
 import { ChevronDown, Settings2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { Button } from "@/components/ui/button";
-import {
-  type ActiveModel,
-  type ModelInfo,
-  orpc,
-  type SelectModelInput,
-  type ThinkingLevel,
-} from "@/lib/orpc";
-import { billing, findCurrentModel, ModelBrowser } from "./ModelBrowser";
+import type { ActiveModel, ModelInfo, SelectModelInput, ThinkingLevel } from "@/lib/orpc";
+import { findCurrentModel, ModelBrowser } from "./ModelBrowser";
 
 export function ModelPicker({
   sessionId,
@@ -29,23 +23,8 @@ export function ModelPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<{ model: ModelInfo; level?: ThinkingLevel }>();
-  const [usage, setUsage] = useState<Awaited<ReturnType<typeof orpc.model.usage>>>();
   const current = findCurrentModel(models, active);
   const level = current?.thinkingLevels.find((l) => l === active?.thinkingLevel);
-  useEffect(() => {
-    setUsage(undefined);
-    if (!current || !sessionId || disabled) return;
-    let live = true;
-    void orpc.model
-      .usage({ sessionId })
-      .then((value) => {
-        if (live) setUsage(value);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [sessionId, disabled, current]);
   function toggle(next: boolean) {
     setOpen(next);
     setPending(undefined);
@@ -89,17 +68,8 @@ export function ModelPicker({
           {current?.label ?? (active ? "重新选择模型" : "选择模型")}
           {level && ` · ${level}`}
         </span>
-        {current && (
-          <span className="shrink-0 text-[11px] text-muted-foreground">
-            {current.unavailableReason ? "不可用" : billing(current)}
-          </span>
-        )}
+        {current?.unavailableReason && <span className="text-xs text-destructive">不可用</span>}
         <ChevronDown size={13} className="shrink-0" />
-        {usage?.contextPercent != null && (
-          <span className="hidden text-[11px] text-muted-foreground tabular-nums lg:inline">
-            上下文 {Math.round(usage.contextPercent)}%
-          </span>
-        )}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={8} className="z-50">

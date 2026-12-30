@@ -83,6 +83,87 @@ describe("explicit model selection", () => {
     expect(bridge.getSnapshot().activeModel).toBeNull();
   });
 
+  it("only reuses pristine drafts matching the latest explicit default", async () => {
+    const original = await bridge.selectModel({ ...selection(), thinkingLevel: "max" });
+    const originalId = bridge.getSnapshot().sessionId;
+    const startChat = () => bridge.createSession({ reuseEmpty: true });
+    const selected = { ...original, thinkingLevel: "high" as const };
+    bridge.setDefaultModel(selected);
+    const fresh = await startChat();
+    expect(fresh.sessionId).not.toBe(originalId);
+    expect(fresh.session.model).toEqual(selected);
+    expect((await startChat()).sessionId).toBe(fresh.sessionId);
+    expect(bridge.getSnapshot(originalId).activeModel).toEqual(original);
+    await bridge.renameSession(fresh.sessionId, "留作草稿");
+    expect((await startChat()).sessionId).not.toBe(fresh.sessionId);
+    bridge.setDefaultModel(null);
+    expect((await startChat()).session.model).toBeNull();
+    bridge.setDefaultModel(original);
+    expect((await startChat()).sessionId).toBe(originalId);
+  });
+  it("uses independent saved conversation and title models on the first turn after restarting", async () => {
+    const { provider, connectionId } = selection();
+    const chat = {
+      provider,
+      connectionId,
+      modelId: "deepseek-v4-pro",
+      thinkingLevel: "high" as const,
+    };
+    const title = {
+      provider,
+      connectionId,
+      modelId: "deepseek-flash",
+      thinkingLevel: "low" as const,
+    };
+    bridge.setDefaultModel(chat);
+    bridge.setTitleModel(title);
+    await bridge.dispose();
+    await start();
+    await bridge.createSession({ reuseEmpty: true });
+    const chosen = bridge.getSnapshot().activeModel;
+    expect(bridge.getModelUsage(bridge.getSnapshot().sessionId)?.cacheHitPercent).toBeNull();
+    expect(chosen).toMatchObject({ modelId: chat.modelId, thinkingLevel: chat.thinkingLevel });
+    const calls: Array<{ model: string; reasoning_effort: string; messages: unknown[] }> = [];
+    const transport: typeof fetch = async (_, init) => {
+      const payload = JSON.parse(String(init?.body));
+      calls.push(payload);
+      const text = payload.model === title.modelId ? "项目进度周报" : "assistant response";
+      const chunk = {
+        usage: {
+          prompt_tokens: 100,
+          completion_tokens: 10,
+          prompt_cache_hit_tokens: 60,
+          prompt_tokens_details: { cache_write_tokens: 10 },
+        },
+        choices: [{ index: 0, delta: { content: text }, finish_reason: "stop" }],
+      };
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+        headers: { "content-type": "text/event-stream" },
+      });
+    };
+    const stream = runtime.streamSimple.bind(runtime);
+    vi.spyOn(runtime, "streamSimple").mockImplementation((m, c, o) =>
+      stream(m, c, { ...o, fetch: transport, maxRetries: 0 }),
+    );
+    await bridge.send({ ...request, expectedModel: chosen });
+    await vi.waitFor(() => expect(bridge.getSnapshot().title).toBe("项目进度周报"));
+    expect(calls.map((p) => [p.model, p.reasoning_effort])).toEqual([
+      [chat.modelId, "high"],
+      [title.modelId, "low"],
+    ]);
+    expect(JSON.stringify(calls[1].messages)).not.toContain("assistant response");
+    expect(bridge.getModelUsage(bridge.getSnapshot().sessionId)).toMatchObject({
+      tokens: { input: 30, output: 10, cacheRead: 60, cacheWrite: 10, total: 110 },
+      contextWindow: 1000000,
+      contextTokens: 110,
+      cacheHitPercent: 60,
+    });
+    expect(bridge.getSnapshot().activeModel).toEqual(chosen);
+    const id = bridge.getSnapshot().sessionId;
+    await bridge.dispose();
+    await start();
+    expect((await bridge.selectSession(id)).title).toBe("项目进度周报");
+  });
   it("requires reselection after key replacement and rejects stale selections", async () => {
     const before = selection();
     const active = await bridge.selectModel(before);

@@ -345,6 +345,7 @@ export const SelectModelInputSchema = z.object({
 export type SelectModelInput = z.infer<typeof SelectModelInputSchema>;
 
 export const CreateSessionInputSchema = z.object({
+  reuseEmpty: z.boolean().optional(),
   title: z.string().trim().max(120).optional(),
   groupId: z.string().trim().max(64).optional(),
 });

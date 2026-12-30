@@ -235,10 +235,39 @@ try {
       await page.getByRole("button", { name: /DeepSeek.*Flash/i }).click();
       await page.getByRole("button", { name: "确认使用" }).click();
       await page.getByRole("button", { name: "清除默认模型" }).waitFor();
+      // Saving preferences must not mutate the open, empty Pro conversation.
+      assert.match(await picker.textContent(), /Pro/);
       await page.getByRole("button", { name: "对话标题" }).click();
       await page.getByRole("button", { name: /DeepSeek.*Flash/i }).click();
       await page.getByText(/首条消息的前 500/).waitFor();
       await page.getByRole("button", { name: "确认使用" }).click();
+      await page.getByRole("button", { name: "使用本地标题" }).waitFor();
+      assert.match(await page.getByRole("button", { name: "对话标题" }).textContent(), /Flash/);
+      assert.match(
+        await page.getByRole("button", { name: "新对话默认模型" }).textContent(),
+        /Flash/,
+      );
+      await page.keyboard.press("Escape");
+      const newChat = page.getByRole("button", { name: "新对话", exact: true }).first();
+      await newChat.click();
+      await page.waitForFunction(
+        () =>
+          document.querySelector('button[aria-label="选择模型"]')?.textContent.includes("Flash"),
+        null,
+        { timeout: 3500 },
+      );
+      assert.match(await picker.textContent(), /Flash · off/);
+      assert.doesNotMatch(await picker.textContent(), /按量付费|订阅|上下文/);
+      const usageRing = page.getByRole("button", { name: /上下文占用/ });
+      await usageRing.hover();
+      await page.getByText("缓存读取", { exact: true }).waitFor();
+      await page.getByText("缓存写入", { exact: true }).waitFor();
+      await page.getByText("缓存命中率", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByText("缓存读取", { exact: true }).waitFor({ state: "hidden" });
+      await page.locator('button[aria-label="设置"]').first().click();
+      await page.getByRole("button", { name: "AI Provider", exact: true }).click();
+      if (await defaultsTab.isVisible()) await defaultsTab.click();
       await page.getByRole("button", { name: "使用本地标题" }).click();
       if (await defaultsTab.isVisible())
         await page.getByRole("button", { name: "AI Provider", exact: true }).click();

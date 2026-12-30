@@ -13,6 +13,7 @@ export const sessionRouter = {
     .input(CreateSessionInputSchema.optional())
     .handler(async ({ input, context }) => {
       const res = await context.bridge.createSession(input, context.principal);
+      if (res.reused) return res;
       context.audit?.record({
         actorId: context.principal.actorId,
         action: "session.create",
