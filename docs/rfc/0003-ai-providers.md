@@ -1,6 +1,6 @@
 # RFC 0003：AI 提供方、模型选择与用量
 
-**状态：部分实施。已交付 DeepSeek 连接与选模；ChatGPT 仅通过离线协议测试，尚未开放登录。** 基线：Coco `7b84438`，Pi SDK 与 pi-ai `1.12.0`，Lody Electron `0.116.1`。本稿描述目标行为，不代表 Coco 已获得任何账号的授权。
+**状态：部分实施。已接入多家密钥、OpenRouter 授权和 ChatGPT 本地登录。ChatGPT 仅完成隔离验证，线上权益与分发资格待核实。** 基线：Coco `7b84438`，Pi SDK 与 pi-ai `1.12.0`，Lody Electron `0.116.1`。本稿描述目标行为，不代表 Coco 已获得任何账号的授权。
 
 ## 用户要完成的事
 
@@ -153,6 +153,8 @@ Pi 的 `openai-codex` 是 OAuth 专用，目标是 ChatGPT `backend-api`。OpenA
 
 ## 实施验证记录
 
-- 已上线到当前工作分支：设置中的 DeepSeek 验证、余额和目录刷新、输入框模型和推理强度、显式新对话默认值、历史连接复核、401 / 402 / 429 分类。生产端未开放其他来源。余额按用户操作刷新，尚未做后台定时刷新。旧密钥可读；新保存的密钥和随机连接 ID 一起加密。无绑定的旧会话需主动重选一次。只有 `pnpm dev` 接受环境密钥。
+- 已上线到当前工作分支：设置中的 DeepSeek 验证、余额和目录刷新、输入框模型和推理强度、显式新对话默认值、历史连接复核、401 / 402 / 429 分类。目录按品牌展示，进入后选择认证方式、地区或版本。OpenRouter 授权生成按量密钥，ChatGPT 使用独立订阅凭证。默认对话与自动标题模型在设置中单独确认。余额按用户操作刷新，尚未做后台定时刷新。旧密钥可读；新保存的密钥和随机连接 ID 一起加密。无绑定的旧会话需主动重选一次。只有 `pnpm dev` 接受环境密钥。
 - `packages/runtime/tests/chatgpt-contract.test.ts` 使用内存里的模拟 OAuth 身份、真实 Pi 会话、模拟 Responses 流。启用 Pi 现有的 `supportsAdditionalTools` 与 `supportsMidConvoSystemMessages` 并关闭 `supportsToolSearch` 后，Pi 通过 `additional_tools` 声明工具，读取隔离目录的样例文件并回传结果。第二次请求返回 HTTP 200 和流内 `response.failed`，Pi 正确判错。未修改 SDK。
-- 这不是在线授权或计费验证。仍需确认分发资格、身份校验、注册复用、刷新与注销，再用获准的测试账号核对模型目录及实际消费来源。当前不接受从其他客户端导入凭证。
+- Pi 1.12 的 OpenAI 首次登录流程不保留用于身份校验的 ID Token。Coco 因此按公开协议完成注册、PKCE、回调和签名验证，再由 Pi 负责令牌刷新及推理。主进程通过系统安全存储保存 `chatgpt.enc`。每次登录创建连接 ID，刷新保留 ID。退出清除令牌，保留主机 ID、账号与工作区的注册关系。
+- `chatgpt-login.test.ts` 使用真实回环 HTTP、测试签名、模拟 OpenAI 传输及 Pi 会话，覆盖账号目录、取消、拒绝授权、刷新轮换和撤销。Electron 测试在打开外部浏览器前截获请求，只验证授权入口、系统加密和取消。以上不证明在线授权、模型资格、扣费来源或分发准入。
+- 复核 Pi 其余 OAuth 声明：`openai-codex` 不是此授权的推理通道；Google AI Ultra 需要匹配的桌面 OAuth 客户端；Anthropic、GitHub Copilot、Kimi、Meta、xAI 和 Radius 的内置流程使用特定客户端注册或网关。尚未确认 Coco 能以自己的身份使用这些注册，不导入其他应用凭证。

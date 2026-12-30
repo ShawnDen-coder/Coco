@@ -957,10 +957,16 @@ export class CocoBridge {
         !input.confirmConnectionChange
       )
         throw new AppError("CONFLICT", "请确认切换计费来源和对话历史的接收方。");
-      const model = this.options.modelRuntime.getModel(entry.provider, entry.modelId);
+      const model = this.providers.resolveModel(entry.provider, entry.modelId);
       if (!model) throw new AppError("NOT_FOUND", "模型不可用。");
-      await slot.session.setModel(model);
-      requireSelection(this.providers, input);
+      if (
+        slot.session.model?.provider !== model.provider ||
+        slot.session.model.id !== model.id ||
+        slot.selection?.connectionId !== input.connectionId
+      ) {
+        await slot.session.setModel(model);
+        requireSelection(this.providers, input);
+      }
       if (input.thinkingLevel) slot.session.setThinkingLevel(input.thinkingLevel);
       const active = {
         provider: model.provider,

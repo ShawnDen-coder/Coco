@@ -295,7 +295,11 @@ export function handlePiSessionEvent(
       // Pi can resolve prompt() with a terminal assistant error rather than rejecting.
       const failed = !event.aborted && last?.role === "assistant" && last.stopReason === "error";
       if (failed) {
-        const message = host.providers.recordFailure(slot.selection, slot.lastProviderStatus);
+        const message = host.providers.recordFailure(
+          slot.selection,
+          slot.lastProviderStatus,
+          last.errorMessage,
+        );
         slot.lastError = message;
         slot.lastTurnFailure = { reason: "prompt_failed", message, at: nowIso() };
       }

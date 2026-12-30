@@ -84,6 +84,7 @@ export interface RuntimeConfig {
   pluginAllowedUrls: string[];
   providerApiKeys: Map<string, string>;
   openAuthorizationUrl?: (url: string) => void;
+  chatGPTProfile?: string;
   providerConnectionIds?: ReadonlyMap<string, string>;
   approvalTimeoutMs: number;
 }

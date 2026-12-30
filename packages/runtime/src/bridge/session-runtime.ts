@@ -231,7 +231,7 @@ export async function mountPiSession(
   const isNew = !seed?.diskPath;
   const selection = initialSelection(sessionManager, isNew, options.agentDir);
   const requested = selection
-    ? options.modelRuntime.getModel(selection.provider, selection.modelId)
+    ? host.providers.resolveModel(selection.provider, selection.modelId)
     : undefined;
   const level = ThinkingLevelSchema.safeParse(selection?.thinkingLevel);
   const { session, modelFallbackMessage } = await createAgentSession({

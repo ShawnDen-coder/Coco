@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
-import { billing, findCurrentModel, levels, ModelBrowser } from "@/components/chat/ModelBrowser";
+import { billing, findCurrentModel, ModelBrowser } from "@/components/chat/ModelBrowser";
 import { PanelListSkeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { useAsyncPanel } from "@/hooks/useAsyncPanel";
@@ -93,7 +93,7 @@ export function ModelDefaultsPane() {
                     <span className="block text-sm font-medium">{labels[purpose]}</span>
                     <span className="mt-1 block truncate text-xs text-muted-foreground">
                       {m
-                        ? `${m.providerName ?? m.provider} · ${m.label}${l ? ` · ${levels[l]}` : ""} · ${m.unavailableReason ? "不可用" : billing(m)}`
+                        ? `${m.providerName ?? m.provider} · ${m.label}${l ? ` · ${l}` : ""} · ${m.unavailableReason ? "不可用" : billing(m)}`
                         : active
                           ? `${active.modelId} · 连接不可用`
                           : empty[purpose]}

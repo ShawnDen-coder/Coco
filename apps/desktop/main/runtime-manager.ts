@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 import { MessageChannelMain, shell, utilityProcess, type WebContents } from "electron";
 import type { RuntimeCommand, RuntimeEvent } from "../shared/runtime-messages.js";
 import { createCredentialStore } from "./credentials.js";
-import { isOpenRouterAuthorization } from "./provider-authorization.js";
+import { isChatGPTAuthorization, isOpenRouterAuthorization } from "./provider-authorization.js";
 
 export async function startRuntime(options: {
   dataDir: string;
@@ -38,7 +38,10 @@ export async function startRuntime(options: {
   child.on("message", (message: RuntimeEvent) => {
     switch (message.type) {
       case "authorize":
-        if (!stopping && isOpenRouterAuthorization(message.url))
+        if (
+          !stopping &&
+          (isOpenRouterAuthorization(message.url) || isChatGPTAuthorization(message.url))
+        )
           void shell.openExternal(message.url).catch(() => console.warn("[coco] 无法打开授权页面"));
         break;
       case "ready":
@@ -66,7 +69,7 @@ export async function startRuntime(options: {
   });
   async function shutdown() {
     send({ type: "stop" });
-    const timer = setTimeout(() => child.kill(), 15000);
+    const timer = setTimeout(() => child.kill(), 30000);
     try {
       await exited.promise;
       await credentials.flush();

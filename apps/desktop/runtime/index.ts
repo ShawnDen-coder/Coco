@@ -23,7 +23,7 @@ function consumePluginSelection(dir: string) {
   return true;
 }
 function saveKey(provider: string, key: string | null, connectionId: string) {
-  if (stopping) throw new Error("无法保存凭证");
+  if (stopping && provider !== "chatgpt") throw new Error("无法保存凭证");
   const id = ++nextId;
   return new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => pendingSaves.get(id)?.(false), 30000);
@@ -46,6 +46,10 @@ async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
   });
   const connectionIds = new Map<string, string>();
   for (const { providerId, key, connectionId } of command.credentials) {
+    if (providerId === "chatgpt") {
+      config.chatGPTProfile = key;
+      continue;
+    }
     config.providerApiKeys.set(providerId, key);
     connectionIds.set(providerId, connectionId);
   }
@@ -63,7 +67,7 @@ async function stop() {
   if (stopping) return;
   stopping = true;
   connection?.close();
-  for (const settle of pendingSaves.values()) settle(false);
+  // In-flight OAuth rotations still need the main process to confirm persistence.
   await startup?.catch(() => {});
   await runtime?.stop();
   process.exit(0);

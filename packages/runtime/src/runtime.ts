@@ -4,6 +4,7 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { CocoBridge } from "./bridge.js";
+import { createChatGPTAccess } from "./chatgpt.js";
 import type { RuntimeConfig } from "./config.js";
 import { createPersistentApprovalStore, createStandingGrantStore } from "./domain/approvals.js";
 import { createAuditLogger } from "./domain/audit.js";
@@ -121,7 +122,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       maintenance?.stop();
       await stopPluginWatcher?.();
       await scheduler?.stop().catch(() => {});
-      providers?.dispose();
+      await providers?.dispose();
       if (bridge) await bridge.dispose().catch(() => {});
       else await modelRuntime?.dispose().catch(() => {});
       for (const plugin of pluginHost?.listActivated() ?? []) pluginHost?.deactivate(plugin.name);
@@ -238,12 +239,18 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       );
     }
 
-    const authPath = join(dirs.secretsDir, "auth.json");
+    const chatgpt = saveKey
+      ? createChatGPTAccess(config.chatGPTProfile, (state) => saveKey("chatgpt", state, "profile"))
+      : undefined;
+    delete config.chatGPTProfile;
     modelRuntime = await ModelRuntime.create({
-      authPath,
+      credentials: chatgpt?.credentials,
+      authPath: chatgpt ? undefined : join(dirs.secretsDir, "auth.json"),
       modelsPath: null,
       refreshOnCreate: false,
     });
+
+    if (chatgpt?.active) await modelRuntime.refresh({ providers: ["openai"], allowNetwork: false });
 
     // Only explicitly registered credentials become desktop connections.
     const initialConnectionIds = new Map<string, string>();
@@ -259,6 +266,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       modelRuntime,
       saveKey,
       initialConnectionIds,
+      chatgpt,
       openAuthorizationUrl: config.openAuthorizationUrl,
       isInUse: (id) => bridge?.isProviderInUse(id) ?? false,
     });
