@@ -33,7 +33,7 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
   const { error } = { plugins, revisions, findings }[tab];
   const loading = plugins.loading || revisions.loading || findings.loading;
   const load = () => Promise.all([plugins.load(), revisions.load(), findings.load()]);
-  const { totalPluginCount } = pluginLists(plugins.data);
+  const totalPluginCount = pluginLists(plugins.data).length;
   const tabs = (
     <PanelTabs
       activeTab={tab}

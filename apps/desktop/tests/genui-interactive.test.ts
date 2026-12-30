@@ -370,6 +370,39 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
   });
 
   it("scales SettingsDialog responsively and collapses ExtensionsPanel plugin cards flush without double-boxing", async () => {
+  it("uses an off switch to install a catalog plugin and stays off if installation fails", async () => {
+    vi.stubGlobal("cocoDesktop", { onPluginsChanged: vi.fn() });
+    const plugins = await orpc.plugin.list();
+    vi.mocked(orpc.plugin.list).mockResolvedValueOnce({
+      ...plugins,
+      available: [
+        {
+          name: "test.demo",
+          title: "Demo",
+          description: "Sample",
+          version: "1.0.0",
+          sourceDir: "/catalog/demo",
+          installed: false,
+          enabled: false,
+          activated: false,
+          hasServer: false,
+          hasWeb: true,
+          hasSkills: false,
+        },
+      ],
+    });
+    vi.mocked(orpc.plugin.install).mockRejectedValueOnce(new Error("插件安装失败"));
+    render(createElement(ExtensionsPanel, { embedded: true }));
+    const toggle = await screen.findByRole("switch", { name: "Demo" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("button", { name: "接入" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "移除 Weather" })).toBeNull();
+    fireEvent.click(toggle);
+    expect(await screen.findByText("插件安装失败")).toBeTruthy();
+    expect(orpc.plugin.install).toHaveBeenCalledWith({ dir: "/catalog/demo" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
     const pickDirectory = vi.fn(async () => null);
     vi.stubGlobal("cocoDesktop", { pickDirectory });
     registerPluginSettingsCard("studio.weather", () =>
