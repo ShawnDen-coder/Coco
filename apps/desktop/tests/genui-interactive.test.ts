@@ -10,7 +10,7 @@ import { WindowControls } from "../renderer/components/WindowControls";
 import { registerOpenUIComponent, unregisterOpenUIByOwner } from "../renderer/genui/library";
 import { OpenUIBlock } from "../renderer/genui/OpenUIBlock";
 import type { CocoState } from "../renderer/hooks/useCoco";
-import { orpc } from "../renderer/lib/orpc";
+import { orpc, type SessionSummary } from "../renderer/lib/orpc";
 import { DEFAULT_APP_PREFERENCES } from "../renderer/lib/preferences";
 import { activateWebPlugin, deactivateWebPlugin } from "../renderer/plugins/loader";
 import { loadInstalledWebPlugins } from "../renderer/plugins/runtime";
@@ -448,28 +448,55 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     expect(screen.getByTestId("weather-settings-body")).toBeTruthy();
   });
 
+  function sidebar(sessions: SessionSummary[], onChangePrefs = vi.fn()) {
+    return createElement(Sidebar, {
+      prefs: { ...TEST_SIDEBAR_PREFS, width: 280 },
+      onChangePrefs,
+      mobileOpen: false,
+      onCloseMobile: () => {},
+      sessions,
+      activeSessionId: "",
+      searchOpen: false,
+      onSetSearchOpen: () => {},
+      hasConfiguredModel: true,
+      onOpenSettings: () => {},
+      onCreateSession: async () => {},
+      onSelectSession: async () => {},
+      onRenameSession: async () => {},
+      onArchiveSession: async () => {},
+      onPinSession: async () => {},
+      onDeleteSession: async () => {},
+    });
+  }
+
+  it("shows the completed section only while archived conversations exist", () => {
+    const archived: SessionSummary = {
+      sessionId: "archived",
+      title: "Completed work",
+      archived: true,
+      status: "idle",
+      messageCount: 2,
+      pinned: false,
+      unread: false,
+      model: null,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      pendingApprovalCount: 0,
+      queuedCount: 0,
+    };
+    const view = render(sidebar([]));
+    expect(screen.getByRole("button", { name: "对话" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^已完成/ })).toBeNull();
+    view.rerender(sidebar([archived]));
+    expect(screen.getByRole("button", { name: /^已完成\s*1$/ })).toBeTruthy();
+    view.rerender(sidebar([{ ...archived, archived: false }]));
+    expect(screen.queryByRole("button", { name: /^已完成/ })).toBeNull();
+    expect(screen.getByText("Completed work")).toBeTruthy();
+  });
+
   it("supports keyboard resize, drag resize, clamping, and double-click reset on Sidebar", () => {
     const onChangePrefs = vi.fn();
-    render(
-      createElement(Sidebar, {
-        prefs: { ...TEST_SIDEBAR_PREFS, width: 280 },
-        onChangePrefs,
-        mobileOpen: false,
-        onCloseMobile: () => {},
-        sessions: [],
-        activeSessionId: "",
-        searchOpen: false,
-        onSetSearchOpen: () => {},
-        hasConfiguredModel: true,
-        onOpenSettings: () => {},
-        onCreateSession: async () => {},
-        onSelectSession: async () => {},
-        onRenameSession: async () => {},
-        onArchiveSession: async () => {},
-        onPinSession: async () => {},
-        onDeleteSession: async () => {},
-      }),
-    );
+    render(sidebar([], onChangePrefs));
 
     const handle = screen.getByRole("separator", { name: "调整侧边栏宽度" });
     expect(handle.getAttribute("aria-valuenow")).toBe("280");
