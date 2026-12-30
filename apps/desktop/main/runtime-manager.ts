@@ -9,6 +9,7 @@ export async function startRuntime(options: {
   importFrom?: string;
   apiKey?: string;
   onCrash: () => void;
+  onPluginsChanged?: () => void;
 }) {
   const credentials = createCredentialStore(options.dataDir);
   const apiKey = (await credentials.load()) ?? options.apiKey;
@@ -40,6 +41,10 @@ export async function startRuntime(options: {
         break;
       case "failed":
         ready.reject(new Error(message.message));
+        break;
+      case "plugins-changed":
+        if (message.error) console.warn("[coco] Plugin reload failed:", message.error);
+        else if (!stopping) options.onPluginsChanged?.();
         break;
       case "asset":
         assets.get(message.id)?.(message.file);
@@ -79,6 +84,7 @@ export async function startRuntime(options: {
       importFrom: options.importFrom,
       dataDir: options.dataDir,
       catalogDir: options.catalogDir,
+      watchPlugins: Boolean(options.onPluginsChanged),
     });
     await ready.promise;
     running = true;

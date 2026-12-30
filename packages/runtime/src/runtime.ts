@@ -110,6 +110,7 @@ export async function createCocoRuntime(
   let domainDb: Awaited<ReturnType<typeof openDomainDb>> | undefined;
   let pluginHost: PluginHost | undefined;
   let pluginManager: PluginManager | undefined;
+  let stopPluginWatcher: (() => Promise<void>) | undefined;
   let pluginIssues: PluginDiscoveryIssue[] = [];
   let scheduler: ReturnType<typeof createScheduler> | undefined;
   let maintenance: ReturnType<typeof createMaintenanceWorker> | undefined;
@@ -120,6 +121,7 @@ export async function createCocoRuntime(
   async function dispose() {
     try {
       maintenance?.stop();
+      await stopPluginWatcher?.();
       await scheduler?.stop().catch(() => {});
       providers?.dispose();
       if (bridge) await bridge.dispose().catch(() => {});
@@ -192,6 +194,11 @@ export async function createCocoRuntime(
       loadDisabled: true,
     });
     pluginIssues = discovered.issues;
+    if (config.onDevelopmentPluginsChanged) {
+      stopPluginWatcher = await pluginManager.watchDevelopmentPlugins(
+        config.onDevelopmentPluginsChanged,
+      );
+    }
     if (
       discovered.loaded.length > 0 ||
       discovered.issues.length > 0 ||

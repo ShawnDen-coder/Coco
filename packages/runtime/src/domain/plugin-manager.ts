@@ -10,6 +10,7 @@ import {
 } from "@coco/plugin-sdk/node";
 import { AppError, toErrorMessage } from "../errors.js";
 import type { AuditLogger } from "./audit.js";
+import { createPluginDevelopment } from "./plugin-development.js";
 import {
   computePluginChecksum,
   loadPluginLock,
@@ -67,6 +68,7 @@ export interface ResolvedPluginAsset {
 }
 
 export interface PluginManager {
+  watchDevelopmentPlugins(changed: (error?: string) => void): Promise<() => Promise<void>>;
   listInstalled(): InstalledPluginSummary[];
   listAvailable(): AvailablePluginSummary[];
   listWebPlugins(): WebPluginDescriptor[];
@@ -122,6 +124,8 @@ export function createPluginManager(options: {
   const pluginsRootDir = options.pluginsRootDir ?? resolve(options.dataDir, "plugins");
   const catalogDirs = options.catalogDirs ?? [];
   let restartRequired = false;
+  let development: ReturnType<typeof createPluginDevelopment> | undefined;
+  const currentEntry = (entry: PluginLockEntry) => development?.current(entry) ?? entry;
 
   const readLock = (): PluginLockFile => loadPluginLock(lockPath) ?? { version: 1, plugins: [] };
 
@@ -156,6 +160,19 @@ export function createPluginManager(options: {
     }
   };
 
+  const validateSource = (resolvedSource: string, allowReserved = options.allowReserved) => {
+    const staticFindings = checkPluginDirectory(resolvedSource, {
+      allowReserved,
+      requirePackageJson: existsSync(join(resolvedSource, "package.json")),
+    });
+    if (staticFindings.length > 0) {
+      throw new AppError("BAD_REQUEST", `Plugin static check failed: ${staticFindings.join("; ")}`);
+    }
+    return options.host.loadManifestFromDir(resolvedSource, {
+      allowReserved,
+    });
+  };
+
   const installCore = (
     sourceDir: string,
     installOpts?: { allowReserved?: boolean; actorId?: string },
@@ -165,16 +182,7 @@ export function createPluginManager(options: {
       throw new AppError("BAD_REQUEST", `Plugin directory not found: "${resolvedSource}"`);
     }
     const allowReserved = installOpts?.allowReserved ?? options.allowReserved;
-    const staticFindings = checkPluginDirectory(resolvedSource, {
-      allowReserved,
-      requirePackageJson: existsSync(join(resolvedSource, "package.json")),
-    });
-    if (staticFindings.length > 0) {
-      throw new AppError("BAD_REQUEST", `Plugin static check failed: ${staticFindings.join("; ")}`);
-    }
-    const manifest = options.host.loadManifestFromDir(resolvedSource, {
-      allowReserved,
-    });
+    const manifest = validateSource(resolvedSource, allowReserved);
 
     mkdirSync(pluginsRootDir, { recursive: true });
     const alreadyInsideRoot =
@@ -215,6 +223,8 @@ export function createPluginManager(options: {
       lock.plugins[idx] = entry;
     }
     savePluginLock(lockPath, lock);
+    development?.forget(entry.name);
+    development?.schedule();
 
     options.audit?.record({
       actorId: installOpts?.actorId || "system",
@@ -228,10 +238,35 @@ export function createPluginManager(options: {
   };
 
   return {
+    async watchDevelopmentPlugins(changed) {
+      if (development) throw new Error("Already watching development plugins");
+      const watcher = createPluginDevelopment({
+        root: pluginsRootDir,
+        catalogDirs,
+        host: options.host,
+        installed(name) {
+          const entry = readLock().plugins.find((plugin) => plugin.name === name);
+          return entry && readVerifiedEntry(entry) ? entry : undefined;
+        },
+        validate: validateSource,
+        changed,
+      });
+      development = watcher;
+      try {
+        await watcher.start();
+        return watcher.stop;
+      } catch (error) {
+        await watcher.stop();
+        development = undefined;
+        throw error;
+      }
+    },
+
     listInstalled: () => {
       const lock = readLock();
       const activatedByName = new Map(options.host.listActivated().map((p) => [p.name, p]));
-      return lock.plugins.map((entry) => {
+      return lock.plugins.map((installed) => {
+        const entry = currentEntry(installed);
         const manifest = loadEntryManifest(entry);
         const active = activatedByName.get(entry.name);
         const hasServer = Boolean(manifest?.capabilities?.server);
@@ -241,7 +276,7 @@ export function createPluginManager(options: {
           version: entry.version,
           title: active?.title ?? manifest?.title ?? entry.name,
           description: manifest?.description ?? "",
-          dir: entry.dir,
+          dir: installed.dir,
           enabled: entry.enabled,
           loaded,
           activated: Boolean(active),
@@ -316,7 +351,7 @@ export function createPluginManager(options: {
     listWebPlugins: () => {
       const lock = readLock();
       const result: WebPluginDescriptor[] = [];
-      for (const entry of lock.plugins) {
+      for (const entry of lock.plugins.map(currentEntry)) {
         const verified = readVerifiedEntry(entry);
         if (!verified) continue;
         const webRel = verified.manifest.capabilities?.web;
@@ -387,7 +422,8 @@ export function createPluginManager(options: {
       lock.plugins[idx] = updated;
       savePluginLock(lockPath, lock);
 
-      const manifest = loadEntryManifest(updated);
+      development?.schedule();
+      const manifest = loadEntryManifest(currentEntry(updated));
       const hasServer = Boolean(manifest?.capabilities?.server);
       const hasSkills = Boolean(manifest?.capabilities?.skills);
       let hostToggled = true;
@@ -419,6 +455,8 @@ export function createPluginManager(options: {
       const [removed] = lock.plugins.splice(idx, 1);
       const hadSkills = removed ? Boolean(loadEntryManifest(removed)?.capabilities?.skills) : false;
       options.host.unload(name);
+      development?.forget(name);
+      development?.schedule();
       savePluginLock(lockPath, lock);
       if (removed) {
         const pluginDir = resolve(pluginsRootDir, removed.dir);
@@ -446,8 +484,10 @@ export function createPluginManager(options: {
 
     resolvePluginAsset: (name, relPath, checksum) => {
       const lock = readLock();
-      const entry = lock.plugins.find((p) => p.name === name);
-      if (!entry?.enabled || (checksum !== undefined && checksum !== entry.checksum)) return null;
+      const installed = lock.plugins.find((p) => p.name === name);
+      if (!installed?.enabled) return null;
+      const entry = currentEntry(installed);
+      if (checksum !== undefined && checksum !== entry.checksum) return null;
       const verified = readVerifiedEntry(entry);
       if (!verified) return null;
 

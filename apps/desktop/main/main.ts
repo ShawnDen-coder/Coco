@@ -353,6 +353,9 @@ if (!hasSingleInstanceLock) {
         importFrom,
         apiKey,
         onCrash: onRuntimeCrash,
+        onPluginsChanged: dev
+          ? () => mainWindow?.webContents.send("coco:plugins-changed")
+          : undefined,
       });
       runtime = await starting;
       if (quittingWithCleanup) return;

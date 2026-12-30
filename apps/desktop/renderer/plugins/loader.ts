@@ -77,7 +77,13 @@ export interface ActivatedWebPluginRecord {
   };
 }
 
-const activeWebPlugins = new Map<string, ActivatedWebPluginRecord>();
+const activeWebPlugins = new Map<
+  string,
+  {
+    record: ActivatedWebPluginRecord;
+    restore: () => void;
+  }
+>();
 
 function cleanupWebOwner(ownerId: string): void {
   unregisterSidebarByOwner(ownerId);
@@ -90,8 +96,10 @@ function cleanupWebOwner(ownerId: string): void {
 export function activateWebPlugin(
   facet: WebPluginFacet,
   host?: WebPluginHostApi,
+  replace = false,
 ): ActivatedWebPluginRecord {
-  if (activeWebPlugins.has(facet.name)) {
+  const previous = activeWebPlugins.get(facet.name);
+  if (previous && !replace) {
     throw new Error(`Web plugin "${facet.name}" is already active`);
   }
 
@@ -143,6 +151,8 @@ export function activateWebPlugin(
     resolvedHost,
   );
 
+  // Collect first: syntax and declaration failures must leave the live UI mounted.
+  if (previous) deactivateWebPlugin(facet.name);
   try {
     for (const item of navItems) {
       registerSidebarNavItem({ ...item, ownerId: facet.name });
@@ -173,6 +183,7 @@ export function activateWebPlugin(
     }
   } catch (err) {
     cleanupWebOwner(facet.name);
+    previous?.restore();
     throw err;
   }
 
@@ -189,7 +200,10 @@ export function activateWebPlugin(
       settingsCards: settingsCards.length,
     },
   };
-  activeWebPlugins.set(facet.name, record);
+  activeWebPlugins.set(facet.name, {
+    record,
+    restore: () => activateWebPlugin(facet, resolvedHost),
+  });
   return record;
 }
 
@@ -201,5 +215,5 @@ export function deactivateWebPlugin(pluginName: string): boolean {
 }
 
 export function listActivatedWebPlugins(): ActivatedWebPluginRecord[] {
-  return [...activeWebPlugins.values()];
+  return [...activeWebPlugins.values()].map(({ record }) => record);
 }

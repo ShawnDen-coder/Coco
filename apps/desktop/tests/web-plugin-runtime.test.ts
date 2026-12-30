@@ -1,12 +1,58 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { deactivateWebPlugin, listActivatedWebPlugins } from "../renderer/plugins/loader";
 import { getWebPluginIssues, loadInstalledWebPlugins } from "../renderer/plugins/runtime";
+import { getPluginSettingsCard } from "../renderer/plugins/settings-registry";
 
 describe("web plugin runtime loader", () => {
   afterEach(() => {
     for (const p of listActivatedWebPlugins()) {
       deactivateWebPlugin(p.name);
     }
+  });
+
+  it("retains the live card on invalid saves and ignores superseded imports", async () => {
+    const name = "acme.preview";
+    const version = "1.0.0";
+    const load = (revision: string, beforeImport?: () => Promise<void>) =>
+      loadInstalledWebPlugins({
+        force: true,
+        listPlugins: async () => [
+          {
+            name,
+            version,
+            title: "Preview",
+            entryUrl: `coco://app/plugins/${name}/${revision}/web.js`,
+          },
+        ],
+        importModule: async () => {
+          await beforeImport?.();
+          return {
+            default: {
+              name,
+              version,
+              declare(builder: { settingsCard: (render: () => string) => void }) {
+                if (revision === "bad") throw new Error("invalid revision");
+                builder.settingsCard(() => revision);
+              },
+            },
+          };
+        },
+      });
+    await load("initial");
+    expect((await load("bad")).issues).toHaveLength(1);
+    expect(getPluginSettingsCard(name)?.()).toBe("initial");
+    const pending = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const slow = load("slow", () => {
+      started.resolve();
+      return pending.promise;
+    });
+    await started.promise;
+    await load("latest");
+    pending.resolve();
+    await slow;
+    expect(getPluginSettingsCard(name)?.()).toBe("latest");
+    expect(getWebPluginIssues()).toEqual([]);
   });
 
   it("loads valid web plugins and isolates failures from broken plugins", async () => {

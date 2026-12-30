@@ -340,7 +340,7 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
       .fn()
       .mockRejectedValueOnce(new Error("IPC failed"))
       .mockResolvedValue(null);
-    vi.stubGlobal("cocoDesktop", { pickDirectory });
+    vi.stubGlobal("cocoDesktop", { pickDirectory, onPluginsChanged: vi.fn() });
     render(createElement(ExtensionsPanel, { embedded: true }));
     const add = await screen.findByRole("button", { name: "添加本地插件" });
     fireEvent.click(add);
@@ -352,6 +352,7 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
   });
 
   it("renders the localized plugin interface failure label and its detail", async () => {
+    vi.stubGlobal("cocoDesktop", { onPluginsChanged: vi.fn() });
     await loadInstalledWebPlugins({
       force: true,
       listPlugins: async () => {
@@ -369,7 +370,6 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     }
   });
 
-  it("scales SettingsDialog responsively and collapses ExtensionsPanel plugin cards flush without double-boxing", async () => {
   it("uses an off switch to install a catalog plugin and stays off if installation fails", async () => {
     vi.stubGlobal("cocoDesktop", { onPluginsChanged: vi.fn() });
     const plugins = await orpc.plugin.list();
@@ -403,8 +403,9 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
+  it("scales SettingsDialog responsively and collapses ExtensionsPanel plugin cards flush without double-boxing", async () => {
     const pickDirectory = vi.fn(async () => null);
-    vi.stubGlobal("cocoDesktop", { pickDirectory });
+    vi.stubGlobal("cocoDesktop", { pickDirectory, onPluginsChanged: vi.fn() });
     registerPluginSettingsCard("studio.weather", () =>
       createElement("div", { "data-testid": "weather-settings-body" }, "Weather Preview"),
     );

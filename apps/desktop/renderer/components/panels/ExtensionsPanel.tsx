@@ -1,5 +1,5 @@
 import { AlertOctagon, Blocks, Package, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PanelErrorBanner, PanelShell, PanelTabs } from "@/components/PanelLayout";
 import { DEFAULT_FINDING_LIST_LIMIT } from "@/lib/constants";
 import { orpc, type PluginListDto } from "@/lib/orpc";
@@ -29,6 +29,10 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
   const revisions = useTabData([], loadRevisions, "加载扩展版本失败");
   const findings = useTabData([], loadFindings, "加载异常发现失败");
   const pluginTab = usePluginTab(plugins);
+  const reloadPlugins = plugins.load;
+  useEffect(() => {
+    if (import.meta.env.DEV) return window.cocoDesktop.onPluginsChanged(() => void reloadPlugins());
+  }, [reloadPlugins]);
   const [findingFilter, setFindingFilter] = useState<FindingFilter>("all");
   const { error } = { plugins, revisions, findings }[tab];
   const loading = plugins.loading || revisions.loading || findings.loading;

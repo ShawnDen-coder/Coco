@@ -33,6 +33,7 @@ export const DEFAULT_LOCAL_PLUGIN_ALLOWED_URLS = [
 export interface RuntimeConfig {
   dataDir: string;
   pluginCatalogDir?: string;
+  onDevelopmentPluginsChanged?: (error?: string) => void;
   pluginAllowedCommands: string[];
   pluginAllowedUrls: string[];
   providerApiKeys: Map<string, string>;

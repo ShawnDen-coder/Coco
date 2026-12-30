@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { _electron as electron } from "playwright";
+
+const desktop = resolve("apps/desktop");
+const require = createRequire(join(desktop, "package.json"));
+const profile = await mkdtemp(join(tmpdir(), "coco-dev-test-"));
+const data = join(profile, "data");
+const appDir = join(profile, "apps", "desktop");
+const source = join(profile, "packages", "plugin-demo");
+const manifest = {
+  name: "test.hotreload",
+  version: "1.0.0",
+  title: "Demo",
+  description: "Development fixture",
+  capabilities: { server: "./server.js", web: "./web.js", contract: "./contract.js" },
+};
+const save = (path, text) => writeFile(join(source, path), text);
+let app;
+let vite;
+try {
+  // Resolve the dev catalog relative to a temporary desktop copy, never the user's working tree.
+  await mkdir(appDir, { recursive: true });
+  await cp(join(desktop, "package.json"), join(appDir, "package.json"));
+  await cp(join(desktop, "dist-electron"), join(appDir, "dist-electron"), { recursive: true });
+  await symlink(join(desktop, "node_modules"), join(appDir, "node_modules"), "junction");
+  await mkdir(join(source, "server"), { recursive: true });
+  await mkdir(join(source, "web"));
+  await save("plugin.json", JSON.stringify(manifest));
+  await save("contract.js", 'export const shared = "c1";');
+  await save("web/label.js", 'export const label = "w1";');
+  await save("server/value.js", 'export const value = "s1";');
+  await save(
+    "web.js",
+    `
+ import {label} from "./web/label.js";
+ import {shared} from "./contract.js";
+ export default {name:"test.hotreload",version:"1.0.0",declare(builder,{React,invokeOperation}) {
+   builder.settingsCard(function Demo(){
+     const [reply,setReply]=React.useState("");
+     React.useEffect(()=>{invokeOperation("test.hotreload.read",{}).then(res=>setReply(res.data))},[]);
+     return React.createElement("div",null,[label,shared,reply].join(":"));
+   });
+ }};`,
+  );
+  await save(
+    "server.js",
+    `
+ import {value} from "./server/value.js";
+ import {shared} from "./contract.js";
+ export default {name:"test.hotreload",version:"1.0.0",declare(builder){
+   builder.operation({operationId:"test.hotreload.read",description:"read",system:"test.hotreload",
+     declaredRiskLevel:"read",hasWrites:false,inputSchema:{safeParse:data=>({success:true,data})},
+     execute: async()=>({outcome:"confirmed",data:value+":"+shared})});
+ }};`,
+  );
+  const { createServer } = require("vite");
+  vite = await createServer({
+    root: desktop,
+    server: { host: "127.0.0.1", port: 0 },
+    logLevel: "error",
+  });
+  await vite.listen();
+  const env = {
+    ...process.env,
+    COCO_TEST_PROFILE: profile,
+    DATA_DIR: data,
+    DEEPSEEK_API_KEY: "",
+    COCO_DEV_PORT: String(vite.httpServer.address().port),
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  app = await electron.launch({
+    executablePath: require("electron"),
+    args: [appDir, `--user-data-dir=${profile}`],
+    env,
+    timeout: 20000,
+  });
+  let warnings = "";
+  app.process().stderr.on("data", (chunk) => {
+    warnings = (warnings + String(chunk)).slice(-1000);
+  });
+  const page = await app.firstWindow({ timeout: 15000 });
+  const errors = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  const pid = () =>
+    app.evaluate(({ app }) => app.getAppMetrics().find((m) => m.name === "Coco Runtime")?.pid);
+  const runtimePid = await pid();
+  assert(runtimePid);
+  page.setDefaultTimeout(12000);
+  const panel = page.locator('div[aria-label="设置"]');
+  const see = async (label) => {
+    await panel.getByText(label, { exact: true }).waitFor();
+  };
+  try {
+    await page.locator('button[aria-label="设置"]').first().click();
+    const click = (name) => panel.getByRole("button", { name, exact: true }).click();
+    await click("扩展");
+    const toggle = panel.getByRole("switch", { name: "Demo" });
+    await toggle.click();
+    await panel.locator('[role="switch"][aria-checked="true"]').waitFor();
+    assert.equal(await panel.getByRole("button", { name: "移除 Demo" }).count(), 0);
+    await toggle.click();
+    await panel.locator('[role="switch"][aria-checked="false"]').waitFor();
+    const disabled = JSON.parse(await readFile(join(data, "plugins.lock.json"), "utf8"));
+    assert.equal(disabled.plugins[0].enabled, false);
+    await toggle.click();
+    await click("展开配置");
+    await see("w1:c1:s1:c1");
+    const initial = await readFile(join(data, "plugins.lock.json"), "utf8");
+    await page.evaluate(() => {
+      window.samePage = true;
+    });
+    await save("web/label.js", 'export const label = "w2";');
+    await see("w2:c1:s1:c1");
+    await save("server/value.js", 'export const value = "s2";');
+    await see("w2:c1:s2:c1");
+    await save("contract.js", 'export const shared = "c2";');
+    await see("w2:c2:s2:c2");
+    await save("plugin.json", JSON.stringify({ ...manifest, title: "Updated demo" }));
+    await see("Updated demo");
+    await save("web/label.js", "export const label = ;");
+    await see("界面加载失败");
+    await see("w2:c2:s2:c2");
+    await save("web/label.js", 'export const label = "restored";');
+    await see("restored:c2:s2:c2");
+    assert.deepEqual(errors, []);
+    assert.equal(await page.evaluate(() => window.samePage), true);
+    assert.equal(await pid(), runtimePid);
+    assert.equal(await readFile(join(data, "plugins.lock.json"), "utf8"), initial);
+    console.log("Desktop development reload passed.");
+  } catch (e) {
+    console.error(warnings, errors, (await page.locator("body").innerText()).slice(-620));
+    throw e;
+  }
+} finally {
+  if (app) await app.close();
+  if (vite) await vite.close();
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+}

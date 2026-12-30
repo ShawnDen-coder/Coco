@@ -52,6 +52,23 @@ describe("operation ownership", () => {
     host.unload("test.second");
     expect(host.ownsOperation("test.first", "shared.lookup")).toBe(true);
     expect(operations.getMetadata("shared.lookup")?.description).toBe("test.first");
+
+    const name = "test.replacement";
+    const manifest = { name, version: "1.0.0", title: name, description: name };
+    const lookup = operations.get("shared.lookup");
+    if (!lookup) throw new Error("Missing initial operation");
+    host.registerLoaded(manifest, {
+      ...manifest,
+      declare: (builder) => builder.operation({ ...lookup, operationId: "replacement.lookup" }),
+    });
+    expect(() =>
+      host.registerLoaded(manifest, {
+        ...manifest,
+        declare: (builder) => builder.operation(lookup),
+      }),
+    ).toThrow(/already registered/);
+    expect(host.ownsOperation(name, "replacement.lookup")).toBe(true);
+    expect(host.ownsOperation("test.first", "shared.lookup")).toBe(true);
   });
 });
 
