@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,6 +21,28 @@ try {
     COCO_DEV_PORT: "",
   };
   delete env.ELECTRON_RUN_AS_NODE;
+  for (const name of Object.keys(env)) {
+    if (name.startsWith("SHOTGRID_") || name.startsWith("COCO_PLUGIN_")) delete env[name];
+  }
+  if (process.platform === "win32") {
+    // Exercise the actual Electron -> npm shim path with a synthetic local CLI.
+    // No system ShotGrid configuration or live service is needed.
+    for (const name of Object.keys(env)) {
+      if (["APPDATA", "PATH", "NODE_PATH", "NODE_OPTIONS"].includes(name.toUpperCase()))
+        delete env[name];
+    }
+    env.APPDATA = profile;
+    env.PATH = join(process.env.SystemRoot, "System32");
+    const cli = join(profile, "npm", "node_modules", "shotgrid-cli", "dist");
+    await mkdir(cli, { recursive: true });
+    await writeFile(
+      join(cli, "main.js"),
+      `console.log(JSON.stringify({ok:true,data:{
+   smoke:process.argv.slice(2).join(" ")==="auth status --json",
+   isolated:!process.env.DEEPSEEK_API_KEY&&!process.env.COCO_ACCESS_TOKEN
+   }}))`,
+    );
+  }
   app = await electron.launch({
     executablePath,
     args: [...(packaged ? [] : [desktop]), `--user-data-dir=${profile}`],
@@ -29,6 +51,11 @@ try {
   });
   app.process().stderr.on("data", (data) => console.error(String(data).slice(0, 480)));
   const page = await app.firstWindow({ timeout: 15000 });
+  assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), profile);
+  const runtimePid = await app.evaluate(
+    ({ app }) => app.getAppMetrics().find((metric) => metric.name === "Coco Runtime")?.pid,
+  );
+  assert(runtimePid, "Missing utility process");
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
   page.on("console", (msg) => {
@@ -116,6 +143,19 @@ try {
     );
     assert.equal(providers[0].configured, true);
     assert(!JSON.stringify(providers).includes(secret));
+    const status = await page.evaluate(async () => {
+      const rpc = globalThis.smokeRpc;
+      const plugins = await rpc.plugin.list();
+      const sg = plugins.available.find((entry) => entry.name === "studio.shotgrid");
+      await rpc.plugin.install({ dir: sg.sourceDir });
+      return rpc.plugin.invokeOperation({
+        pluginName: sg.name,
+        operationId: "studio.shotgrid.authStatus",
+        input: {},
+      });
+    });
+    assert.deepEqual(status.data?.info, { smoke: true, isolated: true });
+    console.log("Windows CLI shim passed with Node and pnpm absent from the app PATH.");
     const encrypted = await readFile(join(dataDir, "secrets", "deepseek.enc"));
     assert(!encrypted.includes(secret));
     assert.equal(
@@ -138,6 +178,18 @@ try {
   await page.reload();
   await ready();
   await loaded;
+  // Replace the live port without reloading the page. The stream must request
+  // a fresh port, resnapshot, and reconnect to the same utility process.
+  await page.evaluate(() => {
+    globalThis.reconnectCount = 0;
+    window.addEventListener("message", (event) => {
+      if (event.source === window && event.data === "coco:runtime-port")
+        globalThis.reconnectCount++;
+    });
+    window.cocoDesktop.connectRuntime();
+  });
+  await page.waitForFunction(() => globalThis.reconnectCount >= 2);
+  await page.getByText("重连中...").waitFor({ state: "hidden" });
   if (process.argv.includes("--settings")) {
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setContentSize(1440, 900),
@@ -149,6 +201,19 @@ try {
     assert(box && box.width >= 960 && box.height >= 700, JSON.stringify(box));
   }
   assert.deepEqual(errors, []);
+  assert.equal(
+    await app.evaluate(
+      ({ app }) => app.getAppMetrics().find((metric) => metric.name === "Coco Runtime")?.pid,
+    ),
+    runtimePid,
+    "reload replaced the runtime",
+  );
+  const closed = app.waitForEvent("close", { timeout: 20000 });
+  await page.evaluate(() => window.cocoDesktop.closeWindow());
+  await closed;
+  app = undefined;
+  await assert.rejects(readFile(join(dataDir, ".coco.lock")), { code: "ENOENT" });
+  assert.throws(() => process.kill(runtimePid, 0), { code: "ESRCH" });
   console.log("Desktop smoke passed: isolated renderer, runtime snapshot and reload.");
 } finally {
   if (app) {

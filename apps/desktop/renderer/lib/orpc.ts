@@ -27,6 +27,15 @@ function connect() {
       if (!port) return;
       cleanup();
       const link = new RPCLink({ port });
+      // Discard the transport only. The stream owns resynchronization; never
+      // replay a request here because a write may already have taken effect.
+      port.addEventListener(
+        "close",
+        () => {
+          pending = undefined;
+        },
+        { once: true },
+      );
       port.start();
       resolve(link);
     }
