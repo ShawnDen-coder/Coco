@@ -1,14 +1,7 @@
-# Model Provider (DeepSeek)
+# Models & Keys
 
-Coco is currently restricted to **DeepSeek API Key** only, while continuing to reuse `@earendil-works/pi-coding-agent`'s `ModelRuntime` for model metadata and inference calls.
+Enter a DeepSeek API key in Settings. A configured provider means credentials are present, not that the service has validated them. Model requests send content to the provider.
 
-## Configuration
+The main process encrypts saved keys with Electron `safeStorage`. The runtime registers keys with Pi. Saved plaintext is not returned to the renderer or inherited by tool subprocesses through the environment. If encryption is unavailable, unlock the system keyring. Linux plaintext fallback is disabled.
 
-1. **Environment variable (recommended)**: set `DEEPSEEK_API_KEY=sk-...` in `apps/server/.env`.
-2. **Web UI (in-memory)**: click the key icon in the top bar (or the **配置 DeepSeek Key** badge when unconfigured) and enter `DEEPSEEK_API_KEY`.
-
-## Credential Isolation
-
-- **In-memory only**: whether provided via `apps/server/.env` or entered in the Web UI, `DEEPSEEK_API_KEY` is registered with `modelRuntime.setRuntimeApiKey("deepseek", key)` and never written to disk.
-- **Env stripping**: at startup, `apps/server/src/config.ts` deletes `COCO_ACCESS_TOKEN`, `DEEPSEEK_API_KEY`, and other common LLM API keys from `process.env` so `bash` child processes never inherit secrets.
-- **Approval protection**: `apps/server/src/approval.ts` continues to flag access to `secrets/` and `auth.json` as high risk.
+For development, `DEEPSEEK_API_KEY` supplies a temporary key. A saved key takes precedence. If you delete the saved key but leave the variable set, it is used on next launch. Each plugin manages its own account.

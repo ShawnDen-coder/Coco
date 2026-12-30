@@ -1,6 +1,6 @@
 /-!
 Formal model of Coco's persistent approval binding and CAS preimage guard
-(`apps/server/src/domain/approvals.ts`, `apps/server/src/domain/pi-ui-bridge.ts`).
+(`packages/runtime/src/domain/approvals.ts`, `packages/runtime/src/domain/pi-ui-bridge.ts`).
 Machine-checked proofs only.
 -/
 

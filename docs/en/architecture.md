@@ -1,33 +1,18 @@
 # Architecture
 
-Coco follows a **Pi-first, two-app** layout (`apps/server` and `apps/web`) with no separate contract package.
+Coco has one Electron app. Production loads React from `coco://app/index.html` without an HTTP API. Vite serves renderer assets on loopback only in development.
 
-## Key Modules
+## From the window to Pi
 
-- **`apps/server`**:
-  - `src/index.ts`: startup wiring, `varlock` loading, directory layout, graceful shutdown
-  - `src/config.ts`: pure config validation and secret stripping from `process.env`
-  - `src/errors.ts`: transport-agnostic `AppError` and `toErrorMessage()`, mapped to oRPC errors at the router edge
-  - `src/auth.ts`: `AUTH_COOKIE_NAME`, constant-time `safeEqual()`, and `isRequestAuthenticated()`
-  - `src/messages.ts`: filename sanitization, `ui_action` marker helpers, and transcript normalization
-  - `src/event-stream.ts`: generic monotonic-`seq` `EventStream<T>` with bounded ring buffer
-  - `src/approval.ts`: Pi `tool_call` high-risk approval extension with mandatory timeout
-  - `src/providers.ts`: thin wrapper over `ModelRuntime` for OAuth login and in-memory API keys
-  - `src/bridge.ts`: thin facade over a single persistent Pi `AgentSession`
-- **`apps/web`**:
-  - `src/lib/orpc.ts`: `import type` client consuming `apps/server/src/rpc/router`
-  - `src/hooks/coco-state.ts` & `useCoco.ts`: pure reducer + reconnecting SSE stream
-  - `src/renderers/`: `splitter.ts`, `BlockRegistry.tsx`, and `ToolCardRegistry.tsx`
-  - `src/lib/actions.ts`: three-layer `ActionDispatcher` (`local` / `rpc` / `agent`)
+- `apps/desktop/main` owns windows, single-instance enforcement, credentials and resource serving. It verifies the sending window, top frame and URL before transferring a MessagePort.
+- `apps/desktop/preload` exposes limited capabilities such as window controls and folder selection. The sandboxed renderer uses context isolation with Node integration disabled.
+- `apps/desktop/renderer` uses oRPC over MessagePort. Reloading the window reconnects without restarting Pi. Events carry a monotonic `seq`; `serverEpoch` identifies the runtime generation. The renderer buffers deltas while loading a snapshot and resynchronizes after a gap.
+- `apps/desktop/runtime` binds the router inside an Electron utility process. The Electron-independent `packages/runtime` owns Pi sessions, SQLite, approvals, audit, ChangeSets, plugins and scheduling. Shutdown stops scheduling, releases sessions, closes the database and releases the directory lock.
 
-## Boundaries (`pnpm check:boundaries`)
+## Plugins and OpenUI
 
-- `apps/web` may only use `import type` referencing `apps/server/src/rpc/router`
-- `apps/web` must not import `node:*`, `hono`, `@orpc/server`, or `@earendil-works/*`
-- `apps/server` must not import from `apps/web`
+Only install trusted code. Process separation keeps the UI responsive; it does not sandbox malicious plugins. Installation accepts bundled plugins and directories authorized by the native picker. Manifest entries `server.js` and `web.js` remain compatible and run in the runtime and renderer respectively. Versioned resource URLs expose only verified renderer assets.
 
-## OpenUI Seams
+`packages/openui-catalog` defines component signatures and examples. Streaming and JSONL preserve raw text. The renderer uses `splitter.ts` and `BlockRegistry.tsx` for rendering and `renderer/lib/actions.ts` for actions.
 
-- Backend streaming and Pi `.jsonl` storage keep fenced blocks raw (no stripping or escaping)
-- Client rendering goes through `splitter.ts` + `BlockRegistry.tsx`
-- UI events route through the three-layer `ActionDispatcher` and `action.submit`
+Run `pnpm check:boundaries`. The renderer may only import types from `@coco/runtime/rpc`, never Node, Pi, Electron or runtime implementations. Packages may not import apps. The domain kernel must not depend on transports or concrete connectors.

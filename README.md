@@ -1,42 +1,35 @@
 # Coco
 
-Desktop-first personal AI agent built on **`@earendil-works/pi-coding-agent`**, **Hono**, **oRPC**, **React 19**, **Tailwind CSS v4**, and **varlock**.
+Coco is a single-user Electron desktop assistant built on [Pi](https://github.com/earendil-works/pi). Sessions, tools, approvals, plugins and scheduled jobs run on your computer. Model requests and connected services still require network access.
 
-## Architecture
+## Run Coco
 
-- `apps/server`: Pi-first multi-session Web facade (`bridge/` with monotonic `seq` ring buffer & queue lock, `approval.ts` tool guard with timeout, `domain/` SQLite WAL + Drizzle ORM kernel for auth/approvals/grants/changesets/datasets/scheduler/extensions/plugins/ui-actions, `connectors/cli-connector.ts`, local/team-header auth, streaming-limited `/api/upload`, static hosting for `apps/web/dist`). Environment schema lives in `apps/server/.env.schema`.
-- `apps/web`: React 19 + Tailwind CSS v4 client + Electron desktop shell (`electron/`), consuming `AppRouterClient` via `import type` (no `packages/contract`), with OpenUI seams (`splitter.ts`, `BlockRegistry.tsx`, `ToolCardRegistry.tsx`, `OpenUIBlock.tsx`, three-layer `ActionDispatcher`), built-in panels (`SchedulesPanel`, `DatasetsPanel`, `GovernancePanel`, `ExtensionsPanel`), and dynamic web plugin loader (`src/plugins/`).
-- `verification/`: Lean 4 & TLA+ formal models for concurrency/safety invariants.
-- Runtime data lives under `DATA_DIR` (default `./.data`): `coco.sqlite`, `brain/` (`AGENTS.md`, `MEMORY.md`, `.pi/sessions/`, `.pi/skills/`), `workspaces/` (`inbox/`, `artifacts/`, `repos/`), `plugins/`, `plugins.lock.json`, `snapshots/`, `backups/`, `secrets/`, and `tools/bin/`.
+On Windows, run the setup executable or open `Coco.exe` in the complete unpacked folder. Open **Settings → Models** to enter your DeepSeek API key. You do not need a local web server, Node.js, pnpm or an environment file to run the packaged app. Optional plugins may need their own CLI and account.
 
-## Quick Start
+Coco stores personal data in the Electron user data directory under `data/`. Closing the last window shuts down the runtime and scheduler. To import a personal backup, read [Installation & Data](docs/en/deployment.md) **before first launch**.
 
-```bash
-cp .env.example apps/server/.env
-# Set COCO_ACCESS_TOKEN (required in production) and DEEPSEEK_API_KEY
-pnpm install
-pnpm build
-pnpm --filter @coco/server start
+## Develop
+
+Use Node.js 24 and pnpm 10.30.3 from the repository root:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-Open `http://localhost:3000`. For Electron desktop development run `pnpm dev` (`pnpm dev:electron`); for standalone server/web dev servers run `pnpm dev:server` and `pnpm dev:web`.
+- `apps/desktop`: Electron main process, sandboxed React renderer, preload and utility-process adapter. Vite serves the renderer on loopback only during development.
+- `packages/runtime`: Pi sessions, SQLite, scheduler, approvals, audit, plugins and the typed oRPC router. MessagePort carries requests and event streams. No HTTP API listens for clients.
+- `packages/openui-catalog` and `packages/plugin-sdk`: shared component definitions and plugin contracts. The bundled ShotGrid and Weather plugins remain independently installable JavaScript packages.
 
-## Scripts
+| Command                                                   | Purpose                                                                  |
+| --------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `pnpm build && pnpm start`                                | Compile and open the desktop app without Vite                            |
+| `pnpm package` / `pnpm dist`                              | Build an unpacked app / installer for the host platform under `release/` |
+| `pnpm check` / `pnpm check:boundaries` / `pnpm typecheck` | Check formatting, imports and TypeScript                                 |
+| `pnpm test`                                               | Run Vitest                                                               |
+| `pnpm plugin:check:all && pnpm plugin:test`               | Validate plugin contracts and run plugin tests                           |
+| `pnpm smoke`                                              | Launch the built Electron app with a temporary profile                   |
+| `pnpm test:e2e release/win-unpacked/Coco.exe`             | Exercise a Windows package, including settings and the CLI shim          |
+| `pnpm docs:build`                                         | Build and check both language editions of the docs                       |
 
-| Command                 | Description                                                                                                         |
-| :---------------------- | :------------------------------------------------------------------------------------------------------------------ |
-| `pnpm dev`              | Launch Electron desktop dev shell (`pnpm --filter @coco/web dev:electron`)                                          |
-| `pnpm dev:server`       | Run `@coco/server` dev server with hot reload                                                                       |
-| `pnpm dev:web`          | Run `@coco/web` Vite dev server                                                                                     |
-| `pnpm build`            | Build `apps/web` (`dist/` + `dist-electron/`) and `apps/server` (`dist/`)                                           |
-| `pnpm typecheck`        | Run TypeScript checks across workspace apps                                                                         |
-| `pnpm check`            | Run Biome lint and format check                                                                                     |
-| `pnpm format`           | Auto-format and lint-fix with Biome                                                                                 |
-| `pnpm check:boundaries` | Enforce AST import boundaries and cycle checks across `web`, `electron`, `server`, `domain`, and `types`            |
-| `pnpm env:generate`     | Generate TypeScript types from `apps/server/.env.schema` via `varlock`                                              |
-| `pnpm plugin:check`     | Validate a plugin package directory                                                                                 |
-| `pnpm plugin:lock`      | Manage locked plugins in `plugins.lock.json`                                                                        |
-| `pnpm test`             | Run Vitest unit tests (`server`, `web`, `scripts`)                                                                  |
-| `pnpm smoke`            | Boot built server against a temp `DATA_DIR` and verify varlock loading, auth, cookie, model list, select, and reset |
-| `pnpm hooks:install`    | Install `lefthook` git hooks (`pre-commit` and `commit-msg`)                                                        |
-| `pnpm check:commits`    | Validate commit history with `cog check`                                                                            |
+See [Architecture](docs/en/architecture.md) and [Verification](docs/en/verification.md). Do not point a development build at the only copy of your data.

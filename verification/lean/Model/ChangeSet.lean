@@ -1,6 +1,6 @@
 /-!
 Formal model of Coco's `ChangeSet` unknown-halt and no-blind-retry invariants
-(`apps/server/src/domain/changesets.ts`).
+(`packages/runtime/src/domain/changesets.ts`).
 Machine-checked proofs only.
 -/
 

@@ -26,13 +26,13 @@ export default defineConfig({
     ],
   },
   title: "Coco",
-  description: "基于 Pi 生态的极简自托管个人 Agent 文档。",
+  description: "Coco 本地桌面助手：安装、模型配置和数据迁移。",
   locales: [
     { lang: "zh", label: labels.zh },
     {
       lang: "en",
       label: labels.en,
-      description: "Documentation for Coco, a minimal Pi-first personal AI agent.",
+      description: "Documentation for Coco, a Pi-based desktop assistant.",
     },
   ],
   themeConfig: {

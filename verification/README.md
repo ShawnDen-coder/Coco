@@ -2,10 +2,10 @@
 
 Coco keeps lightweight **TLA+** (state-machine model checking via TLC) and **Lean 4** (machine-checked theorems) specifications for its two safety-critical invariants, mirroring the `shotgrid-js-sdk` workflow:
 
-| Model         | Target Code                       | Invariants / Theorems                                                                                                                 |
-| :------------ | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
-| `EventStream` | `apps/server/src/event-stream.ts` | Monotonic `seq` across `clearBuffer()`, bounded ring buffer, strict gap detection (`needsResync`), duplicate rejection                |
-| `Approval`    | `apps/server/src/approval.ts`     | High-risk tool executes only when `approve`, `deny` and `timeout` block execution, `settle` is idempotent and never reopens `pending` |
+| Model         | Target Code                            | Invariants / Theorems                                                                                                                 |
+| :------------ | :------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
+| `EventStream` | `packages/runtime/src/event-stream.ts` | Monotonic `seq` across `clearBuffer()`, bounded ring buffer, strict gap detection (`needsResync`), duplicate rejection                |
+| `Approval`    | `packages/runtime/src/approval.ts`     | High-risk tool executes only when `approve`, `deny` and `timeout` block execution, `settle` is idempotent and never reopens `pending` |
 
 ## Prerequisites
 

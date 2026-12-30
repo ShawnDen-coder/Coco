@@ -5,8 +5,8 @@ export const languages = ["zh", "en"];
 const pageEntries = [
   { key: "index", zhTitle: "首页", enTitle: "Overview" },
   { key: "architecture", zhTitle: "架构与边界", enTitle: "Architecture" },
-  { key: "providers", zhTitle: "多 Provider 与订阅", enTitle: "Providers & Subscriptions" },
-  { key: "deployment", zhTitle: "部署与配置", enTitle: "Deployment & Config" },
+  { key: "providers", zhTitle: "模型与密钥", enTitle: "Models & Keys" },
+  { key: "deployment", zhTitle: "安装与数据迁移", enTitle: "Installation & Data" },
   { key: "verification", zhTitle: "测试与形式化验证", enTitle: "Verification" },
 ];
 
