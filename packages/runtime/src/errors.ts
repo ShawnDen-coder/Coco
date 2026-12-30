@@ -1,10 +1,7 @@
 export type AppErrorCode =
   "BAD_REQUEST" | "UNAUTHORIZED" | "NOT_FOUND" | "CONFLICT" | "TOO_MANY_REQUESTS" | "INTERNAL";
 
-/**
- * Transport-agnostic application error. Mapped to HTTP/oRPC errors at the router edge
- * so core modules stay independent of `@orpc/server` and Hono.
- */
+/** The RPC layer maps application errors to oRPC codes. */
 export class AppError extends Error {
   readonly code: AppErrorCode;
 

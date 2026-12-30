@@ -564,7 +564,7 @@ export function createChangeSetEngine(
             .set({
               outcome: "unknown",
               errorMessage:
-                "Interrupted during server restart; manual read-only verification required",
+                "Interrupted during runtime restart; manual read-only verification required",
               recoveryHint: `Verify remote state of ${row.targetUri}`,
               updatedAt: currentIso,
             })

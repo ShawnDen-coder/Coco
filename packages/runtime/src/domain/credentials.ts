@@ -10,7 +10,7 @@ export interface ResolvedCredential {
   mode: CredentialMode;
   system: string;
   scope: string;
-  /** Secret material is kept strictly inside connector executors and never logged or sent to web. */
+  /** Secret material is kept strictly inside connector executors and never logged or sent to the renderer. */
   value: string;
   metadata?: Record<string, string>;
 }

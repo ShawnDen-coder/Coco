@@ -148,7 +148,7 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
       throw new ConnectorError(
         "unavailable",
         system,
-        `Connector "${system}" is unavailable in the current deployment mode`,
+        `Connector "${system}" is unavailable in this runtime`,
       );
     }
     if (slot.state === "degraded_auth_required") {
@@ -280,7 +280,7 @@ export function createConnectorRegistry(options: ConnectorRegistryOptions): Conn
         state: available ? "healthy" : "unavailable_in_mode",
         lastError: available
           ? undefined
-          : `Credential mode "${descriptor.credentialMode}" is not enabled in this deployment mode`,
+          : `Credential mode "${descriptor.credentialMode}" is not enabled in this runtime`,
         updatedAt: nowIso(now),
         activeCount: 0,
         requestTimestamps: [],

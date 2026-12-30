@@ -10,10 +10,7 @@ import { localPrincipal } from "./domain/auth.js";
 import { createChangeSetEngine } from "./domain/changesets.js";
 import { createConnectorRegistry } from "./domain/connector-registry.js";
 import { createContextReceiptStore } from "./domain/context-receipts.js";
-import {
-  createCompositeCredentialPort,
-  createServerSecretCredentialPort,
-} from "./domain/credentials.js";
+import { createServerSecretCredentialPort } from "./domain/credentials.js";
 import { createDataSnapshotStore } from "./domain/data-snapshots.js";
 import { createDatasetStore } from "./domain/datasets.js";
 import { resolveDesktopOwner } from "./domain/desktop-owner.js";
@@ -148,9 +145,7 @@ export async function createCocoRuntime(
     });
     const audit = createAuditLogger(domainDb);
     const principal = localPrincipal(resolveDesktopOwner(domainDb));
-    const credentialPort = createCompositeCredentialPort([
-      createServerSecretCredentialPort(new Map()),
-    ]);
+    const credentialPort = createServerSecretCredentialPort(new Map());
     const connectors = createConnectorRegistry({ credentialPort });
     const datasets = createDatasetStore(domainDb);
     const operations = createOperationRegistry();

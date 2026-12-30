@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-29
 - **分支**：`review-openui-domain-arch`
-- **状态**：调研沉淀（待细化 RFC 与落地）
+- **状态**：桌面化之前的历史调研，路径和部署假设仅对应当时的代码。当前实现见[架构与边界](../architecture.md)。
 - **参考资料**：
   - [shotgrid-js-sdk 文档索引（en）](https://shawnden-coder.github.io/shotgrid-js-sdk/en/)
   - [shotgrid-js-sdk 全量文档（llms-full.txt）](https://shawnden-coder.github.io/shotgrid-js-sdk/en/llms-full.txt)

@@ -1,7 +1,7 @@
 # RFC 0002：Coco 垂直插件包契约与静态检查规范
 
 - **日期**：2026-12-29
-- **状态**：Draft（最小骨架已随本分支同步落地）
+- **状态**：历史草案。原有 `server.js`、`web.js` 入口在桌面端分别由运行时和界面加载，见[架构与边界](../architecture.md)。
 - **基线提交**：`3b645ae`（`feat/openui-foundation`）
 - **关联文档**：
   - [RFC 0001：P0 健壮性底座契约](./0001-domain-ade-p0-foundation.md)

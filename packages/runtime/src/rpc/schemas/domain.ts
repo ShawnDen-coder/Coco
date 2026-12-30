@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  AuthModeSchema,
   ChangeSetStatusSchema,
   ChangeSetStepOutcomeSchema,
   ConnectorHealthSchema,
@@ -21,14 +20,6 @@ import {
 } from "../../types/primitives.js";
 
 export { ConnectorHealthSchema, MisfirePolicySchema, RiskLevelSchema, ScheduleTriggerSchema };
-
-export const PrincipalSummarySchema = z.object({
-  actorId: z.string(),
-  displayName: z.string(),
-  roles: z.array(RoleSchema),
-  authMode: AuthModeSchema,
-});
-export type PrincipalSummary = z.infer<typeof PrincipalSummarySchema>;
 
 export const DatasetSummarySchema = z.object({
   datasetId: z.string(),

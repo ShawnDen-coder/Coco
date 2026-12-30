@@ -71,7 +71,6 @@ export type {
   PluginIssueDto,
   PluginListDto,
   PluginSummaryDto,
-  PrincipalSummary,
   ProviderInfo,
   QueuedMessage,
   RenameSessionInput,

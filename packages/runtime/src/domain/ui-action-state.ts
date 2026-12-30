@@ -197,7 +197,7 @@ export function createUiActionStateStore(domainDb: DomainDb, options: UiActionRe
             status === "unknown"
               ? {
                   outcome: "unknown",
-                  error: "Interrupted during server restart; read-only verification required",
+                  error: "Interrupted during runtime restart; read-only verification required",
                 }
               : { outcome: step?.outcome, recovered: true },
           );

@@ -11,9 +11,9 @@ import { z } from "../apps/desktop/node_modules/zod/v4/index.js";
 import {
   cocoOpenUILibrary,
   getActiveOpenUILibrary,
+  OPENUI_CORE_COMPONENT_GROUPS as RENDERER_CORE_COMPONENT_GROUPS,
   registerOpenUIComponent,
   unregisterOpenUIByOwner,
-  OPENUI_CORE_COMPONENT_GROUPS as WEB_CORE_COMPONENT_GROUPS,
 } from "../apps/desktop/renderer/genui/library.js";
 import {
   formatCoreOpenUIPrompt,
@@ -25,31 +25,33 @@ import {
   type OpenUIComponentCatalogEntry,
 } from "../packages/runtime/src/genui/catalog.js";
 
-describe("OpenUI catalog parity between server prompt and web library", () => {
+describe("OpenUI catalog parity between runtime prompt and renderer library", () => {
   it("matches root, component names, prop keys, and action names exactly", () => {
     expect(cocoOpenUILibrary.root).toBe(OPENUI_CORE_ROOT);
 
-    const webSchema = cocoOpenUILibrary.toJSONSchema() as {
+    const rendererSchema = cocoOpenUILibrary.toJSONSchema() as {
       $defs?: Record<string, { properties?: Record<string, unknown> }>;
     };
-    const webComponentNames = Object.keys(cocoOpenUILibrary.components).sort();
-    const serverComponentNames = Object.keys(OPENUI_CORE_COMPONENTS).sort();
-    expect(webComponentNames).toEqual(serverComponentNames);
+    const rendererComponentNames = Object.keys(cocoOpenUILibrary.components).sort();
+    const catalogComponentNames = Object.keys(OPENUI_CORE_COMPONENTS).sort();
+    expect(rendererComponentNames).toEqual(catalogComponentNames);
 
-    for (const [name, serverProps] of Object.entries(OPENUI_CORE_COMPONENTS)) {
-      const def = webSchema.$defs?.[name];
+    for (const [name, catalogProps] of Object.entries(OPENUI_CORE_COMPONENTS)) {
+      const def = rendererSchema.$defs?.[name];
       expect(def, `Missing JSON schema def for ${name}`).toBeDefined();
-      const webProps = Object.keys(def?.properties ?? {}).sort();
-      expect(webProps, `Prop drift detected on component ${name}`).toEqual([...serverProps].sort());
+      const rendererProps = Object.keys(def?.properties ?? {}).sort();
+      expect(rendererProps, `Prop drift detected on component ${name}`).toEqual(
+        [...catalogProps].sort(),
+      );
     }
 
-    const webActions = Object.keys(cocoOpenUILibrary.actions ?? {}).sort();
-    expect(webActions).toEqual([...OPENUI_CORE_ACTIONS].sort());
+    const rendererActions = Object.keys(cocoOpenUILibrary.actions ?? {}).sort();
+    expect(rendererActions).toEqual([...OPENUI_CORE_ACTIONS].sort());
 
-    // Component groups stay identical between server prompt and web library.
-    expect(WEB_CORE_COMPONENT_GROUPS).toEqual(OPENUI_CORE_COMPONENT_GROUPS);
+    // Component groups stay identical between runtime prompt and renderer library.
+    expect(RENDERER_CORE_COMPONENT_GROUPS).toEqual(OPENUI_CORE_COMPONENT_GROUPS);
     const groupedNames = OPENUI_CORE_COMPONENT_GROUPS.flatMap((g) => g.components).sort();
-    expect(groupedNames).toEqual(serverComponentNames);
+    expect(groupedNames).toEqual(catalogComponentNames);
   });
 
   it("emits strictly positional OpenUI prompt examples that parse without errors", () => {

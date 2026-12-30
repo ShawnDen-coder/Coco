@@ -14,10 +14,10 @@ import {
   FindingStatusSchema,
   PersistentApprovalStatusSchema,
 } from "../../types/primitives.js";
-import { admin, approver, authed, operator, requireDep } from "./shared.js";
+import { admin, approver, base, operator, requireDep } from "./shared.js";
 
 export const approvalRouter = {
-  list: authed
+  list: base
     .input(
       z
         .object({
@@ -37,7 +37,7 @@ export const approvalRouter = {
               context.bridge.canReadSession(record.sessionId, context.principal),
           ) ?? [],
     ),
-  resolve: authed
+  resolve: base
     .input(
       z.object({
         approvalId: z.string().min(1),
@@ -68,7 +68,7 @@ export const approvalRouter = {
 };
 
 export const auditRouter = {
-  list: authed
+  list: base
     .input(
       z
         .object({
@@ -84,7 +84,7 @@ export const auditRouter = {
 };
 
 export const grantRouter = {
-  list: authed.handler(({ context }) => context.grants?.list() ?? []),
+  list: base.handler(({ context }) => context.grants?.list() ?? []),
   create: operator
     .input(
       z.object({
@@ -113,7 +113,7 @@ export const grantRouter = {
 };
 
 export const changesetRouter = {
-  list: authed
+  list: base
     .input(
       z
         .object({ limit: z.number().int().positive().max(MAX_RUN_LIST_LIMIT).optional() })
@@ -139,7 +139,7 @@ export const changesetRouter = {
 };
 
 export const findingRouter = {
-  list: authed
+  list: base
     .input(
       z
         .object({
@@ -169,7 +169,7 @@ export const findingRouter = {
 };
 
 export const extensionRouter = {
-  listRevisions: authed
+  listRevisions: base
     .input(z.object({ extensionId: z.string().min(1).optional() }).optional())
     .handler(({ input, context }) => context.extensions?.listRevisions(input?.extensionId) ?? []),
   saveDraft: operator
@@ -189,7 +189,7 @@ export const extensionRouter = {
         input.version,
       ),
     ),
-  activate: authed
+  activate: base
     .input(z.object({ extensionId: z.string().min(1), version: z.number().int().positive() }))
     .handler(({ input, context }) =>
       requireDep(context.extensions, "Extension registry").activate(
@@ -199,7 +199,7 @@ export const extensionRouter = {
         context.principal,
       ),
     ),
-  rollback: authed
+  rollback: base
     .input(z.object({ extensionId: z.string().min(1), targetVersion: z.number().int().positive() }))
     .handler(({ input, context }) =>
       requireDep(context.extensions, "Extension registry").rollback(
@@ -209,7 +209,7 @@ export const extensionRouter = {
         context.principal,
       ),
     ),
-  disable: authed
+  disable: base
     .input(z.object({ extensionId: z.string().min(1) }))
     .handler(({ input, context }) => ({
       ok: requireDep(context.extensions, "Extension registry").disable(
@@ -221,7 +221,7 @@ export const extensionRouter = {
 };
 
 export const pluginRouter = {
-  list: authed.handler(({ context }) => ({
+  list: base.handler(({ context }) => ({
     active: (context.pluginHost?.listActivated() ?? []).map((p) => ({
       name: p.name,
       version: p.version,
@@ -239,7 +239,7 @@ export const pluginRouter = {
     webPlugins: context.pluginManager?.listWebPlugins() ?? [],
     restartRequired: context.pluginManager?.isRestartRequired() ?? false,
   })),
-  webList: authed.handler(({ context }) => context.pluginManager?.listWebPlugins() ?? []),
+  webList: base.handler(({ context }) => context.pluginManager?.listWebPlugins() ?? []),
   install: admin
     .input(z.object({ dir: z.string().trim().min(1).max(500) }))
     .handler(async ({ input, context }) => {

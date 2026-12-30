@@ -8,13 +8,13 @@ import {
   SendInputSchema,
   WithdrawQueuedInputSchema,
 } from "../types.js";
-import { authed, operator, requireDep } from "./shared.js";
+import { base, operator, requireDep } from "./shared.js";
 
 export const chatRouter = {
   importAttachment: operator
     .input(z.object({ file: z.file() }))
     .handler(({ input, context }) => importAttachment(context.inboxDir, input.file)),
-  getSnapshot: authed
+  getSnapshot: base
     .input(z.object({ sessionId: z.string().min(1).max(128).optional() }).optional())
     .handler(({ input, context }) =>
       context.bridge.getSnapshotOrLoad(input?.sessionId, context.principal),
@@ -54,7 +54,7 @@ export const chatRouter = {
     });
     return res;
   }),
-  subscribe: authed
+  subscribe: base
     .input(
       z.object({
         afterSeq: z.number().int().nonnegative().optional(),
@@ -127,7 +127,7 @@ export const actionRouter = {
         actor: context.principal,
       });
     }),
-  listUiStates: authed
+  listUiStates: base
     .input(z.object({ sessionId: z.string().min(1).max(128) }))
     .handler(({ input, context }) => {
       context.bridge.assertSessionAccess(input.sessionId, context.principal);

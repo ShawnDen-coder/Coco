@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 /**
  * Golden prompt evaluation cases for Coco's Generative UI pipeline.
  * Run deterministically in CI against fixture responses via `scripts/eval-genui.test.ts`,
- * or manually against a live server with:
+ * or run a local fixture file manually with:
  *   node scripts/eval-genui.mjs --fixtures ./path/to/fixtures.json
  */
 export const DEFAULT_GENUI_EVAL_CASES = [
