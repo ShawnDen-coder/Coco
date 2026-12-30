@@ -1,7 +1,6 @@
 export type DesktopResolvedTheme = "light" | "dark";
 
 export interface CocoDesktopBridge {
-  readonly isDesktop: true;
   readonly platform: string;
   connectRuntime(): void;
   setThemeOverlay: (theme: DesktopResolvedTheme) => void;

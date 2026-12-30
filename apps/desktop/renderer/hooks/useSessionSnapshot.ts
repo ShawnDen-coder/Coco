@@ -80,7 +80,7 @@ export function useSessionSnapshot(setState: Dispatch<SetStateAction<CocoState>>
       const changed = serverEpoch.current !== null && serverEpoch.current !== epoch;
       serverEpoch.current = epoch;
       activeSessionIdRef.current = snapshot.sessionId;
-      // On overflow let the server replay from the exact snapshot cursor.
+      // On overflow let the runtime replay from the exact snapshot cursor.
       const reconnect = changed || load.overflow;
       const suffix = reconnect ? [] : load.events.filter((e) => e.seq > snapshot.lastSeq);
       lastSeqRef.current = suffix.at(-1)?.seq ?? snapshot.lastSeq;

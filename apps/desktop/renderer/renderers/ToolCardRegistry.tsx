@@ -65,10 +65,6 @@ export function registerToolCardRenderer(
   toolCardRegistry.set(toolName, renderer, options?.ownerId);
 }
 
-export function unregisterToolCardRenderer(toolName: string): boolean {
-  return toolCardRegistry.delete(toolName);
-}
-
 export function unregisterToolCardsByOwner(ownerId: string): number {
   return toolCardRegistry.unregisterByOwner(ownerId);
 }

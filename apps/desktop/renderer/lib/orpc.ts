@@ -1,16 +1,10 @@
 import type { AppRouterClient } from "@coco/runtime/rpc";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/message-port";
-import { getDesktopBridge } from "./desktop";
 
 let pending: Promise<RPCLink<Record<never, never>>> | undefined;
 function connect() {
   return new Promise<RPCLink<Record<never, never>>>((resolve, reject) => {
-    const desktop = getDesktopBridge();
-    if (!desktop) {
-      reject(new Error("请从 Coco 桌面应用启动"));
-      return;
-    }
     function cleanup() {
       clearTimeout(timer);
       window.removeEventListener("message", receive);
@@ -44,7 +38,7 @@ function connect() {
       reject(new Error("本地运行时连接超时"));
     }, 10000);
     window.addEventListener("message", receive);
-    desktop.connectRuntime();
+    window.cocoDesktop.connectRuntime();
   });
 }
 export const orpc: AppRouterClient = createORPCClient({

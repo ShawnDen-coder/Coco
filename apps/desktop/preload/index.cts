@@ -7,7 +7,6 @@ electron.ipcRenderer.on("coco:runtime-port", (event) => {
     window.postMessage("coco:runtime-port", window.location.origin, event.ports);
 });
 const bridge: CocoDesktopBridge = {
-  isDesktop: true,
   platform: process.platform,
   connectRuntime: () => electron.ipcRenderer.send("coco:connect-runtime"),
   setThemeOverlay: (theme) => {

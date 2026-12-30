@@ -37,7 +37,7 @@ describe("SurfaceStateStore", () => {
     const store = new SurfaceStateStore();
     store.declare("s1:m1:0", "status", "pending");
     expect(store.get("s1:m1:0", "status")).toBe("pending");
-    expect(store.isDirty("s1:m1:0")).toBe(false);
+    expect(store.getDirtySnapshot("s1:m1:0")).toEqual({});
 
     store.set("s1:m1:0", "status", "approved");
     // Re-declaring the field (e.g. after streaming/partial rerender) must keep user's edit.

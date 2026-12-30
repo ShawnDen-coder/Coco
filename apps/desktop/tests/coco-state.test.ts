@@ -114,7 +114,7 @@ describe("reduceCocoEvent", () => {
   it("handles model_changed, error, and session_reset cleanly", () => {
     let state = {
       ...initialCocoState,
-      authenticated: true,
+      startup: "ready" as const,
       sessionId: "s-1",
       messages: [{ id: "m-1", role: "user" as const, text: "old", timestamp: ts }],
     };
@@ -165,7 +165,7 @@ describe("reduceCocoEvent", () => {
 
     let state = {
       ...initialCocoState,
-      authenticated: true,
+      startup: "ready" as const,
       sessionId: "s-1",
       sessionTitle: "主对话",
       sessions: [bgSession, baseSession],
@@ -217,7 +217,7 @@ describe("reduceCocoEvent", () => {
   it("handles queue_updated, turn_failure, and startingSince transitions", () => {
     let state = {
       ...initialCocoState,
-      authenticated: true,
+      startup: "ready" as const,
       sessionId: "s-1",
       status: "running" as const,
       startingSince: ts,

@@ -17,7 +17,6 @@ import { PanelListSkeleton } from "@/components/skeletons";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { getDesktopBridge } from "@/lib/desktop";
 import { type InstalledPluginSummaryDto, orpc, type PluginListDto } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import {
@@ -70,7 +69,6 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
   const { busyId, load, runMutation } = panel;
   const [expandedPlugins, setExpandedPlugins] = useState<Record<string, boolean>>({});
   const [removeTarget, setRemoveTarget] = useState<InstalledPluginSummaryDto | null>(null);
-  const desktop = getDesktopBridge();
 
   const refreshPlugins = () => Promise.all([load(), loadInstalledWebPlugins({ force: true })]);
   const installDir = (dir: string, busyKey = "__install__") =>
@@ -84,7 +82,7 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
     );
 
   const handleAddPlugin = async () => {
-    const picked = await desktop?.pickDirectory();
+    const picked = await window.cocoDesktop.pickDirectory();
     if (picked) await installDir(picked);
   };
 
@@ -137,7 +135,6 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
   return {
     addButton,
     panel,
-    desktop,
     installDir,
     handleTogglePlugin,
     handleConfirmRemovePlugin,
@@ -156,7 +153,6 @@ export function PluginsTab({
 }) {
   const {
     panel,
-    desktop,
     installDir,
     handleTogglePlugin,
     handleConfirmRemovePlugin,
@@ -188,14 +184,12 @@ export function PluginsTab({
         <Alert variant="warning" className="py-2">
           <AlertTriangle className="h-3.5 w-3.5" />
           <AlertDescription className="text-[12px]">技能目录待重启同步</AlertDescription>
-          {desktop && (
-            <AlertAction>
-              <Button variant="secondary" size="sm" onClick={() => desktop.relaunchApp()}>
-                <RotateCcw className="h-3 w-3" />
-                重启
-              </Button>
-            </AlertAction>
-          )}
+          <AlertAction>
+            <Button variant="secondary" size="sm" onClick={() => window.cocoDesktop.relaunchApp()}>
+              <RotateCcw className="h-3 w-3" />
+              重启
+            </Button>
+          </AlertAction>
         </Alert>
       )}
 

@@ -51,17 +51,8 @@ function isWebPluginFacet(value: unknown): value is WebPluginFacet {
   );
 }
 
-export function resetWebPluginRuntime(): void {
-  for (const active of listActivatedWebPlugins()) {
-    deactivateWebPlugin(active.name);
-  }
-  loadedEntryUrlByName.clear();
-  loadedOnce = false;
-  emitIssues([]);
-}
-
 /**
- * Loads all enabled, checksum-verified web plugins from the backend and mounts
+ * Loads all enabled, checksum-verified renderer facets from the local runtime and mounts
  * them into Coco's UI registries with per-plugin error isolation.
  */
 export async function loadInstalledWebPlugins(options?: {

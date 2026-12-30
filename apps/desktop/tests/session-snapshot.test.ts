@@ -31,7 +31,6 @@ vi.mock("../renderer/lib/orpc", () => ({
     action: { listUiStates: harness.list },
   },
 }));
-vi.mock("../renderer/plugins/runtime", () => ({ resetWebPluginRuntime: vi.fn() }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();

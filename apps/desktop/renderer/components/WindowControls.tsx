@@ -1,18 +1,17 @@
 import { Copy, Minus, Square, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { getDesktopBridge } from "@/lib/desktop";
 
 /**
  * Custom frameless window controls rendered on Windows/Linux Electron builds so
  * hover states stay inside Coco's neutral graphite palette instead of OS overlay chrome.
  */
 export function WindowControls({ withDivider = false }: { withDivider?: boolean }) {
-  const desktop = getDesktopBridge();
-  const isCustomCaption = Boolean(desktop && desktop.platform !== "darwin");
+  const desktop = window.cocoDesktop;
+  const isCustomCaption = desktop.platform !== "darwin";
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
-    if (!desktop || !isCustomCaption) return;
+    if (!isCustomCaption) return;
     let active = true;
     void desktop
       .isWindowMaximized()
@@ -27,9 +26,9 @@ export function WindowControls({ withDivider = false }: { withDivider?: boolean 
       active = false;
       unsubscribe();
     };
-  }, [desktop, isCustomCaption]);
+  }, [isCustomCaption]);
 
-  if (!desktop || !isCustomCaption) return null;
+  if (!isCustomCaption) return null;
 
   return (
     <div className="coco-no-drag flex h-full shrink-0 items-center">

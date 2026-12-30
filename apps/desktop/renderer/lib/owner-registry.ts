@@ -35,7 +35,6 @@ export interface OwnedEntry<T> {
 export interface OwnerMapRegistry<T> {
   set(key: string, value: T, ownerId?: string): void;
   get(key: string): T | undefined;
-  delete(key: string): boolean;
   unregisterByOwner(ownerId: string): number;
   values(): T[];
   subscribe(listener: () => void): () => void;
@@ -64,11 +63,6 @@ export function createOwnerMapRegistry<T>(options?: {
       notifier.notify();
     },
     get: (key) => map.get(normalize(key))?.value,
-    delete: (key) => {
-      const removed = map.delete(normalize(key));
-      if (removed) notifier.notify();
-      return removed;
-    },
     unregisterByOwner: (ownerId) => {
       let count = 0;
       for (const [key, entry] of map.entries()) {
