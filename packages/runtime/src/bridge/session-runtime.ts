@@ -11,12 +11,14 @@ import { createHeadlessUiBridge, type HeadlessUiBridge } from "../domain/pi-ui-b
 import { formatCoreOpenUIPrompt } from "../genui/catalog.js";
 import { logWarn } from "../logger.js";
 import type { ApprovalRecord } from "../rpc/types.js";
+import { ThinkingLevelSchema } from "../rpc/types.js";
 import { nowIso } from "../utils.js";
 import {
   getPendingApprovals,
   handlePiSessionEvent,
   type SessionEventHost,
 } from "./event-mapper.js";
+import { bindSelection, initialSelection } from "./model-selection.js";
 import { buildCliMetaTools, buildReadOnlyPluginTools } from "./plugin-tools.js";
 import type { CocoBridgeOptions, SessionSlot } from "./types.js";
 
@@ -222,7 +224,15 @@ export async function mountPiSession(
   });
   await resourceLoader.reload();
 
+  const isNew = !seed?.diskPath;
+  const selection = initialSelection(sessionManager, isNew, options.agentDir);
+  const requested = selection
+    ? options.modelRuntime.getModel(selection.provider, selection.modelId)
+    : undefined;
+  const level = ThinkingLevelSchema.safeParse(selection?.thinkingLevel);
   const { session, modelFallbackMessage } = await createAgentSession({
+    model: requested,
+    thinkingLevel: level.success ? level.data : undefined,
     cwd: options.workspaceDir,
     agentDir: options.agentDir,
     modelRuntime: options.modelRuntime,
@@ -238,6 +248,7 @@ export async function mountPiSession(
   const ts = nowIso();
   const slot: SessionSlot = {
     sessionId: session.sessionId,
+    selection,
     session,
     sessionManager,
     approval,
@@ -264,6 +275,11 @@ export async function mountPiSession(
     lastTurnFailure: host.meta.get(session.sessionId).lastTurnFailure,
     diskPath: seed?.diskPath ?? sessionManager.getSessionFile() ?? undefined,
   };
+  if (isNew && selection)
+    bindSelection(slot, {
+      ...selection,
+      thinkingLevel: selection.thinkingLevel ?? session.thinkingLevel,
+    });
   slotRef = slot;
 
   slot.unsubscribe = session.subscribe((event) => handlePiSessionEvent(host, slot, event));

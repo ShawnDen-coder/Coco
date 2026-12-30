@@ -1,9 +1,13 @@
 import { z } from "zod";
-import { SelectModelInputSchema, SetApiKeyInputSchema } from "../types.js";
+import { ActiveModelSchema, SelectModelInputSchema, SetApiKeyInputSchema } from "../types.js";
 import { admin, base, operator } from "./shared.js";
 
 export const modelRouter = {
   list: base.handler(({ context }) => context.bridge.listModels()),
+  getDefault: base.handler(({ context }) => context.bridge.getDefaultModel()),
+  setDefault: operator
+    .input(ActiveModelSchema.nullable())
+    .handler(({ input, context }) => context.bridge.setDefaultModel(input)),
   select: operator.input(SelectModelInputSchema).handler(async ({ input, context }) => {
     const res = await context.bridge.selectModel(input, context.principal);
     context.audit?.record({
@@ -30,7 +34,7 @@ export const providerRouter = {
     return res;
   }),
   logout: admin
-    .input(z.object({ providerId: z.literal("deepseek") }))
+    .input(z.object({ providerId: z.string().min(1) }))
     .handler(async ({ input, context }) => {
       const res = await context.providers.logout(input.providerId);
       context.audit?.record({

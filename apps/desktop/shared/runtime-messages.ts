@@ -7,6 +7,7 @@ export type RuntimeCommand =
       watchPlugins: boolean;
       importFrom?: string;
       apiKey?: string;
+      connectionId?: string;
     }
   | { type: "connect" }
   | { type: "allow-plugin"; dir: string }
@@ -18,4 +19,4 @@ export type RuntimeEvent =
   | { type: "plugins-changed"; error?: string }
   | { type: "failed"; message: string }
   | { type: "asset"; id: number; file: string | null }
-  | { type: "save"; id: number; key: string | null };
+  | { type: "save"; id: number; connectionId: string; key: string | null };

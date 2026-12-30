@@ -10,6 +10,9 @@ export const PROVIDER_ENV_MAP = {
 const STRIP_SECRET_ENV_NAMES = [
   "ANTHROPIC_API_KEY",
   "OPENAI_API_KEY",
+  "CODEX_API_KEY",
+  "CODEBUDDY_API_KEY",
+  "CODEBUDDY_AUTH_TOKEN",
   "GEMINI_API_KEY",
   "GOOGLE_API_KEY",
   "OPENROUTER_API_KEY",
@@ -37,6 +40,7 @@ export interface RuntimeConfig {
   pluginAllowedCommands: string[];
   pluginAllowedUrls: string[];
   providerApiKeys: Map<string, string>;
+  deepseekConnectionId?: string;
   approvalTimeoutMs: number;
 }
 export function loadAndStripEnv(

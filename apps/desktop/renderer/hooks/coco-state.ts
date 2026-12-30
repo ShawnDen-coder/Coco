@@ -183,6 +183,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       return {
         ...prev,
         activeModel: {
+          connectionId: event.connectionId,
           provider: event.provider,
           modelId: event.modelId,
           thinkingLevel: event.thinkingLevel,

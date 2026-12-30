@@ -303,6 +303,7 @@ export function useCoco() {
       const res = await runAction(
         () =>
           orpc.chat.send({
+            expectedModel: stateRef.current.activeModel,
             sessionId: activeSessionIdRef.current || undefined,
             text,
             attachments: options?.attachments,
@@ -368,12 +369,24 @@ export function useCoco() {
 
   const selectModel = useCallback(
     async (provider: typeof DEFAULT_PROVIDER_ID, modelId: string) => {
+      const { models, activeModel } = stateRef.current;
+      const connectionId = models.find(
+        (m) => m.provider === provider && m.modelId === modelId,
+      )?.connectionId;
+      const changed = !!activeModel && activeModel.connectionId !== connectionId;
+      if (
+        changed &&
+        !window.confirm("切换后，将使用新的连接计费，并向其发送对话上下文。确定切换？")
+      )
+        return;
       await runAction(
         () =>
           orpc.model.select({
-            sessionId: activeSessionIdRef.current || undefined,
             provider,
             modelId,
+            connectionId,
+            confirmConnectionChange: changed,
+            sessionId: activeSessionIdRef.current,
           }),
         "切换模型失败",
       );

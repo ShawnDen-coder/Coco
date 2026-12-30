@@ -1,0 +1,145 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionSlot } from "../src/bridge/types.js";
+import { CocoBridge } from "../src/bridge.js";
+import { createProviderController } from "../src/providers.js";
+
+describe("explicit model selection", () => {
+  let root: string;
+  let bridge: CocoBridge;
+  let runtime: ModelRuntime;
+  let providers: ReturnType<typeof createProviderController>;
+  const request = { text: "hello", mode: "auto", capabilities: { genui: "none" } } as const;
+  function current() {
+    const id = bridge.getSnapshot().sessionId;
+    const slot = (bridge as unknown as { slots: Map<string, SessionSlot> }).slots.get(id);
+    if (!slot) throw Error("missing session");
+    return slot;
+  }
+  async function start() {
+    runtime = await ModelRuntime.create({
+      authPath: join(root, "auth.json"),
+      modelsPath: null,
+      refreshOnCreate: false,
+    });
+    await runtime.setRuntimeApiKey("deepseek", "test-only");
+    providers = createProviderController({
+      modelRuntime: runtime,
+      initialConnectionId: "original",
+      isInUse: (id) => bridge?.isProviderInUse(id) ?? false,
+    });
+    bridge = await CocoBridge.create({
+      workspaceDir: root,
+      agentDir: join(root, ".pi"),
+      sessionsDir: join(root, "sessions"),
+      modelRuntime: runtime,
+      providers,
+      approvalTimeoutMs: 500,
+    });
+  }
+  function selection() {
+    const m = bridge.listModels()[0];
+    return {
+      sessionId: bridge.getSnapshot().sessionId,
+      provider: m.provider,
+      modelId: m.modelId,
+      connectionId: m.connectionId,
+    };
+  }
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), "coco-selection-"));
+    await start();
+  });
+  afterEach(async () => {
+    await bridge.dispose();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("never dispatches Pi's implicit fallback or inherits the last chat", async () => {
+    const prompt = vi.spyOn(current().session, "prompt").mockResolvedValue();
+    expect(bridge.getSnapshot().activeModel).toBeNull();
+    await expect(bridge.send(request)).rejects.toThrow(/选择模型/);
+    expect(prompt).not.toHaveBeenCalled();
+    const first = await bridge.selectModel(selection());
+    expect(first.connectionId).toBe("original");
+    await bridge.createSession();
+    expect(bridge.getSnapshot().activeModel).toBeNull();
+  });
+
+  it("applies only an explicitly saved default to new chats, across restarts", async () => {
+    const first = await bridge.selectModel({ ...selection(), thinkingLevel: "max" });
+    bridge.setDefaultModel(first);
+    await bridge.createSession();
+    expect(bridge.getSnapshot().activeModel).toMatchObject({ ...first, thinkingLevel: "max" });
+    await bridge.dispose();
+    await start();
+    await bridge.createSession();
+    expect(bridge.getSnapshot().activeModel).toMatchObject(first);
+    bridge.setDefaultModel(null);
+    await bridge.createSession();
+    expect(bridge.getSnapshot().activeModel).toBeNull();
+  });
+
+  it("requires reselection after key replacement and rejects stale selections", async () => {
+    const before = selection();
+    const active = await bridge.selectModel(before);
+    bridge.setDefaultModel(active);
+    await providers.setApiKey("deepseek", "replacement");
+    expect(bridge.getSnapshot().activeModel).toMatchObject(active);
+    const prompt = vi.spyOn(current().session, "prompt").mockResolvedValue();
+    await expect(bridge.send(request)).rejects.toThrow(/连接/);
+    await expect(bridge.selectModel(before)).rejects.toThrow(/连接/);
+    await expect(bridge.selectModel(selection())).rejects.toThrow(/确认/);
+    expect(prompt).not.toHaveBeenCalled();
+    await bridge.selectModel({ ...selection(), confirmConnectionChange: true });
+    await bridge.createSession();
+    expect(bridge.getSnapshot().activeModel?.connectionId).not.toBe(selection().connectionId);
+  });
+
+  it("restores an explicitly confirmed connection from the Pi branch", async () => {
+    const selected = await bridge.selectModel({ ...selection(), thinkingLevel: "high" });
+    current().sessionManager.appendMessage({
+      role: "user",
+      content: "local only",
+      timestamp: Date.now(),
+    });
+    await bridge.dispose();
+    await start();
+    expect(bridge.getSnapshot().activeModel).toEqual(selected);
+  });
+
+  it("does not replace an unavailable historic model on restore", async () => {
+    const manager = SessionManager.create(root, join(root, "sessions"));
+    manager.appendModelChange("deepseek", "removed-model");
+    manager.appendMessage({ role: "user", content: "old", timestamp: Date.now() });
+    await bridge.dispose();
+    await start();
+    expect(bridge.getSnapshot().activeModel?.modelId).toBe("removed-model");
+    const prompt = vi.spyOn(current().session, "prompt").mockResolvedValue();
+    await expect(bridge.send(request)).rejects.toThrow();
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
+  it("rejects switching during a turn or with pending messages, and rejects stale sends", async () => {
+    const active = await bridge.selectModel(selection());
+    const slot = current();
+    const prompt = vi.spyOn(slot.session, "prompt").mockResolvedValue();
+    await expect(
+      bridge.send({ ...request, expectedModel: { ...active, modelId: "other" } }),
+    ).rejects.toThrow(/模型/);
+    expect(prompt).not.toHaveBeenCalled();
+    slot.status = "running";
+    await expect(bridge.selectModel(selection())).rejects.toThrow(/运行/);
+    await expect(providers.logout("deepseek")).rejects.toThrow(/运行/);
+    slot.status = "idle";
+    slot.queuedMessages.push({} as SessionSlot["queuedMessages"][number]);
+    await expect(bridge.selectModel(selection())).rejects.toThrow(/队列/);
+    slot.queuedMessages = [];
+    await expect(bridge.selectModel({ ...selection(), thinkingLevel: "medium" })).rejects.toThrow(
+      /推理/,
+    );
+  });
+});

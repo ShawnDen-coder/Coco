@@ -14,7 +14,15 @@ export type ClientCapabilities = z.infer<typeof ClientCapabilitiesSchema>;
 export const SessionStatusSchema = z.enum(["idle", "running", "waiting_approval"]);
 export type SessionStatus = z.infer<typeof SessionStatusSchema>;
 
-export const ThinkingLevelSchema = z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]);
+export const ThinkingLevelSchema = z.enum([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
 export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
 
 export const ModelInfoSchema = z.object({
@@ -23,10 +31,14 @@ export const ModelInfoSchema = z.object({
   label: z.string(),
   configured: z.boolean(),
   supportsThinking: z.boolean(),
+  thinkingLevels: z.array(ThinkingLevelSchema),
+  connectionId: z.string().optional(),
+  billing: z.enum(["usage", "subscription"]),
 });
 export type ModelInfo = z.infer<typeof ModelInfoSchema>;
 
 export const ActiveModelSchema = z.object({
+  connectionId: z.string().optional(),
   provider: z.string(),
   modelId: z.string(),
   thinkingLevel: z.string().optional(),
@@ -157,6 +169,7 @@ export const CocoEventSchema = z.discriminatedUnion("type", [
   z.object({
     ...EventBase,
     type: z.literal("model_changed"),
+    connectionId: z.string().optional(),
     provider: z.string(),
     modelId: z.string(),
     thinkingLevel: z.string().optional(),
@@ -271,6 +284,7 @@ export const AttachmentRefSchema = z.object({
 export type AttachmentRef = z.infer<typeof AttachmentRefSchema>;
 
 export const SendInputSchema = z.object({
+  expectedModel: ActiveModelSchema.nullable().optional(),
   sessionId: z.string().min(1).max(128).optional(),
   text: z.string().trim().min(1).max(200_000),
   attachments: z.array(AttachmentRefSchema).max(20).optional(),
@@ -320,7 +334,9 @@ export type ActionInput = z.infer<typeof ActionInputSchema>;
 
 export const SelectModelInputSchema = z.object({
   sessionId: z.string().min(1).optional(),
-  provider: z.literal("deepseek"),
+  provider: z.string().min(1),
+  connectionId: z.string().optional(),
+  confirmConnectionChange: z.boolean().optional(),
   modelId: z.string().min(1),
   thinkingLevel: ThinkingLevelSchema.optional(),
 });
@@ -351,7 +367,9 @@ export const PinSessionInputSchema = z.object({
 export type PinSessionInput = z.infer<typeof PinSessionInputSchema>;
 
 export const ProviderInfoSchema = z.object({
-  providerId: z.literal("deepseek"),
+  providerId: z.string(),
+  connectionId: z.string().optional(),
+  billing: z.enum(["usage", "subscription"]),
   name: z.string(),
   configured: z.boolean(),
   modelCount: z.number(),
@@ -359,7 +377,7 @@ export const ProviderInfoSchema = z.object({
 export type ProviderInfo = z.infer<typeof ProviderInfoSchema>;
 
 export const SetApiKeyInputSchema = z.object({
-  providerId: z.literal("deepseek"),
+  providerId: z.string().min(1),
   apiKey: z.string().trim().min(1),
 });
 export type SetApiKeyInput = z.infer<typeof SetApiKeyInputSchema>;

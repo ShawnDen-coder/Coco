@@ -161,7 +161,7 @@ try {
     assert.equal(
       await app.evaluate(
         async ({ safeStorage }, bytes) =>
-          (await safeStorage.decryptStringAsync(Buffer.from(bytes))).result,
+          JSON.parse((await safeStorage.decryptStringAsync(Buffer.from(bytes))).result).key,
         [...encrypted],
       ),
       secret,
