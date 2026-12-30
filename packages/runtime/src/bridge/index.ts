@@ -58,6 +58,7 @@ import {
   getCachedRequest,
   pauseSessionQueue,
   withdrawSlotQueued,
+  withdrawSlotQueuedUnlocked,
   withQueueLock,
 } from "./queue.js";
 import { SessionAccess } from "./session-access.js";
@@ -250,6 +251,7 @@ export class CocoBridge {
       this.resetSlotTurn(slot);
       slot.inFlightReceiptIds = [];
       slot.approval.denyAll("deny");
+      slot.uiBridge?.denyAllPending();
       slot.lastError = failure.message;
       slot.lastTurnFailure = failure;
       this.meta.set(slot.sessionId, { inFlightTurn: undefined, lastTurnFailure: failure });
@@ -321,6 +323,8 @@ export class CocoBridge {
       const oldest = candidates.shift();
       if (!oldest) break;
       this.clearStartTimer(oldest);
+      oldest.approval.denyAll("deny");
+      oldest.uiBridge?.denyAllPending();
       oldest.unsubscribe();
       oldest.titleJob?.abort.abort();
       oldest.session.dispose();
@@ -626,6 +630,7 @@ export class CocoBridge {
         slot.titleJob?.abort.abort();
         this.clearStartTimer(slot);
         slot.approval.denyAll("deny");
+        slot.uiBridge?.denyAllPending();
         if (slot.session.isStreaming) {
           await slot.session.abort();
         }
@@ -696,114 +701,121 @@ export class CocoBridge {
     }
   }
 
-  async send(input: SendInput, uiAction?: UiActionMeta, actor?: Principal): Promise<SendResult> {
-    this.assertSessionAccess(input.sessionId ?? this.activeSessionId, actor);
-    const slot = await this.ensureSlot(input.sessionId);
-    return withQueueLock(slot, async () => {
-      const cached = getCachedRequest(slot, input.clientRequestId);
-      if (cached) return cached;
-      if (input.expectedModel !== undefined && !sameSelection(input.expectedModel, slot.selection))
-        throw new AppError("CONFLICT", "模型已更改，请确认后再发送。");
-      this.requireCurrentModel(slot);
+  private async sendUnlocked(
+    slot: SessionSlot,
+    input: SendInput,
+    uiAction?: UiActionMeta,
+  ): Promise<SendResult> {
+    const cached = getCachedRequest(slot, input.clientRequestId);
+    if (cached) return cached;
+    if (input.expectedModel !== undefined && !sameSelection(input.expectedModel, slot.selection))
+      throw new AppError("CONFLICT", "模型已更改，请确认后再发送。");
+    this.requireCurrentModel(slot);
 
-      if (input.attachments && input.attachments.length > 0) {
-        this.validateAttachmentPaths(input.attachments);
+    if (input.attachments && input.attachments.length > 0) {
+      this.validateAttachmentPaths(input.attachments);
+    }
+
+    slot.activeCapabilities = input.capabilities;
+
+    const cleanText = uiAction ? input.text : stripUiActionMarker(input.text);
+    const attachmentNote =
+      input.attachments && input.attachments.length > 0
+        ? `\n\n[Attachments]\n${input.attachments.map((a) => `- ${sanitizeAttachmentName(a.name)} (${a.path})`).join("\n")}`
+        : "";
+    const marker = uiAction ? encodeUiActionMarker(uiAction) : "";
+    const promptText = `${marker}${cleanText}${attachmentNote}`;
+    const ts = nowIso();
+
+    const userMessage: ChatMessage = {
+      id: randomUUID(),
+      role: "user",
+      text: `${cleanText}${attachmentNote}`,
+      uiAction,
+      timestamp: ts,
+    };
+
+    if (!slot.firstMessage && !uiAction) {
+      slot.firstMessage = cleanText;
+      if (
+        !slot.customTitle &&
+        !slot.messageCount &&
+        cleanText.trim() &&
+        !slot.session.isStreaming
+      ) {
+        const model = this.getTitleModel();
+        if (model) slot.titleRequest = { model, text: cleanText.slice(0, 500) };
       }
+    }
+    slot.updatedAt = ts;
+    slot.lastError = undefined;
+    if (this.meta.get(slot.sessionId).archived) {
+      this.meta.set(slot.sessionId, { archived: false });
+    }
 
-      slot.activeCapabilities = input.capabilities;
-
-      const cleanText = uiAction ? input.text : stripUiActionMarker(input.text);
-      const attachmentNote =
-        input.attachments && input.attachments.length > 0
-          ? `\n\n[Attachments]\n${input.attachments.map((a) => `- ${sanitizeAttachmentName(a.name)} (${a.path})`).join("\n")}`
-          : "";
-      const marker = uiAction ? encodeUiActionMarker(uiAction) : "";
-      const promptText = `${marker}${cleanText}${attachmentNote}`;
-      const ts = nowIso();
-
-      const userMessage: ChatMessage = {
-        id: randomUUID(),
-        role: "user",
-        text: `${cleanText}${attachmentNote}`,
-        uiAction,
-        timestamp: ts,
-      };
-
-      if (!slot.firstMessage && !uiAction) {
-        slot.firstMessage = cleanText;
-        if (
-          !slot.customTitle &&
-          !slot.messageCount &&
-          cleanText.trim() &&
-          !slot.session.isStreaming
-        ) {
-          const model = this.getTitleModel();
-          if (model) slot.titleRequest = { model, text: cleanText.slice(0, 500) };
-        }
-      }
-      slot.updatedAt = ts;
-      slot.lastError = undefined;
-      if (this.meta.get(slot.sessionId).archived) {
-        this.meta.set(slot.sessionId, { archived: false });
-      }
-
-      if (slot.session.isStreaming) {
-        if (input.mode === "interrupt") {
-          // Pause earlier queued items first so nothing is lost if abort fails, then run this prompt.
-          pauseSessionQueue(slot, this.getQueueCallbacks());
-          slot.approval.denyAll("deny");
-          await slot.session.abort();
-          this.requireCurrentModel(slot);
-          slot.messageCount += 1;
-          this.startIdlePrompt(slot, promptText, userMessage);
-          const result: SendResult = { accepted: true, dispatch: "interrupt_requested" };
-          cacheRequest(slot, input.clientRequestId, result);
-          return result;
-        }
-
-        const mode = input.mode === "follow_up" ? "follow_up" : "steer";
-        const queuedItem: TrackedQueuedMessage = {
-          id: userMessage.id,
-          text: userMessage.text,
-          promptText,
-          mode,
-          paused: false,
-          createdAt: ts,
-          uiAction,
-        };
-        slot.queuedMessages.push(queuedItem);
-
-        slot.isMutatingQueue = true;
-        try {
-          if (mode === "follow_up") {
-            await slot.session.followUp(promptText);
-          } else {
-            await slot.session.steer(promptText);
-          }
-        } catch (err) {
-          slot.queuedMessages = slot.queuedMessages.filter((item) => item.id !== queuedItem.id);
-          throw err;
-        } finally {
-          slot.isMutatingQueue = false;
-        }
-
-        this.emitQueueUpdated(slot);
-        this.emitSessionUpdated(slot);
-        const result: SendResult = {
-          accepted: true,
-          dispatch: mode === "follow_up" ? "queued" : "steered",
-          queuedItemId: queuedItem.id,
-        };
+    if (slot.session.isStreaming) {
+      if (input.mode === "interrupt") {
+        // Pause earlier queued items first so nothing is lost if abort fails, then run this prompt.
+        pauseSessionQueue(slot, this.getQueueCallbacks());
+        slot.approval.denyAll("deny");
+        slot.uiBridge?.denyAllPending();
+        await slot.session.abort();
+        this.requireCurrentModel(slot);
+        slot.messageCount += 1;
+        this.startIdlePrompt(slot, promptText, userMessage);
+        const result: SendResult = { accepted: true, dispatch: "interrupt_requested" };
         cacheRequest(slot, input.clientRequestId, result);
         return result;
       }
 
-      slot.messageCount += 1;
-      this.startIdlePrompt(slot, promptText, userMessage);
-      const result: SendResult = { accepted: true, dispatch: "started" };
+      const mode = input.mode === "follow_up" ? "follow_up" : "steer";
+      const queuedItem: TrackedQueuedMessage = {
+        id: userMessage.id,
+        text: userMessage.text,
+        promptText,
+        mode,
+        paused: false,
+        createdAt: ts,
+        uiAction,
+      };
+      slot.queuedMessages.push(queuedItem);
+
+      slot.isMutatingQueue = true;
+      try {
+        if (mode === "follow_up") {
+          await slot.session.followUp(promptText);
+        } else {
+          await slot.session.steer(promptText);
+        }
+      } catch (err) {
+        slot.queuedMessages = slot.queuedMessages.filter((item) => item.id !== queuedItem.id);
+        throw err;
+      } finally {
+        slot.isMutatingQueue = false;
+      }
+
+      this.emitQueueUpdated(slot);
+      this.emitSessionUpdated(slot);
+      const result: SendResult = {
+        accepted: true,
+        dispatch: mode === "follow_up" ? "queued" : "steered",
+        queuedItemId: queuedItem.id,
+      };
       cacheRequest(slot, input.clientRequestId, result);
       return result;
-    });
+    }
+
+    slot.messageCount += 1;
+    this.startIdlePrompt(slot, promptText, userMessage);
+    const result: SendResult = { accepted: true, dispatch: "started" };
+    cacheRequest(slot, input.clientRequestId, result);
+    return result;
+  }
+
+  async send(input: SendInput, uiAction?: UiActionMeta, actor?: Principal): Promise<SendResult> {
+    this.assertSessionAccess(input.sessionId ?? this.activeSessionId, actor);
+    const slot = await this.ensureSlot(input.sessionId);
+    return withQueueLock(slot, () => this.sendUnlocked(slot, input, uiAction));
   }
 
   async withdrawQueued(
@@ -825,33 +837,47 @@ export class CocoBridge {
   ): Promise<SendResult> {
     const slot = await this.ensureSlot(sessionId);
     this.assertSessionAccess(slot.sessionId, actor);
-    this.requireCurrentModel(slot);
-    const expectedModel = slot.selection;
-    const withdrawn = await this.withdrawQueued(slot.sessionId, itemId, actor);
-    if (!withdrawn.ok || !withdrawn.item) {
-      throw new AppError(
-        "CONFLICT",
-        withdrawn.outcome === "already_started" ? "该消息已开始执行" : "队列中未找到该消息",
+    return withQueueLock(slot, async () => {
+      this.requireCurrentModel(slot);
+      const expectedModel = slot.selection;
+      const { result: withdrawn, removedItem } = await withdrawSlotQueuedUnlocked(
+        slot,
+        itemId,
+        this.getQueueCallbacks(),
       );
-    }
-    const targetMode =
-      mode === "interrupt"
-        ? "interrupt"
-        : withdrawn.item.mode === "follow_up"
-          ? "follow_up"
-          : "auto";
-    return this.send(
-      {
-        sessionId: slot.sessionId,
-        expectedModel,
-        text: withdrawn.item.text,
-        mode: targetMode,
-        capabilities,
-        clientRequestId: `queued:${itemId}:${randomUUID()}`,
-      },
-      withdrawn.item.uiAction,
-      actor,
-    );
+      if (!withdrawn.ok || !withdrawn.item || !removedItem) {
+        throw new AppError(
+          "CONFLICT",
+          withdrawn.outcome === "already_started" ? "该消息已开始执行" : "队列中未找到该消息",
+        );
+      }
+      const targetMode =
+        mode === "interrupt"
+          ? "interrupt"
+          : withdrawn.item.mode === "follow_up"
+            ? "follow_up"
+            : "auto";
+      try {
+        return await this.sendUnlocked(
+          slot,
+          {
+            sessionId: slot.sessionId,
+            expectedModel,
+            text: withdrawn.item.text,
+            mode: targetMode,
+            capabilities,
+            clientRequestId: `queued:${itemId}:${randomUUID()}`,
+          },
+          withdrawn.item.uiAction,
+        );
+      } catch (err) {
+        // Restore the item as paused so a failed dispatch never silently drops user text.
+        slot.queuedMessages.unshift({ ...removedItem, paused: true });
+        this.emitQueueUpdated(slot);
+        this.emitSessionUpdated(slot);
+        throw err;
+      }
+    });
   }
 
   async submitAction(input: ActionInput, actor?: Principal): Promise<ActionResult> {
@@ -1071,6 +1097,7 @@ export class CocoBridge {
       slot.titleJob?.abort.abort();
       this.clearStartTimer(slot);
       slot.approval.denyAll("deny");
+      slot.uiBridge?.denyAllPending();
       slot.unsubscribe();
       slot.session.dispose();
     }

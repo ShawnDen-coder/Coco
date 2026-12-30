@@ -179,12 +179,12 @@ export function createProviderController(options: {
       throw new AppError("BAD_REQUEST", "请输入开发者 API 密钥，不支持订阅令牌。");
     if (key && isChatGPT(id))
       throw new AppError("CONFLICT", "请先断开 ChatGPT 套餐，再使用 API 密钥。");
+    if (changing.has(id) || options.isInUse?.(id))
+      throw new AppError("CONFLICT", "连接正在使用，请先结束运行并处理队列。");
     if (login?.provider === id) {
       login.controller.abort();
       login = undefined;
     }
-    if (changing.has(id) || options.isInUse?.(id))
-      throw new AppError("CONFLICT", "连接正在使用，请先结束运行并处理队列。");
     changing.add(id);
     try {
       if (key === null && isChatGPT(id) && chatgpt) {

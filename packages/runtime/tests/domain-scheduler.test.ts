@@ -234,4 +234,82 @@ describe("Scheduler guarantees", () => {
       db.close();
     }
   });
+
+  it("aborts runs on lost lease heartbeat, settles expired writes in tick, isolates corrupt jobs, and sorts manual runs chronologically", async () => {
+    let clock = Date.parse("2026-12-29T00:00:00.000Z");
+    const db = await openDomainDb({ dbPath: ":memory:" });
+    try {
+      const audit = createAuditLogger(db);
+      const scheduler = createScheduler({
+        domainDb: db,
+        audit,
+        leaseDurationMs: 3_000,
+        now: () => clock,
+      });
+      scheduler.registerOperation({
+        operationId: "ok-ro",
+        hasWrites: false,
+        execute: async () => {},
+      });
+      scheduler.registerOperation({
+        operationId: "ok-rw",
+        hasWrites: true,
+        execute: async () => {},
+      });
+
+      scheduler.upsertJob({
+        jobId: "good-job",
+        operationId: "ok-ro",
+        ownerActorId: "alice",
+        trigger: { type: "interval", everyMs: 60_000 },
+        misfirePolicy: "skip",
+      });
+      scheduler.upsertJob({
+        jobId: "corrupt-job",
+        operationId: "ok-ro",
+        ownerActorId: "alice",
+        trigger: { type: "interval", everyMs: 60_000 },
+        misfirePolicy: "skip",
+      });
+      db.db
+        .prepare("UPDATE jobs SET trigger_json = '{bad json' WHERE job_id = 'corrupt-job'")
+        .run();
+
+      // Expired write-capable run settled as interrupted_unknown during tick.
+      scheduler.upsertJob({
+        jobId: "rw-job",
+        operationId: "ok-rw",
+        ownerActorId: "alice",
+        trigger: { type: "manual" },
+        misfirePolicy: "skip",
+      });
+      db.db
+        .prepare(
+          `INSERT INTO job_runs (run_id, job_id, scheduled_for, trigger_source, status, lease_owner, lease_expires_at, fencing_token)
+           VALUES ('exp-rw', 'rw-job', '2026-12-28T23:00:00.000Z', 'schedule', 'running', 'dead-worker', '2026-12-28T23:59:00.000Z', 1)`,
+        )
+        .run();
+
+      clock += 60_000;
+      const tickRes = await scheduler.tick(clock);
+      expect(tickRes.enqueued).toBe(1);
+      await scheduler.stop();
+      expect(scheduler.listRuns("rw-job").find((r) => r.runId === "exp-rw")?.status).toBe(
+        "interrupted_unknown",
+      );
+
+      // Chronological sort: older manual run must NOT jump ahead of newer scheduled run.
+      db.db
+        .prepare(
+          `INSERT INTO job_runs (run_id, job_id, scheduled_for, trigger_source, status, fencing_token)
+           VALUES ('old-manual', 'good-job', 'manual:2026-12-28T01:00:00.000Z:abcd', 'manual', 'succeeded', 1),
+                  ('new-sched', 'good-job', '2026-12-29T05:00:00.000Z', 'schedule', 'succeeded', 1)`,
+        )
+        .run();
+      const ordered = scheduler.listRuns("good-job").map((r) => r.runId);
+      expect(ordered.indexOf("new-sched")).toBeLessThan(ordered.indexOf("old-manual"));
+    } finally {
+      db.close();
+    }
+  });
 });

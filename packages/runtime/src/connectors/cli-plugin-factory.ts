@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
 import { z } from "zod";
+import { canonicalizeJson } from "../domain/canonical.js";
 import type { ConnectorRegistry } from "../domain/connector-registry.js";
 import type { OperationDefinition } from "../domain/operations.js";
 import type { ServerPluginFacet } from "../domain/plugin-loader.js";
+import { isConnectorError } from "../errors.js";
 import type { CanonicalUri, RiskLevel, ToolUiHint } from "../types/primitives.js";
 import { type CliConnector, type CliConnectorConfig, createCliConnector } from "./cli-connector.js";
 
@@ -48,16 +51,98 @@ interface DiscoveryCacheEntry {
 
 const discoveryCache = new Map<string, DiscoveryCacheEntry>();
 
+function resolveExecutablePath(executable: string): string {
+  if (isAbsolute(executable) || executable.includes("/") || executable.includes("\\")) {
+    return executable;
+  }
+  const exts =
+    process.platform === "win32"
+      ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean)
+      : [""];
+  const pathDirs = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+  for (const dir of pathDirs) {
+    for (const ext of exts) {
+      const candidate = join(dir, executable.endsWith(ext) ? executable : `${executable}${ext}`);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return executable;
+}
+
 function computeBinaryFingerprint(executable: string, version: string): string {
+  const resolved = resolveExecutablePath(executable);
   try {
-    const stat = statSync(executable);
+    const stat = statSync(resolved);
     return createHash("sha256")
-      .update(`${executable}|${version}|${stat.size}|${stat.mtimeMs}`)
+      .update(`${resolved}|${version}|${stat.size}|${stat.mtimeMs}`)
       .digest("hex")
       .slice(0, 16);
   } catch {
     return createHash("sha256").update(`${executable}|${version}`).digest("hex").slice(0, 16);
   }
+}
+
+function matchesJsonType(value: unknown, expectedType: string): boolean {
+  switch (expectedType) {
+    case "string":
+      return typeof value === "string";
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value);
+    case "boolean":
+      return typeof value === "boolean";
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return Boolean(value && typeof value === "object" && !Array.isArray(value));
+    case "null":
+      return value === null;
+    default:
+      return true;
+  }
+}
+
+function buildCliInputSchema(schema: Record<string, unknown>) {
+  const required = Array.isArray(schema.required)
+    ? schema.required.filter((k): k is string => typeof k === "string")
+    : [];
+  const properties =
+    schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties)
+      ? (schema.properties as Record<string, Record<string, unknown>>)
+      : undefined;
+  const allowAdditional = schema.additionalProperties !== false;
+
+  return z.record(z.string(), z.unknown()).superRefine((obj, ctx) => {
+    for (const reqKey of required) {
+      if (!(reqKey in obj) || obj[reqKey] === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: [reqKey],
+          message: `Missing required field "${reqKey}"`,
+        });
+      }
+    }
+    if (!properties) return;
+    if (!allowAdditional) {
+      for (const key of Object.keys(obj)) {
+        if (!(key in properties)) {
+          ctx.addIssue({ code: "custom", path: [key], message: `Unexpected field "${key}"` });
+        }
+      }
+    }
+    for (const [key, propSchema] of Object.entries(properties)) {
+      if (!(key in obj) || obj[key] === undefined) continue;
+      const expected = propSchema?.type;
+      if (typeof expected === "string" && !matchesJsonType(obj[key], expected)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: `Expected "${key}" to be ${expected}`,
+        });
+      }
+    }
+  });
 }
 
 function mapEffectToRisk(
@@ -169,7 +254,7 @@ export function createCliPluginFacet(
           declaredRiskLevel: riskLevel,
           hasWrites,
           parameterSchema: desc.inputSchema,
-          inputSchema: z.record(z.string(), z.unknown()),
+          inputSchema: buildCliInputSchema(desc.inputSchema),
           preview: async (input, ctx) => {
             const targetUri = `coco:${manifest.name}:cmd/${commandKey}` as CanonicalUri;
             if (hasWrites && desc.supportsDiff) {
@@ -206,8 +291,9 @@ export function createCliPluginFacet(
             }
             return {
               targetUris: [targetUri],
+              // Without `--dry-run --diff`, no remote state hash exists; hash canonical args only.
               preimageHash: createHash("sha256")
-                .update(`${commandKey}:${JSON.stringify(input)}`)
+                .update(`${commandKey}:${canonicalizeJson(input)}`)
                 .digest("hex")
                 .slice(0, 16),
               diffs: hasWrites
@@ -270,10 +356,7 @@ export function createCliPluginFacet(
                   : {}),
               };
             } catch (err) {
-              const isUnknown =
-                err &&
-                typeof err === "object" &&
-                (err as { kind?: string }).kind === "unknown_outcome";
+              const isUnknown = isConnectorError(err) && err.kind === "unknown_outcome";
               if (isUnknown) {
                 return {
                   outcome: "unknown",

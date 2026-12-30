@@ -173,6 +173,7 @@ export async function mountPiSession(
     audit: options.audit,
     approvals: options.approvals,
     grants: options.grants,
+    changesets: options.changesets,
     uiBridge,
     sessionId: sessionManager.getSessionId(),
   };

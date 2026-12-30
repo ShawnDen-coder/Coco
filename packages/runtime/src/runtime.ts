@@ -211,13 +211,19 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       domainDb,
       audit,
       grants,
-      resolveOperation: createScheduledOperationResolver({ operations, approvals, grants }),
+      resolveOperation: createScheduledOperationResolver({
+        operations,
+        approvals,
+        grants,
+        changesets,
+      }),
     });
     maintenance = createMaintenanceWorker({
       domainDb,
       approvals,
       dataSnapshots,
       snapshotsDir: dirs.snapshotsDir,
+      backupsDir: dirs.backupsDir,
     });
 
     const abortedStaging = datasets.recoverStaleStaging();
@@ -284,6 +290,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       audit,
       approvals,
       grants,
+      changesets,
       extensions,
       operations,
       pluginHost,

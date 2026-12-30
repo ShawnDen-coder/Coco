@@ -61,6 +61,8 @@ export function createChatGPTAccess(
     throw new Error("无法读取 ChatGPT 连接。");
   }
   let tail = Promise.resolve();
+  let disposed = false;
+  const catalogAborts = new Set<AbortController>();
   function serialize<T>(fn: () => Promise<T>) {
     const job = tail.then(fn);
     tail = job.then(
@@ -160,12 +162,24 @@ export function createChatGPTAccess(
       return a && { accountId: a.accountId, connectionId: a.connectionId, models: a.models };
     },
     async refreshCatalog(connectionId: string, access: string) {
-      const models = await chatGPTModels(access, fetcher);
-      await serialize(async () => {
-        if (state.active?.connectionId === connectionId)
-          await persist({ ...state, active: { ...state.active, models } });
-      });
+      if (disposed) return;
+      const controller = new AbortController();
+      catalogAborts.add(controller);
+      try {
+        const models = await chatGPTModels(access, fetcher, controller.signal);
+        if (disposed || controller.signal.aborted) return;
+        await serialize(async () => {
+          if (!disposed && state.active?.connectionId === connectionId)
+            await persist({ ...state, active: { ...state.active, models } });
+        });
+      } finally {
+        catalogAborts.delete(controller);
+      }
     },
-    flush: () => tail,
+    flush: () => {
+      disposed = true;
+      for (const controller of catalogAborts) controller.abort();
+      return tail;
+    },
   };
 }

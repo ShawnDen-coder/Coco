@@ -4,7 +4,7 @@ import { stripUiActionMarker } from "../messages.js";
 import type { SendResult, WithdrawQueuedResult } from "../rpc/types.js";
 import { nowIso } from "../utils.js";
 import { toQueuedDto } from "./event-mapper.js";
-import type { SessionSlot } from "./types.js";
+import type { SessionSlot, TrackedQueuedMessage } from "./types.js";
 
 export function getCachedRequest(slot: SessionSlot, id?: string): SendResult | undefined {
   if (!id) return undefined;
@@ -82,6 +82,87 @@ export function pauseSessionQueue(
   }
 }
 
+export async function withdrawSlotQueuedUnlocked(
+  slot: SessionSlot,
+  itemId: string,
+  onChanged: {
+    emitQueueUpdated(slot: SessionSlot): void;
+    emitSessionUpdated(slot: SessionSlot): void;
+  },
+): Promise<{ result: WithdrawQueuedResult; removedItem?: TrackedQueuedMessage }> {
+  const idx = slot.queuedMessages.findIndex((item) => item.id === itemId);
+  if (idx === -1) {
+    return { result: { ok: false, outcome: "not_found" } };
+  }
+  const target = slot.queuedMessages[idx];
+  if (!target) {
+    return { result: { ok: false, outcome: "not_found" } };
+  }
+
+  if (target.paused || !slot.session.isStreaming) {
+    slot.queuedMessages.splice(idx, 1);
+    onChanged.emitQueueUpdated(slot);
+    onChanged.emitSessionUpdated(slot);
+    return {
+      result: { ok: true, outcome: "withdrawn", item: toQueuedDto(target) },
+      removedItem: target,
+    };
+  }
+
+  // Withdraw from Pi's live queue while preserving FIFO order and duplicate occurrence alignment.
+  slot.isMutatingQueue = true;
+  try {
+    const cleared = slot.session.clearQueue();
+    const bucket = target.mode === "steer" ? cleared.steering : cleared.followUp;
+    const samePromptIndices = slot.queuedMessages
+      .map((item, i) =>
+        !item.paused && item.mode === target.mode && item.promptText === target.promptText ? i : -1,
+      )
+      .filter((i) => i !== -1);
+    const nth = Math.max(0, samePromptIndices.indexOf(idx));
+    let seen = 0;
+    let bucketIdx = -1;
+    for (let i = 0; i < bucket.length; i += 1) {
+      if (bucket[i] === target.promptText) {
+        if (seen === nth) {
+          bucketIdx = i;
+          break;
+        }
+        seen += 1;
+      }
+    }
+    if (bucketIdx === -1) {
+      bucketIdx = bucket.indexOf(target.promptText);
+    }
+
+    const removed = bucketIdx !== -1;
+    if (removed) {
+      bucket.splice(bucketIdx, 1);
+      slot.queuedMessages.splice(idx, 1);
+    }
+
+    for (const p of cleared.steering) {
+      await slot.session.steer(p);
+    }
+    for (const p of cleared.followUp) {
+      await slot.session.followUp(p);
+    }
+
+    if (!removed) {
+      return { result: { ok: false, outcome: "already_started" } };
+    }
+
+    onChanged.emitQueueUpdated(slot);
+    onChanged.emitSessionUpdated(slot);
+    return {
+      result: { ok: true, outcome: "withdrawn", item: toQueuedDto(target) },
+      removedItem: target,
+    };
+  } finally {
+    slot.isMutatingQueue = false;
+  }
+}
+
 export async function withdrawSlotQueued(
   slot: SessionSlot,
   itemId: string,
@@ -91,72 +172,7 @@ export async function withdrawSlotQueued(
   },
 ): Promise<WithdrawQueuedResult> {
   return withQueueLock(slot, async () => {
-    const idx = slot.queuedMessages.findIndex((item) => item.id === itemId);
-    if (idx === -1) {
-      return { ok: false, outcome: "not_found" };
-    }
-    const target = slot.queuedMessages[idx];
-    if (!target) {
-      return { ok: false, outcome: "not_found" };
-    }
-
-    if (target.paused || !slot.session.isStreaming) {
-      slot.queuedMessages.splice(idx, 1);
-      onChanged.emitQueueUpdated(slot);
-      onChanged.emitSessionUpdated(slot);
-      return { ok: true, outcome: "withdrawn", item: toQueuedDto(target) };
-    }
-
-    // Withdraw from Pi's live queue while preserving FIFO order and duplicate occurrence alignment.
-    slot.isMutatingQueue = true;
-    try {
-      const cleared = slot.session.clearQueue();
-      const bucket = target.mode === "steer" ? cleared.steering : cleared.followUp;
-      const samePromptIndices = slot.queuedMessages
-        .map((item, i) =>
-          !item.paused && item.mode === target.mode && item.promptText === target.promptText
-            ? i
-            : -1,
-        )
-        .filter((i) => i !== -1);
-      const nth = Math.max(0, samePromptIndices.indexOf(idx));
-      let seen = 0;
-      let bucketIdx = -1;
-      for (let i = 0; i < bucket.length; i += 1) {
-        if (bucket[i] === target.promptText) {
-          if (seen === nth) {
-            bucketIdx = i;
-            break;
-          }
-          seen += 1;
-        }
-      }
-      if (bucketIdx === -1) {
-        bucketIdx = bucket.indexOf(target.promptText);
-      }
-
-      const removed = bucketIdx !== -1;
-      if (removed) {
-        bucket.splice(bucketIdx, 1);
-        slot.queuedMessages.splice(idx, 1);
-      }
-
-      for (const p of cleared.steering) {
-        await slot.session.steer(p);
-      }
-      for (const p of cleared.followUp) {
-        await slot.session.followUp(p);
-      }
-
-      if (!removed) {
-        return { ok: false, outcome: "already_started" };
-      }
-
-      onChanged.emitQueueUpdated(slot);
-      onChanged.emitSessionUpdated(slot);
-      return { ok: true, outcome: "withdrawn", item: toQueuedDto(target) };
-    } finally {
-      slot.isMutatingQueue = false;
-    }
+    const { result } = await withdrawSlotQueuedUnlocked(slot, itemId, onChanged);
+    return result;
   });
 }

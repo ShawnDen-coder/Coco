@@ -11,13 +11,17 @@ interface PendingApproval {
 }
 
 const HIGH_RISK_SHELL_PATTERNS: RegExp[] = [
-  /\brm\b(?=.*(?:-r\b|-[a-z]*r[a-z]*\b|--recursive\b))(?=.*(?:-f\b|-[a-z]*f[a-z]*\b|--force\b))/i,
-  /\bRemove-Item\b(?=.*-Recurse\b)(?=.*-Force\b)/i,
+  /\brm\b(?=[\s\S]*(?:-r\b|-[a-z]*r[a-z]*\b|--recursive\b))(?=[\s\S]*(?:-f\b|-[a-z]*f[a-z]*\b|--force\b))/i,
+  /\bRemove-Item\b(?=[\s\S]*-Recurse\b)(?=[\s\S]*-Force\b)/i,
+  /\b(?:del|erase)\b[^\r\n]*\/s\b[^\r\n]*\/q\b|\b(?:rmdir|rd)\b[^\r\n]*\/s\b[^\r\n]*\/q\b/i,
   /\bgit\s+push\b.*(--force|-f\b)/i,
   /\bgit\s+reset\s+--hard\b/i,
   /\b(mkfs|dd\s+if=|shutdown|reboot)\b/i,
   /\bchmod\s+(-R\s+)?(0?777|a\+rwx)\b/i,
   /\bcurl\b.*(-X\s*(POST|PUT|DELETE|PATCH)|--data(?:-binary|-raw)?|-d\s|-F\s|--form\b|-T\s|--upload-file\b)/i,
+  /\b(?:curl|wget)\b[^|\r\n]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|pwsh|powershell)\b/i,
+  /\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b[^\r\n]*-Method\s+(?:Post|Put|Delete|Patch)\b/i,
+  /\b(?:powershell|pwsh)(?:\.exe)?\b[^\r\n]*-(?:EncodedCommand|enc)\b/i,
   /\bwget\b.*(--post-|--body-data|--body-file)/i,
 ];
 
@@ -27,13 +31,27 @@ const SENSITIVE_ENV_COMMAND_RE =
 const ENV_DUMP_COMMAND_RE = /\bprintenv\b|Get-ChildItem\s+Env:|^\s*env\s*(?:\||$)/i;
 const SENSITIVE_SECRET_PATH_RE = /(?:^|[\\/])secrets([\\/]|$)|(?:^|[\\/])auth\.json$/i;
 
-const SAFE_BUILTIN_TOOLS = new Set(["grep", "find", "ls"]);
+const SAFE_BUILTIN_TOOLS = new Set(["find", "ls"]);
 
 function classifyToolCall(
   event: ToolCallEvent,
   trustedReadTools?: ReadonlySet<string>,
 ): { riskLevel: "medium" | "high"; preview: string } | null {
   if (SAFE_BUILTIN_TOOLS.has(event.toolName) || trustedReadTools?.has(event.toolName)) {
+    return null;
+  }
+
+  if (event.toolName === "grep") {
+    const filePath = String(event.input.path ?? "");
+    const glob = String(event.input.glob ?? "");
+    if (
+      SENSITIVE_SECRET_PATH_RE.test(filePath) ||
+      SENSITIVE_ENV_PATH_RE.test(filePath) ||
+      SENSITIVE_SECRET_PATH_RE.test(glob) ||
+      SENSITIVE_ENV_COMMAND_RE.test(glob)
+    ) {
+      return { riskLevel: "high", preview: `grep ${filePath || glob}`.trim() };
+    }
     return null;
   }
 

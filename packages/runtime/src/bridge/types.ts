@@ -2,6 +2,7 @@ import type { AgentSession, ModelRuntime, SessionManager } from "@earendil-works
 import type { ApprovalController } from "../approval.js";
 import type { PersistentApprovalStore, StandingGrantStore } from "../domain/approvals.js";
 import type { AuditLogger } from "../domain/audit.js";
+import type { ChangeSetEngine } from "../domain/changesets.js";
 import type { ContextReceiptStore } from "../domain/context-receipts.js";
 import type { DataSnapshotStore } from "../domain/data-snapshots.js";
 import type { ExtensionRegistry } from "../domain/extensions.js";
@@ -84,6 +85,7 @@ export interface CocoBridgeOptions {
   audit?: AuditLogger;
   approvals?: PersistentApprovalStore;
   grants?: StandingGrantStore;
+  changesets?: ChangeSetEngine;
   extensions?: ExtensionRegistry;
   operations?: OperationRegistry;
   pluginHost?: PluginHost;

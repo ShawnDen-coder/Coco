@@ -15,11 +15,13 @@ import type { DomainDb } from "./storage/db.js";
 import { auditLogs, dataSnapshots, datasetSnapshots, datasets, jobRuns } from "./storage/schema.js";
 
 const DEFAULT_AUDIT_RETENTION_MS = 90 * DAY_MS;
+const DEFAULT_KEEP_BACKUPS = 10;
 
 export interface MaintenanceStats {
   expiredApprovals: number;
   cleanedSnapshots: number;
   cleanedOrphanSnapshotFiles: number;
+  prunedBackups: number;
   prunedJobRuns: number;
   prunedDatasetSnapshots: number;
   prunedAuditLogs: number;
@@ -42,6 +44,8 @@ export function createMaintenanceWorker(options: {
   approvals: PersistentApprovalStore;
   dataSnapshots: DataSnapshotStore;
   snapshotsDir?: string;
+  backupsDir?: string;
+  keepBackups?: number;
   intervalMs?: number;
   jobRunRetentionMs?: number;
   auditRetentionMs?: number;
@@ -52,8 +56,35 @@ export function createMaintenanceWorker(options: {
   const jobRunRetentionMs = options.jobRunRetentionMs ?? DEFAULT_JOB_RUN_RETENTION_MS;
   const auditRetentionMs = options.auditRetentionMs ?? DEFAULT_AUDIT_RETENTION_MS;
   const keepSuperseded = options.keepSupersededPerDataset ?? DEFAULT_KEEP_SUPERSEDED_PER_DATASET;
+  const keepBackups = options.keepBackups ?? DEFAULT_KEEP_BACKUPS;
   const now = options.now ?? (() => Date.now());
   let timer: NodeJS.Timeout | undefined;
+
+  const pruneOldBackups = (): number => {
+    if (!options.backupsDir || !existsSync(options.backupsDir)) return 0;
+    const files = readdirSync(options.backupsDir)
+      .filter((entry) => /^coco-v\d+-.+\.sqlite$/.test(entry))
+      .map((entry) => {
+        const fullPath = join(options.backupsDir as string, entry);
+        try {
+          return { fullPath, mtimeMs: statSync(fullPath).mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+      .filter((item): item is { fullPath: string; mtimeMs: number } => item !== null)
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    let removed = 0;
+    for (const stale of files.slice(Math.max(0, keepBackups))) {
+      try {
+        unlinkSync(stale.fullPath);
+        removed += 1;
+      } catch {
+        // Ignore transient cleanup failures.
+      }
+    }
+    return removed;
+  };
 
   const cleanOrphanSnapshotFiles = (nowMs: number): number => {
     if (!options.snapshotsDir || !existsSync(options.snapshotsDir)) return 0;
@@ -85,6 +116,7 @@ export function createMaintenanceWorker(options: {
     const expiredApprovals = options.approvals.expireOverdue(nowMs);
     const cleanedSnapshots = options.dataSnapshots.cleanupExpired(nowMs);
     const cleanedOrphanSnapshotFiles = cleanOrphanSnapshotFiles(nowMs);
+    const prunedBackups = pruneOldBackups();
     const cutoffIso = new Date(nowMs - jobRunRetentionMs).toISOString();
     const auditCutoffIso = new Date(nowMs - auditRetentionMs).toISOString();
 
@@ -146,6 +178,7 @@ export function createMaintenanceWorker(options: {
       expiredApprovals,
       cleanedSnapshots,
       cleanedOrphanSnapshotFiles,
+      prunedBackups,
       prunedJobRuns,
       prunedDatasetSnapshots,
       prunedAuditLogs,

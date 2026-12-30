@@ -340,7 +340,10 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const controller = new AbortController();
     const heartbeatMs = Math.max(1_000, Math.floor(leaseDurationMs / 3));
     const heartbeat = setInterval(() => {
-      renewLease(run.runId, run.fencingToken);
+      if (!renewLease(run.runId, run.fencingToken)) {
+        clearInterval(heartbeat);
+        controller.abort();
+      }
     }, heartbeatMs);
     heartbeat.unref?.();
 
@@ -450,7 +453,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       const bounded = clampLimit(limit, DEFAULT_RUN_LIST_LIMIT, MAX_RUN_LIST_LIMIT);
       const base = domainDb.orm.select().from(jobRuns);
       const rows = (jobId ? base.where(eq(jobRuns.jobId, jobId)) : base)
-        .orderBy(desc(jobRuns.scheduledFor), desc(sql`rowid`))
+        .orderBy(
+          desc(
+            sql`CASE WHEN ${jobRuns.scheduledFor} LIKE 'manual:%' THEN substr(${jobRuns.scheduledFor}, 8, 24) ELSE ${jobRuns.scheduledFor} END`,
+          ),
+          desc(sql`rowid`),
+        )
         .limit(bounded)
         .all();
       return rows.map(rowToRun);
@@ -595,7 +603,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         .all();
 
       for (const job of dueJobs) {
-        const trigger = JSON.parse(job.triggerJson) as ScheduleTrigger;
+        let trigger: ScheduleTrigger;
+        try {
+          trigger = JSON.parse(job.triggerJson) as ScheduleTrigger;
+        } catch (err) {
+          logWarn(`scheduler skipping job "${job.jobId}" with invalid triggerJson:`, err);
+          continue;
+        }
         const maxSlots = job.misfirePolicy === "catch_up" ? maxCatchUpRuns : 1;
         const { dueSlots, nextRunAt } = collectDueSlots(
           trigger,
@@ -625,18 +639,73 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       }
     });
 
+    const expiredRunningRows = domainDb.orm
+      .select({
+        runId: jobRuns.runId,
+        jobId: jobRuns.jobId,
+        operationId: jobs.operationId,
+      })
+      .from(jobRuns)
+      .innerJoin(jobs, eq(jobs.jobId, jobRuns.jobId))
+      .where(and(eq(jobRuns.status, "running"), lte(jobRuns.leaseExpiresAt, currentIso)))
+      .all();
+
+    for (const expired of expiredRunningRows) {
+      if (activeControllers.has(expired.runId)) continue;
+      const op = resolveOperation(expired.operationId);
+      if (!op || op.hasWrites) {
+        // Fail closed: never auto-replay a write-capable run whose lease expired.
+        domainDb.runTransaction(() => {
+          const res = domainDb.orm
+            .update(jobRuns)
+            .set({
+              status: "interrupted_unknown",
+              errorMessage: "Lease expired before completion; manual verification required",
+              leaseOwner: null,
+              leaseExpiresAt: null,
+              finishedAt: currentIso,
+            })
+            .where(and(eq(jobRuns.runId, expired.runId), eq(jobRuns.status, "running")))
+            .run();
+          if (Number(res.changes) > 0) {
+            domainDb.orm
+              .update(jobs)
+              .set({
+                consecutiveFailures: sql`${jobs.consecutiveFailures} + 1`,
+                updatedAt: currentIso,
+              })
+              .where(eq(jobs.jobId, expired.jobId))
+              .run();
+            options.audit?.record({
+              actorId: `scheduler:${expired.jobId}`,
+              action: "scheduler.lease_expired",
+              targetUri: `coco:job:${expired.jobId}`,
+              outcome: "unknown",
+              detail: { runId: expired.runId, status: "interrupted_unknown" },
+            });
+          }
+        });
+      }
+    }
+
     const availableSlots = Math.max(0, maxConcurrentRuns - activeControllers.size);
     let dispatched = 0;
     if (availableSlots > 0) {
       const pendingRows = domainDb.orm
         .select({ runId: jobRuns.runId, jobId: jobRuns.jobId })
         .from(jobRuns)
-        .where(eq(jobRuns.status, "pending"))
+        .where(
+          or(
+            eq(jobRuns.status, "pending"),
+            and(eq(jobRuns.status, "running"), lte(jobRuns.leaseExpiresAt, currentIso)),
+          ),
+        )
         .orderBy(asc(jobRuns.scheduledFor))
         .limit(availableSlots)
         .all();
 
       for (const pending of pendingRows) {
+        if (activeControllers.has(pending.runId)) continue;
         const claimed = claimRun(pending.runId);
         if (!claimed) continue;
         const job = getJobRow(pending.jobId);

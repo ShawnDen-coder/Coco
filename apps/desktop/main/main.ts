@@ -221,8 +221,22 @@ function createMainWindow(startUrl: string, iconPath?: string): BrowserWindow {
   win.webContents.on("will-frame-navigate", (event) => {
     if (!event.isMainFrame) event.preventDefault();
   });
+  const crashTimestamps: number[] = [];
   win.webContents.on("render-process-gone", () => {
-    if (!quittingWithCleanup && !win.isDestroyed()) void win.loadURL(startUrl);
+    if (quittingWithCleanup || win.isDestroyed()) return;
+    const now = Date.now();
+    while (crashTimestamps.length > 0 && now - (crashTimestamps[0] ?? 0) > 30_000) {
+      crashTimestamps.shift();
+    }
+    if (crashTimestamps.length >= 3) {
+      dialog.showErrorBox(
+        "Coco 界面异常退出",
+        "渲染进程连续崩溃，已停止自动重载。请重启应用或查看日志。",
+      );
+      return;
+    }
+    crashTimestamps.push(now);
+    void win.loadURL(startUrl);
   });
   void win.loadURL(startUrl);
   return win;

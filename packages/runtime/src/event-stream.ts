@@ -77,13 +77,11 @@ export class EventStream<T extends SequencedEvent> {
 
     const listener = (ev: T) => {
       if (ev.seq <= baselineSeq) return;
-      if (queue.length >= this.maxQueueSize) {
-        // Bound memory for stalled/slow subscribers by collapsing backlog into resync.
-        if (!resyncPending) {
-          queue.length = 0;
-          queue.push(this.createResync(this.seq, new Date().toISOString()));
-          resyncPending = true;
-        }
+      if (queue.length >= this.maxQueueSize || resyncPending) {
+        // Bound memory for stalled/slow subscribers by collapsing backlog into the latest resync seq.
+        queue.length = 0;
+        queue.push(this.createResync(this.seq, new Date().toISOString()));
+        resyncPending = true;
         wake();
         return;
       }

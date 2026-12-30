@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type CocoState,
   initialCocoState,
@@ -261,7 +261,7 @@ export function useCoco() {
       const res = await runAction(() => orpc.session.delete({ sessionId }), "删除对话失败");
       if (!res) return;
       if (sessionId === activeSessionIdRef.current) {
-        activeSessionIdRef.current = res.nextSessionId;
+        // Let commitSnapshot update activeSessionIdRef only after the replacement snapshot loads.
         await runAction(() => loadSnapshotAndModels(res.nextSessionId), "刷新对话失败");
       } else {
         setState((prev) => ({
@@ -398,25 +398,50 @@ export function useCoco() {
     [],
   );
 
-  return {
-    state,
-    retryConnect: initialize,
-    clearError,
-    createSession,
-    selectSession,
-    renameSession,
-    archiveSession,
-    pinSession,
-    deleteSession,
-    send,
-    withdrawQueued,
-    dispatchQueued,
-    stop,
-    reset,
-    selectModel,
-    resolveApproval,
-    submitUiAction,
-    uploadFile,
-    refresh: () => loadSnapshotAndModels(),
-  };
+  const refresh = useCallback(() => loadSnapshotAndModels(), [loadSnapshotAndModels]);
+
+  return useMemo(
+    () => ({
+      state,
+      retryConnect: initialize,
+      clearError,
+      createSession,
+      selectSession,
+      renameSession,
+      archiveSession,
+      pinSession,
+      deleteSession,
+      send,
+      withdrawQueued,
+      dispatchQueued,
+      stop,
+      reset,
+      selectModel,
+      resolveApproval,
+      submitUiAction,
+      uploadFile,
+      refresh,
+    }),
+    [
+      state,
+      initialize,
+      clearError,
+      createSession,
+      selectSession,
+      renameSession,
+      archiveSession,
+      pinSession,
+      deleteSession,
+      send,
+      withdrawQueued,
+      dispatchQueued,
+      stop,
+      reset,
+      selectModel,
+      resolveApproval,
+      submitUiAction,
+      uploadFile,
+      refresh,
+    ],
+  );
 }
