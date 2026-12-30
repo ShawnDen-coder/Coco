@@ -1,0 +1,94 @@
+import { AlertCircle } from "lucide-react";
+import { useEffect } from "react";
+import { ChatView } from "@/components/ChatView";
+import { AppBootSkeleton } from "@/components/skeletons";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { WindowControls } from "@/components/WindowControls";
+import { useCoco } from "@/hooks/useCoco";
+import { loadInstalledWebPlugins } from "@/plugins/runtime";
+
+function StatusScreen({
+  title,
+  message,
+  onRetry,
+}: {
+  title: string;
+  message: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <div className="coco-ambient-canvas flex min-h-dvh items-center justify-center p-4">
+      <div className="coco-drag-region fixed inset-x-0 top-0 flex h-11 items-center justify-end px-3">
+        <WindowControls />
+      </div>
+      <Card className="coco-glass-sheet w-full max-w-sm space-y-4 rounded-2xl p-6">
+        <div className="space-y-1.5 text-center">
+          <h1 className="text-base font-semibold tracking-[-0.015em]">{title}</h1>
+        </div>
+        <Alert variant="info">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription data-text-selectable>{message}</AlertDescription>
+        </Alert>
+        {onRetry && (
+          <Button type="button" className="w-full" onClick={onRetry}>
+            重试连接
+          </Button>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+export function App() {
+  const coco = useCoco();
+
+  useEffect(() => {
+    if (coco.state.startup !== "ready") return;
+    void loadInstalledWebPlugins();
+  }, [coco.state.startup]);
+
+  if (coco.state.startup === "loading") {
+    return (
+      <>
+        <div className="coco-drag-region fixed inset-x-0 top-0 z-10 flex h-11 items-center justify-end px-3">
+          <WindowControls />
+        </div>
+        <AppBootSkeleton />
+      </>
+    );
+  }
+
+  if (coco.state.startup === "failed") {
+    return (
+      <StatusScreen
+        title="无法打开本地会话"
+        message={coco.state.error ?? "请重试或重新启动 Coco。"}
+        onRetry={() => void coco.retryConnect()}
+      />
+    );
+  }
+
+  return (
+    <ChatView
+      state={coco.state}
+      onSend={coco.send}
+      onWithdrawQueued={coco.withdrawQueued}
+      onDispatchQueued={coco.dispatchQueued}
+      onStop={coco.stop}
+      onSelectModel={coco.selectModel}
+      onResolveApproval={coco.resolveApproval}
+      onSubmitUiAction={coco.submitUiAction}
+      onUploadFile={coco.uploadFile}
+      onRefresh={coco.refresh}
+      onClearError={coco.clearError}
+      onCreateSession={coco.createSession}
+      onSelectSession={coco.selectSession}
+      onRenameSession={coco.renameSession}
+      onArchiveSession={coco.archiveSession}
+      onPinSession={coco.pinSession}
+      onDeleteSession={coco.deleteSession}
+    />
+  );
+}

@@ -18,7 +18,9 @@ export const HOST_ONLY_PACKAGES = new Set([
   "react-dom",
   "@openuidev/react-lang",
   "@earendil-works/pi-coding-agent",
+  "@coco/runtime",
   "@coco/server",
+  "@coco/desktop",
   "@coco/web",
   "@coco/plugin-sdk",
 ]);

@@ -122,8 +122,13 @@ export function defaultRunCli(args, options = {}) {
       resolve(result);
     };
 
+    const childEnv = buildIsolatedEnv(env);
+    // Electron is the Node runtime for the Windows npm shim, not a second app.
+    if (process.versions.electron && command === process.execPath && prefixArgs.length) {
+      childEnv.ELECTRON_RUN_AS_NODE = "1";
+    }
     const child = spawn(command, [...prefixArgs, ...args], {
-      env: buildIsolatedEnv(env),
+      env: childEnv,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });

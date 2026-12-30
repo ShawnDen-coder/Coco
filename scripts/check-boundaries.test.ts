@@ -21,30 +21,33 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
 describe("checkBoundaries", () => {
   it("resolves configured aliases for cycles and server edges without treating types as values", () => {
     const config = JSON.stringify({
-      compilerOptions: { paths: { "@/*": ["./src/*"], "server/*": ["../server/src/*"] } },
+      compilerOptions: {
+        paths: { "@/*": ["./renderer/*"], "server/*": ["../../packages/runtime/src/*"] },
+      },
     });
     const files = {
-      "apps/web/tsconfig.json": config,
-      "apps/server/src/rpc/router.ts": "export const router={};",
-      "apps/web/src/a.ts": 'export { b } from "@/b";',
-      "apps/web/src/b.ts": 'import type { router } from "server/rpc/router";export const b=1;',
+      "apps/desktop/tsconfig.json": config,
+      "packages/runtime/src/rpc/router.ts": "export const router={};",
+      "apps/desktop/renderer/a.ts": 'export { b } from "@/b";',
+      "apps/desktop/renderer/b.ts":
+        'import type { router } from "@coco/runtime/rpc";export const b=1;',
     };
     withTempRepo(files, (root) => expect(checkBoundaries(root)).toEqual([]));
     withTempRepo(
-      { ...files, "apps/web/src/b.ts": 'import "@/a";import "server/rpc/router";' },
+      { ...files, "apps/desktop/renderer/b.ts": 'import "@/a";import "server/rpc/router";' },
       (root) => {
         const issues = checkBoundaries(root);
         expect(issues.some((issue) => issue.includes("circular dependency"))).toBe(true);
-        expect(issues.some((issue) => issue.includes("import type"))).toBe(true);
+        expect(issues.some((issue) => issue.includes("private module"))).toBe(true);
       },
     );
   });
-  it("allows type-only import of apps/server/src/rpc/router from web", () => {
+  it("allows type-only import of packages/runtime/src/rpc/router from web", () => {
     withTempRepo(
       {
-        "apps/web/src/orpc.ts":
-          'import type { AppRouterClient } from "../../server/src/rpc/router";\nexport type C = AppRouterClient;\n',
-        "apps/server/src/rpc/router.ts": "export type AppRouterClient = unknown;\n",
+        "apps/desktop/renderer/orpc.ts":
+          'import type { AppRouterClient } from "@coco/runtime/rpc";\nexport type C = AppRouterClient;\n',
+        "packages/runtime/src/rpc/router.ts": "export type AppRouterClient = unknown;\n",
       },
       (root) => {
         expect(checkBoundaries(root)).toEqual([]);
@@ -55,8 +58,8 @@ describe("checkBoundaries", () => {
   it("blocks runtime import of server from web", () => {
     withTempRepo(
       {
-        "apps/web/src/orpc.ts": 'import { appRouter } from "../../server/src/rpc/router";\n',
-        "apps/server/src/rpc/router.ts": "export const appRouter = {};\n",
+        "apps/desktop/renderer/orpc.ts": 'import { appRouter } from "@coco/runtime/rpc";\n',
+        "packages/runtime/src/rpc/router.ts": "export const appRouter = {};\n",
       },
       (root) => {
         const result = checkBoundaries(root);
@@ -69,7 +72,7 @@ describe("checkBoundaries", () => {
   it("blocks node built-in and server packages in web", () => {
     withTempRepo(
       {
-        "apps/web/src/bad.ts":
+        "apps/desktop/renderer/bad.ts":
           'import { readFileSync } from "node:fs";\nimport { Hono } from "hono";\n',
       },
       (root) => {
@@ -81,12 +84,13 @@ describe("checkBoundaries", () => {
   it("blocks server importing from web", () => {
     withTempRepo(
       {
-        "apps/server/src/bad.ts": 'import { App } from "../../web/src/App";\n',
+        "packages/runtime/src/bad.ts":
+          'import { App } from "../../../apps/desktop/renderer/App";\n',
       },
       (root) => {
         const result = checkBoundaries(root);
         expect(result.length).toBe(1);
-        expect(result[0]).toContain("server must not import from web");
+        expect(result[0]).toContain("package cannot import app");
       },
     );
   });
@@ -94,9 +98,9 @@ describe("checkBoundaries", () => {
   it("allows domain importing shared connector contract types only", () => {
     withTempRepo(
       {
-        "apps/server/src/domain/registry.ts":
+        "packages/runtime/src/domain/registry.ts":
           'import type { ConnectorDescriptor } from "../connectors/types.js";\nexport type D = ConnectorDescriptor;\n',
-        "apps/server/src/connectors/types.ts": "export interface ConnectorDescriptor {}\n",
+        "packages/runtime/src/connectors/types.ts": "export interface ConnectorDescriptor {}\n",
       },
       (root) => {
         expect(checkBoundaries(root)).toEqual([]);
@@ -104,12 +108,26 @@ describe("checkBoundaries", () => {
     );
   });
 
+  it("isolates preload, desktop host and runtime package entry points", () => {
+    withTempRepo(
+      {
+        "apps/desktop/main/main.ts": 'import "@coco/runtime/environment";import "../renderer/App";',
+        "apps/desktop/preload/index.cts": 'import "@coco/runtime";',
+        "apps/desktop/runtime/index.ts":
+          'import "@coco/runtime";import "@orpc/server/message-port";',
+        "apps/desktop/renderer/app.ts":
+          'import "electron";import type {} from "@coco/runtime/dist/private";',
+        "packages/openui-catalog/src/index.ts": 'import "react";',
+      },
+      (root) => expect(checkBoundaries(root)).toHaveLength(5),
+    );
+  });
   it("blocks domain importing concrete connector implementations", () => {
     withTempRepo(
       {
-        "apps/server/src/domain/registry.ts":
+        "packages/runtime/src/domain/registry.ts":
           'import { sgClient } from "../connectors/shotgrid/client.js";\nexport const c = sgClient;\n',
-        "apps/server/src/connectors/shotgrid/client.ts": "export const sgClient = {};\n",
+        "packages/runtime/src/connectors/shotgrid/client.ts": "export const sgClient = {};\n",
       },
       (root) => {
         const result = checkBoundaries(root);
@@ -122,7 +140,7 @@ describe("checkBoundaries", () => {
   it("blocks domain importing HTTP or oRPC transport packages", () => {
     withTempRepo(
       {
-        "apps/server/src/domain/bad.ts":
+        "packages/runtime/src/domain/bad.ts":
           'import { Hono } from "hono";\nimport { os } from "@orpc/server";\nexport { Hono, os };\n',
       },
       (root) => {
@@ -133,11 +151,12 @@ describe("checkBoundaries", () => {
     );
   });
 
-  it("keeps apps/server/src/types pure and free of upper-layer or node imports", () => {
+  it("keeps packages/runtime/src/types pure and free of upper-layer or node imports", () => {
     withTempRepo(
       {
-        "apps/server/src/types/ok.ts": 'import { z } from "zod";\nexport const X = z.string();\n',
-        "apps/server/src/types/bad.ts":
+        "packages/runtime/src/types/ok.ts":
+          'import { z } from "zod";\nexport const X = z.string();\n',
+        "packages/runtime/src/types/bad.ts":
           'import { readFileSync } from "node:fs";\nimport { x } from "../domain/x.js";\nexport { readFileSync, x };\n',
       },
       (root) => {
@@ -151,11 +170,11 @@ describe("checkBoundaries", () => {
   it("blocks domain importing outer server layers and detects circular dependencies", () => {
     withTempRepo(
       {
-        "apps/server/src/rpc/router.ts": "export const router = {};\n",
-        "apps/server/src/domain/bad.ts":
+        "packages/runtime/src/rpc/router.ts": "export const router = {};\n",
+        "packages/runtime/src/domain/bad.ts":
           'import { router } from "../rpc/router.js";\nexport { router };\n',
-        "apps/web/src/a.ts": 'import { b } from "./b";\nexport const a = b;\n',
-        "apps/web/src/b.ts": 'import { a } from "./a";\nexport const b = a;\n',
+        "apps/desktop/renderer/a.ts": 'import { b } from "./b";\nexport const a = b;\n',
+        "apps/desktop/renderer/b.ts": 'import { a } from "./a";\nexport const b = a;\n',
       },
       (root) => {
         const result = checkBoundaries(root);

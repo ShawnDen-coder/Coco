@@ -9,10 +9,11 @@
     "includes": [
       "**",
       "!**/dist",
+      "!release",
+      "!.stage",
       "!**/dist-electron",
       "!**/node_modules",
       "!**/.data",
-      "!apps/server/src/env.ts",
       "!docs/.rspress"
     ]
   },

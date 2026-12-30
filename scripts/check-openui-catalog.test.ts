@@ -3,6 +3,19 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  createParser,
+  type DefinedComponent,
+  defineComponent,
+} from "../apps/desktop/node_modules/@openuidev/react-lang/dist/index.mjs";
+import { z } from "../apps/desktop/node_modules/zod/v4/index.js";
+import {
+  cocoOpenUILibrary,
+  getActiveOpenUILibrary,
+  registerOpenUIComponent,
+  unregisterOpenUIByOwner,
+  OPENUI_CORE_COMPONENT_GROUPS as WEB_CORE_COMPONENT_GROUPS,
+} from "../apps/desktop/renderer/genui/library.js";
+import {
   formatCoreOpenUIPrompt,
   OPENUI_CORE_ACTIONS,
   OPENUI_CORE_COMPONENT_GROUPS,
@@ -10,20 +23,7 @@ import {
   OPENUI_CORE_PROMPT_EXAMPLES,
   OPENUI_CORE_ROOT,
   type OpenUIComponentCatalogEntry,
-} from "../apps/server/src/genui/catalog.js";
-import {
-  createParser,
-  type DefinedComponent,
-  defineComponent,
-} from "../apps/web/node_modules/@openuidev/react-lang/dist/index.mjs";
-import { z } from "../apps/web/node_modules/zod/v4/index.js";
-import {
-  cocoOpenUILibrary,
-  getActiveOpenUILibrary,
-  registerOpenUIComponent,
-  unregisterOpenUIByOwner,
-  OPENUI_CORE_COMPONENT_GROUPS as WEB_CORE_COMPONENT_GROUPS,
-} from "../apps/web/src/genui/library.js";
+} from "../packages/runtime/src/genui/catalog.js";
 
 describe("OpenUI catalog parity between server prompt and web library", () => {
   it("matches root, component names, prop keys, and action names exactly", () => {

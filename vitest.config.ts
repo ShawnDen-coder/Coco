@@ -6,8 +6,8 @@ export default defineConfig({
     projects: [
       {
         test: {
-          name: "server",
-          root: resolve(import.meta.dirname, "apps/server"),
+          name: "runtime",
+          root: resolve(import.meta.dirname, "packages/runtime"),
           include: ["tests/**/*.test.ts"],
           environment: "node",
         },
@@ -15,12 +15,12 @@ export default defineConfig({
       {
         resolve: {
           alias: {
-            "@": resolve(import.meta.dirname, "apps/web/src"),
+            "@": resolve(import.meta.dirname, "apps/desktop/renderer"),
           },
         },
         test: {
-          name: "web",
-          root: resolve(import.meta.dirname, "apps/web"),
+          name: "desktop",
+          root: resolve(import.meta.dirname, "apps/desktop"),
           include: ["tests/**/*.test.ts"],
           environment: "node",
         },
@@ -28,7 +28,7 @@ export default defineConfig({
       {
         resolve: {
           alias: {
-            "@": resolve(import.meta.dirname, "apps/web/src"),
+            "@": resolve(import.meta.dirname, "apps/desktop/renderer"),
           },
         },
         test: {

@@ -1,0 +1,92 @@
+import { appRouter, type CocoRuntime, createCocoRuntime, loadAndStripEnv } from "@coco/runtime";
+import { RPCHandler } from "@orpc/server/message-port";
+import type { RuntimeCommand, RuntimeEvent } from "../shared/runtime-messages.js";
+
+const parent = process.parentPort;
+const send = (event: RuntimeEvent) => parent.postMessage(event);
+const pendingSaves = new Map<number, (ok: boolean) => void>();
+let nextId = 0;
+let runtime: CocoRuntime | undefined;
+let connection: Electron.MessagePortMain | undefined;
+let startup: Promise<void> | undefined;
+let stopping = false;
+let selectedPluginDir: string | undefined;
+function consumePluginSelection(dir: string) {
+  if (dir !== selectedPluginDir) return false;
+  selectedPluginDir = undefined;
+  return true;
+}
+function saveKey(provider: string, key: string | null) {
+  if (provider !== "deepseek" || stopping) throw new Error("无法保存凭证");
+  const id = ++nextId;
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => pendingSaves.get(id)?.(false), 30000);
+    pendingSaves.set(id, (ok) => {
+      clearTimeout(timer);
+      pendingSaves.delete(id);
+      if (ok) resolve();
+      else reject(new Error("无法使用系统安全存储，请检查系统密钥环。"));
+    });
+    send({ type: "save", id, key });
+  });
+}
+async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
+  const config = loadAndStripEnv({
+    ...process.env,
+    DATA_DIR: command.dataDir,
+    COCO_PLUGIN_CATALOG_DIR: command.catalogDir,
+    DEEPSEEK_API_KEY: command.apiKey,
+  });
+  runtime = await createCocoRuntime(config, saveKey);
+  if (stopping) return;
+  runtime.start();
+  send({ type: "ready" });
+}
+async function stop() {
+  if (stopping) return;
+  stopping = true;
+  connection?.close();
+  for (const settle of pendingSaves.values()) settle(false);
+  await startup?.catch(() => {});
+  await runtime?.stop();
+  process.exit(0);
+}
+const handler = new RPCHandler(appRouter);
+parent.on("message", ({ data, ports }) => {
+  const command: RuntimeCommand = data;
+  switch (command.type) {
+    case "start":
+      startup ??= start(command).catch(async (err) => {
+        send({ type: "failed", message: err instanceof Error ? err.message : "运行时启动失败" });
+      });
+      break;
+    case "allow-plugin":
+      selectedPluginDir = command.dir;
+      break;
+    case "connect": {
+      const port = ports[0];
+      if (!runtime || !port || stopping) return;
+      connection?.close();
+      connection = port;
+      selectedPluginDir = undefined;
+      handler.upgrade(port, { context: { ...runtime.services, consumePluginSelection } });
+      port.start();
+      break;
+    }
+    case "saved":
+      pendingSaves.get(command.id)?.(command.ok);
+      break;
+    case "asset": {
+      const asset = runtime?.services.pluginManager.resolvePluginAsset(
+        command.name,
+        command.path,
+        command.checksum,
+      );
+      send({ type: "asset", id: command.id, file: asset?.absPath ?? null });
+      break;
+    }
+    case "stop":
+      void stop();
+      break;
+  }
+});

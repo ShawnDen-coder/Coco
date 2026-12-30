@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
@@ -8,17 +9,16 @@ const FORBIDDEN_WEB_PREFIXES = ["node:", "@earendil-works/", "hono/", "@orpc/ser
 const FORBIDDEN_DOMAIN_PACKAGES = new Set(["hono", "@orpc/server", "@orpc/zod"]);
 const FORBIDDEN_DOMAIN_PREFIXES = ["hono/", "@orpc/server/", "@earendil-works/"];
 const FORBIDDEN_DOMAIN_SERVER_PREFIXES = [
-  "apps/server/src/rpc",
-  "apps/server/src/bridge",
-  "apps/server/src/server",
-  "apps/server/src/config",
-  "apps/server/src/env",
-  "apps/server/src/approval",
-  "apps/server/src/providers",
-  "apps/server/src/index",
+  "packages/runtime/src/rpc",
+  "packages/runtime/src/bridge",
+  "packages/runtime/src/runtime",
+  "packages/runtime/src/config",
+  "packages/runtime/src/env",
+  "packages/runtime/src/approval",
+  "packages/runtime/src/providers",
+  "packages/runtime/src/index",
 ];
-const ALLOWED_WEB_SERVER_TYPE_TARGETS = new Set(["apps/server/src/rpc/router"]);
-const ALLOWED_DOMAIN_CONNECTOR_TARGETS = new Set(["apps/server/src/connectors/types"]);
+const ALLOWED_DOMAIN_CONNECTOR_TARGETS = new Set(["packages/runtime/src/connectors/types"]);
 
 function listSourceFiles(directory) {
   if (!existsSync(directory)) return [];
@@ -164,14 +164,14 @@ function createAliasResolver(configPath) {
 
 export function checkBoundaries(rootDir = resolve(process.cwd())) {
   const violations = [];
-  const webRoot = resolve(rootDir, "apps/web/src");
-  const electronRoot = resolve(rootDir, "apps/web/electron");
-  const serverRoot = resolve(rootDir, "apps/server");
-  const resolveWeb = createAliasResolver(resolve(webRoot, "../tsconfig.json"));
+  const rendererRoot = resolve(rootDir, "apps/desktop/renderer");
+  const electronRoot = resolve(rootDir, "apps/desktop/main");
+  const runtimeRoot = resolve(rootDir, "packages/runtime");
+  const resolveRenderer = createAliasResolver(resolve(rendererRoot, "../tsconfig.json"));
   const resolveElectron = createAliasResolver(resolve(electronRoot, "../tsconfig.electron.json"));
-  const resolveServer = createAliasResolver(resolve(serverRoot, "tsconfig.json"));
-  const webGraph = new Map();
-  const serverGraph = new Map();
+  const resolveRuntime = createAliasResolver(resolve(runtimeRoot, "tsconfig.json"));
+  const rendererGraph = new Map();
+  const packageGraph = new Map();
 
   const resolveGraphEdge = (filePath, specifier, filesSet) => {
     if (!specifier.startsWith(".")) return null;
@@ -181,57 +181,78 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
     return null;
   };
 
-  const webFiles = listSourceFiles(webRoot);
-  const webFileSet = new Set(webFiles.map((f) => stripExt(normalizePosix(relative(rootDir, f)))));
+  const rendererFiles = [
+    ...listSourceFiles(rendererRoot),
+    ...listSourceFiles(resolve(rendererRoot, "../shared")),
+  ];
+  const rendererFileSet = new Set(
+    rendererFiles.map((f) => stripExt(normalizePosix(relative(rootDir, f)))),
+  );
 
-  for (const filePath of webFiles) {
+  for (const filePath of rendererFiles) {
     const relFile = normalizePosix(relative(rootDir, filePath));
     const nodeKey = stripExt(relFile);
     const edges = [];
-    webGraph.set(nodeKey, edges);
+    rendererGraph.set(nodeKey, edges);
     const content = readFileSync(filePath, "utf8");
     for (const imp of collectImports(filePath, content)) {
       const { typeOnly, line } = imp;
-      const specifier = resolveWeb(filePath, imp.specifier);
+      const specifier = resolveRenderer(filePath, imp.specifier);
 
       if (
+        isBuiltin(specifier) ||
+        specifier === "electron" ||
+        specifier.startsWith("electron/") ||
+        specifier === "@coco/plugin-sdk/node" ||
         FORBIDDEN_WEB_PACKAGES.has(specifier) ||
         FORBIDDEN_WEB_PREFIXES.some((prefix) => specifier.startsWith(prefix))
       ) {
-        violations.push(`${relFile}:${line} forbidden server/node import "${specifier}" in web`);
+        violations.push(
+          `${relFile}:${line} forbidden server/node import "${specifier}" in renderer`,
+        );
         continue;
       }
 
+      if (specifier === "@coco/runtime" || specifier.startsWith("@coco/runtime/")) {
+        if (!typeOnly || specifier !== "@coco/runtime/rpc")
+          violations.push(
+            `${relFile}:${line} renderer must use "import type" from @coco/runtime/rpc`,
+          );
+      }
       if (specifier.startsWith(".")) {
-        const target = resolve(dirname(filePath), specifier);
-        const relTarget = normalizePosix(relative(rootDir, target));
-        if (relTarget.startsWith("apps/server/")) {
-          if (!typeOnly) {
-            violations.push(
-              `${relFile}:${line} web must use "import type" when referencing server ("${specifier}")`,
-            );
-          } else if (!ALLOWED_WEB_SERVER_TYPE_TARGETS.has(stripExt(relTarget))) {
-            violations.push(
-              `${relFile}:${line} web may only type-import public RPC router ("${specifier}" -> "${relTarget}")`,
-            );
-          }
+        const relTarget = normalizePosix(relative(rootDir, resolve(dirname(filePath), specifier)));
+        if (!/^apps\/desktop\/(renderer|shared)\//.test(relTarget)) {
+          violations.push(
+            `${relFile}:${line} renderer cannot import private module "${specifier}"`,
+          );
         } else if (!typeOnly) {
-          const edge = resolveGraphEdge(filePath, specifier, webFileSet);
+          const edge = resolveGraphEdge(filePath, specifier, rendererFileSet);
           if (edge && edge !== nodeKey) edges.push(edge);
         }
       }
     }
   }
 
-  for (const filePath of listSourceFiles(electronRoot)) {
+  for (const filePath of ["main", "preload", "runtime"].flatMap((layer) =>
+    listSourceFiles(resolve(electronRoot, "..", layer)),
+  )) {
     const relFile = normalizePosix(relative(rootDir, filePath));
     const content = readFileSync(filePath, "utf8");
     for (const imp of collectImports(filePath, content)) {
+      const layer = relFile.split("/")[2];
       if (
-        FORBIDDEN_WEB_PACKAGES.has(imp.specifier) ||
-        imp.specifier.startsWith("@earendil-works/") ||
-        imp.specifier.startsWith("hono/") ||
-        imp.specifier.startsWith("@orpc/server/")
+        imp.specifier.startsWith("@coco/runtime") &&
+        !(layer === "runtime" && imp.specifier === "@coco/runtime") &&
+        !(layer === "main" && imp.specifier === "@coco/runtime/environment")
+      ) {
+        violations.push(`${relFile}:${imp.line} invalid runtime entry point "${imp.specifier}"`);
+      }
+      if (
+        layer !== "runtime" &&
+        (FORBIDDEN_WEB_PACKAGES.has(imp.specifier) ||
+          imp.specifier.startsWith("@earendil-works/") ||
+          imp.specifier.startsWith("hono/") ||
+          imp.specifier.startsWith("@orpc/server/"))
       ) {
         violations.push(
           `${relFile}:${imp.line} forbidden server import "${imp.specifier}" in electron`,
@@ -241,7 +262,10 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
       const localPath = resolveElectron(filePath, imp.specifier);
       if (localPath.startsWith(".")) {
         const relTarget = normalizePosix(relative(rootDir, resolve(dirname(filePath), localPath)));
-        if (relTarget.startsWith("apps/server/") || relTarget.startsWith("apps/web/src/")) {
+        if (
+          !relTarget.startsWith(`apps/desktop/${layer}/`) &&
+          !relTarget.startsWith("apps/desktop/shared/")
+        ) {
           violations.push(
             `${relFile}:${imp.line} electron must not import "${imp.specifier}" -> "${relTarget}"`,
           );
@@ -250,20 +274,36 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
     }
   }
 
-  const serverFiles = listSourceFiles(resolve(serverRoot, "src"));
-  const serverFileSet = new Set(
-    serverFiles.map((f) => stripExt(normalizePosix(relative(rootDir, f)))),
+  const packageFiles = ["runtime", "openui-catalog", "plugin-sdk"].flatMap((name) =>
+    listSourceFiles(resolve(rootDir, "packages", name, name === "plugin-sdk" ? "." : "src")),
+  );
+  const packageFileSet = new Set(
+    packageFiles.map((f) => stripExt(normalizePosix(relative(rootDir, f)))),
   );
 
-  for (const filePath of serverFiles) {
+  for (const filePath of packageFiles) {
     const relFile = normalizePosix(relative(rootDir, filePath));
     const nodeKey = stripExt(relFile);
     const edges = [];
-    serverGraph.set(nodeKey, edges);
-    const isDomainFile = relFile.startsWith("apps/server/src/domain/");
-    const isBaseTypesFile = relFile.startsWith("apps/server/src/types/");
+    packageGraph.set(nodeKey, edges);
+    const isDomainFile = relFile.startsWith("packages/runtime/src/domain/");
+    const isBaseTypesFile = relFile.startsWith("packages/runtime/src/types/");
     const content = readFileSync(filePath, "utf8");
     for (const imp of collectImports(filePath, content)) {
+      const sourcePackage = relFile.split("/")[1];
+      if (
+        imp.specifier === "@coco/desktop" ||
+        imp.specifier.startsWith("@coco/desktop/") ||
+        imp.specifier === "electron" ||
+        imp.specifier === "react" ||
+        imp.specifier.startsWith("@coco/runtime") ||
+        (sourcePackage !== "runtime" && imp.specifier.startsWith("@earendil-works/"))
+      ) {
+        violations.push(
+          `${relFile}:${imp.line} package must not depend on app or host ("${imp.specifier}")`,
+        );
+        continue;
+      }
       if (isBaseTypesFile) {
         if (
           imp.specifier.startsWith("node:") ||
@@ -275,16 +315,16 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
           );
           continue;
         }
-        const localPath = resolveServer(filePath, imp.specifier);
+        const localPath = resolveRuntime(filePath, imp.specifier);
         if (localPath.startsWith(".")) {
           const target = resolve(dirname(filePath), localPath);
           const relTarget = normalizePosix(relative(rootDir, target));
-          if (!relTarget.startsWith("apps/server/src/types/")) {
+          if (!relTarget.startsWith("packages/runtime/src/types/")) {
             violations.push(
               `${relFile}:${imp.line} base types must not import upper layers ("${imp.specifier}" -> "${relTarget}")`,
             );
           } else if (!imp.typeOnly) {
-            const edge = resolveGraphEdge(filePath, localPath, serverFileSet);
+            const edge = resolveGraphEdge(filePath, localPath, packageFileSet);
             if (edge && edge !== nodeKey) edges.push(edge);
           }
         }
@@ -300,18 +340,18 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
         );
         continue;
       }
-      const localPath = resolveServer(filePath, imp.specifier);
+      const localPath = resolveRuntime(filePath, imp.specifier);
       if (localPath.startsWith(".")) {
         const target = resolve(dirname(filePath), localPath);
         const relTarget = normalizePosix(relative(rootDir, target));
         const strippedTarget = stripExt(relTarget);
-        if (relTarget.startsWith("apps/web/")) {
+        if (!relTarget.startsWith(`packages/${sourcePackage}/`)) {
           violations.push(
-            `${relFile}:${imp.line} server must not import from web ("${imp.specifier}")`,
+            `${relFile}:${imp.line} package cannot import app or another package by path ("${imp.specifier}")`,
           );
         } else if (
           isDomainFile &&
-          relTarget.startsWith("apps/server/src/connectors/") &&
+          relTarget.startsWith("packages/runtime/src/connectors/") &&
           !ALLOWED_DOMAIN_CONNECTOR_TARGETS.has(strippedTarget)
         ) {
           violations.push(
@@ -327,18 +367,18 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
             `${relFile}:${imp.line} domain kernel must not import outer layer ("${imp.specifier}" -> "${relTarget}")`,
           );
         } else if (!imp.typeOnly) {
-          const edge = resolveGraphEdge(filePath, localPath, serverFileSet);
+          const edge = resolveGraphEdge(filePath, localPath, packageFileSet);
           if (edge && edge !== nodeKey) edges.push(edge);
         }
       }
     }
   }
 
-  for (const cycle of findCycles(webGraph)) {
-    violations.push(`circular dependency in web: ${cycle}`);
+  for (const cycle of findCycles(rendererGraph)) {
+    violations.push(`circular dependency in renderer: ${cycle}`);
   }
-  for (const cycle of findCycles(serverGraph)) {
-    violations.push(`circular dependency in server: ${cycle}`);
+  for (const cycle of findCycles(packageGraph)) {
+    violations.push(`circular dependency in packages: ${cycle}`);
   }
 
   return violations;

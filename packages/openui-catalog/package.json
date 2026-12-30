@@ -2,6 +2,9 @@
   "name": "@coco/openui-catalog",
   "private": true,
   "type": "module",
+  "files": [
+    "dist"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

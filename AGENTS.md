@@ -2,25 +2,25 @@
 
 ## Architecture & Boundaries
 
-`coco` is a minimal Pi-first personal agent monorepo with two apps (`apps/server` and `apps/web`) and no separate contract package.
+`coco` is a minimal Pi-first personal agent monorepo with one Electron app (`apps/desktop`), an embedded utility-process runtime (`packages/runtime`) and no independent HTTP service.
 
 - **Pi is the agent infrastructure**: reuse `@earendil-works/pi-coding-agent` (`ModelRuntime`, `SessionManager`, `DefaultResourceLoader`, `createAgentSession`, extensions, `prompt/steer/followUp/abort/setModel`). Do not reimplement agent loops, model registries, or session storage.
 - **Boundary rule** (enforced by `pnpm check:boundaries`):
-  - `apps/web` may only reference `apps/server` via `import type` / type-only re-exports targeting `apps/server/src/rpc/router`.
-  - `apps/web` must not import Node built-ins (`node:*`), Hono, `@orpc/server`, or `@earendil-works/*`.
-  - `apps/server` must not import from `apps/web`.
-- **OpenUI seams**: keep backend text streaming and JSONL storage raw (no stripping/escaping fenced blocks). Keep client rendering behind `splitter.ts` + `BlockRegistry.tsx` and route UI events through `apps/web/src/lib/actions.ts`.
+  - Renderer may only type-import `@coco/runtime/rpc`. No Node, Electron, server, Pi, or private cross-package imports.
+  - Main owns windows, the resource protocol and credentials. Preload exposes a narrow API. Only the utility adapter binds the runtime router to oRPC MessagePort.
+  - Packages may not depend on apps. Keep the runtime independent of Electron and React.
+- **OpenUI seams**: keep backend text streaming and JSONL storage raw (no stripping/escaping fenced blocks). Keep client rendering behind `splitter.ts` + `BlockRegistry.tsx` and route UI events through `apps/desktop/renderer/lib/actions.ts`.
 
 ## Security Baseline
 
-- Strip `COCO_ACCESS_TOKEN` and all LLM provider API keys from `process.env` during startup (`apps/server/src/config.ts` fed by `varlock` via `apps/server/src/env.server.ts`) and register keys via `modelRuntime.setRuntimeApiKey(...)` so `bash` child processes never inherit secrets.
-- Environment schema lives in `apps/server/.env.schema` (`pnpm env:generate` generates gitignored `apps/server/src/env.ts`).
-- High-risk tool calls are intercepted by `apps/server/src/approval.ts` with mandatory timeout auto-denial.
+- Strip `COCO_ACCESS_TOKEN` and all LLM provider API keys from `process.env` during startup (`packages/runtime/src/config.ts` before forking the utility process) and register keys via `modelRuntime.setRuntimeApiKey(...)` so `bash` child processes never inherit secrets.
+- Use Electron safeStorage for persisted keys. Never expose saved keys, raw IPC or arbitrary filesystem access to Renderer. Keep sandbox and context isolation enabled.
+- High-risk tool calls are intercepted by `packages/runtime/src/approval.ts` with mandatory timeout auto-denial.
 
 ## UI & GenUI Conventions
 
 - **Panel toggle icons**: use `SquarePaddingLeft` for left sidebar collapse/expand and `SquarePaddingRight` for right inspector open/close (`lucide-react`); do not reintroduce `PanelLeftOpen/Close` or `PanelRightOpen/Close`.
-- **OpenUI Lang prompts**: arguments are strictly positional (no `name=value` named args or single `{...}` object wrapper; pass `null` to skip optional slots). Keep `apps/server/src/genui/catalog.ts` and `apps/web/src/genui/library.tsx` in sync (`scripts/check-openui-catalog.test.ts`).
+- **OpenUI Lang prompts**: arguments are strictly positional (no `name=value` named args or single `{...}` object wrapper; pass `null` to skip optional slots). Keep `packages/openui-catalog` and `apps/desktop/renderer/genui/library.tsx` in sync (`scripts/check-openui-catalog.test.ts`).
 - **Draft sessions**: hide unsent empty sessions (`messageCount === 0 && status === "idle"`) from sidebar lists and `CommandSearchDialog` via `hasStartedSession`.
 
 ## Verification
