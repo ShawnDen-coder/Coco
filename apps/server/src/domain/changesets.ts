@@ -71,7 +71,7 @@ export interface ChangeSetEngine {
     approvalId?: string;
     readPreimage?: (step: ChangeSetStepRecord) => Promise<string>;
     runStep: (step: ChangeSetStepRecord) => Promise<StepExecutionResult>;
-  }): Promise<ChangeSetRecord>;
+  }): Promise<ChangeSetRecord & { preimageConflicts: string[] }>;
   settleUnknownStep(input: {
     changesetId: string;
     stepId: string;
@@ -220,6 +220,34 @@ export function createChangeSetEngine(
       if (input.steps.length === 0) {
         throw new AppError("BAD_REQUEST", "ChangeSet must contain at least one step");
       }
+      // Resume a single pre-dispatch reservation after a failed remote read or restart.
+      // Never reuse a key whose step has already reached the external operation.
+      const single = input.steps.length === 1 ? input.steps[0] : undefined;
+      if (single?.idempotencyKey) {
+        const existing = domainDb.orm
+          .select()
+          .from(changesetSteps)
+          .where(eq(changesetSteps.idempotencyKey, single.idempotencyKey))
+          .get();
+        if (existing) {
+          const draft = loadRecord(existing.changesetId);
+          if (
+            draft?.status === "draft" &&
+            draft.steps.length === 1 &&
+            existing.outcome === "not_attempted" &&
+            draft.requesterActorId === input.requesterActorId &&
+            draft.targetScope === input.targetScope &&
+            draft.operationId === input.operationId &&
+            existing.stepId === single.stepId &&
+            existing.operationId === single.operationId &&
+            existing.targetUri === single.targetUri &&
+            existing.expectedPreimageHash === (single.expectedPreimageHash ?? null) &&
+            existing.canonicalArgsHash === computeCanonicalArgsHash(single.args)
+          )
+            return draft;
+          throw new AppError("CONFLICT", "Step idempotency key already used");
+        }
+      }
       const stepIds = new Set<string>();
       for (const step of input.steps) {
         if (stepIds.has(step.stepId)) {
@@ -347,7 +375,22 @@ export function createChangeSetEngine(
         });
       }
 
-      setStatus(changesetId, "running");
+      // Claim before the first await. Never hold a database transaction over remote reads.
+      const claim = domainDb.orm
+        .update(changesets)
+        .set({ status: "running", updatedAt: nowIso(now) })
+        .where(
+          and(
+            eq(changesets.changesetId, changesetId),
+            inArray(changesets.status, ["draft", "partial_failed"]),
+          ),
+        )
+        .run();
+      if (!claim.changes) {
+        if (initial.status === "completed") return { ...initial, preimageConflicts: [] };
+        throw new AppError("CONFLICT", "ChangeSet is already running or unavailable");
+      }
+      const preimageConflicts: string[] = [];
 
       const orderedSteps = topoSortSteps(initial.steps);
       const currentSteps = new Map(orderedSteps.map((s) => [s.stepId, s]));
@@ -376,8 +419,15 @@ export function createChangeSetEngine(
         }
 
         if (readPreimage && step.expectedPreimageHash) {
-          const liveHash = await readPreimage(step);
+          let liveHash: string;
+          try {
+            liveHash = await readPreimage(step);
+          } catch (err) {
+            setStatus(changesetId, deriveStatusFromSteps([...currentSteps.values()]));
+            throw err;
+          }
           if (liveHash !== step.expectedPreimageHash) {
+            preimageConflicts.push(step.stepId);
             if (approvalId && options.approvals) {
               options.approvals.markSuperseded(
                 approvalId,
@@ -448,7 +498,7 @@ export function createChangeSetEngine(
 
       const updated = loadRecord(changesetId);
       if (!updated) throw new AppError("INTERNAL", "Failed to reload ChangeSet");
-      return updated;
+      return { ...updated, preimageConflicts };
     },
 
     settleUnknownStep: ({ changesetId, stepId, resolution, actorId, actor, note }) => {
@@ -529,6 +579,15 @@ export function createChangeSetEngine(
           impactedChangeSets.add(row.changesetId);
         }
 
+        // A process can stop between claiming a set and dispatching its next step.
+        for (const row of domainDb.orm
+          .select({ id: changesets.changesetId })
+          .from(changesets)
+          .where(eq(changesets.status, "running"))
+          .all()) {
+          const record = loadRecord(row.id);
+          if (record) setStatus(row.id, deriveStatusFromSteps(record.steps));
+        }
         for (const changesetId of impactedChangeSets) {
           domainDb.orm
             .update(changesets)

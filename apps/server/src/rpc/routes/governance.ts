@@ -6,6 +6,7 @@ import {
   MAX_RUN_LIST_LIMIT,
 } from "../../constants.js";
 import { hasRole } from "../../domain/auth.js";
+import { operationPolicy } from "../../domain/operation-policy.js";
 import { AppError } from "../../errors.js";
 import {
   ApprovalDecisionSchema,
@@ -274,12 +275,10 @@ export const pluginRouter = {
           `Operation "${input.operationId}" is not owned by active plugin "${input.pluginName}"`,
         );
       }
-      const op = operations.get(input.operationId);
       const effectiveRisk = operations.computeEffectiveRiskLevel(input.operationId);
       if (
         context.principal.authMode === "team" &&
-        op?.hasWrites &&
-        (effectiveRisk === "prod_write" || effectiveRisk === "destructive") &&
+        operationPolicy(effectiveRisk).needsApproval &&
         !hasRole(context.principal, "approver")
       ) {
         throw new AppError(
@@ -304,7 +303,7 @@ export const pluginRouter = {
               : "ok",
         cliName: input.pluginName,
         commandPath: input.operationId,
-        mode: op?.hasWrites ? "execute" : "read",
+        mode: operationPolicy(effectiveRisk).isReadOnly ? "read" : "execute",
         durationMs: Date.now() - startedAt,
         detail: { riskLevel: effectiveRisk },
       });

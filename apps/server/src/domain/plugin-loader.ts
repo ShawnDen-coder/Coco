@@ -105,16 +105,16 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     string,
     {
       record: ActivatedPluginRecord;
-      operationIds: Set<string>;
       openuiComponents: OpenUIComponentCatalogEntry[];
       disposers: Array<() => void>;
     }
   >();
 
   const cleanupOwned = (pluginName: string, disposers: Array<() => void>) => {
+    // Busy connectors can refuse teardown. Check them before removing other capabilities.
+    options.connectors?.unregisterByOwner(pluginName);
     options.uiActions?.unregisterByOwner(pluginName);
     options.operations.unregisterByOwner(pluginName);
-    options.connectors?.unregisterByOwner(pluginName);
     for (const dispose of disposers) {
       try {
         dispose();
@@ -214,6 +214,13 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     manifest: PluginManifest,
     declared: DeclaredFacetItems,
   ): ActivatedPluginRecord => {
+    const operationIds = new Set<string>();
+    for (const { operationId } of declared.operations) {
+      if (operationIds.has(operationId) || options.operations.get(operationId)) {
+        throw new AppError("CONFLICT", `Operation "${operationId}" is already registered`);
+      }
+      operationIds.add(operationId);
+    }
     const existingNames = new Set(
       [...active.values()].flatMap((entry) => entry.openuiComponents).map((comp) => comp.name),
     );
@@ -254,7 +261,6 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     };
     active.set(manifest.name, {
       record,
-      operationIds: new Set(declared.operations.map((op) => op.operationId)),
       openuiComponents: declared.openuiComponents,
       disposers: declared.disposers,
     });
@@ -373,6 +379,6 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
         .flatMap((entry) => entry.openuiComponents)
         .sort((a, b) => a.name.localeCompare(b.name)),
     ownsOperation: (pluginName, operationId) =>
-      active.get(pluginName)?.operationIds.has(operationId) ?? false,
+      active.has(pluginName) && options.operations.ownerOf(operationId) === pluginName,
   };
 }

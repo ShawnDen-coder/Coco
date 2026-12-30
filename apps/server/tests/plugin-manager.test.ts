@@ -212,6 +212,25 @@ describe("PluginManager & skillPaths discovery", () => {
     expect(manager.isPluginEnabled("acme.hot")).toBe(true);
     expect(host.ownsOperation("acme.hot", "acme.hot.ping")).toBe(true);
 
+    // Replacing a server+web package with a web-only revision must retire v1.
+    writeFileSync(
+      join(sourceDir, "plugin.json"),
+      JSON.stringify({
+        name: "acme.hot",
+        version: "0.2.0",
+        title: "Hot Demo",
+        description: "Web only",
+        capabilities: { web: "./web.js", contract: "./contract.js" },
+      }),
+    );
+    writeFileSync(
+      join(sourceDir, "web.js"),
+      "export default {name:'acme.hot',version:'0.2.0',declare(){}};",
+    );
+    expect((await manager.hotInstallFromDir(sourceDir)).hotLoaded).toBe(true);
+    expect(host.isLoaded("acme.hot")).toBe(false);
+    manager.setEnabled("acme.hot", false);
+    expect(operations.get("acme.hot.ping")).toBeUndefined();
     const removed = manager.remove("acme.hot");
     expect(removed.requiresRestart).toBe(false);
     expect(host.isLoaded("acme.hot")).toBe(false);

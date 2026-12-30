@@ -346,17 +346,20 @@ export function createPluginManager(options: {
     hotInstallFromDir: async (sourceDir, installOpts) => {
       const { entry, targetDir, manifest } = installCore(sourceDir, installOpts);
       let hotLoaded = true;
+      options.host.unload(manifest.name);
       if (manifest.capabilities?.server) {
-        options.host.unload(manifest.name);
         try {
           const facet = await loadServerPluginFacet({
             pluginDir: targetDir,
             manifest,
             cacheKey: entry.checksum.slice(0, 12),
           });
+          const current = readLock().plugins.find((p) => p.name === entry.name);
+          if (!current || current.checksum !== entry.checksum)
+            throw new AppError("CONFLICT", "Installation superseded");
           options.host.registerLoaded(manifest, facet, {
             allowReserved: installOpts?.allowReserved ?? options.allowReserved,
-            enabled: true,
+            enabled: current.enabled,
           });
         } catch {
           hotLoaded = false;

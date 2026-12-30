@@ -60,16 +60,22 @@ export interface OperationExecutionContext {
   signal: AbortSignal;
 }
 
+interface JobExecutionFailure {
+  status: "waiting_approval" | "failed" | "interrupted_unknown";
+  errorMessage?: string;
+}
+
 export interface RegisteredJobOperation {
   operationId: string;
   hasWrites: boolean;
-  execute(ctx: OperationExecutionContext): Promise<void>;
+  execute(ctx: OperationExecutionContext): Promise<void> | Promise<JobExecutionFailure | undefined>;
 }
 
 export interface SchedulerOptions {
   domainDb: DomainDb;
   audit?: AuditLogger;
   grants?: StandingGrantStore;
+  resolveOperation?: (operationId: string) => RegisteredJobOperation | undefined;
   workerId?: string;
   leaseDurationMs?: number;
   maxConcurrentRuns?: number;
@@ -168,7 +174,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const tickIntervalMs = options.tickIntervalMs ?? DEFAULT_SCHEDULER_TICK_INTERVAL_MS;
   const now = options.now ?? (() => Date.now());
 
-  const operations = new Map<string, RegisteredJobOperation>();
+  // Standalone embedders can supply job callbacks instead of a live domain registry.
+  const callbacks = options.resolveOperation
+    ? undefined
+    : new Map<string, RegisteredJobOperation>();
+  const resolveOperation = options.resolveOperation ?? ((id: string) => callbacks?.get(id));
   const activeControllers = new Map<
     string,
     { controller: AbortController; hasWrites: boolean; promise: Promise<void> }
@@ -299,7 +309,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   };
 
   const dispatchClaimedRun = (run: JobRunSummary, job: JobRow) => {
-    const op = operations.get(job.operationId);
+    const op = resolveOperation(job.operationId);
     if (!op) {
       settleRun(
         run.runId,
@@ -312,6 +322,10 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
     if (job.grantId && options.grants) {
       const grant = options.grants.get(job.grantId);
+      if (grant && grant.ownerActorId !== job.ownerActorId) {
+        settleRun(run.runId, run.fencingToken, "failed", "Standing grant owner mismatch");
+        return;
+      }
       if (!grant || grant.revokedAt || Date.parse(grant.expiresAt) <= now()) {
         const reason = !grant
           ? `Standing grant "${job.grantId}" not found`
@@ -332,7 +346,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
     const promise = (async () => {
       try {
-        await op.execute({
+        const result = await op.execute({
           runId: run.runId,
           jobId: job.jobId,
           scheduledFor: run.scheduledFor,
@@ -341,7 +355,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           grantId: job.grantId,
           signal: controller.signal,
         });
-        settleRun(run.runId, run.fencingToken, "succeeded");
+        settleRun(run.runId, run.fencingToken, result?.status ?? "succeeded", result?.errorMessage);
       } catch (err) {
         const message = toErrorMessage(err, String(err));
         if (controller.signal.aborted && !op.hasWrites) {
@@ -362,7 +376,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   return {
     registerOperation: (op) => {
-      operations.set(op.operationId, op);
+      if (!callbacks)
+        throw new AppError(
+          "CONFLICT",
+          "Register operations with the configured operation registry",
+        );
+      callbacks.set(op.operationId, op);
     },
 
     upsertJob: (input) => {
@@ -486,7 +505,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           .all();
 
         for (const row of dangling) {
-          const op = operations.get(row.operationId);
+          const op = resolveOperation(row.operationId);
           const isReadOnly = Boolean(op && !op.hasWrites);
           const nextStatus: JobRunStatus = isReadOnly ? "aborted" : "interrupted_unknown";
           const reason = isReadOnly

@@ -1,9 +1,57 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { createPersistentApprovalStore } from "../src/domain/approvals.js";
 import { createAuditLogger } from "../src/domain/audit.js";
+import { createOperationRegistry } from "../src/domain/operations.js";
+import { createScheduledOperationResolver } from "../src/domain/scheduled-operations.js";
 import { createScheduler } from "../src/domain/scheduler.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
 
 describe("Scheduler guarantees", () => {
+  it("resolves live operations and defers unapproved writes without holding a slot", async () => {
+    const db = await openDomainDb({ dbPath: ":memory:" });
+    try {
+      const operations = createOperationRegistry();
+      const approvals = createPersistentApprovalStore(db);
+      const scheduler = createScheduler({
+        domainDb: db,
+        resolveOperation: createScheduledOperationResolver({ operations, approvals }),
+      });
+      const calls: string[] = [];
+      for (const operationId of ["read", "write"]) {
+        operations.register({
+          operationId,
+          system: "sys",
+          description: operationId,
+          hasWrites: operationId === "write",
+          declaredRiskLevel: operationId === "write" ? "prod_write" : "read",
+          inputSchema: z.object({}),
+          preview: async () => ({ targetUris: [], preimageHash: "v1", affectedRows: 1, diffs: [] }),
+          execute: async () => {
+            calls.push(operationId);
+            return { outcome: "confirmed" };
+          },
+        });
+        scheduler.upsertJob({
+          jobId: operationId,
+          operationId,
+          ownerActorId: "alice",
+          trigger: { type: "interval", everyMs: 60000 },
+          misfirePolicy: "skip",
+        });
+        scheduler.triggerManual(operationId, "alice");
+      }
+      await scheduler.stop();
+      expect(calls).toEqual(["read"]);
+      expect(scheduler.listRuns("read")[0]?.status).toBe("succeeded");
+      const run = scheduler.listRuns("write")[0];
+      expect(run?.status).toBe("waiting_approval");
+      expect(approvals.list({ jobRunId: run?.runId })).toHaveLength(1);
+    } finally {
+      db.close();
+    }
+  });
+
   it("enforces coalesce misfire policy, unique scheduled slots, and manual triggers", async () => {
     let clock = Date.parse("2026-12-29T00:00:00.000Z");
     const db = await openDomainDb({ dbPath: ":memory:" });

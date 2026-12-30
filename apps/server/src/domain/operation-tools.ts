@@ -3,6 +3,7 @@ import type { PersistentApprovalStore, StandingGrantStore } from "./approvals.js
 import type { Principal } from "./auth.js";
 import { sanitizeInline } from "./canonical.js";
 import type { DataSnapshotStore } from "./data-snapshots.js";
+import { operationPolicy } from "./operation-policy.js";
 import type { OperationRegistry } from "./operations.js";
 import type { HeadlessUiBridge } from "./pi-ui-bridge.js";
 
@@ -40,13 +41,14 @@ export async function invokeGuardedOperation(options: {
   jobRunId?: string;
   signal?: AbortSignal;
 }): Promise<OperationToolInvocationResult> {
-  const preview = await options.operations.preview(options.operationId, options.rawInput, {
+  const prepared = options.operations.prepare(options.operationId, options.rawInput, {
     principal: options.principal,
     scope: options.scope,
     signal: options.signal,
   });
 
-  if (preview.effectiveRiskLevel !== "read") {
+  const preview = await prepared.preview();
+  if (!operationPolicy(preview.effectiveRiskLevel).isReadOnly) {
     let authorized = false;
 
     if (options.principal.kind === "scheduler" && options.principal.grantId && options.grants) {
@@ -115,11 +117,7 @@ export async function invokeGuardedOperation(options: {
       }
 
       // CAS preimage check right before execution to guard against TOCTOU drift!
-      const freshPreview = await options.operations.preview(options.operationId, options.rawInput, {
-        principal: options.principal,
-        scope: options.scope,
-        signal: options.signal,
-      });
+      const freshPreview = await prepared.preview();
       if (freshPreview.preimageHash !== preview.preimageHash) {
         return {
           summaryText: sanitizeInline(
@@ -131,11 +129,7 @@ export async function invokeGuardedOperation(options: {
     }
   }
 
-  const execRes = await options.operations.execute(options.operationId, options.rawInput, {
-    principal: options.principal,
-    scope: options.scope,
-    signal: options.signal,
-  });
+  const execRes = await prepared.execute();
 
   let dataRef: string | undefined;
   let hasMore = false;

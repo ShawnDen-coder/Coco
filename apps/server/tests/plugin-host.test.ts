@@ -18,6 +18,43 @@ import { openDomainDb } from "../src/domain/storage/db.js";
 import { createUiActionRegistry } from "../src/domain/ui-actions.js";
 import { formatCoreOpenUIPrompt } from "../src/genui/catalog.js";
 
+describe("operation ownership", () => {
+  it("rejects duplicate IDs without disturbing the active owner", () => {
+    const operations = createOperationRegistry();
+    const host = createPluginHost({ operations });
+    const activate = (name: string) =>
+      host.activate(
+        { name, version: "1.0.0", title: name, description: name },
+        {
+          name,
+          version: "1.0.0",
+          declare(builder) {
+            builder.operation({
+              operationId: "shared.lookup",
+              description: name,
+              system: name,
+              declaredRiskLevel: "read",
+              hasWrites: false,
+              inputSchema: z.object({}),
+              preview: async () => ({
+                targetUris: [],
+                preimageHash: "0",
+                diffs: [],
+                affectedRows: 0,
+              }),
+              execute: async () => ({ outcome: "confirmed" }),
+            });
+          },
+        },
+      );
+    activate("test.first");
+    expect(() => activate("test.second")).toThrow(/already registered/);
+    host.unload("test.second");
+    expect(host.ownsOperation("test.first", "shared.lookup")).toBe(true);
+    expect(operations.getMetadata("shared.lookup")?.description).toBe("test.first");
+  });
+});
+
 describe("plugin manifest helpers", () => {
   it("validates reserved names, derives agent tool names, parses secret refs, and evaluates run policies", () => {
     expect(isReservedPluginName("coco.core")).toBe(true);

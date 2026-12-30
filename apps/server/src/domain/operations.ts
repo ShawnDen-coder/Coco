@@ -55,7 +55,16 @@ export interface OperationMetadata {
   parameterSchema?: Record<string, unknown>;
 }
 
+export interface PreparedOperation {
+  args: unknown;
+  preview(): Promise<OperationPreview>;
+  execute(): Promise<StepExecutionResult>;
+}
+
 export interface OperationRegistry {
+  prepare(operationId: string, rawInput: unknown, ctx: OperationCallContext): PreparedOperation;
+  getMetadata(operationId: string): OperationMetadata | undefined;
+  ownerOf(operationId: string): string | undefined;
   register<TInput, TOutput>(
     def: OperationDefinition<TInput, TOutput>,
     options?: { ownerId?: string },
@@ -110,10 +119,70 @@ export function createOperationRegistry(): OperationRegistry {
     return maxRiskLevel(candidates);
   };
 
+  const metadata = (def: OperationDefinition): OperationMetadata => ({
+    operationId: def.operationId,
+    description: def.description,
+    system: def.system,
+    declaredRiskLevel: def.declaredRiskLevel,
+    effectiveRiskLevel: computeEffectiveRiskLevel(def.operationId),
+    hasWrites: def.hasWrites,
+    referencedOperationIds: [...(def.referencedOperationIds ?? [])],
+    ...(def.parameterSchema ? { parameterSchema: def.parameterSchema } : {}),
+  });
+
+  const prepare: OperationRegistry["prepare"] = (operationId, rawInput, ctx) => {
+    const def = defs.get(operationId);
+    if (!def) throw new AppError("NOT_FOUND", `Operation not registered: ${operationId}`);
+    const parsed = def.inputSchema.safeParse(rawInput);
+    if (!parsed.success)
+      throw new AppError(
+        "BAD_REQUEST",
+        `Invalid input for operation "${operationId}": ${parsed.error.message}`,
+      );
+    const effectiveRiskLevel = computeEffectiveRiskLevel(operationId);
+    const assertCurrent = () => {
+      if (
+        defs.get(operationId) !== def ||
+        computeEffectiveRiskLevel(operationId) !== effectiveRiskLevel
+      ) {
+        throw new AppError("CONFLICT", "Operation changed since preview");
+      }
+    };
+    return {
+      args: parsed.data,
+      preview: async () => {
+        assertCurrent();
+        const preview = await def.preview(parsed.data, ctx);
+        assertCurrent();
+        return {
+          ...preview,
+          effectiveRiskLevel,
+          canonicalArgsHash: computeCanonicalArgsHash(parsed.data),
+        };
+      },
+      execute: async () => {
+        assertCurrent();
+        return def.execute(parsed.data, ctx);
+      },
+    };
+  };
+
   return {
+    prepare,
+    ownerOf: (id) => owners.get(id),
+    getMetadata: (id) => {
+      const def = defs.get(id);
+      return def && metadata(def);
+    },
     register: (def, options) => {
       if (!def.operationId.trim()) {
         throw new AppError("BAD_REQUEST", "operationId is required");
+      }
+      if (defs.has(def.operationId) && owners.get(def.operationId) !== options?.ownerId) {
+        throw new AppError(
+          "CONFLICT",
+          `Operation "${def.operationId}" is already registered by another owner`,
+        );
       }
       defs.set(def.operationId, def as OperationDefinition);
       if (options?.ownerId) {
@@ -142,53 +211,9 @@ export function createOperationRegistry(): OperationRegistry {
 
     get: (operationId) => defs.get(operationId),
 
-    list: () =>
-      [...defs.values()].map((def) => ({
-        operationId: def.operationId,
-        description: def.description,
-        system: def.system,
-        declaredRiskLevel: def.declaredRiskLevel,
-        effectiveRiskLevel: computeEffectiveRiskLevel(def.operationId),
-        hasWrites: def.hasWrites,
-        referencedOperationIds: [...(def.referencedOperationIds ?? [])],
-        ...(def.parameterSchema ? { parameterSchema: def.parameterSchema } : {}),
-      })),
-
+    list: () => [...defs.values()].map(metadata),
     computeEffectiveRiskLevel,
-
-    preview: async (operationId, rawInput, ctx) => {
-      const def = defs.get(operationId);
-      if (!def) {
-        throw new AppError("NOT_FOUND", `Operation not registered: ${operationId}`);
-      }
-      const parsed = def.inputSchema.safeParse(rawInput);
-      if (!parsed.success) {
-        throw new AppError(
-          "BAD_REQUEST",
-          `Invalid input for operation "${operationId}": ${parsed.error.message}`,
-        );
-      }
-      const preview = await def.preview(parsed.data, ctx);
-      return {
-        ...preview,
-        effectiveRiskLevel: computeEffectiveRiskLevel(operationId),
-        canonicalArgsHash: computeCanonicalArgsHash(parsed.data),
-      };
-    },
-
-    execute: async (operationId, rawInput, ctx) => {
-      const def = defs.get(operationId);
-      if (!def) {
-        throw new AppError("NOT_FOUND", `Operation not registered: ${operationId}`);
-      }
-      const parsed = def.inputSchema.safeParse(rawInput);
-      if (!parsed.success) {
-        throw new AppError(
-          "BAD_REQUEST",
-          `Invalid input for operation "${operationId}": ${parsed.error.message}`,
-        );
-      }
-      return def.execute(parsed.data, ctx);
-    },
+    preview: async (...args) => prepare(...args).preview(),
+    execute: async (...args) => prepare(...args).execute(),
   };
 }

@@ -71,6 +71,7 @@ describe("PersistentApprovalStore & StandingGrantStore", () => {
         }),
       ).toThrow(/hash mismatch/i);
 
+      expect(audit.listRecent().filter((row) => row.outcome === "denied")).toHaveLength(2);
       const resolved = approvals.resolve({
         approvalId: rec.approvalId,
         targetScope: "scope-a",
@@ -80,6 +81,25 @@ describe("PersistentApprovalStore & StandingGrantStore", () => {
       });
       expect(resolved.status).toBe("approved");
       expect(resolved.decidedByActorId).toBe("ap-1");
+
+      const expired = approvals.create({
+        kind: "operation",
+        requesterActorId: "op-1",
+        targetScope: "scope-a",
+        riskLevel: "prod_write",
+        canonicalArgsHash: "expired",
+        ttlMs: 1,
+      });
+      clock += 2;
+      expect(() =>
+        approvals.resolve({
+          approvalId: expired.approvalId,
+          targetScope: "scope-a",
+          actor: approverUser,
+          decision: "approve",
+        }),
+      ).toThrow(/expired/i);
+      expect(approvals.get(expired.approvalId)?.status).toBe("expired");
 
       // Overdue pending approvals expire in DB sweep.
       approvals.create({
@@ -92,6 +112,51 @@ describe("PersistentApprovalStore & StandingGrantStore", () => {
       });
       clock += 2_000;
       expect(approvals.expireOverdue()).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("claims execution before awaiting preimage and releases on a failed read", async () => {
+    const db = await openDomainDb({ dbPath: ":memory:" });
+    try {
+      const engine = createChangeSetEngine(db, {});
+      const { changesetId } = engine.createDraft({
+        operationId: "item.update",
+        requesterActorId: "op",
+        targetScope: "scope",
+        steps: [
+          {
+            stepId: "apply",
+            operationId: "item.update",
+            targetUri: "sys:scope:Item/1",
+            args: {},
+            expectedPreimageHash: "v1",
+          },
+        ],
+      });
+      let runs = 0;
+      const input = {
+        changesetId,
+        actor: operatorUser,
+        runStep: async () => {
+          runs++;
+          return { outcome: "confirmed" as const };
+        },
+      };
+      await expect(
+        engine.execute({
+          ...input,
+          readPreimage: async () => {
+            throw new Error("offline");
+          },
+        }),
+      ).rejects.toThrow("offline");
+      const concurrent = () => engine.execute({ ...input, readPreimage: async () => "v1" });
+      const results = await Promise.allSettled([concurrent(), concurrent()]);
+      expect(runs).toBe(1);
+      expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+      expect(engine.get(changesetId)?.status).toBe("completed");
     } finally {
       db.close();
     }
