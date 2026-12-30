@@ -2,19 +2,13 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { SessionSummary } from "@/lib/orpc";
 
+export type WorkspaceView = string;
+
 /**
  * Shared context passed to extensible sidebar nav items and sections.
  * Future data sources (e.g. Memory / Daily Notes, Schedules, Workspaces, Artifacts)
  * can plug into the sidebar without modifying `Sidebar.tsx`.
  */
-export const BUILT_IN_WORKSPACE_VIEWS = {
-  chat: "chat",
-  schedules: "schedules",
-  extensions: "extensions",
-} as const;
-
-export type WorkspaceView = string;
-
 export interface SidebarContextValue {
   sessions: SessionSummary[];
   activeSessionId: string;

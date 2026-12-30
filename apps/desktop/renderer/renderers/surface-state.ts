@@ -4,12 +4,6 @@
  *   or partial re-renders never wipe in-progress edits.
  * - Tracks `touched` keys so submit handlers can send `getDirtySnapshot()`.
  */
-export interface CardSurfaceSnapshot {
-  values: Record<string, unknown>;
-  dirty: Record<string, unknown>;
-  isDirty: boolean;
-}
-
 interface CardSlot {
   initial: Map<string, unknown>;
   values: Map<string, unknown>;
@@ -79,28 +73,6 @@ export class SurfaceStateStore {
       }
     }
     return out;
-  }
-
-  getState(cardKey: string): CardSurfaceSnapshot {
-    const slot = this.cards.get(cardKey);
-    if (!slot) return { values: {}, dirty: {}, isDirty: false };
-    return {
-      values: this.getSnapshot(cardKey),
-      dirty: this.getDirtySnapshot(cardKey),
-      isDirty: slot.touched.size > 0,
-    };
-  }
-
-  isDirty(cardKey: string): boolean {
-    return (this.cards.get(cardKey)?.touched.size ?? 0) > 0;
-  }
-
-  clear(cardKey: string): void {
-    this.cards.delete(cardKey);
-  }
-
-  clearAll(): void {
-    this.cards.clear();
   }
 }
 

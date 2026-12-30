@@ -38,7 +38,7 @@ import {
 type OpenUIExtensionAction = Parameters<typeof registerOpenUIAction>[0];
 
 /**
- * Browser-side plugin facet following "A factory only declares; host activates."
+ * Renderer plugin facet following "A factory only declares; host activates."
  * Atomic activation registers every UI contribution with `ownerId = facet.name`
  * and rolls back all partial registrations on error.
  */

@@ -25,16 +25,6 @@ export interface InvalidatedEntityInfo {
   reason: string;
 }
 
-export interface CardContext {
-  cardId: string;
-  sessionId: string;
-  entityUris: string[];
-  sourceDataRef?: string;
-  expectedPreimageHash?: string;
-  stale: boolean;
-  expired: boolean;
-}
-
 export interface BlockRendererProps {
   lang: string;
   code: string;
@@ -100,10 +90,6 @@ export function registerBlockRenderer(
   options?: { ownerId?: string },
 ) {
   blockRegistry.set(lang, renderer, options?.ownerId);
-}
-
-export function unregisterBlockRenderer(lang: string): boolean {
-  return blockRegistry.delete(lang);
 }
 
 export function unregisterBlockRenderersByOwner(ownerId: string): number {

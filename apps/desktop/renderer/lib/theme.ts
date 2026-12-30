@@ -1,9 +1,8 @@
 import { DEFAULT_THEME_COLORS, STORAGE_KEYS } from "@/lib/constants";
-import { notifyDesktopTheme } from "@/lib/desktop";
 import { readStorageString, writeStorageString } from "@/lib/storage";
+import type { DesktopResolvedTheme as ResolvedTheme } from "../../shared/desktop-api";
 
 export type ThemePreference = "light" | "dark" | "system";
-export type ResolvedTheme = "light" | "dark";
 
 export function readThemePreference(): ThemePreference {
   const raw = readStorageString(STORAGE_KEYS.theme);
@@ -28,7 +27,7 @@ export function applyThemePreference(pref: ThemePreference): ResolvedTheme {
   if (meta) {
     meta.setAttribute("content", DEFAULT_THEME_COLORS[resolved]);
   }
-  notifyDesktopTheme(resolved);
+  window.cocoDesktop.setThemeOverlay(resolved);
   writeStorageString(STORAGE_KEYS.theme, pref);
   return resolved;
 }

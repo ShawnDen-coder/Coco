@@ -19,8 +19,8 @@ export const NON_REENTRANT_STATUSES = new Set(["pending", "in_flight", "applied"
 
 /**
  * Three-layer action dispatcher shared by regular UI and OpenUI blocks:
- *   - local: instant browser-only actions (copy, safe open_url, prefill_input)
- *   - rpc:   deterministic server mutations (zero LLM cost), guarded against
+ *   - local: instant renderer actions (copy, safe open_url, prefill_input)
+ *   - rpc:   deterministic runtime mutations (zero LLM cost), guarded against
  *            streaming/stale/expired cards and duplicate/unknown re-entry
  *   - agent: reasoning actions routed back to Coco via action.submit
  */

@@ -32,20 +32,12 @@ export function registerSidebarNavItem(item: SidebarNavItemDefinition): void {
   navRegistry.set(item.id, item, item.ownerId);
 }
 
-export function unregisterSidebarNavItem(id: string): boolean {
-  return navRegistry.delete(id);
-}
-
 /**
  * Extension seam: register a collapsible data section in the sidebar.
  * Calling again with the same `id` replaces the existing definition.
  */
 export function registerSidebarSection(section: SidebarSectionDefinition): void {
   sectionRegistry.set(section.id, section, section.ownerId);
-}
-
-export function unregisterSidebarSection(id: string): boolean {
-  return sectionRegistry.delete(id);
 }
 
 /**

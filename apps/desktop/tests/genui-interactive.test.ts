@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
 import { MessageTranscript } from "../renderer/components/chat/MessageTranscript";
+import { WindowControls } from "../renderer/components/WindowControls";
 import { registerOpenUIComponent, unregisterOpenUIByOwner } from "../renderer/genui/library";
 import { OpenUIBlock } from "../renderer/genui/OpenUIBlock";
 import type { CocoState } from "../renderer/hooks/useCoco";
@@ -77,6 +78,7 @@ vi.mock("../renderer/lib/orpc", () => ({
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   unregisterOpenUIByOwner("test.interactive");
   unregisterToolCardsByOwner("test.interactive");
   unregisterPluginSettingsCardByOwner("studio.weather");
@@ -162,13 +164,15 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     const onExpired = vi.fn();
     vi.mocked(orpc.dataRef.getPage)
       .mockRejectedValueOnce(Object.assign(new Error("快照已删除"), { code: "NOT_FOUND" }))
-      .mockRejectedValueOnce(Object.assign(new Error("Login expired"), { code: "UNAUTHORIZED" }));
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Permission denied"), { code: "UNAUTHORIZED" }),
+      );
     const { result, rerender } = renderHook((ref: string) => useDataSnapshot(ref, { onExpired }), {
       initialProps: "r1",
     });
     await waitFor(() => expect(result.current.expired).toBe(true));
     rerender("r2");
-    await waitFor(() => expect(result.current.error).toBe("Login expired"));
+    await waitFor(() => expect(result.current.error).toBe("Permission denied"));
     expect(result.current.expired).toBe(false);
     expect(onExpired).toHaveBeenCalledTimes(1);
   });
@@ -309,7 +313,28 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     });
   });
 
+  it("uses the native window controls without a browser-mode flag", async () => {
+    const closeWindow = vi.fn();
+    const unsubscribe = vi.fn();
+    vi.stubGlobal("cocoDesktop", {
+      platform: "win32",
+      isWindowMaximized: async () => true,
+      onWindowMaximizedChange: () => unsubscribe,
+      closeWindow,
+    });
+    const view = render(createElement(WindowControls));
+    await screen.findByRole("button", { name: "还原窗口" });
+    fireEvent.click(screen.getByRole("button", { name: "关闭窗口" }));
+    expect(closeWindow).toHaveBeenCalledOnce();
+    view.unmount();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    vi.stubGlobal("cocoDesktop", { platform: "darwin" });
+    expect(render(createElement(WindowControls)).container.childElementCount).toBe(0);
+  });
+
   it("scales SettingsDialog responsively and collapses ExtensionsPanel plugin cards flush without double-boxing", async () => {
+    const pickDirectory = vi.fn(async () => null);
+    vi.stubGlobal("cocoDesktop", { pickDirectory });
     registerPluginSettingsCard("studio.weather", () =>
       createElement("div", { "data-testid": "weather-settings-body" }, "Weather Preview"),
     );
@@ -329,6 +354,8 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
       }),
     );
 
+    fireEvent.click(await screen.findByRole("button", { name: "添加本地插件" }));
+    expect(pickDirectory).toHaveBeenCalledOnce();
     const dialog = screen.getByRole("dialog", { name: "设置" });
     const sheet = dialog.querySelector(".coco-glass-sheet");
     expect(sheet?.className).toContain("w-[clamp(320px,88vw,1080px)]");
@@ -362,10 +389,8 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
         activeSessionId: "",
         searchOpen: false,
         onSetSearchOpen: () => {},
-        authRequired: false,
         hasConfiguredModel: true,
         onOpenSettings: () => {},
-        onLogout: async () => {},
         onCreateSession: async () => {},
         onSelectSession: async () => {},
         onRenameSession: async () => {},
