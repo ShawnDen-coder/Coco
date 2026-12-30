@@ -122,10 +122,13 @@ try {
     await save("plugin.json", JSON.stringify({ ...manifest, title: "Updated demo" }));
     await see("Updated demo");
     await save("web/label.js", "export const label = ;");
-    await see("界面加载失败");
+    const warning = panel.getByRole("button", { name: "Updated demo 加载异常" });
+    await warning.hover();
+    await page.getByRole("tooltip").filter({ hasText: "界面加载失败" }).waitFor();
     await see("w2:c2:s2:c2");
     await save("web/label.js", 'export const label = "restored";');
     await see("restored:c2:s2:c2");
+    await warning.waitFor({ state: "detached" });
     assert.deepEqual(errors, []);
     assert.equal(await page.evaluate(() => window.samePage), true);
     assert.equal(await pid(), runtimePid);

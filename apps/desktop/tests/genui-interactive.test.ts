@@ -370,6 +370,33 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     }
   });
 
+  it("shows a single warning per affected plugin and ignores disabled status", async () => {
+    vi.stubGlobal("cocoDesktop", { onPluginsChanged: vi.fn() });
+    const plugins = await orpc.plugin.list();
+    const plugin = { name: "studio.weather", version: "0.2.0" };
+    vi.mocked(orpc.plugin.list).mockResolvedValueOnce({
+      ...plugins,
+      issues: [
+        { ...plugin, reason: "checksum_mismatch", message: "校验失败" },
+        { ...plugin, reason: "load_error", message: "入口不可用" },
+        { ...plugin, reason: "disabled", message: "已停用" },
+      ],
+    });
+    render(createElement(ExtensionsPanel, { embedded: true }));
+    const warning = await screen.findByRole("button", { name: "Weather 加载异常" });
+    expect(screen.queryByText(/加载异常 \(/)).toBeNull();
+    fireEvent.keyDown(document, { key: "Tab" });
+    warning.focus();
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toContain("文件校验不一致：校验失败");
+    expect(tooltip.textContent).toContain("加载失败：入口不可用");
+    expect(tooltip.textContent).not.toContain("已停用");
+    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Weather 加载异常" })).toBeNull(),
+    );
+  });
+
   it("uses an off switch to install a catalog plugin and stays off if installation fails", async () => {
     vi.stubGlobal("cocoDesktop", { onPluginsChanged: vi.fn() });
     const plugins = await orpc.plugin.list();
@@ -442,10 +469,12 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     const body = await screen.findByTestId("weather-settings-body");
     expect(body.parentElement?.className).not.toContain("bg-muted/25");
     expect(body.parentElement?.className).not.toContain("border-border/60");
-    fireEvent.click(screen.getByRole("tab", { name: /异常发现/ }));
-    expect(await screen.findByText("暂无异常发现")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: /^插件/ }));
-    expect(screen.getByTestId("weather-settings-body")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(orpc.extension.listRevisions).not.toHaveBeenCalled();
+    expect(orpc.finding.list).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Weather 加载异常" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "收起配置" }));
+    expect(screen.queryByTestId("weather-settings-body")).toBeNull();
   });
 
   function sidebar(sessions: SessionSummary[], onChangePrefs = vi.fn()) {

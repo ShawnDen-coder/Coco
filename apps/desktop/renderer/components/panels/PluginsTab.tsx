@@ -1,3 +1,4 @@
+import { Tooltip } from "@base-ui/react/tooltip";
 import {
   AlertTriangle,
   ChevronDown,
@@ -27,7 +28,7 @@ import {
   getPluginSettingsRegistryVersion,
   subscribePluginSettingsRegistry,
 } from "@/plugins/settings-registry";
-import { InsetDivider, StatusDot, type TabData } from "./extension-tab";
+import { InsetDivider, type TabData } from "./extension-tab";
 
 const ISSUE_REASON_LABEL: Record<string, string> = {
   disabled: "已停用",
@@ -55,7 +56,31 @@ function getInstalledStatus(plugin: InstalledPluginSummaryDto): { dot: string; l
   return { dot: "bg-amber-400", label: "待重启加载" };
 }
 
-export function pluginLists(plugins: PluginListDto) {
+function PluginWarning({ title, messages }: { title: string; messages: string[] }) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger
+        aria-label={`${title} 加载异常`}
+        aria-description={messages.join("；")}
+        className="-mx-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-amber-600 focus-visible:ring-2 focus-visible:ring-ring dark:text-amber-400"
+      >
+        <AlertTriangle className="size-3.5" aria-hidden="true" />
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner sideOffset={4} className="z-[60]">
+          <Tooltip.Popup
+            role="tooltip"
+            className="max-w-xs whitespace-pre-line rounded-lg bg-foreground px-3 py-2 text-xs leading-relaxed text-background shadow-md [overflow-wrap:anywhere]"
+          >
+            {messages.join("\n")}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+function pluginLists(plugins: PluginListDto) {
   const installedList = plugins.installed ?? [];
   const installedNames = new Set(installedList.map((p) => p.name));
   const catalogOnlyList = (plugins.available ?? []).filter((p) => !installedNames.has(p.name));
@@ -143,15 +168,23 @@ export function PluginsTab({
 
   const rows = pluginLists(plugins);
   const totalPluginCount = rows.length;
+  const issuesByName = new Map<string, string[]>();
+  const unmatchedIssues = [];
+  const names = new Set(rows.map((plugin) => plugin.name));
   const allIssues = [
-    ...plugins.issues.filter((i) => i.reason !== "disabled"),
-    ...webIssues.map((i) => ({
-      name: i.name,
-      version: i.version,
-      reason: "web_load_error",
-      message: i.message,
-    })),
+    ...plugins.issues.filter((issue) => issue.reason !== "disabled"),
+    ...webIssues.map((issue) => ({ ...issue, reason: "web_load_error" })),
   ];
+  for (const issue of allIssues) {
+    if (!names.has(issue.name)) {
+      unmatchedIssues.push(issue);
+      continue;
+    }
+    const label = ISSUE_REASON_LABEL[issue.reason] ?? issue.reason;
+    const messages = issuesByName.get(issue.name) ?? [];
+    messages.push(issue.message ? `${label}：${issue.message}` : label);
+    issuesByName.set(issue.name, messages);
+  }
 
   const isInitialPluginsLoading = loading && totalPluginCount === 0 && allIssues.length === 0;
 
@@ -185,6 +218,7 @@ export function PluginsTab({
               {rows.map((plugin, index) => {
                 const fromCatalog = "sourceDir" in plugin;
                 const enabled = !fromCatalog && plugin.enabled;
+                const warnings = issuesByName.get(plugin.name);
                 const status = fromCatalog
                   ? { dot: "bg-muted-foreground/35", label: "未安装" }
                   : getInstalledStatus(plugin);
@@ -208,12 +242,16 @@ export function PluginsTab({
                             <span className="truncate text-[13px] font-medium text-foreground">
                               {plugin.title}
                             </span>
-                            <span
-                              role="img"
-                              className={cn("h-1.5 w-1.5 shrink-0 rounded-full", status.dot)}
-                              title={status.label}
-                              aria-label={status.label}
-                            />
+                            {warnings ? (
+                              <PluginWarning title={plugin.title} messages={warnings} />
+                            ) : (
+                              <span
+                                role="img"
+                                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", status.dot)}
+                                title={status.label}
+                                aria-label={status.label}
+                              />
+                            )}
                             <span className="inline-flex items-center gap-1 text-muted-foreground/75">
                               {plugin.hasServer && <Server className="h-3 w-3" aria-label="后台" />}
                               {plugin.hasWeb && <Globe className="h-3 w-3" aria-label="界面" />}
@@ -272,34 +310,16 @@ export function PluginsTab({
               })}
             </div>
           )}
-          {allIssues.length > 0 && (
-            <section className="space-y-2">
-              <h2 className="px-1 text-[11px] font-medium text-muted-foreground">
-                加载异常 ({allIssues.length})
-              </h2>
-              <div className="coco-surface-card rounded-2xl py-1">
-                {allIssues.map((issue, index) => (
-                  <div key={`${issue.name}:${issue.reason}:${issue.message}`}>
-                    {index > 0 && <InsetDivider />}
-                    <div className="space-y-1 px-4 py-3.5 text-xs" data-text-selectable>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-[12px] font-medium text-foreground">
-                          {issue.name}@{issue.version}
-                        </span>
-                        <StatusDot
-                          dot="bg-amber-400"
-                          label={ISSUE_REASON_LABEL[issue.reason] ?? issue.reason}
-                        />
-                      </div>
-                      <div className="text-[12px] leading-relaxed text-muted-foreground">
-                        {issue.message}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+          {unmatchedIssues.map((issue) => (
+            <Alert key={`${issue.name}:${issue.reason}:${issue.message}`} variant="warning">
+              <AlertTriangle className="size-3.5" />
+              <AlertDescription data-text-selectable>
+                {issue.name !== "runtime" && <span>{issue.name} · </span>}
+                <span>{ISSUE_REASON_LABEL[issue.reason] ?? issue.reason}</span>
+                <span>{issue.message}</span>
+              </AlertDescription>
+            </Alert>
+          ))}
         </div>
       )}
     </>

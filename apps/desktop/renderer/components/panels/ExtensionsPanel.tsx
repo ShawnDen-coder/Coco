@@ -1,19 +1,12 @@
-import { AlertOctagon, Blocks, Package, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
-import { PanelErrorBanner, PanelShell, PanelTabs } from "@/components/PanelLayout";
-import { DEFAULT_FINDING_LIST_LIMIT } from "@/lib/constants";
+import { RefreshCw } from "lucide-react";
+import { useEffect } from "react";
+import { PanelErrorBanner, PanelShell } from "@/components/PanelLayout";
 import { orpc, type PluginListDto } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import { useTabData } from "./extension-tab";
-import { type FindingFilter, FindingsTab } from "./FindingsTab";
-import { PluginsTab, pluginLists, usePluginTab } from "./PluginsTab";
-import { RevisionsTab } from "./RevisionsTab";
-
-type ExtensionsTab = "plugins" | "revisions" | "findings";
+import { PluginsTab, usePluginTab } from "./PluginsTab";
 
 const loadPlugins = () => orpc.plugin.list();
-const loadRevisions = () => orpc.extension.listRevisions();
-const loadFindings = () => orpc.finding.list({ limit: DEFAULT_FINDING_LIST_LIMIT });
 const EMPTY_PLUGINS: PluginListDto = {
   active: [],
   issues: [],
@@ -23,54 +16,20 @@ const EMPTY_PLUGINS: PluginListDto = {
   restartRequired: false,
 };
 export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {}) {
-  const [tab, setTab] = useState<ExtensionsTab>("plugins");
-
   const plugins = useTabData(EMPTY_PLUGINS, loadPlugins, "加载插件失败");
-  const revisions = useTabData([], loadRevisions, "加载扩展版本失败");
-  const findings = useTabData([], loadFindings, "加载异常发现失败");
+  const { error, loading, load } = plugins;
   const pluginTab = usePluginTab(plugins);
-  const reloadPlugins = plugins.load;
   useEffect(() => {
-    if (import.meta.env.DEV) return window.cocoDesktop.onPluginsChanged(() => void reloadPlugins());
-  }, [reloadPlugins]);
-  const [findingFilter, setFindingFilter] = useState<FindingFilter>("all");
-  const { error } = { plugins, revisions, findings }[tab];
-  const loading = plugins.loading || revisions.loading || findings.loading;
-  const load = () => Promise.all([plugins.load(), revisions.load(), findings.load()]);
-  const totalPluginCount = pluginLists(plugins.data).length;
-  const tabs = (
-    <PanelTabs
-      activeTab={tab}
-      onSelect={setTab}
-      tabs={[
-        { id: "plugins", label: "插件", count: totalPluginCount, icon: Package },
-        { id: "revisions", label: "扩展版本", count: revisions.data.length, icon: Blocks },
-        { id: "findings", label: "异常发现", count: findings.data.length, icon: AlertOctagon },
-      ]}
-    />
-  );
-  const content = (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {tabs}
-        {tab === "plugins" && pluginTab.addButton}
-      </div>
-      {tab === "plugins" && <PluginsTab state={pluginTab} embedded={embedded} />}
-      {tab === "revisions" && <RevisionsTab panel={revisions} />}
-      {tab === "findings" && (
-        <FindingsTab
-          panel={findings}
-          findingFilter={findingFilter}
-          setFindingFilter={setFindingFilter}
-        />
-      )}
-    </>
-  );
+    if (import.meta.env.DEV) return window.cocoDesktop.onPluginsChanged(() => void load());
+  }, [load]);
+
+  const content = <PluginsTab state={pluginTab} embedded={embedded} />;
   if (embedded) {
     return (
       <div className="w-full space-y-5">
-        <div className="flex items-center justify-between gap-4 pr-10">
-          <h2 className="text-[18px] font-semibold leading-6 tracking-[-0.02em]">扩展</h2>
+        <div className="flex items-center gap-1 pr-10">
+          <h2 className="mr-auto text-[18px] font-semibold leading-6 tracking-[-0.02em]">扩展</h2>
+          {pluginTab.addButton}
           <button
             type="button"
             onClick={() => void load()}
@@ -91,6 +50,7 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
 
   return (
     <PanelShell title="扩展" loading={loading} onRefresh={() => void load()} error={error}>
+      <div className="flex justify-end">{pluginTab.addButton}</div>
       {content}
     </PanelShell>
   );
