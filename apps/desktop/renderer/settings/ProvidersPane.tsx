@@ -1,294 +1,349 @@
-import { AlertCircle, CheckCircle2, KeyRound, LogOut, ShieldCheck } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { ProvidersPaneSkeleton } from "@/components/skeletons";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Menu } from "@base-ui/react/menu";
+import { ArrowLeft, Ellipsis, Loader2, Plus, RefreshCw, Unplug } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ProviderIcon } from "@/components/ProviderIcon";
+import { PanelListSkeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { DEFAULT_PROVIDER_ID } from "@/lib/constants";
-import { getErrorMessage } from "@/lib/errors";
+import { useAsyncPanel } from "@/hooks/useAsyncPanel";
 import { orpc, type ProviderInfo } from "@/lib/orpc";
-import { cn } from "@/lib/utils";
 
-/** Minimal inline DeepSeek brand mark (whale silhouette) — zero external icon dependencies. */
-function DeepSeekLogo({ className }: { className?: string }) {
+function Balance({ provider, detail = false }: { provider: ProviderInfo; detail?: boolean }) {
+  const { balance, balanceError } = provider;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!balance) return;
+    const timer = setTimeout(
+      () => setNow(Date.now()),
+      Math.max(0, balance.observedAt + 300000 - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [balance]);
+  if (!balance?.amounts.length) return null;
+  const stale = !!balanceError || now >= balance.observedAt + 300000;
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      className={className}
-      aria-hidden="true"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <path
-        d="M21.2 7.2c-.7.5-1.5.7-2.2.6.4-.8.5-1.6.3-2.3-.1-.3-.5-.4-.7-.2-.8.7-1.7 1.1-2.6 1.2-1.5-1.1-3.8-1.4-6-.4-2.5 1.1-4.3 3.4-4.9 6.2-.5 2.4.1 4.9 1.7 6.5 1.4 1.4 3.4 2.1 5.6 1.9 3.6-.3 6.6-3 7.5-6.6.3-1.2.3-2.4.1-3.6.9-.6 1.5-1.6 1.7-2.7.1-.4-.2-.8-.5-.6Z"
-        fill="currentColor"
-        fillOpacity="0.9"
-      />
-      <circle cx="14.3" cy="11.2" r="1.15" fill="var(--card)" />
-      <path
-        d="M8.5 15.8c1.5 1 3.6 1.1 5.2.3"
-        stroke="var(--card)"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
-      <path
-        d="M3.2 8.2c.8.1 1.4.6 1.7 1.4M2.5 11.4c.7-.1 1.4.1 2 .5"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeOpacity="0.65"
-      />
-    </svg>
+    <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums">
+      {balance.amounts.map((b) => (
+        <span key={b.currency}>
+          {stale ? "上次余额" : "账户余额"} {b.currency === "CNY" ? "¥" : "US$"}
+          {b.total}
+          {detail && `（赠金 ${b.granted} · 充值 ${b.toppedUp}）`}
+        </span>
+      ))}
+      <span>
+        {new Date(balance.observedAt).toLocaleString(undefined, {
+          month: "numeric",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })}{" "}
+        更新{stale ? " · 已过期" : ""}
+      </span>
+    </div>
+  );
+}
+
+function ProviderActions({
+  provider,
+  busy,
+  refresh,
+  disconnect,
+}: {
+  provider: ProviderInfo;
+  busy: boolean;
+  refresh: () => void;
+  disconnect: () => void;
+}) {
+  const item =
+    "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] outline-none data-highlighted:bg-accent";
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger
+        disabled={busy}
+        aria-label={`管理 ${provider.name}`}
+        className="mr-3 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent disabled:opacity-45"
+      >
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Ellipsis className="size-4" />}
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner className="z-[70]" align="end" sideOffset={4}>
+          <Menu.Popup className="coco-glass-popover min-w-40 rounded-xl p-1 shadow-lg">
+            <Menu.Item className={item} onClick={refresh}>
+              <RefreshCw size={14} />
+              刷新模型与余额
+            </Menu.Item>
+            <Menu.Separator className="mx-1 my-1 border-t border-border" />
+            <Menu.Item className={`${item} text-destructive`} onClick={disconnect}>
+              <Unplug size={14} />
+              断开连接
+            </Menu.Item>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
   );
 }
 
 export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<void> }) {
-  const [provider, setProvider] = useState<ProviderInfo | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [fieldError, setFieldError] = useState<string | null>(null);
-  const [apiKeyValue, setApiKeyValue] = useState("");
-  const [savingKey, setSavingKey] = useState(false);
-  const [editingKey, setEditingKey] = useState(false);
-  const [disconnectOpen, setDisconnectOpen] = useState(false);
-  const [disconnecting, setDisconnecting] = useState(false);
-
-  const run = useCallback(
-    async <T,>(fn: () => Promise<T>, fallback: string): Promise<T | undefined> => {
-      setError(null);
-      try {
-        return await fn();
-      } catch (err) {
-        setError(getErrorMessage(err, fallback));
-        return undefined;
-      }
-    },
-    [],
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [selectedId, select] = useState<string>();
+  const [disconnectId, confirmDisconnect] = useState<string>();
+  const [key, setKey] = useState("");
+  const { loading, error, setError, runLoad, runMutation, busyId } = useAsyncPanel();
+  const backButton = useRef<HTMLButtonElement>(null);
+  const origin = useRef<HTMLElement | null>(null);
+  const pane = useRef<HTMLFieldSetElement>(null);
+  const scroll = useRef(0);
+  const load = useCallback(
+    () => runLoad(async () => setProviders(await orpc.provider.list()), "无法读取连接。"),
+    [runLoad],
   );
-
-  const loadProvider = useCallback(async () => {
-    setLoading(true);
-    try {
-      const list = await run(() => orpc.provider.list(), "加载失败");
-      const first = list?.[0] ?? null;
-      setProvider(first);
-      setEditingKey(!first?.configured);
-    } finally {
-      setLoading(false);
-    }
-  }, [run]);
-
   useEffect(() => {
-    void loadProvider();
-  }, [loadProvider]);
-
-  const handleSaveApiKey = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = apiKeyValue.trim();
-    if (!trimmed) {
-      setFieldError("请输入 DeepSeek API 密钥");
-      return;
-    }
-    if (trimmed.length < 8) {
-      setFieldError("密钥长度过短，请检查是否完整复制");
-      return;
-    }
-    setFieldError(null);
-    setSavingKey(true);
-    try {
-      const next = await run(
-        () => orpc.provider.setApiKey({ providerId: DEFAULT_PROVIDER_ID, apiKey: trimmed }),
-        "保存失败",
-      );
-      if (next) {
-        setProvider(next[0] ?? null);
-        setApiKeyValue("");
-        setEditingKey(false);
+    void load();
+  }, [load]);
+  const connected = providers.filter((p) => p.configured);
+  const available = providers.filter((p) => !p.configured);
+  const firstAvailable = available[0];
+  const selected = providers.find((p) => p.providerId === selectedId);
+  function back() {
+    select(undefined);
+    setKey("");
+    confirmDisconnect(undefined);
+    setError(null);
+    requestAnimationFrame(() => {
+      if (pane.current?.parentElement) pane.current.parentElement.scrollTop = scroll.current;
+      const target = origin.current?.isConnected
+        ? origin.current
+        : pane.current?.querySelector("button");
+      target?.focus({ preventScroll: true });
+    });
+  }
+  function open(id: string, target: HTMLElement) {
+    origin.current = target;
+    scroll.current = pane.current?.parentElement?.scrollTop ?? 0;
+    setError(null);
+    setKey("");
+    confirmDisconnect(undefined);
+    select(id);
+    requestAnimationFrame(() => backButton.current?.focus());
+  }
+  function mutate(id: string, fn: () => Promise<ProviderInfo[]>, returnToList = true) {
+    void runMutation(
+      id,
+      async () => {
+        const next = await fn();
+        setProviders(next);
+        if (returnToList) back();
         await onChanged();
-      }
-    } finally {
-      setSavingKey(false);
-    }
-  };
-
-  const handleConfirmDisconnect = async () => {
-    setDisconnecting(true);
-    try {
-      const next = await run(
-        () => orpc.provider.logout({ providerId: DEFAULT_PROVIDER_ID }),
-        "断开失败",
-      );
-      if (next) {
-        setProvider(next[0] ?? null);
-        setEditingKey(true);
-        setDisconnectOpen(false);
-        await onChanged();
-      }
-    } finally {
-      setDisconnecting(false);
-    }
-  };
-
-  const configured = Boolean(provider?.configured);
-
+      },
+      "操作未完成，请重新检查连接。",
+    );
+  }
+  const refresh = (id: string) =>
+    mutate(id, () => orpc.provider.refresh({ providerId: id }), false);
+  if (loading) return <PanelListSkeleton rows={2} />;
   return (
-    <div className="w-full space-y-5">
-      <div className="space-y-1 pr-10">
-        <div className="flex items-center gap-2">
-          <h2 className="text-[18px] font-semibold leading-6 tracking-[-0.02em]">AI 提供方</h2>
-          <span
-            role="img"
-            className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-muted/70 text-muted-foreground"
-            title="使用系统安全存储加密密钥"
-            aria-label="密钥加密保存"
+    <fieldset
+      ref={pane}
+      className="min-w-0"
+      aria-label="AI 提供方"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || (!selected && !disconnectId))
+          return;
+        event.preventDefault();
+        if (!busyId) back();
+      }}
+    >
+      <div className="mb-5 flex min-h-8 items-center gap-2 pr-9">
+        {selected && (
+          <Button
+            ref={backButton}
+            variant="ghost"
+            size="icon-sm"
+            aria-label="返回 AI 提供方"
+            disabled={!!busyId}
+            onClick={back}
           >
-            <ShieldCheck className="h-3.5 w-3.5" />
-          </span>
-        </div>
-        <p className="text-[12px] text-muted-foreground">
-          Coco 使用系统安全存储加密保存密钥，不会通过环境变量传给工具。
-        </p>
+            <ArrowLeft />
+          </Button>
+        )}
+        <h2 className="min-w-0 flex-1 truncate text-[18px] font-semibold leading-6 tracking-tight">
+          {selected?.name ?? "AI 提供方"}
+        </h2>
+        {!selected && firstAvailable && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!!busyId}
+            onClick={(e) => open(firstAvailable.providerId, e.currentTarget)}
+          >
+            <Plus />
+            添加提供方
+          </Button>
+        )}
       </div>
-
       {error && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription data-text-selectable>{error}</AlertDescription>
-        </Alert>
+        <div role="alert" className="mb-3 flex items-center gap-2 text-[13px] text-destructive">
+          {error}
+          {!providers.length && (
+            <Button variant="secondary" size="sm" onClick={() => void load()}>
+              重试
+            </Button>
+          )}
+        </div>
       )}
-
-      {loading ? (
-        <ProvidersPaneSkeleton />
-      ) : (
-        <section className="overflow-hidden rounded-2xl border border-border/70 bg-muted/20">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-background text-[#4D6BFE] dark:text-[#7C93FF]">
-                <DeepSeekLogo className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-[14px] font-semibold tracking-[-0.01em] text-foreground">
-                    {provider?.name ?? "DeepSeek"}
-                  </span>
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium",
-                      configured
-                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                        : "bg-muted text-muted-foreground",
-                    )}
-                  >
-                    {configured && <CheckCircle2 className="h-3 w-3" />}
-                    {configured ? "已就绪" : "未配置"}
-                  </span>
-                  {configured && (
-                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                      {provider?.modelCount ?? 0} 个模型
-                    </span>
-                  )}
-                </div>
-                <p className="truncate text-[12px] text-muted-foreground">
-                  通过 DeepSeek 官方 API 接入对话与推理模型
-                </p>
-              </div>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1">
-              {configured && !editingKey && (
+      {selected ? (
+        <div className="flex flex-col gap-4 sm:flex-row">
+          {!selected.configured && available.length > 1 && (
+            <div className="flex gap-1 sm:w-36 sm:flex-col">
+              {available.map((p) => (
                 <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setEditingKey(true)}
-                  className="h-7 gap-1.5 px-2.5 text-[11.5px]"
+                  key={p.providerId}
+                  disabled={!!busyId}
+                  variant={selected === p ? "secondary" : "ghost"}
+                  className="justify-start"
+                  onClick={() => {
+                    select(p.providerId);
+                    setKey("");
+                    setError(null);
+                  }}
                 >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  更换密钥
+                  <ProviderIcon provider={p.providerId} />
+                  {p.name}
                 </Button>
-              )}
-              {configured && (
+              ))}
+            </div>
+          )}
+          <form
+            className="coco-surface-card min-w-0 flex-1 rounded-xl p-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!key.trim() || busyId) return;
+              const apiKey = key.trim();
+              setKey("");
+              mutate(selected.providerId, () =>
+                orpc.provider.setApiKey({ providerId: selected.providerId, apiKey, verify: true }),
+              );
+            }}
+          >
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <ProviderIcon provider={selected.providerId} />
+              {selected.name} API · 按量付费
+            </div>
+            <Balance provider={selected} detail />
+            <label className="mt-5 block text-[13px] font-medium" htmlFor="provider-key">
+              API 密钥
+            </label>
+            <Input
+              id="provider-key"
+              type="password"
+              value={key}
+              disabled={!!busyId}
+              onChange={(e) => setKey(e.target.value)}
+              autoComplete="off"
+              className="mt-2"
+              placeholder={selected.configured ? "输入新密钥以替换现有连接" : "输入 API 密钥"}
+            />
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              验证只查询模型和余额，不发送对话。密钥由本机系统加密保存。
+              {selected.configured && "更换后，已有对话需要重新确认连接。"}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button type="button" variant="ghost" disabled={!!busyId} onClick={back}>
+                取消
+              </Button>
+              <Button type="submit" disabled={!!busyId || !key.trim()}>
+                {busyId ? "正在验证…" : "验证并保存"}
+              </Button>
+            </div>
+          </form>
+        </div>
+      ) : connected.length ? (
+        <div className="coco-surface-card rounded-xl">
+          {connected.map((p, i) => {
+            const id = p.providerId;
+            const problem = p.unavailableReason ?? p.modelError ?? p.balanceError;
+            return (
+              <div key={id}>
+                {i > 0 && <div className="mx-4 border-t border-border" />}
+                <div className="flex items-center gap-1 py-1">
+                  <button
+                    type="button"
+                    disabled={!!busyId}
+                    className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-4 py-2 text-left hover:bg-muted/60"
+                    onClick={(e) => open(id, e.currentTarget)}
+                  >
+                    <span className="grid size-6 shrink-0 place-items-center">
+                      <ProviderIcon provider={id} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium leading-6">{p.name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {p.billing === "subscription" ? "订阅" : "API 密钥 · 按量付费"} ·{" "}
+                        {p.modelCount ? `${p.modelCount} 个模型` : "暂无可用模型"}
+                      </div>
+                      <Balance provider={p} />
+                      {problem && (
+                        <div className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                          {problem}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                  <ProviderActions
+                    provider={p}
+                    busy={busyId === id}
+                    refresh={() => refresh(id)}
+                    disconnect={() => confirmDisconnect(id)}
+                  />
+                </div>
+                {disconnectId === id && (
+                  <div className="mx-4 border-t border-border py-3 text-[13px]">
+                    断开 {p.name}？本机密钥将移除，已有对话会保留。
+                    <div className="mt-2 flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!!busyId}
+                        onClick={() => confirmDisconnect(undefined)}
+                      >
+                        取消
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={!!busyId}
+                        onClick={() => mutate(id, () => orpc.provider.logout({ providerId: id }))}
+                      >
+                        确认断开
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        !error && (
+          <div className="flex flex-col items-center gap-4 py-12">
+            <p className="text-[13px] text-muted-foreground">还没有连接 AI 提供方</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {available.map((p) => (
                 <Button
                   variant="ghost"
-                  size="icon-sm"
-                  title="断开"
-                  aria-label="断开 DeepSeek"
-                  onClick={() => setDisconnectOpen(true)}
-                  className="text-muted-foreground hover:bg-destructive/12 hover:text-destructive"
+                  className="rounded-full"
+                  key={p.providerId}
+                  onClick={(e) => open(p.providerId, e.currentTarget)}
                 >
-                  <LogOut className="h-3.5 w-3.5" />
+                  <ProviderIcon provider={p.providerId} />
+                  {p.name}
                 </Button>
-              )}
+              ))}
             </div>
           </div>
-
-          {editingKey && (
-            <form
-              onSubmit={(e) => void handleSaveApiKey(e)}
-              noValidate
-              className="border-t border-border/60 bg-background/40 px-4 py-3.5"
-            >
-              <Field data-invalid={Boolean(fieldError)}>
-                <div className="mb-1.5 flex items-center gap-1.5">
-                  <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
-                  <FieldLabel
-                    htmlFor="deepseek-api-key"
-                    className="text-[12px] font-medium text-foreground/90"
-                  >
-                    DeepSeek API 密钥
-                  </FieldLabel>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                  <Input
-                    id="deepseek-api-key"
-                    type="password"
-                    placeholder="sk-XXXXXXXXXXXX"
-                    autoComplete="off"
-                    aria-invalid={Boolean(fieldError)}
-                    aria-describedby={fieldError ? "deepseek-key-error" : undefined}
-                    value={apiKeyValue}
-                    onChange={(e) => {
-                      setApiKeyValue(e.target.value);
-                      if (fieldError) setFieldError(null);
-                    }}
-                    className="h-9 flex-1 font-mono text-[12px]"
-                  />
-                  <Button type="submit" size="sm" disabled={savingKey} className="h-9 px-4">
-                    {savingKey ? "保存中..." : "保存"}
-                  </Button>
-                  {configured && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-9 px-3"
-                      onClick={() => {
-                        setEditingKey(false);
-                        setApiKeyValue("");
-                        setFieldError(null);
-                      }}
-                    >
-                      取消
-                    </Button>
-                  )}
-                </div>
-                {fieldError && <FieldError id="deepseek-key-error">{fieldError}</FieldError>}
-              </Field>
-            </form>
-          )}
-        </section>
+        )
       )}
-
-      <ConfirmDialog
-        open={disconnectOpen}
-        onOpenChange={setDisconnectOpen}
-        title="断开 DeepSeek"
-        description="断开后需重新配置 API Key。"
-        confirmLabel="断开"
-        destructive
-        busy={disconnecting}
-        onConfirm={handleConfirmDisconnect}
-      />
-    </div>
+    </fieldset>
   );
 }

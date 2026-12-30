@@ -99,6 +99,28 @@ describe("explicit model selection", () => {
     expect(bridge.getSnapshot().activeModel?.connectionId).not.toBe(selection().connectionId);
   });
 
+  it("publishes only the final credential-bound model when Pi also changes thinking", async () => {
+    const slot = current();
+    const events: unknown[] = [];
+    const delivered = Promise.withResolvers<void>();
+    const controller = new AbortController();
+    const listener = (async () => {
+      for await (const event of bridge.subscribe(
+        bridge.getSnapshot().lastSeq,
+        controller.signal,
+        slot.sessionId,
+      )) {
+        if (event.type === "model_changed") events.push(event);
+        if (event.type === "session_updated" && event.session.model?.connectionId)
+          delivered.resolve();
+      }
+    })();
+    const active = await bridge.selectModel({ ...selection(), thinkingLevel: "max" });
+    await delivered.promise;
+    controller.abort();
+    await listener;
+    expect(events).toEqual([expect.objectContaining(active)]);
+  });
   it("restores an explicitly confirmed connection from the Pi branch", async () => {
     const selected = await bridge.selectModel({ ...selection(), thinkingLevel: "high" });
     current().sessionManager.appendMessage({

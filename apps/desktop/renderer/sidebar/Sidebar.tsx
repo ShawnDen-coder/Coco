@@ -291,7 +291,7 @@ export function Sidebar({
           type="button"
           onClick={() => onOpenSettings(hasConfiguredModel ? "preferences" : "providers")}
           className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-1 text-left transition-colors hover:bg-sidebar-hover cursor-pointer"
-          title={hasConfiguredModel ? "Coco 设置" : "尚未配置 DeepSeek API Key"}
+          title={hasConfiguredModel ? "Coco 设置" : "连接 AI 提供方"}
         >
           <div className="relative flex h-7 w-7 shrink-0 items-center justify-center">
             <CocoLogo size={26} />

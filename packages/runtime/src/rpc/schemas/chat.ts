@@ -30,6 +30,7 @@ export const ModelInfoSchema = z.object({
   modelId: z.string(),
   label: z.string(),
   configured: z.boolean(),
+  unavailableReason: z.string().optional(),
   supportsThinking: z.boolean(),
   thinkingLevels: z.array(ThinkingLevelSchema),
   connectionId: z.string().optional(),
@@ -373,12 +374,30 @@ export const ProviderInfoSchema = z.object({
   name: z.string(),
   configured: z.boolean(),
   modelCount: z.number(),
+  balance: z
+    .object({
+      available: z.boolean(),
+      observedAt: z.number(),
+      amounts: z.array(
+        z.object({
+          currency: z.enum(["CNY", "USD"]),
+          total: z.string(),
+          granted: z.string(),
+          toppedUp: z.string(),
+        }),
+      ),
+    })
+    .optional(),
+  balanceError: z.string().optional(),
+  modelError: z.string().optional(),
+  unavailableReason: z.string().optional(),
 });
 export type ProviderInfo = z.infer<typeof ProviderInfoSchema>;
 
 export const SetApiKeyInputSchema = z.object({
   providerId: z.string().min(1),
   apiKey: z.string().trim().min(1),
+  verify: z.boolean().optional(),
 });
 export type SetApiKeyInput = z.infer<typeof SetApiKeyInputSchema>;
 

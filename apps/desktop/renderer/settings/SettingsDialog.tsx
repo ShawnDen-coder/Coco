@@ -196,7 +196,7 @@ export function SettingsDialog({
           <div
             className={cn(
               "coco-scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5 sm:px-7 sm:pb-7 sm:pt-5",
-              activeTab === "genui" && "[scrollbar-gutter:stable]",
+              (activeTab === "genui" || activeTab === "providers") && "[scrollbar-gutter:stable]",
             )}
           >
             {activeTab === "preferences" && (

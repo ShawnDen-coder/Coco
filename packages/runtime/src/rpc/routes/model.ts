@@ -4,6 +4,11 @@ import { admin, base, operator } from "./shared.js";
 
 export const modelRouter = {
   list: base.handler(({ context }) => context.bridge.listModels()),
+  usage: base
+    .input(z.object({ sessionId: z.string().min(1) }))
+    .handler(({ input, context }) =>
+      context.bridge.getModelUsage(input.sessionId, context.principal),
+    ),
   getDefault: base.handler(({ context }) => context.bridge.getDefaultModel()),
   setDefault: operator
     .input(ActiveModelSchema.nullable())
@@ -23,8 +28,11 @@ export const modelRouter = {
 
 export const providerRouter = {
   list: base.handler(({ context }) => context.providers.list()),
+  refresh: admin
+    .input(z.object({ providerId: z.string().min(1) }))
+    .handler(({ input, context }) => context.providers.refresh(input.providerId)),
   setApiKey: admin.input(SetApiKeyInputSchema).handler(async ({ input, context }) => {
-    const res = await context.providers.setApiKey(input.providerId, input.apiKey);
+    const res = await context.providers.setApiKey(input.providerId, input.apiKey, input.verify);
     context.audit?.record({
       actorId: context.principal.actorId,
       action: "provider.setApiKey",

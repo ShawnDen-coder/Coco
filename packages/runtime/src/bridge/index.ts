@@ -379,6 +379,14 @@ export class CocoBridge {
     return anyRunning ? "running" : "idle";
   }
 
+  getModelUsage(sessionId: string, actor?: Principal) {
+    this.assertSessionAccess(sessionId, actor);
+    const slot = this.slots.get(sessionId);
+    if (!slot?.selection) return null;
+    const { tokens, contextUsage } = slot.session.getSessionStats();
+    return { tokens, contextPercent: contextUsage?.percent ?? null };
+  }
+
   getSnapshot(sessionId?: string): CocoSnapshot {
     const slot = sessionId ? this.slots.get(sessionId) : this.getActiveSlot();
     if (!slot) {

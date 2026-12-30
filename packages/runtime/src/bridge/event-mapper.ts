@@ -319,21 +319,8 @@ export function handlePiSessionEvent(
       break;
     }
 
-    case "thinking_level_changed": {
-      const model = slot.session.model;
-      if (model) {
-        host.emit({
-          type: "model_changed",
-          sessionId,
-          provider: model.provider,
-          modelId: model.id,
-          thinkingLevel: event.level,
-        });
-        host.emitSessionUpdated(slot);
-      }
-      break;
-    }
-
+    // setModel can emit an intermediate thinking level. Only the bridge publishes
+    // the final selection, after checking and binding the connection.
     default:
       break;
   }
