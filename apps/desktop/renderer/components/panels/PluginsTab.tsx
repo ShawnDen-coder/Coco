@@ -9,14 +9,21 @@ import {
   RotateCcw,
   Server,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { PanelEmptyState } from "@/components/PanelLayout";
 import { PanelListSkeleton } from "@/components/skeletons";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { type InstalledPluginSummaryDto, orpc, type PluginListDto } from "@/lib/orpc";
+import {
+  type ExtensionRevisionDto,
+  type InstalledPluginSummaryDto,
+  orpc,
+  type PluginListDto,
+} from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import {
   getWebPluginIssues,
@@ -98,6 +105,7 @@ async function pickPluginDirectory() {
 export function usePluginTab(panel: TabData<PluginListDto>) {
   const { busyId, load, runMutation } = panel;
   const [expandedPlugins, setExpandedPlugins] = useState<Record<string, boolean>>({});
+  const [confirmRemoveName, setConfirmRemoveName] = useState<string | null>(null);
 
   const refreshPlugins = () => Promise.all([load(), loadInstalledWebPlugins({ force: true })]);
   const installDir = (dir?: string, busyKey = "__install__") =>
@@ -120,6 +128,17 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
         await refreshPlugins();
       },
       nextEnabled ? "启用插件失败" : "停用插件失败",
+    );
+
+  const handleRemovePlugin = (pluginName: string) =>
+    runMutation(
+      pluginName,
+      async () => {
+        await orpc.plugin.remove({ name: pluginName });
+        setConfirmRemoveName(null);
+        await refreshPlugins();
+      },
+      "移除插件失败",
     );
 
   const addButton = (
@@ -149,9 +168,128 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
     panel,
     installDir,
     handleTogglePlugin,
+    handleRemovePlugin,
+    confirmRemoveName,
+    setConfirmRemoveName,
     isPluginExpanded,
     togglePluginExpanded,
   };
+}
+
+const REVISION_STATUS_LABEL: Record<string, string> = {
+  draft: "草稿",
+  validated: "已校验",
+  active: "生效中",
+  superseded: "已替换",
+  disabled: "已停用",
+};
+
+function ExtensionRevisionsSection() {
+  const [open, setOpen] = useState(false);
+  const [revisions, setRevisions] = useState<ExtensionRevisionDto[]>([]);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadRevisions = async () => {
+    setLoadError(null);
+    try {
+      const next = await orpc.extension.listRevisions();
+      setRevisions(next);
+      setLoadedOnce(true);
+    } catch (cause) {
+      setLoadError(cause instanceof Error ? cause.message : "加载扩展修订失败");
+    }
+  };
+
+  const handleToggleOpen = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && !loadedOnce) {
+      void loadRevisions();
+    }
+  };
+
+  const handleRollback = async (extId: string, version: number) => {
+    setBusyKey(`${extId}:${version}`);
+    setLoadError(null);
+    try {
+      await orpc.extension.rollback({ extensionId: extId, targetVersion: version });
+      await loadRevisions();
+    } catch (cause) {
+      setLoadError(cause instanceof Error ? cause.message : "回滚扩展修订失败");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-border/60 bg-muted/15">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={handleToggleOpen}
+        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+      >
+        <span className="flex items-center gap-1.5">
+          {open ? (
+            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+          扩展修订与回滚
+        </span>
+        {loadedOnce && (
+          <span className="font-mono text-[11px] tabular-nums">{revisions.length}</span>
+        )}
+      </button>
+      {open && (
+        <div className="divide-y divide-border/50 border-t border-border/50 px-3.5 py-1.5">
+          {loadError && (
+            <p role="alert" data-text-selectable className="py-2 text-[12px] text-destructive">
+              {loadError}
+            </p>
+          )}
+          {!loadedOnce && !loadError ? (
+            <p className="py-3 text-[12px] text-muted-foreground">正在加载修订历史…</p>
+          ) : revisions.length === 0 ? (
+            <p className="py-3 text-[12px] text-muted-foreground">暂无声明式扩展修订记录。</p>
+          ) : (
+            revisions.map((rev) => {
+              const key = `${rev.extensionId}:${rev.version}`;
+              return (
+                <div key={key} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        data-text-selectable
+                        className="truncate font-mono text-[12px] font-medium text-foreground"
+                      >
+                        {rev.extensionId}@v{rev.version}
+                      </span>
+                      <Badge tone={rev.status === "active" ? "success" : "neutral"}>
+                        {REVISION_STATUS_LABEL[rev.status] ?? rev.status}
+                      </Badge>
+                    </div>
+                  </div>
+                  {rev.status !== "active" && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busyKey !== null}
+                      onClick={() => void handleRollback(rev.extensionId, rev.version)}
+                    >
+                      {busyKey === key ? "回滚中…" : "回滚至此版本"}
+                    </Button>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function PluginsTab({
@@ -161,7 +299,16 @@ export function PluginsTab({
   state: ReturnType<typeof usePluginTab>;
   embedded: boolean;
 }) {
-  const { panel, installDir, handleTogglePlugin, isPluginExpanded, togglePluginExpanded } = state;
+  const {
+    panel,
+    installDir,
+    handleTogglePlugin,
+    handleRemovePlugin,
+    confirmRemoveName,
+    setConfirmRemoveName,
+    isPluginExpanded,
+    togglePluginExpanded,
+  } = state;
   const { data: plugins, loading, busyId } = panel;
   const webIssues = useSyncExternalStore(subscribeWebPluginIssues, getWebPluginIssues);
   useSyncExternalStore(subscribePluginSettingsRegistry, getPluginSettingsRegistryVersion);
@@ -252,15 +399,28 @@ export function PluginsTab({
                                 aria-label={status.label}
                               />
                             )}
-                            <span className="inline-flex items-center gap-1 text-muted-foreground/75">
-                              {plugin.hasServer && <Server className="h-3 w-3" aria-label="后台" />}
-                              {plugin.hasWeb && <Globe className="h-3 w-3" aria-label="界面" />}
+                            <span className="inline-flex items-center gap-1 text-muted-foreground">
+                              {plugin.hasServer && (
+                                <span role="img" title="包含后台能力" aria-label="后台">
+                                  <Server className="h-3 w-3" aria-hidden="true" />
+                                </span>
+                              )}
+                              {plugin.hasWeb && (
+                                <span role="img" title="包含界面部件" aria-label="界面">
+                                  <Globe className="h-3 w-3" aria-hidden="true" />
+                                </span>
+                              )}
                               {plugin.hasSkills && (
-                                <Sparkles className="h-3 w-3" aria-label="技能" />
+                                <span role="img" title="包含技能" aria-label="技能">
+                                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                                </span>
                               )}
                             </span>
                           </div>
-                          <div className="truncate font-mono text-[11px] text-muted-foreground/80 tabular-nums">
+                          <div
+                            data-text-selectable
+                            className="truncate font-mono text-[11px] text-muted-foreground tabular-nums"
+                          >
                             {plugin.name}@{plugin.version}
                           </div>
                         </div>
@@ -270,18 +430,31 @@ export function PluginsTab({
                           <Button
                             variant="ghost"
                             size="sm"
-                            title={expanded ? "收起面板" : "展开面板"}
+                            title={expanded ? "收起配置" : "展开配置"}
                             aria-label={expanded ? "收起配置" : "展开配置"}
                             aria-expanded={expanded}
                             onClick={() => togglePluginExpanded(plugin.name, expanded)}
                             className="h-7 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
                           >
                             {expanded ? (
-                              <ChevronDown className="h-3.5 w-3.5" />
+                              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                             ) : (
-                              <ChevronRight className="h-3.5 w-3.5" />
+                              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                             )}
-                            <span>{expanded ? "收起" : "打开"}</span>
+                            <span>{expanded ? "收起" : "配置"}</span>
+                          </Button>
+                        )}
+                        {!fromCatalog && (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            title={`移除 ${plugin.title}`}
+                            aria-label={`移除 ${plugin.title}`}
+                            disabled={busyId !== null}
+                            onClick={() => setConfirmRemoveName(plugin.name)}
+                            className="text-muted-foreground hover:text-destructive"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </Button>
                         )}
                         <Switch
@@ -300,6 +473,29 @@ export function PluginsTab({
                         />
                       </div>
                     </div>
+                    {!fromCatalog && confirmRemoveName === plugin.name && (
+                      <div className="mx-1 mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-[12px]">
+                        <span>确定移除 {plugin.title}？相关界面和工具将停用。</span>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busyId !== null}
+                            onClick={() => setConfirmRemoveName(null)}
+                          >
+                            取消
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={busyId !== null}
+                            onClick={() => void handleRemovePlugin(plugin.name)}
+                          >
+                            确认移除
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                     {SettingsCard && expanded && (
                       <div className={cn("mt-2.5", embedded ? "pb-1" : "px-4 pb-3 sm:pl-[56px]")}>
                         <SettingsCard />
@@ -313,13 +509,17 @@ export function PluginsTab({
           {unmatchedIssues.map((issue) => (
             <Alert key={`${issue.name}:${issue.reason}:${issue.message}`} variant="warning">
               <AlertTriangle className="size-3.5" />
-              <AlertDescription data-text-selectable>
-                {issue.name !== "runtime" && <span>{issue.name} · </span>}
+              <AlertDescription
+                data-text-selectable
+                className="flex flex-wrap items-baseline gap-x-1"
+              >
+                {issue.name !== "runtime" && <span>{issue.name} ·</span>}
                 <span>{ISSUE_REASON_LABEL[issue.reason] ?? issue.reason}</span>
-                <span>{issue.message}</span>
+                {issue.message && <span>{issue.message}</span>}
               </AlertDescription>
             </Alert>
           ))}
+          {embedded && <ExtensionRevisionsSection />}
         </div>
       )}
     </>

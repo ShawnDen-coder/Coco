@@ -16,7 +16,11 @@ vi.mock("../renderer/lib/orpc", () => ({
       logout: vi.fn(),
       refresh: vi.fn(),
     },
-    model: { list: vi.fn(async () => []), getDefault: vi.fn(async () => null) },
+    model: {
+      list: vi.fn(async () => []),
+      getDefault: vi.fn(async () => null),
+      getTitleModel: vi.fn(async () => null),
+    },
   },
 }));
 afterEach(() => {

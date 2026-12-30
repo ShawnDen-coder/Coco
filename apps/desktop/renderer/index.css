@@ -70,11 +70,11 @@
   --sidebar-active: hsl(0 0% 92.4%);
   --sidebar-border: hsl(0 0% 91.6%);
   --sidebar-foreground: hsl(0 0% 11%);
-  --sidebar-muted: hsl(0 0% 46%);
+  --sidebar-muted: hsl(0 0% 38%);
   --card: hsl(0 0% 100%);
   --card-foreground: hsl(0 0% 11%);
   --muted: hsl(0 0% 94.9%);
-  --muted-foreground: hsl(0 0% 46%);
+  --muted-foreground: hsl(0 0% 38%);
   --accent: hsl(0 0% 92.4%);
   --accent-foreground: hsl(0 0% 11%);
   --primary: hsl(0 0% 11%);
@@ -93,7 +93,7 @@
   --info: hsl(0 0% 34%);
   --info-foreground: hsl(0 0% 20%);
   --border: hsl(0 0% 91.6%);
-  --ring: hsl(0 0% 11% / 0.28);
+  --ring: hsl(0 0% 11% / 0.52);
   --indicator: hsl(0 0% 34%);
 
   --well-bg: hsl(0 0% 11% / 0.05);
@@ -177,7 +177,7 @@
   --info: hsl(0 0% 76%);
   --info-foreground: hsl(0 0% 90%);
   --border: hsl(0 0% 15.7%);
-  --ring: hsl(0 0% 100% / 0.24);
+  --ring: hsl(0 0% 100% / 0.45);
   --indicator: hsl(0 0% 80%);
 
   --well-bg: hsl(0 0% 0% / 0.28);
@@ -364,8 +364,8 @@ textarea,
 
 /* Soft top/bottom mask fade for inner scroll panes (e.g. Settings dialog) */
 .coco-scroll-fade-top {
-  mask-image: linear-gradient(to bottom, transparent 0px, black 28px, black 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, black 28px, black 100%);
+  mask-image: linear-gradient(to bottom, transparent 0px, black 16px, black 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, black 16px, black 100%);
 }
 
 /* Quiet in-flow card (no nested backdrop blur inside scroll container) */

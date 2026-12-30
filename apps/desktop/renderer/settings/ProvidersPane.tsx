@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAsyncPanel } from "@/hooks/useAsyncPanel";
 import { orpc, type ProviderInfo } from "@/lib/orpc";
+import { ModelDefaultsPane } from "./ModelDefaultsPane";
 import { ProviderCatalog, providerBrand, providerGroups } from "./ProviderCatalog";
 
 function Balance({ provider, detail = false }: { provider: ProviderInfo; detail?: boolean }) {
@@ -23,7 +24,10 @@ function Balance({ provider, detail = false }: { provider: ProviderInfo; detail?
   if (!balance?.amounts.length) return null;
   const stale = !!balanceError || now >= balance.observedAt + 300000;
   return (
-    <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums">
+    <div
+      data-text-selectable
+      className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums"
+    >
       {balance.amounts.map((b) => (
         <span key={b.currency}>
           {stale ? "上次余额" : "账户余额"} {b.currency === "CNY" ? "¥" : "US$"}
@@ -99,6 +103,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
   const [adding, setAdding] = useState(false);
   const [disconnectId, confirmDisconnect] = useState<string>();
   const [key, setKey] = useState("");
+  const [modelsVersion, setModelsVersion] = useState(0);
   const [query, setQuery] = useState("");
   const attempt = useRef<string | null>(null);
   const cancelLogin = useCallback(() => {
@@ -109,7 +114,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
   const { loading, error, setError, runLoad, runMutation, busyId } = useAsyncPanel();
   const backButton = useRef<HTMLButtonElement>(null);
   const origin = useRef<HTMLElement | null>(null);
-  const pane = useRef<HTMLFieldSetElement>(null);
+  const pane = useRef<HTMLElement>(null);
   const scroll = useRef(0);
   const load = useCallback(
     () => runLoad(async () => setProviders(await orpc.provider.list()), "无法读取连接。"),
@@ -181,6 +186,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
       async () => {
         const next = await fn();
         setProviders(next);
+        setModelsVersion((v) => v + 1);
         if (returnToList) back();
         await onChanged();
       },
@@ -191,9 +197,9 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
     mutate(id, () => orpc.provider.refresh({ providerId: id }), false);
   if (loading) return <PanelListSkeleton rows={2} />;
   return (
-    <fieldset
+    <section
       ref={pane}
-      className="min-w-0"
+      className="w-full min-w-0"
       aria-label="AI Provider"
       onKeyDown={(event) => {
         if (
@@ -241,7 +247,11 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
         </p>
       )}
       {error && (
-        <div role="alert" className="mb-3 flex items-center gap-2 text-[13px] text-destructive">
+        <div
+          role="alert"
+          data-text-selectable
+          className="mb-3 flex items-center gap-2 text-[13px] text-destructive"
+        >
           {error}
           {!providers.length && (
             <Button variant="secondary" size="sm" onClick={() => void load()}>
@@ -267,7 +277,6 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
             e.preventDefault();
             if (!key.trim() || busyId) return;
             const apiKey = key.trim();
-            setKey("");
             mutate(selected.providerId, () =>
               orpc.provider.setApiKey({ providerId: selected.providerId, apiKey, verify: true }),
             );
@@ -431,78 +440,84 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
           )}
         </form>
       ) : connected.length ? (
-        <div className="coco-surface-card rounded-xl">
-          {connected.map((p, i) => {
-            const id = p.providerId;
-            const problem = p.unavailableReason ?? p.modelError ?? p.balanceError;
-            return (
-              <div key={id}>
-                {i > 0 && <div className="mx-4 border-t border-border" />}
-                <div className="flex items-center gap-1 py-1">
-                  <button
-                    type="button"
-                    disabled={!!busyId}
-                    className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-4 py-2 text-left hover:bg-muted/60"
-                    onClick={(e) => open(id, e.currentTarget)}
-                  >
-                    <span className="grid size-6 shrink-0 place-items-center">
-                      <ProviderIcon provider={id} />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-medium leading-6">{p.name}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {p.accountId
-                          ? "ChatGPT 订阅"
-                          : p.billing === "subscription"
-                            ? "套餐密钥"
-                            : "API 密钥 · 按量付费"}{" "}
-                        · {p.modelCount ? `${p.modelCount} 个模型` : "暂无可用模型"}
-                      </div>
-                      <Balance provider={p} />
-                      {problem && (
-                        <div className="mt-1 text-xs text-amber-700 dark:text-amber-400">
-                          {problem}
+        <div className="space-y-6">
+          <div className="coco-surface-card rounded-xl">
+            {connected.map((p, i) => {
+              const id = p.providerId;
+              const problem = p.unavailableReason ?? p.modelError ?? p.balanceError;
+              return (
+                <div key={id}>
+                  {i > 0 && <div className="mx-4 border-t border-border" />}
+                  <div className="flex items-center gap-1 py-1">
+                    <button
+                      type="button"
+                      disabled={!!busyId}
+                      className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-4 py-2 text-left hover:bg-muted/60"
+                      onClick={(e) => open(id, e.currentTarget)}
+                    >
+                      <span className="grid size-6 shrink-0 place-items-center">
+                        <ProviderIcon provider={id} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium leading-6">{p.name}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {p.accountId
+                            ? "ChatGPT 订阅"
+                            : p.billing === "subscription"
+                              ? "套餐密钥"
+                              : "API 密钥 · 按量付费"}{" "}
+                          · {p.modelCount ? `${p.modelCount} 个模型` : "暂无可用模型"}
                         </div>
-                      )}
-                    </div>
-                  </button>
-                  <ProviderActions
-                    provider={p}
-                    busy={busyId === id}
-                    refresh={() => refresh(id)}
-                    disconnect={() => confirmDisconnect(id)}
-                  />
-                </div>
-                {disconnectId === id && (
-                  <div className="mx-4 border-t border-border py-3 text-[13px]">
-                    断开 {p.name}？
-                    {p.accountId
-                      ? "将撤销 ChatGPT 登录并移除本机令牌，保留账号注册信息。"
-                      : "本机密钥将移除。"}
-                    已有对话会保留。
-                    <div className="mt-2 flex justify-end gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={!!busyId}
-                        onClick={() => confirmDisconnect(undefined)}
-                      >
-                        取消
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        disabled={!!busyId}
-                        onClick={() => mutate(id, () => orpc.provider.logout({ providerId: id }))}
-                      >
-                        确认断开
-                      </Button>
-                    </div>
+                        <Balance provider={p} />
+                        {problem && (
+                          <div
+                            data-text-selectable
+                            className="mt-1 text-xs text-warning-foreground"
+                          >
+                            {problem}
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                    <ProviderActions
+                      provider={p}
+                      busy={busyId === id}
+                      refresh={() => refresh(id)}
+                      disconnect={() => confirmDisconnect(id)}
+                    />
                   </div>
-                )}
-              </div>
-            );
-          })}
+                  {disconnectId === id && (
+                    <div className="mx-4 border-t border-border py-3 text-[13px]">
+                      断开 {p.name}？
+                      {p.accountId
+                        ? "将撤销 ChatGPT 登录并移除本机令牌，保留账号注册信息。"
+                        : "本机密钥将移除。"}
+                      已有对话会保留。
+                      <div className="mt-2 flex justify-end gap-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={!!busyId}
+                          onClick={() => confirmDisconnect(undefined)}
+                        >
+                          取消
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={!!busyId}
+                          onClick={() => mutate(id, () => orpc.provider.logout({ providerId: id }))}
+                        >
+                          确认断开
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <ModelDefaultsPane embedded refreshKey={modelsVersion} />
         </div>
       ) : (
         !error && (
@@ -531,6 +546,6 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
           </div>
         )
       )}
-    </fieldset>
+    </section>
   );
 }
