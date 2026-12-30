@@ -1,23 +1,16 @@
 # Coco
 
-Coco 是一个基于 **`@earendil-works/pi-coding-agent`**、**Hono**、**oRPC**、**React 19** 与 **Tailwind CSS v4** 的极简单容器个人 AI Agent。
+Coco 是一款基于 Pi 的个人桌面助手。会话、工具、审批和定时任务在本机运行。模型请求和外部插件仍会访问网络。
 
-## 快速开始
+## 第一次使用
 
-```bash
-cp .env.example apps/server/.env
-# 设置 COCO_ACCESS_TOKEN，以及至少一个 LLM Provider Key 或启动后在网页端 OAuth 登录
-pnpm install
-pnpm dev
-```
+1. 如需迁移旧数据，请在首次启动前阅读[安装与数据迁移](/deployment)。
+2. 在 Windows 上运行安装程序，或从完整的解包目录启动 `Coco.exe`。
+3. 打开设置，填写 [DeepSeek API Key](/providers)，然后新建对话。
 
-- 开发模式前端：`http://localhost:5173`（已自动加载 `react-grab`，仅 dev 生效）
-- 开发模式后端：`http://localhost:3000`
-- 生产构建运行：`pnpm build && pnpm --filter @coco/server start`，访问 `http://localhost:3000`
+关闭最后一个窗口会退出应用并停止调度。无需部署服务、配置登录令牌或安装 Node.js。
 
-## 文档导航
+## 开发者入口
 
-- [架构与边界](/architecture)：Pi-First 分层、AST 边界规则、OpenUI 接缝
-- [多 Provider 与订阅](/providers)：Codex / Gemini 订阅 OAuth 登录与按需 API Key
-- [部署与配置](/deployment)：`varlock` 环境变量 Schema
-- [测试与形式化验证](/verification)：Vitest、冒烟脚本以及 TLA+ / Lean 4 形式化模型
+- [架构与边界](/architecture)：进程职责、MessagePort 和插件。
+- [测试与形式化验证](/verification)：本地检查和真实窗口测试。

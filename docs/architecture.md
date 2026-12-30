@@ -1,42 +1,20 @@
 # 架构与边界
 
-Coco 坚持 **Pi-First + 极简双应用** 架构（仅 `apps/server` 与 `apps/web`，不拆 `packages/contract`）。
+Coco 只有一个 Electron 应用。生产版从 `coco://app/index.html` 加载 React 界面，不启动 HTTP API。开发时 Vite 仅在本机提供界面资源。
 
-## 模块职责
+## 从窗口到 Pi
 
-- **`apps/server`**：
-  - `src/index.ts`：启动装配、`varlock` 读取与密钥剥离、目录初始化、优雅停机（先释放 SSE/bridge 再关闭 HTTP）
-  - `src/config.ts`：纯函数配置校验与环境变量敏感键删除
-  - `src/errors.ts`：业务无关 `AppError` / `ConnectorError` 与 `toErrorMessage()`，由 `src/rpc/router.ts` 统一映射为 oRPC 错误
-  - `src/auth.ts`：Cookie 名与常量时间比较 `safeEqual()`（统一鉴权逻辑位于 `src/domain/auth.ts`）
-  - `src/messages.ts`：附件名清洗、`ui_action` 标记编解码、消息归一化（保留 `durationMs`/`dataRef`/`outcome`/`recoveryHint`）
-  - `src/event-stream.ts`：单调递增 `seq` 的泛型 `EventStream<T>`（先挂载监听再回放、慢消费者有界队列降级 `resync_required`）
-  - `src/approval.ts`：Pi `tool_call` 高危拦截扩展（必带超时自动拒绝，覆盖 `bash` `.env` 读取）
-  - `src/providers.ts`：薄包装 `ModelRuntime` 内存 API Key 管理
-  - `src/bridge/`：多会话并发 Pi `AgentSession` 门面（含 LRU 闲置槽淘汰、队列互斥锁与附件目录校验）
-  - `src/connectors/`：`CliConnector` 受控外部 CLI 适配器（`shell: false`、最小化子进程环境、脱敏、`exit 7`）
-  - `src/domain/`：传输无关的 L2 领域内核（`node:sqlite` + Drizzle ORM WAL、实例锁、RBAC/审计、持久化审批、预授权、ChangeSet DAG/CAS Outbox、原子数据集、租约调度器、声明式扩展、插件锁校验与 fail-closed `RunPolicy`）
-- **`apps/web`**：
-  - `electron/`：Electron 桌面壳（`contextIsolation`、`sandbox`、导航拦截、窗口控制与托管后端生命周期）
-  - `src/lib/orpc.ts`：纯 `import type` 消费 `apps/server/src/rpc/router`
-  - `src/hooks/coco-state.ts`、`useCoco.ts`、`useCocoStream.ts`：纯 Reducer、请求序号防竞态、SSE 重连与 401 处理
-  - `src/renderers/`：`splitter.ts` + `BlockRegistry.tsx` + `ToolCardRegistry.tsx` + `surface-state.ts`
-  - `src/genui/`：`library.tsx` + `OpenUIBlock.tsx`（Card 绑定上下文、服务端审批 diff 与参数回放）
-  - `src/components/panels/`：`SchedulesPanel`、`DatasetsPanel`、`GovernancePanel`、`ExtensionsPanel`
-  - `src/lib/actions.ts`：三层 `ActionDispatcher`（`local` / `rpc` / `agent`）
-  - `src/plugins/`：受信任本机 Web 插件动态加载器
+- `apps/desktop/main` 管理窗口、单实例锁、系统凭证和应用资源。主进程校验发送窗口、主框架与页面地址，再分发 MessagePort。
+- `apps/desktop/preload` 只暴露窗口控制、目录选择等受限能力。Renderer 启用沙箱和上下文隔离，不启用 Node 集成。
+- `apps/desktop/renderer` 通过 oRPC 调用本地运行时。刷新窗口会重新建立端口，不会重启 Pi。事件按 `seq` 排序；`serverEpoch` 标记运行时世代。加载快照期间的增量事件会先缓冲，出现缺口时重新同步。
+- `apps/desktop/runtime` 在 Electron Utility Process 中绑定端口和路由。`packages/runtime` 管理 Pi 会话、SQLite、审批、审计、ChangeSet、插件和调度，不依赖 Electron。退出应用时停止调度、释放会话、关闭数据库并释放目录锁。
 
-## 边界规则（`pnpm check:boundaries`）
+## 插件与 OpenUI
 
-- `apps/web/src` 只能通过 `import type` 引用 `apps/server/src/rpc/router`
-- `apps/web/src` 禁止引入 `node:*`、`hono`、`@orpc/server`、`@earendil-works/*`
-- `apps/web/electron` 禁止直接引用 `apps/server` 或 `apps/web/src`
-- `apps/server/src/domain` 保持传输无关，禁止依赖 `hono`、`@orpc/server`、`@earendil-works/*`、具体 `connectors/*` 或 `rpc/`/`bridge/`/`server` 等外层模块
-- `apps/server/src/types` 仅依赖 `zod`
-- 禁止 `apps/web/src` 与 `apps/server/src` 内部循环依赖
+只安装可信插件。进程分离用于保持窗口响应，不能隔离恶意插件。内置目录和系统选择器授权的本地目录可以安装插件。`server.js` 和 `web.js` 是兼容原有插件清单的入口名，分别在运行时和界面中执行。插件资源地址带校验和，协议只允许访问核验过的界面资源。
 
-## OpenUI 预留接缝
+`packages/openui-catalog` 定义共享组件签名与示例。Pi 流和 JSONL 保留原始文本。界面通过 `splitter.ts`、`BlockRegistry.tsx` 渲染内容，操作经 `renderer/lib/actions.ts` 分发。
 
-- 后端文本流和 Pi `.jsonl` 原样透传 fenced block，不做清洗或转义
-- 客户端消息通过 `splitter.ts` + `BlockRegistry.tsx` 分段分发，接入 OpenUI 时只需注册 `openui` 渲染器
-- 交互事件统一通过三层 `ActionDispatcher` 与 `action.submit` 流转
+## 依赖检查
+
+运行 `pnpm check:boundaries`。Renderer 只允许从 `@coco/runtime/rpc` 导入类型，不能导入 Node、Pi、Electron 或运行时实现。共享包不得反向引用应用。业务内核不依赖传输层或具体连接器。

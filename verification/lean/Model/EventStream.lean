@@ -1,5 +1,5 @@
 /-!
-Formal model of Coco's `EventStream` invariants (`apps/server/src/event-stream.ts`).
+Formal model of Coco's `EventStream` invariants (`packages/runtime/src/event-stream.ts`).
 Machine-checked proofs only.
 -/
 

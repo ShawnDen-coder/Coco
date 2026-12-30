@@ -1,23 +1,11 @@
 # Coco
 
-Coco is a minimal single-container personal AI agent built on **`@earendil-works/pi-coding-agent`**, **Hono**, **oRPC**, **React 19**, and **Tailwind CSS v4**.
+Coco is a personal desktop assistant built on Pi. Sessions, tools, approvals and scheduled jobs run locally. Models and connected plugins can still send requests over the network.
 
-## Quick Start
+1. To migrate existing data, read [Installation & Data](/en/deployment) before first launch.
+2. Run the Windows installer or open `Coco.exe` in its complete unpacked folder.
+3. Add your [DeepSeek API key](/en/providers) in Settings and start a conversation.
 
-```bash
-cp .env.example apps/server/.env
-# Set COCO_ACCESS_TOKEN and at least one provider API key (or sign in with OAuth in the Web UI)
-pnpm install
-pnpm dev
-```
+Closing the last window stops the app and scheduler. No server deployment, product login or separate Node.js installation is required.
 
-- Web dev server: `http://localhost:5173` (loads `react-grab` in dev mode only)
-- API dev server: `http://localhost:3000`
-- Production mode: `pnpm build && pnpm --filter @coco/server start` → `http://localhost:3000`
-
-## Guide
-
-- [Architecture](/en/architecture): Pi-first design, AST boundaries, and OpenUI seams
-- [Providers & Subscriptions](/en/providers): Codex / Gemini OAuth login and runtime API keys
-- [Deployment & Config](/en/deployment): `varlock` env schema
-- [Verification](/en/verification): Vitest, smoke checks, and TLA+ / Lean 4 formal models
+Developers: see [Architecture](/en/architecture) and [Verification](/en/verification).

@@ -1,7 +1,7 @@
 /-!
 Formal model of Coco's plugin lifecycle invariants
-(`apps/server/src/domain/plugin-discovery.ts`, `plugin-loader.ts`,
-`plugin-manager.ts`, and `apps/server/src/rpc/routes/governance.ts`).
+(`packages/runtime/src/domain/plugin-discovery.ts`, `plugin-loader.ts`,
+`plugin-manager.ts`, and `packages/runtime/src/rpc/routes/governance.ts`).
 Machine-checked proofs only.
 -/
 

@@ -1,6 +1,6 @@
 /-!
 Formal model of Coco's `Scheduler` lease fencing token invariant
-(`apps/server/src/domain/scheduler.ts`).
+(`packages/runtime/src/domain/scheduler.ts`).
 Machine-checked proofs only.
 -/
 

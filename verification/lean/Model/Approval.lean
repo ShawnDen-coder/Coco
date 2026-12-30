@@ -1,5 +1,5 @@
 /-!
-Formal model of Coco's `ApprovalController` invariants (`apps/server/src/approval.ts`).
+Formal model of Coco's `ApprovalController` invariants (`packages/runtime/src/approval.ts`).
 Machine-checked proofs only.
 -/
 

@@ -1,14 +1,7 @@
-# 模型提供方（DeepSeek）
+# 模型与密钥
 
-Coco 目前收紧为仅通过 **DeepSeek API Key** 接入，并继续复用 `@earendil-works/pi-coding-agent` 的 `ModelRuntime` 管理模型列表与推理调用。
+在设置中输入 DeepSeek API Key 并保存。Coco 显示配置状态和可选模型。显示“已就绪”表示已配置凭证，不代表模型服务已验证密钥。发送消息时，模型提供方会收到请求内容。
 
-## 配置方式
+主进程使用 Electron `safeStorage` 加密保存密钥。运行时将密钥注册到 Pi，不向界面回传已保存的明文，也不会通过环境变量传给工具子进程。若系统安全存储不可用，请先解锁系统密钥环。Linux 不允许退回明文存储。
 
-1. **环境变量（推荐）**：在 `apps/server/.env` 中设置 `DEEPSEEK_API_KEY=sk-...`。
-2. **网页端临时配置**：点击右上角钥匙图标（或未配置时的 **配置 DeepSeek Key** 徽标），填入 `DEEPSEEK_API_KEY`。
-
-## 凭证隔离策略
-
-- **仅驻留内存**：无论是 `apps/server/.env` 还是网页端填写的 `DEEPSEEK_API_KEY`，均通过 `modelRuntime.setRuntimeApiKey("deepseek", key)` 注册到内存，不写入磁盘。
-- **剥离环境变量**：启动时 `apps/server/src/config.ts` 会从 `process.env` 删除 `COCO_ACCESS_TOKEN`、`DEEPSEEK_API_KEY` 以及其他常见 LLM API Key，避免 `bash` 子进程继承敏感信息。
-- **审批保护**：`apps/server/src/approval.ts` 仍会对 `secrets/` 与 `auth.json` 的读写及 shell 访问触发高风险审批。
+开发时可通过 `DEEPSEEK_API_KEY` 提供临时密钥，已保存的密钥优先。清除已保存的密钥后，如果环境变量仍存在，下次启动会再次使用它。插件账号由各插件单独管理。
