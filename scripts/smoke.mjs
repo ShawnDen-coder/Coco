@@ -327,7 +327,20 @@ try {
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "DeepSeek", exact: true }).waitFor();
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "连接 AI 提供方" }).waitFor();
+      const connect = page.getByRole("button", { name: "连接 AI 提供方", exact: true });
+      await connect.waitFor();
+      const toolbarSize = (button) =>
+        button.evaluate((element) => {
+          const icon = element.querySelector("svg");
+          return [element.offsetWidth, element.offsetHeight, icon.clientWidth, icon.clientHeight];
+        });
+      assert.deepEqual(
+        await toolbarSize(connect),
+        await toolbarSize(page.getByRole("button", { name: "快捷模板" })),
+      );
+      await connect.click();
+      await page.getByRole("heading", { name: "AI Provider" }).waitFor();
+      await page.keyboard.press("Escape");
       console.log("Model selection, reasoning, default and disconnect passed.");
     } else {
       await page.evaluate(() => globalThis.smokeRpc.provider.logout({ providerId: "deepseek" }));
