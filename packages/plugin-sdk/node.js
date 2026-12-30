@@ -54,18 +54,15 @@ export function renameDirWithWinRetry(from, to) {
   }
 }
 
-export function assertNoSymlinks(dir) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (SKIP_COPY_NAMES.has(entry.name)) continue;
-    const fullPath = join(dir, entry.name);
-    const stat = lstatSync(fullPath);
-    if (stat.isSymbolicLink()) {
-      throw new Error(`Plugin directory contains disallowed symlink: ${entry.name}`);
-    }
-    if (stat.isDirectory()) {
-      assertNoSymlinks(fullPath);
-    }
+export class PluginSymlinkError extends Error {
+  constructor(name) {
+    super(`Plugin directory contains disallowed symlink: ${name}`);
+    this.name = "PluginSymlinkError";
   }
+}
+
+export function assertNoSymlinks(dir) {
+  collectPluginFiles(dir);
 }
 
 export function collectPluginFiles(rootDir, currentDir = rootDir, out = []) {
@@ -74,7 +71,7 @@ export function collectPluginFiles(rootDir, currentDir = rootDir, out = []) {
     const fullPath = join(currentDir, entry.name);
     const stat = lstatSync(fullPath);
     if (stat.isSymbolicLink()) {
-      throw new Error(`Plugin directory contains disallowed symlink: ${entry.name}`);
+      throw new PluginSymlinkError(entry.name);
     }
     if (stat.isDirectory()) {
       collectPluginFiles(rootDir, fullPath, out);

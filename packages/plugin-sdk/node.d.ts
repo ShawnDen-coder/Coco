@@ -5,6 +5,9 @@ export const SKIP_COPY_NAMES: ReadonlySet<string>;
 export function isInsideRoot(rootDir: string, candidate: string): boolean;
 export function sha256Hex(input: string): string;
 export function renameDirWithWinRetry(from: string, to: string): void;
+export class PluginSymlinkError extends Error {
+  constructor(name: string);
+}
 export function assertNoSymlinks(dir: string): void;
 export function collectPluginFiles(rootDir: string, currentDir?: string, out?: string[]): string[];
 export function computePluginChecksum(pluginDir: string, manifest: PluginManifestShape): string;

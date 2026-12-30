@@ -56,6 +56,8 @@ export interface PluginDiscoveryResult {
   skillPaths: string[];
 }
 
+class InvalidServerEntryError extends AppError {}
+
 function isServerPluginFacet(value: unknown): value is ServerPluginFacet {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
@@ -123,7 +125,7 @@ export async function loadServerPluginFacet(options: {
   const mod = await importModule(absServerEntry);
   const facet = mod.serverFacet ?? mod.default;
   if (!isServerPluginFacet(facet)) {
-    throw new AppError(
+    throw new InvalidServerEntryError(
       "BAD_REQUEST",
       `Server entry "${serverEntry}" must export a ServerPluginFacet as default or serverFacet`,
     );
@@ -287,7 +289,7 @@ export async function discoverAndActivatePlugins(options: {
       issues.push({
         name: entry.name,
         version: entry.version,
-        reason: msg.includes("must export a ServerPluginFacet") ? "invalid_entry" : "load_error",
+        reason: err instanceof InvalidServerEntryError ? "invalid_entry" : "load_error",
         message: msg,
       });
     }

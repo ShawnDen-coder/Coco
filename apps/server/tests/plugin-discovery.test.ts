@@ -177,6 +177,17 @@ describe("discoverAndActivatePlugins", () => {
         "acme.disabled": "disabled",
         "acme.badexport": "invalid_entry",
       });
+      const failed = await discoverAndActivatePlugins({
+        dataDir,
+        pluginsRootDir: pluginsRoot,
+        host,
+        importModule: async () => {
+          throw new Error("Plugin dependency must export a ServerPluginFacet");
+        },
+      });
+      expect(failed.issues.find((item) => item.name === "acme.badexport")?.reason).toBe(
+        "load_error",
+      );
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }
