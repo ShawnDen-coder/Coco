@@ -29,7 +29,9 @@ export function extractReleaseNotes(tag, read = (path) => readFileSync(path, "ut
   const sections = changelog.split(/^- - -\r?$/m);
   const escapedTag = tag.replaceAll(".", "\\.");
   const escapedVersion = version.replaceAll(".", "\\.");
-  const sectionRe = new RegExp(`^##\\s+(?:${escapedTag}|${escapedVersion})(?:\\s+-\\s+|\\s*$)`);
+  const sectionRe = new RegExp(
+    `^##\\s+(?:\\[(?:${escapedTag}|${escapedVersion})\\]\\([^)]+\\)|(?:${escapedTag}|${escapedVersion}))(?:\\s+-\\s+|\\s*$)`,
+  );
   const notes = sections.map((s) => s.trim()).find((s) => sectionRe.test(s));
 
   assert.ok(notes, `Expected ${CHANGELOG_PATH} to contain a release section for ${tag}`);
