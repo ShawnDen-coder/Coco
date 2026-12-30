@@ -1,0 +1,13 @@
+// Private control plane. Never forwarded to the page or exposed through preload.
+export type RuntimeCommand =
+  | { type: "start"; dataDir: string; catalogDir: string; apiKey?: string }
+  | { type: "connect" }
+  | { type: "allow-plugin"; dir: string }
+  | { type: "asset"; id: number; name: string; checksum: string; path: string }
+  | { type: "saved"; id: number; ok: boolean }
+  | { type: "stop" };
+export type RuntimeEvent =
+  | { type: "ready" }
+  | { type: "failed"; message: string }
+  | { type: "asset"; id: number; file: string | null }
+  | { type: "save"; id: number; key: string | null };

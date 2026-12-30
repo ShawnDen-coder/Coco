@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { loadAndStripEnv } from "../src/config.js";
+
+describe("loadAndStripEnv", () => {
+  it("loads only DEEPSEEK_API_KEY and strips all sensitive env vars from process.env", () => {
+    const processEnv: NodeJS.ProcessEnv = {
+      COCO_ACCESS_TOKEN: "top-secret",
+      DEEPSEEK_API_KEY: "ds-123",
+      ANTHROPIC_API_KEY: "sk-ant-123",
+      GEMINI_API_KEY: "gem-456",
+      PATH: "/usr/bin",
+    };
+
+    const config = loadAndStripEnv(
+      {
+        DEEPSEEK_API_KEY: "ds-123",
+        DATA_DIR: "./.data",
+        APPROVAL_TIMEOUT_MS: 600_000,
+      },
+      processEnv,
+    );
+
+    expect([...config.providerApiKeys.entries()]).toEqual([["deepseek", "ds-123"]]);
+
+    expect(processEnv.COCO_ACCESS_TOKEN).toBeUndefined();
+    expect(processEnv.DEEPSEEK_API_KEY).toBeUndefined();
+    expect(processEnv.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(processEnv.GEMINI_API_KEY).toBeUndefined();
+    expect(processEnv.PATH).toBe("/usr/bin");
+  });
+});

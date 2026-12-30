@@ -15,7 +15,7 @@ function loadLock(lockPath) {
 
 function parseArgs(argv) {
   const positional = [];
-  let dataDir = resolve("apps/server/.data");
+  let dataDir = resolve(".data");
   let allowReserved = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
