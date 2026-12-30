@@ -9,7 +9,7 @@ export class SessionAccess {
   private readonly deletedOwners = new WeakMap<CocoEvent, string>();
   constructor(private readonly meta: SessionMetaStore) {}
   canRead(sessionId: string, actor?: Principal, event?: CocoEvent): boolean {
-    if (actor?.kind !== "user" || actor.authMode !== "team" || hasRole(actor, "admin")) return true;
+    if (actor?.kind !== "user" || hasRole(actor, "admin")) return true;
     const owner =
       event?.type === "session_deleted"
         ? this.deletedOwners.get(event)

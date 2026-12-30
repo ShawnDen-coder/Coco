@@ -77,74 +77,79 @@ export async function openDomainDb(options: DomainDbOptions): Promise<DomainDb> 
     enableForeignKeyConstraints: true,
   });
 
-  if (!isMemory) {
-    db.exec("PRAGMA journal_mode = WAL");
-  }
-  db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(busyTimeoutMs))}`);
-  db.exec("PRAGMA foreign_keys = ON");
-  db.exec("PRAGMA synchronous = NORMAL");
+  try {
+    if (!isMemory) {
+      db.exec("PRAGMA journal_mode = WAL");
+    }
+    db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(busyTimeoutMs))}`);
+    db.exec("PRAGMA foreign_keys = ON");
+    db.exec("PRAGMA synchronous = NORMAL");
 
-  const orm: DomainOrm = drizzle({ client: db });
+    const orm: DomainOrm = drizzle({ client: db });
 
-  const currentVersion = readCurrentSchemaVersion(db, orm);
-  const pending = MIGRATIONS.filter((migration) => migration.version > currentVersion);
+    const currentVersion = readCurrentSchemaVersion(db, orm);
+    const pending = MIGRATIONS.filter((migration) => migration.version > currentVersion);
 
-  if (hadExistingFile && currentVersion > 0 && pending.length > 0) {
-    const backupDir = options.backupDir ?? join(dirname(options.dbPath), "backups");
-    mkdirSync(backupDir, { recursive: true });
-    const stamp = nowIso().replaceAll(":", "-").replaceAll(".", "-");
-    const backupPath = join(backupDir, `coco-v${currentVersion}-${stamp}.sqlite`);
-    await backup(db, backupPath);
-  }
+    if (hadExistingFile && currentVersion > 0 && pending.length > 0) {
+      const backupDir = options.backupDir ?? join(dirname(options.dbPath), "backups");
+      mkdirSync(backupDir, { recursive: true });
+      const stamp = nowIso().replaceAll(":", "-").replaceAll(".", "-");
+      const backupPath = join(backupDir, `coco-v${currentVersion}-${stamp}.sqlite`);
+      await backup(db, backupPath);
+    }
 
-  if (pending.length > 0) {
-    runImmediateTransaction(db, () => {
-      db.exec(`
+    if (pending.length > 0) {
+      runImmediateTransaction(db, () => {
+        db.exec(`
         CREATE TABLE IF NOT EXISTS schema_migrations (
           version INTEGER PRIMARY KEY,
           name TEXT NOT NULL,
           applied_at TEXT NOT NULL
         );
       `);
-      for (const migration of pending) {
-        db.exec(migration.sql);
-        orm
-          .insert(schemaMigrations)
-          .values({
-            version: migration.version,
-            name: migration.name,
-            appliedAt: nowIso(),
-          })
-          .run();
-      }
-    });
-  }
-
-  let closed = false;
-
-  const checkpoint = () => {
-    if (closed || isMemory) return;
-    try {
-      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    } catch {
-      // Checkpoint may be skipped transiently if another reader holds a snapshot.
+        for (const migration of pending) {
+          db.exec(migration.sql);
+          orm
+            .insert(schemaMigrations)
+            .values({
+              version: migration.version,
+              name: migration.name,
+              appliedAt: nowIso(),
+            })
+            .run();
+        }
+      });
     }
-  };
 
-  return {
-    dbPath: options.dbPath,
-    db,
-    orm,
-    runTransaction: <T>(fn: () => T): T => runImmediateTransaction(db, fn),
-    getSchemaVersion: () => readCurrentSchemaVersion(db, orm),
-    checkpoint,
-    close: () => {
-      if (closed) return;
-      checkpoint();
-      closed = true;
-      db.close();
-    },
-  };
+    let closed = false;
+
+    const checkpoint = () => {
+      if (closed || isMemory) return;
+      try {
+        db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      } catch {
+        // Checkpoint may be skipped transiently if another reader holds a snapshot.
+      }
+    };
+
+    return {
+      dbPath: options.dbPath,
+      db,
+      orm,
+      runTransaction: <T>(fn: () => T): T => runImmediateTransaction(db, fn),
+      getSchemaVersion: () => readCurrentSchemaVersion(db, orm),
+      checkpoint,
+      close: () => {
+        if (closed) return;
+        checkpoint();
+        closed = true;
+        db.close();
+      },
+    };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 /**

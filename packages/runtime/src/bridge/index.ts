@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { isInsideRoot } from "@coco/plugin-sdk/node";
 import { type SessionInfo, SessionManager } from "@earendil-works/pi-coding-agent";
+import { assertInboxAttachment } from "../attachments.js";
 import { DEFAULT_START_TIMEOUT_MS } from "../constants.js";
 import type { Principal } from "../domain/auth.js";
 import { type DomainDb, nextServerEpoch, openDomainDb } from "../domain/storage/db.js";
@@ -616,9 +616,7 @@ export class CocoBridge {
   private validateAttachmentPaths(attachments: NonNullable<SendInput["attachments"]>): void {
     if (!this.options.inboxDir) return;
     for (const att of attachments) {
-      if (!isInsideRoot(this.options.inboxDir, att.path)) {
-        throw new AppError("BAD_REQUEST", `Attachment path is outside inbox: ${att.name}`);
-      }
+      assertInboxAttachment(this.options.inboxDir, att);
     }
   }
 

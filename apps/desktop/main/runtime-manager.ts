@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { MessageChannelMain, utilityProcess, type WebContents } from "electron";
 import type { RuntimeCommand, RuntimeEvent } from "../shared/runtime-messages.js";
 import { createCredentialStore } from "./credentials.js";
@@ -6,6 +6,7 @@ import { createCredentialStore } from "./credentials.js";
 export async function startRuntime(options: {
   dataDir: string;
   catalogDir: string;
+  importFrom?: string;
   apiKey?: string;
   onCrash: () => void;
 }) {
@@ -13,7 +14,7 @@ export async function startRuntime(options: {
   const apiKey = (await credentials.load()) ?? options.apiKey;
   const child = utilityProcess.fork(join(import.meta.dirname, "../runtime/index.js"), [], {
     serviceName: "Coco Runtime",
-    cwd: options.dataDir,
+    cwd: options.importFrom ? dirname(options.dataDir) : options.dataDir,
   });
   const ready = Promise.withResolvers<void>();
   const exited = Promise.withResolvers<void>();
@@ -67,9 +68,18 @@ export async function startRuntime(options: {
     stopping ??= shutdown();
     return stopping;
   }
-  const timeout = setTimeout(() => ready.reject(new Error("本地运行时启动超时")), 30000);
+  const timeout = setTimeout(
+    () => ready.reject(new Error("本地运行时启动超时")),
+    options.importFrom ? 600000 : 30000,
+  );
   try {
-    send({ type: "start", apiKey, dataDir: options.dataDir, catalogDir: options.catalogDir });
+    send({
+      type: "start",
+      apiKey,
+      importFrom: options.importFrom,
+      dataDir: options.dataDir,
+      catalogDir: options.catalogDir,
+    });
     await ready.promise;
     running = true;
   } catch (err) {

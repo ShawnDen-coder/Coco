@@ -30,6 +30,7 @@ const devPort = Number(process.env.COCO_DEV_PORT);
 const dev = !app.isPackaged && Number.isInteger(devPort) && devPort > 0 && devPort <= 65535;
 const startUrl = dev ? `http://127.0.0.1:${devPort}/` : "coco://app/index.html";
 let runtime: DesktopRuntime | undefined;
+let starting: Promise<DesktopRuntime> | undefined;
 const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
 stripSecrets(process.env);
 if (!app.isPackaged && process.env.COCO_TEST_PROFILE) {
@@ -295,12 +296,12 @@ if (!hasSingleInstanceLock) {
 
   app.on("before-quit", (event) => {
     flushWindowState();
-    if (shutdownCompleted || !runtime) return;
+    if (shutdownCompleted || !starting) return;
     event.preventDefault();
     if (quittingWithCleanup) return;
     quittingWithCleanup = true;
-    void runtime
-      .stop()
+    void starting
+      .then((instance) => instance.stop())
       .catch(() => {})
       .finally(() => {
         shutdownCompleted = true;
@@ -332,18 +333,42 @@ if (!hasSingleInstanceLock) {
       const dataDir = resolve(
         process.env.DATA_DIR?.trim() || join(app.getPath("userData"), "data"),
       );
-      mkdirSync(dataDir, { recursive: true });
+      let importFrom: string | undefined;
+      if (process.argv.includes("--import-data")) {
+        if (existsSync(dataDir)) throw new Error("目标数据目录已存在，不能覆盖或合并。");
+        const choice = await dialog.showOpenDialog({
+          title: "选择已关闭的 Coco 个人备份。只导入可信来源，插件和计划任务将在本机运行。",
+          buttonLabel: "导入可信备份",
+          properties: ["openDirectory"],
+        });
+        importFrom = choice.filePaths[0];
+        if (!importFrom) {
+          app.quit();
+          return;
+        }
+      } else {
+        mkdirSync(dataDir, { recursive: true });
+      }
       const catalogDir = app.isPackaged
         ? join(process.resourcesPath, "plugins")
         : resolve(DESKTOP_ROOT, "../../packages");
       session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>
         callback(false),
       );
-      runtime = await startRuntime({ dataDir, catalogDir, apiKey, onCrash: onRuntimeCrash });
+      starting = startRuntime({
+        dataDir,
+        catalogDir,
+        importFrom,
+        apiKey,
+        onCrash: onRuntimeCrash,
+      });
+      runtime = await starting;
+      if (quittingWithCleanup) return;
       registerDesktopProtocol(RENDERER_DIR, runtime, dev ? new URL(startUrl).origin : undefined);
       mainWindow = createMainWindow(startUrl, appIconPath);
     })
     .catch((err: unknown) => {
+      if (quittingWithCleanup) return;
       dialog.showErrorBox("Coco 启动失败", err instanceof Error ? err.message : String(err));
       app.quit();
     });

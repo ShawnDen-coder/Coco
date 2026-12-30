@@ -24,7 +24,7 @@ const user: UserPrincipal = {
   displayName: "Alice",
   roles: ["approver"],
   scopes: ["scope-a"],
-  authMode: "team",
+  authMode: "local",
 };
 
 const schedulerActor: SchedulerPrincipal = {

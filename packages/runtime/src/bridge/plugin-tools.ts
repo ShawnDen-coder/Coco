@@ -22,14 +22,14 @@ const DEFAULT_MAX_DIRECT_READ_TOOLS = 8;
 const COMPACT_PREVIEW_ROWS = 5;
 const STATUS_FIELD_SUFFIX_RE = /_status(_list)?$/i;
 
-function createAgentReadPrincipal(authMode: "local" | "team" = "local"): Principal {
+function createAgentReadPrincipal(): Principal {
   return {
     kind: "user",
     actorId: "coco-agent",
     displayName: "Coco Agent",
     roles: ["viewer"],
-    scopes: authMode === "team" ? ["plugin:read"] : ["*"],
-    authMode,
+    scopes: ["plugin:read"],
+    authMode: "local",
   };
 }
 
@@ -204,7 +204,6 @@ export function inferToolUiHint(input: {
 }
 
 export interface PluginToolRuntimeOptions {
-  authMode?: "local" | "team";
   dataSnapshots?: DataSnapshotStore;
   audit?: AuditLogger;
   approvals?: PersistentApprovalStore;
@@ -398,7 +397,7 @@ export function buildReadOnlyPluginTools(
   const activated = pluginHost.listActivated();
   if (activated.length === 0) return [];
 
-  const agentPrincipal = createAgentReadPrincipal(options?.authMode ?? "local");
+  const agentPrincipal = createAgentReadPrincipal();
   const usedNames = new Set<string>();
   const tools: ToolDefinition[] = [];
   const limit = options?.maxDirectReadTools ?? DEFAULT_MAX_DIRECT_READ_TOOLS;
@@ -486,7 +485,7 @@ export function buildCliMetaTools(
 ): ToolDefinition[] {
   if (!operations || !pluginHost) return [];
 
-  const agentPrincipal = createAgentReadPrincipal(options?.authMode ?? "local");
+  const agentPrincipal = createAgentReadPrincipal();
   const findOwner = (operationId: string) =>
     pluginHost.listActivated().find((p) => pluginHost.ownsOperation(p.name, operationId));
 

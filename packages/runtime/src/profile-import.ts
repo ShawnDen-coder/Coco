@@ -1,0 +1,80 @@
+import { existsSync } from "node:fs";
+import { cp, lstat, mkdir, mkdtemp, realpath, rename, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { isInsideRoot } from "@coco/plugin-sdk/node";
+import { resolveDesktopOwner } from "./domain/desktop-owner.js";
+import { openDomainDb } from "./domain/storage/db.js";
+
+// Import only from a stopped, trusted personal backup. The source is never opened
+// by SQLite: validation, WAL recovery and schema migration all run on the copy.
+const entries = [
+  "coco.sqlite",
+  "coco.sqlite-wal",
+  "brain",
+  "workspaces",
+  "plugins",
+  "plugins.lock.json",
+  "plugin-state",
+  "snapshots",
+  "backups",
+  "tools",
+];
+export async function importPersonalProfile(sourceDir: string, dataDir: string) {
+  if (existsSync(dataDir)) throw new Error("目标数据目录已存在，不能覆盖或合并。");
+  const source = await realpath(sourceDir);
+  if (!existsSync(join(source, "coco.sqlite")))
+    throw new Error("请选择包含 coco.sqlite 的个人备份目录。");
+  function requireStopped() {
+    if (existsSync(join(source, ".coco.lock")))
+      throw new Error("原应用可能正在运行，请退出后使用关闭状态下的备份。");
+  }
+  requireStopped();
+  const parent = dirname(dataDir);
+  if (isInsideRoot(source, dataDir)) throw new Error("目标目录不能在备份内部。");
+  await mkdir(parent, { recursive: true });
+  if (isInsideRoot(source, await realpath(parent))) throw new Error("目标目录不能在备份内部。");
+  const stage = await mkdtemp(join(parent, ".coco-import-"));
+  try {
+    for (const entry of entries) {
+      const from = join(source, entry);
+      if (!existsSync(from)) continue;
+      await cp(from, join(stage, entry), {
+        recursive: true,
+        force: false,
+        errorOnExist: true,
+        async filter(path) {
+          const stat = await lstat(path);
+          if (!stat.isFile() && !stat.isDirectory())
+            throw new Error("备份中包含链接或特殊文件，无法安全导入。");
+          return true;
+        },
+      });
+    }
+    requireStopped();
+    const dbPath = join(stage, "coco.sqlite");
+    const original = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      if (
+        !original
+          .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'")
+          .get()
+      )
+        throw new Error("无法识别 Coco 数据库。");
+    } finally {
+      original.close();
+    }
+    const db = await openDomainDb({ dbPath });
+    try {
+      if (db.db.prepare("PRAGMA quick_check").get()?.quick_check !== "ok")
+        throw new Error("备份数据库校验失败。");
+      resolveDesktopOwner(db);
+    } finally {
+      db.close();
+    }
+    if (existsSync(dataDir)) throw new Error("目标数据目录已存在，不能覆盖或合并。");
+    await rename(stage, dataDir);
+  } finally {
+    await rm(stage, { recursive: true, force: true, maxRetries: 3 });
+  }
+}

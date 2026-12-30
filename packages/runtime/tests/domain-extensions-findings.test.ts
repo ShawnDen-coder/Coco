@@ -115,7 +115,7 @@ describe("ExtensionRegistry & FindingStore", () => {
         displayName: "Bob",
         roles: ["operator" as const],
         scopes: ["scope-a"],
-        authMode: "team" as const,
+        authMode: "local" as const,
       };
       const teamDraft = registry.saveDraft(
         {
