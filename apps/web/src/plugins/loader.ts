@@ -1,3 +1,8 @@
+import type {
+  RendererPluginBuilder,
+  RendererPluginFacet,
+  RendererPluginHost,
+} from "@coco/plugin-sdk/renderer";
 import { type DefinedComponent, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import * as React from "react";
 import { z } from "zod/v4";
@@ -37,46 +42,26 @@ type OpenUIExtensionAction = Parameters<typeof registerOpenUIAction>[0];
  * Atomic activation registers every UI contribution with `ownerId = facet.name`
  * and rolls back all partial registrations on error.
  */
-export interface WebPluginDeclarationBuilder {
-  sidebarNavItem(item: Omit<SidebarNavItemDefinition, "ownerId">): void;
-  sidebarSection(section: Omit<SidebarSectionDefinition, "ownerId">): void;
-  blockRenderer(lang: string, renderer: BlockRendererComponent): void;
-  toolCardRenderer(toolName: string, renderer: ToolCardRenderer): void;
-  openuiComponent(
-    component: DefinedComponent,
-    options?: {
-      slots?: string[];
-      selfFramed?: boolean;
-      group?: string;
-      example?: string;
-    },
-  ): void;
-  openuiAction(action: OpenUIExtensionAction): void;
-  settingsCard(renderer: PluginSettingsCardRenderer): void;
-}
-
-export interface WebPluginHostApi {
-  readonly React: typeof React;
-  invokeOperation: (operationId: string, input?: unknown) => Promise<unknown>;
-  readSnapshotPage?: (
-    dataRef: string,
-    opts?: { offset?: number; limit?: number },
-  ) => Promise<unknown>;
-  copyText?: (text: string) => Promise<void>;
-  readonly openui?: {
+export type WebPluginDeclarationBuilder = RendererPluginBuilder<
+  Omit<SidebarNavItemDefinition, "ownerId">,
+  Omit<SidebarSectionDefinition, "ownerId">,
+  BlockRendererComponent,
+  ToolCardRenderer,
+  DefinedComponent,
+  OpenUIExtensionAction,
+  PluginSettingsCardRenderer
+>;
+export type WebPluginHostApi = RendererPluginHost<
+  typeof React,
+  {
     defineComponent: typeof defineComponent;
     z: typeof z;
     useOpenUICardContext: typeof useOpenUICardContext;
     useDataSnapshot: typeof useDataSnapshot;
     useIsStreaming?: typeof useIsStreaming;
-  };
-}
-
-export interface WebPluginFacet {
-  name: string;
-  version: string;
-  declare(builder: WebPluginDeclarationBuilder, host?: WebPluginHostApi): void;
-}
+  }
+>;
+export type WebPluginFacet = RendererPluginFacet<WebPluginDeclarationBuilder, WebPluginHostApi>;
 
 export interface ActivatedWebPluginRecord {
   name: string;

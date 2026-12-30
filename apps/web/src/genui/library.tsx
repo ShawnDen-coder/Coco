@@ -1,5 +1,10 @@
 import {
-  type ComponentGroup,
+  CORE_EXAMPLES_BY_NAME,
+  OPENUI_CORE_ACTIONS,
+  OPENUI_CORE_COMPONENT_GROUPS,
+  OPENUI_CORE_ROOT,
+} from "@coco/openui-catalog";
+import {
   createLibrary,
   type DefinedAction,
   type DefinedComponent,
@@ -24,7 +29,7 @@ const extraComponents = new Map<string, ExtensionEntry>();
 const Card = createCard((name) => extraComponents.get(name)?.selfFramed === true);
 
 const cocoRpcAction = defineAction({
-  name: "coco_rpc",
+  name: OPENUI_CORE_ACTIONS[0],
   description: "Invoke a server-governed Operation through Coco's safe UI action pipeline.",
   params: z.object({
     actionType: z.string(),
@@ -40,7 +45,7 @@ const cocoRpcAction = defineAction({
 });
 
 const cocoAgentAction = defineAction({
-  name: "coco_agent",
+  name: OPENUI_CORE_ACTIONS[1],
   description: "Route a structured UI action back to the Agent conversation for reasoning.",
   params: z.object({
     actionType: z.string(),
@@ -49,42 +54,10 @@ const cocoAgentAction = defineAction({
   }),
 });
 
-export const OPENUI_CORE_COMPONENT_GROUPS: readonly ComponentGroup[] = [
-  {
-    name: "容器与布局",
-    components: ["Card", "ActionBar", "Callout"],
-    notes: [
-      "`Card` is always the top-level root statement; attach authoritative `entityUris` / `sourceDataRef` / `expectedPreimageHash` when present.",
-      "Use `Callout` for concise warnings or status notices, and `ActionBar` to group buttons horizontally.",
-    ],
-  },
-  {
-    name: "数据展示",
-    components: ["KvList", "DataTable", "SummaryChart"],
-    notes: [
-      "Use `KvList` for single records, `DataTable` for multi-row tabular snapshots, and `SummaryChart` for numeric comparisons.",
-      "Never pass `null, null` for both `items` and `dataRef` in `SummaryChart`.",
-    ],
-  },
-  {
-    name: "变更与恢复",
-    components: ["DiffCard", "RecoveryCard"],
-    notes: [
-      "Use `DiffCard` for dry-run field diffs locked by `preimageHash`.",
-      "Use `RecoveryCard` for exit-7 unknown write outcomes — never auto-retry writes.",
-    ],
-  },
-  {
-    name: "交互表单",
-    components: ["SchemaForm", "Form", "TextField", "SelectField", "ActionButton"],
-    notes: [
-      "Prefer `SchemaForm` for two-step preview+commit writes driven by operation schemas; use `Form` with `TextField`/`SelectField` + `ActionButton` for custom layouts.",
-    ],
-  },
-];
+export { OPENUI_CORE_COMPONENT_GROUPS };
 
 export const cocoOpenUILibrary = createLibrary({
-  root: "Card",
+  root: OPENUI_CORE_ROOT,
   components: [
     Card,
     KvList,
@@ -140,22 +113,6 @@ const CORE_GROUP_BY_NAME = new Map<string, string>(
     group.components.map((name) => [name, group.name] as const),
   ),
 );
-
-const CORE_EXAMPLES_BY_NAME: Readonly<Record<string, string>> = {
-  Card: 'root = Card("示例卡片", "副标题", [], null, null, [info])\ninfo = Callout("info", "提示", "这是根容器卡片示例")',
-  KvList:
-    'root = Card("详情", null, [], null, null, [kv])\nkv = KvList([{ label: "状态", value: "正常" }, { label: "版本", value: "0.2.0" }], null)',
-  DataTable:
-    'root = Card("表格", null, [], null, null, [tbl])\ntbl = DataTable([{ key: "name", label: "名称" }, { key: "status", label: "状态" }], [{ name: "上海", status: "晴" }], null, 5)',
-  SummaryChart:
-    'root = Card("趋势", null, [], null, null, [chart])\nchart = SummaryChart("逐时气温", [{ label: "09:00", value: 14 }, { label: "12:00", value: 20 }], null, null, null, "℃")',
-  DiffCard:
-    'root = Card("变更预览", null, [], null, null, [diff])\ndiff = DiffCard("阈值调整", "city/上海", "a1b2c3d4", [{ field: "maxTempC", before: 35, after: 32 }], null)',
-  RecoveryCard:
-    'root = Card("待核实", null, [], null, null, [rec])\nrec = RecoveryCard("写入结果未知", "请先执行只读核实，禁止自动重试。", ["weather", "alerts", "--json"], "studio.weather.alerts", "city/上海")',
-  Callout:
-    'root = Card("通知", null, [], null, null, [note])\nnote = Callout("info", "说明", "这是一条简洁的状态提示。")',
-};
 
 const extraActions = new Map<string, { action: ExtensionAction; ownerId?: string }>();
 const libraryNotifier = createVersionedNotifier();
