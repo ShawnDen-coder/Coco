@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import { ChevronDown, Settings2 } from "lucide-react";
+import { ChevronDown, Plug } from "lucide-react";
 import { useState } from "react";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { Button } from "@/components/ui/button";
@@ -49,10 +49,15 @@ export function ModelPicker({
   }
   if (!models.length)
     return (
-      <Button type="button" variant="ghost" size="sm" onClick={onManage}>
-        <Settings2 />
-        连接 AI 提供方
-      </Button>
+      <button
+        type="button"
+        title="连接 AI 提供方"
+        aria-label="连接 AI 提供方"
+        onClick={onManage}
+        className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:h-7 md:w-7"
+      >
+        <Plug className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
     );
   return (
     <Popover.Root open={open} onOpenChange={toggle}>
