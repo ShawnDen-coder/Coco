@@ -46,6 +46,16 @@ const platform = Platform.current();
 const installer = process.argv.includes("--installer");
 const target = { win32: "nsis", darwin: "dmg", linux: "AppImage" }[process.platform];
 if (!target) throw new Error("Unsupported desktop platform");
+const hasWinCert = Boolean(process.env.CSC_LINK || process.env.WIN_CSC_LINK);
+const hasMacCert = Boolean(process.env.CSC_LINK);
+const hasAppleNotarize =
+  hasMacCert &&
+  Boolean(
+    (process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER) ||
+      (process.env.APPLE_ID &&
+        process.env.APPLE_APP_SPECIFIC_PASSWORD &&
+        process.env.APPLE_TEAM_ID),
+  );
 await build({
   projectDir,
   targets: platform.createTarget(installer ? target : "dir"),
@@ -80,14 +90,17 @@ await build({
     ],
     win: {
       icon: join(desktop, "public/coco-icon.ico"),
-      signExecutable: Boolean(installer && process.env.CSC_LINK),
+      signExecutable: Boolean(installer && hasWinCert),
       // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder artifact macro
       artifactName: "${productName}-${version}-${arch}-Setup.${ext}",
     },
     mac: {
       icon: join(desktop, "public/coco-icon.png"),
       category: "public.app-category.productivity",
-      identity: process.env.CSC_LINK ? undefined : null,
+      identity: hasMacCert ? undefined : null,
+      hardenedRuntime: hasMacCert,
+      gatekeeperAssess: false,
+      notarize: hasAppleNotarize,
       // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder artifact macro
       artifactName: "${productName}-${version}-${arch}.${ext}",
     },
