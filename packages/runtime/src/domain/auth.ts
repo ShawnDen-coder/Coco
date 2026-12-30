@@ -1,11 +1,12 @@
-import type { AuthMode, Role } from "../types/primitives.js";
+import type { Role } from "../types/primitives.js";
 export interface UserPrincipal {
   kind: "user";
   actorId: string;
   displayName: string;
   roles: Role[];
   scopes: string[];
-  authMode: AuthMode;
+  // Kept in the plugin principal contract. The desktop has no login modes.
+  authMode: "local";
 }
 
 export interface SchedulerPrincipal {

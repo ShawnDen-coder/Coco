@@ -5,10 +5,10 @@ import {
   PinSessionInputSchema,
   RenameSessionInputSchema,
 } from "../types.js";
-import { authed, operator } from "./shared.js";
+import { base, operator } from "./shared.js";
 
 export const sessionRouter = {
-  list: authed.handler(({ context }) => context.bridge.listSessions(context.principal)),
+  list: base.handler(({ context }) => context.bridge.listSessions(context.principal)),
   create: operator
     .input(CreateSessionInputSchema.optional())
     .handler(async ({ input, context }) => {
@@ -21,7 +21,7 @@ export const sessionRouter = {
       });
       return res;
     }),
-  select: authed
+  select: base
     .input(z.object({ sessionId: z.string().min(1) }))
     .handler(({ input, context }) =>
       context.bridge.selectSession(input.sessionId, context.principal),
@@ -53,7 +53,7 @@ export const sessionRouter = {
       });
       return res;
     }),
-  markRead: authed
+  markRead: base
     .input(z.object({ sessionId: z.string().min(1) }))
     .handler(({ input, context }) =>
       context.bridge.markSessionRead(input.sessionId, context.principal),

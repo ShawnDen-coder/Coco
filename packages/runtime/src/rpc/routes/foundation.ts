@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { MAX_LIST_LIMIT, MAX_RUN_LIST_LIMIT } from "../../constants.js";
-import { authed, operator, requireDep } from "./shared.js";
+import { base, operator, requireDep } from "./shared.js";
 
 export const connectorRouter = {
-  listHealth: authed.handler(({ context }) => context.connectors?.listHealth() ?? []),
+  listHealth: base.handler(({ context }) => context.connectors?.listHealth() ?? []),
 };
 
 export const datasetRouter = {
-  list: authed.handler(({ context }) => context.datasets?.listDatasets() ?? []),
-  getRows: authed
+  list: base.handler(({ context }) => context.datasets?.listDatasets() ?? []),
+  getRows: base
     .input(
       z.object({
         datasetId: z.string().min(1),
@@ -25,8 +25,8 @@ export const datasetRouter = {
 };
 
 export const schedulerRouter = {
-  listJobs: authed.handler(({ context }) => context.scheduler?.listJobs() ?? []),
-  listRuns: authed
+  listJobs: base.handler(({ context }) => context.scheduler?.listJobs() ?? []),
+  listRuns: base
     .input(
       z
         .object({
@@ -61,7 +61,7 @@ export const schedulerRouter = {
 };
 
 export const dataRefRouter = {
-  getPage: authed
+  getPage: base
     .input(
       z.object({
         dataRef: z.string().min(1),

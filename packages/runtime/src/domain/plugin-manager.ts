@@ -464,7 +464,7 @@ export function createPluginManager(options: {
         return null;
       }
 
-      // Never expose manifest or server entries to browser clients.
+      // Never expose the manifest or runtime entry to the renderer.
       // Only allow the web entry (or its subdirectory) and the explicit contract file.
       const forbidden = new Set(
         ["plugin.json", verified.manifest.capabilities?.server]

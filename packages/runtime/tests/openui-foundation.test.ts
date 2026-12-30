@@ -396,7 +396,7 @@ describe("OpenUI safe-mutation foundation", () => {
       expect(executions).toBe(1);
       expect(h.changesets.get(unknownRes.changesetId ?? "")?.status).toBe("completed");
 
-      // Simulate server restart leaving a row in_flight.
+      // Simulate runtime restart leaving a row in_flight.
       h.db.orm
         .insert(uiActionStates)
         .values({

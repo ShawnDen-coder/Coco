@@ -303,8 +303,7 @@ export function handlePiSessionEvent(
       slot.updatedAt = nowIso();
       slot.messageCount = slot.session.messages.length;
       slot.diskPath = slot.sessionManager.getSessionFile() ?? slot.diskPath;
-      // Always mark unread on completion; viewing clients explicitly call markRead
-      // so server state stays accurate across multiple tabs and devices.
+      // The renderer marks the active session read only while its window is visible.
       host.meta.set(sessionId, { unread: true, inFlightTurn: undefined });
 
       // Preserve any undelivered queued messages as paused drafts when a turn ends aborted.

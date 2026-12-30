@@ -186,7 +186,7 @@ describe("createApprovalController", () => {
       type: "tool_call",
       toolCallId: "tc-env-cat",
       toolName: "bash",
-      input: { command: "cat apps/server/.env" },
+      input: { command: "cat project/.env" },
     } as ToolCallEvent);
     const rec = onRequired.mock.calls[0]?.[0];
     expect(rec.riskLevel).toBe("high");

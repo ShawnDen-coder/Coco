@@ -153,7 +153,7 @@ export async function openDomainDb(options: DomainDbOptions): Promise<DomainDb> 
 }
 
 /**
- * Atomically increments and returns `server_state.server_epoch` on every server start
+ * Atomically increments and returns `server_state.server_epoch` on every runtime start
  * so reconnecting clients reliably detect restarts even when in-memory EventStream.seq resets.
  */
 export function nextServerEpoch(domainDb: DomainDb): number {

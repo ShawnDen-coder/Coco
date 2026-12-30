@@ -1,12 +1,12 @@
 # RFC 0001：面向用户可扩展垂类 ADE 的 P0 健壮性底座契约
 
 - **日期**：2026-12-29
-- **状态**：Draft（待评审）
+- **状态**：历史草案。下文引用的是桌面化前的基线，当前架构见[架构与边界](../architecture.md)。
 - **基线提交**：`7630891`
 - **目标读者**：Coco 平台研发与架构评审者（准备拆解 P0 实施切片）
 - **关联文档**：
   - [领域数据、OpenUI 与多流程平台 CLI 底座调研](../research/domain-openui-cli-foundation.md)
-  - [Lody 前端设计规范参考](../../apps/web/docs/lody-design-rules.md)
+  - [Lody 前端设计规范参考](../../apps/desktop/docs/lody-design-rules.md)
   - [形式化验证说明](../../verification/README.zh-CN.md)
 
 ---
@@ -23,16 +23,16 @@
 
 当前仓库是干净的单机/通用聊天 Agent 底座，但以下 6 处实现会直接阻塞多平台数据操作、无人值守调度、固定操作与看板场景：
 
-| 现状位置                                                                                                                                      | 已核实事实                                                                                                                           | 新场景下的失效后果                                                                                    |
-| :-------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------- |
-| [apps/server/src/bridge.ts](../../apps/server/src/bridge.ts)（`L270`）                                                                        | `DefaultResourceLoader` 只注入 `approval.extension` 与 `createClientContextExtension`                                                | 无法挂载领域工具/MCP，也缺少统一的 `ctx.ui.confirm` 审批桥                                            |
-| [apps/server/src/approval.ts](../../apps/server/src/approval.ts)（`L27-L68`, `L84`）                                                          | `classifyToolCall` 只识别 `bash`/`powershell`/`read`/`write`/`edit`，其余返回 `null`（放行）；挂起记录仅存内存 `Map` 与 `setTimeout` | 自定义业务写工具默认免审批；服务重启丢失挂起单；无法承接定时任务跨小时挂起审批                        |
-| [apps/server/src/auth.ts](../../apps/server/src/auth.ts) / [router.ts](../../apps/server/src/rpc/router.ts)（`L22`）                          | `RpcContext` 只有 `authenticated: boolean`，鉴权仅支持单个 `COCO_ACCESS_TOKEN`                                                       | 无法区分操作人、定时任务责任人或项目权限；审计记录无法归属到具体个人                                  |
-| [apps/server/src/bridge.ts](../../apps/server/src/bridge.ts)（`L52`, `L878`, `L1143`）                                                        | `seenRequests` 仅存内存 `Map`（上限 200）；`submitAction` 省略 `sessionId` 时遍历所有 warm slots 查找 `approvalId`                   | 重启后幂等去重失效；多用户并发下存在跨会话误审或越权审批风险                                          |
-| [apps/server/src/session-meta.ts](../../apps/server/src/session-meta.ts)（`L74`, `L81`, `L98`）                                               | `sessions-meta.json` 全量序列化覆写，`void this.persist()` 异步吞错并仅打印 `console.warn`，无跨进程锁                               | `inFlightTurn` 落盘失败会导致崩溃后漏标中断；双开进程会互相静默覆写；无法承载审计、变更单和看板数据集 |
-| [apps/server/src/event-stream.ts](../../apps/server/src/event-stream.ts)（`L16`） / [index.ts](../../apps/server/src/index.ts)（`L119-L126`） | `EventStream.seq` 从内存 `0` 开始；`shutdown` 直接 `server.close()` + `bridge.dispose()` 并在 `shutdownTimeoutMs` 后强退             | 重启后 `seq` 归零可能导致前端旧游标丢弃新事件；强退会截断在途外部写与数据同步                         |
+| 现状位置                                                                                                                                                                                                                                                                                                    | 已核实事实                                                                                                                           | 新场景下的失效后果                                                                                    |
+| :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------- |
+| [apps/server/src/bridge.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/bridge.ts)（`L270`）                                                                                                                                                       | `DefaultResourceLoader` 只注入 `approval.extension` 与 `createClientContextExtension`                                                | 无法挂载领域工具/MCP，也缺少统一的 `ctx.ui.confirm` 审批桥                                            |
+| [apps/server/src/approval.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/approval.ts)（`L27-L68`, `L84`）                                                                                                                                         | `classifyToolCall` 只识别 `bash`/`powershell`/`read`/`write`/`edit`，其余返回 `null`（放行）；挂起记录仅存内存 `Map` 与 `setTimeout` | 自定义业务写工具默认免审批；服务重启丢失挂起单；无法承接定时任务跨小时挂起审批                        |
+| [apps/server/src/auth.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/auth.ts) / [router.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/rpc/router.ts)（`L22`）                          | `RpcContext` 只有 `authenticated: boolean`，鉴权仅支持单个 `COCO_ACCESS_TOKEN`                                                       | 无法区分操作人、定时任务责任人或项目权限；审计记录无法归属到具体个人                                  |
+| [apps/server/src/bridge.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/bridge.ts)（`L52`, `L878`, `L1143`）                                                                                                                                       | `seenRequests` 仅存内存 `Map`（上限 200）；`submitAction` 省略 `sessionId` 时遍历所有 warm slots 查找 `approvalId`                   | 重启后幂等去重失效；多用户并发下存在跨会话误审或越权审批风险                                          |
+| [apps/server/src/session-meta.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/session-meta.ts)（`L74`, `L81`, `L98`）                                                                                                                              | `sessions-meta.json` 全量序列化覆写，`void this.persist()` 异步吞错并仅打印 `console.warn`，无跨进程锁                               | `inFlightTurn` 落盘失败会导致崩溃后漏标中断；双开进程会互相静默覆写；无法承载审计、变更单和看板数据集 |
+| [apps/server/src/event-stream.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/event-stream.ts)（`L16`） / [index.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/index.ts)（`L119-L126`） | `EventStream.seq` 从内存 `0` 开始；`shutdown` 直接 `server.close()` + `bridge.dispose()` 并在 `shutdownTimeoutMs` 后强退             | 重启后 `seq` 归零可能导致前端旧游标丢弃新事件；强退会截断在途外部写与数据同步                         |
 
-此外，[bridge.ts](../../apps/server/src/bridge.ts)（`L542-L554`）目前将工具输出转成纯文本并按 `4000` 字符截断，丢弃了 `result.details`。该缺口属于 P1 结构化载荷通道，但 P0 必须提前把持久化快照表与接口位置留出。
+此外，[bridge.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/bridge.ts)（`L542-L554`）目前将工具输出转成纯文本并按 `4000` 字符截断，丢弃了 `result.details`。该缺口属于 P1 结构化载荷通道，但 P0 必须提前把持久化快照表与接口位置留出。
 
 ---
 
@@ -223,7 +223,7 @@ export interface ConnectorHealth {
 
 硬约束：
 
-- 受控 CLI 子进程一律使用 `execFile` 参数数组（禁用 shell 拼接），按连接器白名单注入单次凭据；继续保留 [config.ts](../../apps/server/src/config.ts) 剥离 `process.env` 的基线，确保通用 `bash` 读不到任何平台凭据。
+- 受控 CLI 子进程一律使用 `execFile` 参数数组（禁用 shell 拼接），按连接器白名单注入单次凭据；继续保留 [config.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/config.ts) 剥离 `process.env` 的基线，确保通用 `bash` 读不到任何平台凭据。
 - 只读请求遇 `429`/`502`/`503`/网络超时才允许带抖动指数退避（尊重 `Retry-After`）；写请求在发出字节后遇超时或 5xx **禁止自动重试**，必须返回 `outcome: "unknown"`。
 - 收到 `401`/`403`（凭据失效或吊销）时立即将连接器状态置为 `degraded_auth_required` 并告警，禁止循环重试。
 - 高频只读与看板同步优先使用常驻 SDK Provider（复用 Token 缓存与 single-flight 刷新），避免每次查询都 spawn 子进程。
@@ -290,7 +290,7 @@ export interface ApprovalRecord {
 ```
 
 - **Pi `ctx.ui.confirm` 桥**：在 `createAgentSession` 中注入 headless UI 适配器，将 `ctx.ui.confirm(...)` 路由到持久化 `ApprovalRecord`。
-- **强绑定校验**：`approval.resolve` 必须同时校验 `(approvalId, targetScope, actorId, requiredRole)` 与 `canonicalArgsHash`，移除现有 [bridge.ts](../../apps/server/src/bridge.ts)（`L1143`）省略 `sessionId` 跨 slot 搜索审批单的兜底分支。
+- **强绑定校验**：`approval.resolve` 必须同时校验 `(approvalId, targetScope, actorId, requiredRole)` 与 `canonicalArgsHash`，移除现有 [bridge.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/bridge.ts)（`L1143`）省略 `sessionId` 跨 slot 搜索审批单的兜底分支。
 - **执行前 CAS 校验**：审批通过后执行前必须重读远端生成新 `preimageHash`；若与审批单记录不一致，将该审批置为 `superseded`，拒绝覆盖写并要求重新预览。
 - **预留 `business_gate`**：当前仅支持单人审批决策；后续需要多角色会签或冻结窗拦截时，扩展为关联同一 `gateId` 的多条审批记录或策略检查即可，无需改动核心表结构。
 
@@ -459,7 +459,7 @@ stateDiagram-v2
 | `approvals` 处于 `pending`         | 若未过期则保留待审；已过期则结算为 `expired`                          | 支持定时任务跨重启挂起审批                                           |
 | `dataset_snapshots` 处于 `staging` | 清理或标记为 `rejected`，保留 `current_snapshot_id`                   | 确保看板永不被半截批次污染                                           |
 
-### 3. 分级优雅停机（替换当前 [index.ts](../../apps/server/src/index.ts) 粗暴退出）
+### 3. 分级优雅停机（替换当前 [index.ts](https://github.com/ShawnDen-coder/Coco/blob/76308912cf10c7581fd3f09f47f86db7298f5102/apps/server/src/index.ts) 粗暴退出）
 
 1. 收到 `SIGTERM`/`SIGINT` 后立即置 `draining = true`，停止派发新 Job，HTTP/RPC 拒绝新写请求（返回 `503`）。
 2. 中止纯只读 `dataset` 同步并释放对应租约，未完成 staging 批次标 `rejected`。

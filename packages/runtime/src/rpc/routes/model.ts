@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { SelectModelInputSchema, SetApiKeyInputSchema } from "../types.js";
-import { admin, authed, operator } from "./shared.js";
+import { admin, base, operator } from "./shared.js";
 
 export const modelRouter = {
-  list: authed.handler(({ context }) => context.bridge.listModels()),
+  list: base.handler(({ context }) => context.bridge.listModels()),
   select: operator.input(SelectModelInputSchema).handler(async ({ input, context }) => {
     const res = await context.bridge.selectModel(input, context.principal);
     context.audit?.record({
@@ -18,7 +18,7 @@ export const modelRouter = {
 };
 
 export const providerRouter = {
-  list: authed.handler(({ context }) => context.providers.list()),
+  list: base.handler(({ context }) => context.providers.list()),
   setApiKey: admin.input(SetApiKeyInputSchema).handler(async ({ input, context }) => {
     const res = await context.providers.setApiKey(input.providerId, input.apiKey);
     context.audit?.record({

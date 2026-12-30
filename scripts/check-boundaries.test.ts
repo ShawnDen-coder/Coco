@@ -19,10 +19,10 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
 }
 
 describe("checkBoundaries", () => {
-  it("resolves configured aliases for cycles and server edges without treating types as values", () => {
+  it("resolves configured aliases for cycles and runtime edges without treating types as values", () => {
     const config = JSON.stringify({
       compilerOptions: {
-        paths: { "@/*": ["./renderer/*"], "server/*": ["../../packages/runtime/src/*"] },
+        paths: { "@/*": ["./renderer/*"], "core/*": ["../../packages/runtime/src/*"] },
       },
     });
     const files = {
@@ -34,7 +34,7 @@ describe("checkBoundaries", () => {
     };
     withTempRepo(files, (root) => expect(checkBoundaries(root)).toEqual([]));
     withTempRepo(
-      { ...files, "apps/desktop/renderer/b.ts": 'import "@/a";import "server/rpc/router";' },
+      { ...files, "apps/desktop/renderer/b.ts": 'import "@/a";import "core/rpc/router";' },
       (root) => {
         const issues = checkBoundaries(root);
         expect(issues.some((issue) => issue.includes("circular dependency"))).toBe(true);
@@ -42,7 +42,7 @@ describe("checkBoundaries", () => {
       },
     );
   });
-  it("allows type-only import of packages/runtime/src/rpc/router from web", () => {
+  it("allows type-only import of @coco/runtime/rpc in the renderer", () => {
     withTempRepo(
       {
         "apps/desktop/renderer/orpc.ts":
@@ -55,7 +55,7 @@ describe("checkBoundaries", () => {
     );
   });
 
-  it("blocks runtime import of server from web", () => {
+  it("blocks value imports of @coco/runtime/rpc in the renderer", () => {
     withTempRepo(
       {
         "apps/desktop/renderer/orpc.ts": 'import { appRouter } from "@coco/runtime/rpc";\n',
@@ -69,7 +69,7 @@ describe("checkBoundaries", () => {
     );
   });
 
-  it("blocks node built-in and server packages in web", () => {
+  it("blocks node built-in and server packages in the renderer", () => {
     withTempRepo(
       {
         "apps/desktop/renderer/bad.ts":
@@ -81,7 +81,7 @@ describe("checkBoundaries", () => {
     );
   });
 
-  it("blocks server importing from web", () => {
+  it("blocks the runtime from importing the renderer", () => {
     withTempRepo(
       {
         "packages/runtime/src/bad.ts":
@@ -167,7 +167,7 @@ describe("checkBoundaries", () => {
     );
   });
 
-  it("blocks domain importing outer server layers and detects circular dependencies", () => {
+  it("blocks domain importing outer runtime layers and detects circular dependencies", () => {
     withTempRepo(
       {
         "packages/runtime/src/rpc/router.ts": "export const router = {};\n",

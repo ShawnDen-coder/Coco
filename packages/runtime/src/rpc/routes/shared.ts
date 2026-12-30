@@ -63,10 +63,8 @@ export const base = os.$context<RpcContext>().use(async ({ next }) => {
   }
 });
 
-export const authed = base;
-
-export function requireRole(role: Role) {
-  return authed.use(({ context, next }) => {
+function requireRole(role: Role) {
+  return base.use(({ context, next }) => {
     if (!hasRole(context.principal, role)) {
       throw new ORPCError("FORBIDDEN", { message: `Role "${role}" is required` });
     }

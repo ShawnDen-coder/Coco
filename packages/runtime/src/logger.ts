@@ -11,11 +11,3 @@ export function logWarn(message: string, detail?: unknown): void {
   }
   console.warn(`${LOG_PREFIX} ${message}`, detail);
 }
-
-export function logError(message: string, detail?: unknown): void {
-  if (detail === undefined) {
-    console.error(`${LOG_PREFIX} ${message}`);
-    return;
-  }
-  console.error(`${LOG_PREFIX} ${message}`, detail);
-}

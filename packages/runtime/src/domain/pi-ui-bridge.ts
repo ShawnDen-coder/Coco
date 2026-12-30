@@ -26,7 +26,7 @@ export interface HeadlessUiBridge {
 
 /**
  * Headless adapter mapping Pi `ctx.ui.confirm(...)` calls onto Coco's persistent
- * approval store and SSE stream. Always fails closed on deny, timeout, abort, or dispose.
+ * approval store and event stream. Always fails closed on deny, timeout, abort, or dispose.
  */
 export function createHeadlessUiBridge(options: {
   approvals: PersistentApprovalStore;

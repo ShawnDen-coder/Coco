@@ -4,11 +4,11 @@ import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
-const FORBIDDEN_WEB_PACKAGES = new Set(["hono", "@orpc/server", "@orpc/zod"]);
-const FORBIDDEN_WEB_PREFIXES = ["node:", "@earendil-works/", "hono/", "@orpc/server/"];
+const FORBIDDEN_RENDERER_PACKAGES = new Set(["hono", "@orpc/server", "@orpc/zod"]);
+const FORBIDDEN_RENDERER_PREFIXES = ["node:", "@earendil-works/", "hono/", "@orpc/server/"];
 const FORBIDDEN_DOMAIN_PACKAGES = new Set(["hono", "@orpc/server", "@orpc/zod"]);
 const FORBIDDEN_DOMAIN_PREFIXES = ["hono/", "@orpc/server/", "@earendil-works/"];
-const FORBIDDEN_DOMAIN_SERVER_PREFIXES = [
+const FORBIDDEN_DOMAIN_RUNTIME_PREFIXES = [
   "packages/runtime/src/rpc",
   "packages/runtime/src/bridge",
   "packages/runtime/src/runtime",
@@ -204,8 +204,8 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
         specifier === "electron" ||
         specifier.startsWith("electron/") ||
         specifier === "@coco/plugin-sdk/node" ||
-        FORBIDDEN_WEB_PACKAGES.has(specifier) ||
-        FORBIDDEN_WEB_PREFIXES.some((prefix) => specifier.startsWith(prefix))
+        FORBIDDEN_RENDERER_PACKAGES.has(specifier) ||
+        FORBIDDEN_RENDERER_PREFIXES.some((prefix) => specifier.startsWith(prefix))
       ) {
         violations.push(
           `${relFile}:${line} forbidden server/node import "${specifier}" in renderer`,
@@ -249,7 +249,7 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
       }
       if (
         layer !== "runtime" &&
-        (FORBIDDEN_WEB_PACKAGES.has(imp.specifier) ||
+        (FORBIDDEN_RENDERER_PACKAGES.has(imp.specifier) ||
           imp.specifier.startsWith("@earendil-works/") ||
           imp.specifier.startsWith("hono/") ||
           imp.specifier.startsWith("@orpc/server/"))
@@ -359,7 +359,7 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
           );
         } else if (
           isDomainFile &&
-          FORBIDDEN_DOMAIN_SERVER_PREFIXES.some(
+          FORBIDDEN_DOMAIN_RUNTIME_PREFIXES.some(
             (prefix) => strippedTarget === prefix || strippedTarget.startsWith(`${prefix}/`),
           )
         ) {
