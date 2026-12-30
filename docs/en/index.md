@@ -19,5 +19,5 @@ pnpm dev
 
 - [Architecture](/en/architecture): Pi-first design, AST boundaries, and OpenUI seams
 - [Providers & Subscriptions](/en/providers): Codex / Gemini OAuth login and runtime API keys
-- [Deployment & Config](/en/deployment): `varlock` env schema and Podman container setup
+- [Deployment & Config](/en/deployment): `varlock` env schema
 - [Verification](/en/verification): Vitest, smoke checks, and TLA+ / Lean 4 formal models

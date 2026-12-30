@@ -19,5 +19,5 @@ pnpm dev
 
 - [架构与边界](/architecture)：Pi-First 分层、AST 边界规则、OpenUI 接缝
 - [多 Provider 与订阅](/providers)：Codex / Gemini 订阅 OAuth 登录与按需 API Key
-- [部署与配置](/deployment)：`varlock` 环境变量 Schema 与 Podman 单容器部署
+- [部署与配置](/deployment)：`varlock` 环境变量 Schema
 - [测试与形式化验证](/verification)：Vitest、冒烟脚本以及 TLA+ / Lean 4 形式化模型

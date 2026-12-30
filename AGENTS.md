@@ -15,7 +15,6 @@
 
 - Strip `COCO_ACCESS_TOKEN` and all LLM provider API keys from `process.env` during startup (`apps/server/src/config.ts` fed by `varlock` via `apps/server/src/env.server.ts`) and register keys via `modelRuntime.setRuntimeApiKey(...)` so `bash` child processes never inherit secrets.
 - Environment schema lives in `apps/server/.env.schema` (`pnpm env:generate` generates gitignored `apps/server/src/env.ts`).
-- Container files live under `container/` (`container/Dockerfile`, `container/compose.yml`) targeting Podman.
 - High-risk tool calls are intercepted by `apps/server/src/approval.ts` with mandatory timeout auto-denial.
 
 ## UI & GenUI Conventions
