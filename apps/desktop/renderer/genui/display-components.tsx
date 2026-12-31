@@ -154,7 +154,7 @@ export const KvList = defineComponent({
 export const Person = defineComponent({
   name: "Person",
   description:
-    "Show a person's display name and WOA avatar using a known account, never an image URL.",
+    "Show a person's display name and optional configured avatar using a known account, never an image URL.",
   props: z.object({ name: z.string(), login: z.string().optional() }),
   component: ({ props }) => <PersonBadge name={props.name} login={props.login} />,
 });

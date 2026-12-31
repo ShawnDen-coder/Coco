@@ -5,7 +5,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { OpenUIBlock } from "../renderer/genui/OpenUIBlock";
 import { TurnTools } from "../renderer/genui/turn-previews";
 import { orpc, type ToolCallView } from "../renderer/lib/orpc";
+import { AvatarUrlResolverContext } from "../renderer/renderers/person";
 import { PinnedToolOutputCard } from "../renderer/renderers/ToolCardRegistry";
+
+const testAvatarResolver = (account: string) =>
+  `https://avatars.example.test/${encodeURIComponent(account)}/profile.jpg`;
 
 vi.mock("../renderer/lib/orpc", () => ({ orpc: { dataRef: { getPage: vi.fn() } } }));
 afterEach(cleanup);
@@ -53,13 +57,17 @@ function mockPage() {
   });
 }
 
-it("renders an existing OpenUI snapshot with WOA identities and eight-hour workdays without touching raw rows", async () => {
+it("renders an existing OpenUI snapshot with person identities and eight-hour workdays without touching raw rows", async () => {
   mockPage();
   const original = structuredClone(rows);
   render(
-    card(
-      'root = Card("任务", null, [], null, null, [tbl])\n' +
-        `tbl = DataTable(${JSON.stringify(columns)}, null, "r1", 20)`,
+    createElement(
+      AvatarUrlResolverContext.Provider,
+      { value: testAvatarResolver },
+      card(
+        'root = Card("任务", null, [], null, null, [tbl])\n' +
+          `tbl = DataTable(${JSON.stringify(columns)}, null, "r1", 20)`,
+      ),
     ),
   );
   const table = await screen.findByRole("table");
@@ -79,10 +87,10 @@ it("renders an existing OpenUI snapshot with WOA identities and eight-hour workd
   expect(table.textContent).not.toContain("HumanUser");
   const images = Array.from(table.querySelectorAll("img"));
   expect(images.map((img) => img.src)).toEqual(
-    ["alice", "bob", "alice"].map((login) => `https://dayu.woa.com/avatars/${login}/profile.jpg`),
+    ["alice", "bob", "alice"].map((login) => `https://avatars.example.test/${login}/profile.jpg`),
   );
   const [first] = images;
-  if (!first) throw new Error("Missing WOA avatar");
+  if (!first) throw new Error("Missing resolved avatar");
   fireEvent.error(first);
   expect(cells[0]?.querySelectorAll("img")).toHaveLength(1);
   expect(cells[0]?.textContent).toContain("王明");
@@ -120,8 +128,8 @@ it("uses only the matching receipt's formats for explicit and process tables", a
   expect(screen.getByText("工时（天）")).toBeTruthy();
 });
 
-it("renders standalone Person without accepting image URLs or guessing from ordinary strings", async () => {
-  const { container } = render(
+it("renders standalone Person with initials by default and ignores invalid logins or non-https URLs", async () => {
+  const defaultView = render(
     card(
       [
         'root = Card("团队", null, [], null, null, [a, b, tbl])',
@@ -133,7 +141,31 @@ it("renders standalone Person without accepting image URLs or guessing from ordi
   );
   expect(await screen.findByText("王明")).toBeTruthy();
   expect(screen.getByText("李华")).toBeTruthy();
-  expect(container.querySelectorAll("img")).toHaveLength(1);
+  expect(defaultView.container.querySelectorAll("img")).toHaveLength(0);
   expect(screen.getByText("7200")).toBeTruthy();
   expect(screen.getByText("someone 中文")).toBeTruthy();
+
+  defaultView.rerender(
+    createElement(
+      AvatarUrlResolverContext.Provider,
+      { value: testAvatarResolver },
+      card(
+        [
+          'root = Card("团队", null, [], null, null, [a, b])',
+          'a = Person("王明", "alice")',
+          'b = Person("李华", "../other")',
+        ].join("\n"),
+      ),
+    ),
+  );
+  expect(defaultView.container.querySelectorAll("img")).toHaveLength(1);
+
+  defaultView.rerender(
+    createElement(
+      AvatarUrlResolverContext.Provider,
+      { value: () => "javascript:alert(1)" },
+      card('root = Card("团队", null, [], null, null, [a])\na = Person("王明", "alice")'),
+    ),
+  );
+  expect(defaultView.container.querySelectorAll("img")).toHaveLength(0);
 });
