@@ -215,6 +215,7 @@ export interface PluginToolRuntimeOptions {
   uiBridge?: HeadlessUiBridge;
   sessionId?: string;
   maxDirectReadTools?: number;
+  reservedToolNames?: ReadonlySet<string>;
 }
 
 function listOwnerOpenUIWidgets(pluginHost: PluginHost | undefined, ownerId: string): string[] {
@@ -341,7 +342,8 @@ function buildSnapshotWrappedToolResult(input: {
   }
 
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(llmReceipt, null, 2) }],
+    // Keep structured receipts compact for the bounded transcript and replay preview.
+    content: [{ type: "text" as const, text: JSON.stringify(llmReceipt) }],
     details,
   };
 }
@@ -415,13 +417,18 @@ export function buildReadOnlyPluginTools(
     if (!owner) continue;
     if (tools.length >= limit) break;
 
-    let toolName = sanitizePluginToolName(op.operationId);
-    if (usedNames.has(toolName)) {
-      let suffix = 2;
-      while (usedNames.has(`${toolName}_${suffix}`)) suffix += 1;
-      toolName = `${toolName}_${suffix}`.slice(0, 64);
+    // Never let a plugin inherit a built-in, MCP or CLI tool's approval policy.
+    // A conflicting operation remains accessible by ID through the catalog.
+    const base = sanitizePluginToolName(op.operationId);
+    if (/^(?:mcp|cli)_/.test(base) || options?.reservedToolNames?.has(base)) continue;
+    let toolName = base;
+    for (let n = 2; usedNames.has(toolName); n++) {
+      const suffix = `_${n}`;
+      toolName = base.slice(0, 64 - suffix.length) + suffix;
     }
+    if (options?.reservedToolNames?.has(toolName)) continue;
     usedNames.add(toolName);
+    const definition = operations.get(op.operationId);
 
     const parameters = toolParameters(
       op.parameterSchema ?? {
@@ -439,6 +446,7 @@ export function buildReadOnlyPluginTools(
       parameters,
       execute: async (toolCallId, params, signal) => {
         if (
+          operations.get(op.operationId) !== definition ||
           !pluginHost.ownsOperation(owner.name, op.operationId) ||
           !operationPolicy(operations.computeEffectiveRiskLevel(op.operationId)).isReadOnly
         ) {
@@ -499,7 +507,7 @@ export function buildCliMetaTools(
     name: "cli_catalog",
     label: "cli_catalog",
     description:
-      "Search or list enabled plugin/CLI operations without loading every tool schema into context.",
+      "Discover enabled plugin operations, including those without a direct tool. Before constructing a URL or shell command, search for a matching domain operation (effect: read for queries).",
     promptSnippet: "Discover enabled CLI/plugin operations",
     parameters: toolParameters({
       type: "object",
@@ -528,8 +536,9 @@ export function buildCliMetaTools(
       const filtered = listOwnedOps()
         .filter((op) => {
           if (sys && !op.system.toLowerCase().includes(sys)) return false;
-          if (effect === "read" && op.hasWrites) return false;
-          if (effect === "write" && !op.hasWrites) return false;
+          const readOnly = operationPolicy(op.effectiveRiskLevel).isReadOnly;
+          if (effect === "read" && !readOnly) return false;
+          if (effect === "write" && readOnly) return false;
           if (effect === "destructive" && op.effectiveRiskLevel !== "destructive") return false;
           if (
             q &&

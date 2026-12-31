@@ -39,6 +39,10 @@ Structured CLI `--json` results never require the LLM to re-type large row array
 
 ## 3. Progressive Meta-Tools
 
+At the start of each turn, Coco refreshes the session's direct read tools from enabled plugins (up to eight). When an operation covers a query, the model is instructed to prefer it over a generic URL fetch or shell command. For other operations, search `cli_catalog` with `effect: "read"`, inspect the schema, then use `cli_call`. A UI widget alone is not a query result. Explicit source requests and per-session MCP choices still apply. Report access denials instead of retrying through another client.
+
+This is selection guidance, not a network filter. The host still checks live ownership and effective risk at execution time.
+
 To keep LLM context constant across dozens of CLIs, `buildCliMetaTools` provides:
 
 - `cli_catalog` — search/filter enabled operations by keyword, system, or effect.
