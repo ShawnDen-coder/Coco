@@ -88,8 +88,9 @@ try {
       },
     },
   });
-  const source = bundle[0].output[0].code;
-  await page.evaluate(`${source};globalThis.smokeRpc=SmokeClient.orpc;void 0`);
+  const attachSmokeClient = () =>
+    page.evaluate(`${bundle[0].output[0].code};globalThis.smokeRpc=SmokeClient.orpc;void 0`);
+  await attachSmokeClient();
   const result = await page.evaluate(async () => {
     const rpc = globalThis.smokeRpc;
     const snapshot = await rpc.chat.getSnapshot();
@@ -182,6 +183,7 @@ try {
       // Load the isolated fake credential without ever sending it to a provider.
       await page.reload();
       await ready();
+      await attachSmokeClient();
       const picker = page.getByRole("button", { name: "选择模型", exact: true });
       await picker.click();
       await page.getByRole("button", { name: /DeepSeek.*Flash/i }).click();
@@ -229,23 +231,43 @@ try {
       await page.getByRole("button", { name: "AI Provider", exact: true }).click();
       await page.getByRole("button", { name: "AI Provider", exact: true }).waitFor();
       await page.getByRole("heading", { name: "AI Provider" }).waitFor();
-      const defaultsTab = page.getByRole("button", { name: "模型用途", exact: true });
-      if (await defaultsTab.isVisible()) await defaultsTab.click();
-      await page.getByRole("button", { name: "新对话默认模型" }).click();
-      await page.getByRole("button", { name: /DeepSeek.*Flash/i }).click();
-      await page.getByRole("button", { name: "确认使用" }).click();
-      await page.getByRole("button", { name: "清除默认模型" }).waitFor();
+      const chatDefault = page.getByRole("combobox", { name: "新对话默认模型", exact: true });
+      const titleDefault = page.getByRole("combobox", { name: "对话标题", exact: true });
+      const confirm = page.getByRole("button", { name: "确认使用" });
+      const flash = page.getByRole("option", { name: /Flash/i });
+      await chatDefault.click();
+      await flash.click();
+      await page.getByRole("combobox", { name: "新对话默认模型推理强度" }).click();
+      await page.getByRole("option", { name: "high" }).click();
+      await page.getByRole("button", { name: "取消", exact: true }).click();
+      assert.match(await chatDefault.textContent(), /每次手动选择/);
+      await chatDefault.click();
+      await flash.click();
+      await confirm.click();
+      await confirm.waitFor({ state: "hidden" });
       // Saving preferences must not mutate the open, empty Pro conversation.
       assert.match(await picker.textContent(), /Pro/);
-      await page.getByRole("button", { name: "对话标题" }).click();
-      await page.getByRole("button", { name: /DeepSeek.*Flash/i }).click();
+      await titleDefault.click();
+      await flash.click();
       await page.getByText(/首条消息的前 500/).waitFor();
-      await page.getByRole("button", { name: "确认使用" }).click();
-      await page.getByRole("button", { name: "使用本地标题" }).waitFor();
-      assert.match(await page.getByRole("button", { name: "对话标题" }).textContent(), /Flash/);
-      assert.match(
-        await page.getByRole("button", { name: "新对话默认模型" }).textContent(),
-        /Flash/,
+      assert.equal(await page.evaluate(() => globalThis.smokeRpc.model.getTitleModel()), null);
+      await titleDefault.click();
+      await flash.waitFor();
+      await page.keyboard.press("Escape");
+      await flash.waitFor({ state: "hidden" });
+      assert(await confirm.isVisible());
+      await page.keyboard.press("Escape");
+      await confirm.waitFor({ state: "hidden" });
+      assert.match(await titleDefault.textContent(), /本地截取/);
+      await titleDefault.click();
+      await flash.click();
+      await confirm.click();
+      await confirm.waitFor({ state: "hidden" });
+      assert.match(await titleDefault.textContent(), /Flash/);
+      assert.match(await chatDefault.textContent(), /Flash/);
+      assert.equal(
+        await page.getByRole("button", { name: /使用本地标题|清除默认模型/ }).count(),
+        0,
       );
       await page.keyboard.press("Escape");
       const newChat = page.getByRole("button", { name: "新对话", exact: true }).first();
@@ -267,10 +289,18 @@ try {
       await page.getByText("缓存读取", { exact: true }).waitFor({ state: "hidden" });
       await page.locator('button[aria-label="设置"]').first().click();
       await page.getByRole("button", { name: "AI Provider", exact: true }).click();
-      if (await defaultsTab.isVisible()) await defaultsTab.click();
-      await page.getByRole("button", { name: "使用本地标题" }).click();
-      if (await defaultsTab.isVisible())
-        await page.getByRole("button", { name: "AI Provider", exact: true }).click();
+      await titleDefault.click();
+      await page.getByRole("option", { name: /本地截取/ }).click();
+      await confirm.click();
+      await confirm.waitFor({ state: "hidden" });
+      assert.match(await titleDefault.textContent(), /本地截取/);
+      await chatDefault.click();
+      await page.getByRole("option", { name: "每次手动选择" }).click();
+      await confirm.click();
+      await confirm.waitFor({ state: "hidden" });
+      assert.match(await chatDefault.textContent(), /每次手动选择/);
+      assert.equal(await page.evaluate(() => globalThis.smokeRpc.model.getTitleModel()), null);
+      assert.equal(await page.evaluate(() => globalThis.smokeRpc.model.getDefault()), null);
       const add = page.getByRole("button", { name: "添加 Provider" });
       await add.click();
       const openAI = page.getByRole("button", { name: "OpenAI", exact: true });

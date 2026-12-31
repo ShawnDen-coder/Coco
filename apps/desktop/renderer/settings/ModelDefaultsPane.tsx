@@ -1,16 +1,140 @@
-import { ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
-import { billing, findCurrentModel, ModelBrowser } from "@/components/chat/ModelBrowser";
+import { billing, findCurrentModel } from "@/components/chat/ModelBrowser";
+import { ProviderIcon } from "@/components/ProviderIcon";
 import { PanelListSkeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useAsyncPanel } from "@/hooks/useAsyncPanel";
 import { type ActiveModel, type ModelInfo, orpc } from "@/lib/orpc";
 
 const labels = { chat: "新对话默认模型", title: "对话标题" };
 type Purpose = keyof typeof labels;
 const choices: Purpose[] = ["chat", "title"];
-const empty = { chat: "每次手动选择", title: "截取首条消息 · 本地免费" };
-const reset = { chat: "清除默认模型", title: "使用本地标题" };
+const localOptions = { chat: "每次手动选择", title: "本地截取首条消息" };
+
+function modelKey(model: ActiveModel | ModelInfo | null) {
+  return model ? JSON.stringify([model.provider, model.connectionId, model.modelId]) : "local";
+}
+
+function confirmationText(purpose: Purpose, model: ModelInfo | null | undefined) {
+  if (purpose === "chat") {
+    return model
+      ? `只用于新对话。发送消息将使用 ${model.providerName ?? model.provider}（${billing(model)}）。`
+      : "新对话需手动选择模型，已有对话不变。";
+  }
+  return model
+    ? `首次回复成功后，将首条消息的前 500 个字符发送给 ${model.providerName ?? model.provider} 生成标题，不含附件或工具结果。该服务可能与对话服务不同，每个新对话额外按量计费一次。`
+    : "仅在本地截取首条消息，不再额外调用模型。";
+}
+
+function PurposeRow({
+  purpose,
+  models,
+  value,
+  disabled,
+  onChange,
+}: {
+  purpose: Purpose;
+  models: ModelInfo[];
+  value: ActiveModel | null;
+  disabled: boolean;
+  onChange: (value: ActiveModel | null) => void;
+}) {
+  const available = purpose === "title" ? models.filter((m) => m.billing === "usage") : models;
+  const current = findCurrentModel(available, value);
+  const byProvider = new Map<string, [ModelInfo, ...ModelInfo[]]>();
+  for (const model of available) {
+    const group = byProvider.get(model.provider);
+    if (group) group.push(model);
+    else byProvider.set(model.provider, [model]);
+  }
+  const label = labels[purpose];
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+      <span className="text-[13px] font-medium">{label}</span>
+      <div className="ml-auto flex min-w-0 max-w-full items-center gap-2">
+        <Select
+          value={modelKey(value)}
+          disabled={disabled}
+          onValueChange={(key) => {
+            if (key === "local") return onChange(null);
+            const model = available.find((m) => modelKey(m) === key);
+            if (!model || model.unavailableReason) return;
+            const level =
+              current?.provider === model.provider &&
+              model.thinkingLevels.find((l) => l === value?.thinkingLevel);
+            onChange({
+              provider: model.provider,
+              modelId: model.modelId,
+              connectionId: model.connectionId,
+              thinkingLevel: level || model.thinkingLevels[0],
+            });
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={label} className="min-w-0 max-w-60 gap-2">
+            {current && <ProviderIcon provider={current.provider} />}
+            <SelectValue>
+              {value ? (current?.label ?? value.modelId) : localOptions[purpose]}
+            </SelectValue>
+            {value && (!current || current.unavailableReason) && (
+              <span className="text-xs text-destructive">不可用</span>
+            )}
+          </SelectTrigger>
+          <SelectContent align="end" className="max-h-72 max-w-sm">
+            <SelectItem value="local">{localOptions[purpose]}</SelectItem>
+            {Array.from(byProvider, ([provider, group]) => (
+              <SelectGroup key={provider}>
+                <SelectLabel className="flex items-center gap-2">
+                  <ProviderIcon provider={provider} />
+                  {group[0].providerName ?? provider} · {billing(group[0])}
+                </SelectLabel>
+                {group.map((model) => (
+                  <SelectItem
+                    key={modelKey(model)}
+                    value={modelKey(model)}
+                    disabled={!!model.unavailableReason}
+                    title={model.unavailableReason ?? model.modelId}
+                  >
+                    <span className="max-w-72 truncate">{model.label}</span>
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            ))}
+          </SelectContent>
+        </Select>
+        {value && current && !current.unavailableReason && current.thinkingLevels.length > 1 && (
+          <Select
+            disabled={disabled}
+            value={value.thinkingLevel}
+            onValueChange={(next) => {
+              const thinkingLevel = current.thinkingLevels.find((level) => level === next);
+              if (thinkingLevel) onChange({ ...value, thinkingLevel });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={`${label}推理强度`} className="shrink-0 gap-2">
+              <SelectValue>{value.thinkingLevel}</SelectValue>
+            </SelectTrigger>
+            <SelectContent align="end">
+              {current.thinkingLevels.map((level) => (
+                <SelectItem key={level} value={level}>
+                  {level}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function ModelDefaultsPane({
   embedded = false,
@@ -24,11 +148,11 @@ export function ModelDefaultsPane({
     chat: null,
     title: null,
   });
-  const [editing, setEditing] = useState<Purpose>();
-  const [draft, setDraft] = useState<ActiveModel | null>(null);
+  const [draft, setDraft] = useState<{ purpose: Purpose; value: ActiveModel | null }>();
   const { loading, busyId, error, setError, runLoad, runMutation } = useAsyncPanel();
   useEffect(() => {
     void refreshKey;
+    setDraft(undefined);
     void runLoad(async () => {
       const [catalog, chat, title] = await Promise.all([
         orpc.model.list(),
@@ -39,7 +163,15 @@ export function ModelDefaultsPane({
       setDefaults({ chat, title });
     }, "无法读取模型设置。");
   }, [runLoad, refreshKey]);
-  const selected = findCurrentModel(models, draft);
+
+  function change(purpose: Purpose, value: ActiveModel | null) {
+    setError(null);
+    const saved = defaults[purpose];
+    const unchanged =
+      modelKey(saved) === modelKey(value) && saved?.thinkingLevel === value?.thinkingLevel;
+    setDraft(unchanged ? undefined : { purpose, value });
+  }
+
   function save(purpose: Purpose, value: ActiveModel | null) {
     void runMutation(
       purpose,
@@ -51,20 +183,22 @@ export function ModelDefaultsPane({
                 value ? { model: value, confirmSendingFirstMessage: true } : null,
               );
         setDefaults((prev) => ({ ...prev, [purpose]: saved }));
-        setEditing(undefined);
+        setDraft(undefined);
       },
       "无法保存模型设置。",
     );
   }
+
   if (loading) return <PanelListSkeleton rows={2} />;
+  const draftModel = draft && findCurrentModel(models, draft.value);
   return (
     <section
       className={embedded ? "w-full space-y-2" : "w-full"}
       aria-label="模型用途"
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && editing) {
-          e.preventDefault();
-          if (!busyId) setEditing(undefined);
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && draft && !event.defaultPrevented) {
+          event.preventDefault();
+          if (!busyId) change(draft.purpose, defaults[draft.purpose]);
         }
       }}
     >
@@ -81,97 +215,43 @@ export function ModelDefaultsPane({
         </p>
       )}
       <div className="coco-surface-card divide-y divide-border rounded-xl">
-        {choices.map((purpose) => {
-          const active = defaults[purpose];
-          const m = findCurrentModel(models, active);
-          const l = m?.thinkingLevels.find((l) => l === active?.thinkingLevel);
-          return (
-            <div key={purpose}>
-              <div className="flex items-center gap-2 px-4 py-2">
-                <button
+        {choices.map((purpose) => (
+          <div key={purpose}>
+            <PurposeRow
+              purpose={purpose}
+              models={models}
+              value={draft?.purpose === purpose ? draft.value : defaults[purpose]}
+              disabled={!!busyId || (!!draft && purpose !== draft.purpose)}
+              onChange={(value) => change(purpose, value)}
+            />
+            {draft?.purpose === purpose && (
+              <div className="flex flex-wrap items-center justify-end gap-3 px-4 pb-3">
+                <p className="min-w-48 flex-1 text-xs leading-5 text-muted-foreground">
+                  {confirmationText(purpose, draftModel)}
+                </p>
+                <Button
                   type="button"
-                  aria-label={labels[purpose]}
-                  aria-expanded={editing === purpose}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 py-1 text-left"
+                  size="sm"
+                  variant="ghost"
                   disabled={!!busyId}
-                  onClick={() => {
-                    setDraft(active);
-                    setError(null);
-                    setEditing(editing === purpose ? undefined : purpose);
-                  }}
+                  onClick={() => change(purpose, defaults[purpose])}
                 >
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium">{labels[purpose]}</span>
-                    <span className="mt-1 block truncate text-xs text-muted-foreground">
-                      {m
-                        ? `${m.providerName ?? m.provider} · ${m.label}${l ? ` · ${l}` : ""} · ${m.unavailableReason ? "不可用" : billing(m)}`
-                        : active
-                          ? `${active.modelId} · 连接不可用`
-                          : empty[purpose]}
-                    </span>
-                  </span>
-                  <ChevronRight size={16} className={editing === purpose ? "rotate-90" : ""} />
-                </button>
-                {active && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={!!busyId}
-                    onClick={() => save(purpose, null)}
-                  >
-                    {reset[purpose]}
-                  </Button>
-                )}
+                  取消
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={
+                    !!busyId || (!!draft.value && (!draftModel || !!draftModel.unavailableReason))
+                  }
+                  onClick={() => save(purpose, draft.value)}
+                >
+                  确认使用
+                </Button>
               </div>
-              {editing === purpose && (
-                <div className="border-t border-border">
-                  <ModelBrowser
-                    models={
-                      purpose === "title" ? models.filter((m) => m.billing === "usage") : models
-                    }
-                    value={draft}
-                    disabled={!!busyId}
-                    onChoose={(m, level) =>
-                      setDraft({
-                        provider: m.provider,
-                        modelId: m.modelId,
-                        connectionId: m.connectionId,
-                        thinkingLevel: level ?? m.thinkingLevels[0],
-                      })
-                    }
-                  />
-                  <div className="space-y-3 border-t border-border p-4">
-                    <p className="text-xs leading-5 text-muted-foreground">
-                      {purpose === "title"
-                        ? "首次回复成功后，将首条消息的前 500 个字符发送给所选服务生成标题，可能与对话服务不同。每个新对话额外按量计费一次，不发送附件或工具结果。交互式订阅不用于此任务。"
-                        : "只用于新对话，不改变当前对话。发送消息会消耗所选连接的套餐或余额。"}
-                    </p>
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={!!busyId}
-                        onClick={() => setEditing(undefined)}
-                      >
-                        取消
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={!!busyId || !selected || !!selected.unavailableReason}
-                        onClick={() => save(purpose, draft)}
-                      >
-                        确认使用
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
+            )}
+          </div>
+        ))}
       </div>
     </section>
   );
