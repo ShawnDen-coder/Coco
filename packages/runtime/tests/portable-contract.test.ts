@@ -37,6 +37,37 @@ const write = (name: string, config: unknown) =>
 const handler = (source: string) => ({ command: "node", args: ["-e", source] });
 const result = (value: unknown) => handler(`console.log(${JSON.stringify(JSON.stringify(value))})`);
 
+it("refreshes paged MCP lists atomically, coalesces changes and retires stale descriptors", async () => {
+  const host = createMcpHost({ pluginStateRootDir: data });
+  try {
+    const status = await host.activateUserServer("changing", {
+      type: "stdio",
+      command: "node",
+      args: [join(import.meta.dirname, "fixtures/portable-mcp.mjs")],
+    });
+    expect(status.status).toBe("connected");
+    const [first, second] = host.listTools();
+    if (!first || !second) throw Error("missing tools");
+    await host.callTool(first.toolName, { change: true });
+    await vi.waitFor(
+      () => expect(host.listTools().map((t) => t.originalName)).toEqual(["updated_2", "echo.two"]),
+      { timeout: 2500 },
+    );
+    expect(host.findTool(first.toolName)).toBeUndefined();
+    expect(host.findTool(second.toolName)).not.toBe(second);
+    expect(second.risk).toBe("read");
+    expect(host.findTool(second.toolName)?.risk).toBe("write");
+    expect(host.listStatus()[0]?.toolCount).toBe(2);
+    await host.callTool(second.toolName, { change: true });
+    await vi.waitFor(() => expect(host.listStatus()[0]?.status).toBe("error"));
+    expect(host.listTools()).toEqual([]);
+    await host.deactivateUserServer("changing");
+    expect(host.listStatus()).toEqual([]);
+  } finally {
+    await host.closeAll();
+  }
+});
+
 it("keeps opaque metadata, ignores unknown keys and rejects malformed identities and extension envelopes", () => {
   const manifest = {
     $schema: AGENT_PLUGIN_SCHEMA_URL,
