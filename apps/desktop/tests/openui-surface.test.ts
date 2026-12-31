@@ -176,16 +176,18 @@ describe("OpenUI helpers and collision safety", () => {
     );
     const filtered = filterUnreferencedPinnedTools(
       [
-        makeTool("t1", "table", "ref_1"),
-        makeTool("t2", "table", "ref_10"),
+        makeTool("t1", "record", "ref_1", "example.first"),
+        makeTool("t2", "record", "ref_10", "example.second"),
+        makeTool("raw", "table", "ref_raw", "example.query"),
+        makeTool("custom", "table", "ref_custom", "studio.weather.forecast"),
         makeTool("t3", "recovery", "ref_1"),
         makeTool("t4", "auth", "ref_1"),
         makeTool("t5", "record", "ref_1", "studio.weather.current"),
       ],
       segments,
-      (opId) => opId === "studio.weather.current",
+      (opId) => opId === "studio.weather.current" || opId === "studio.weather.forecast",
     );
-    expect(filtered.map((t) => t.toolCallId)).toEqual(["t2", "t3", "t4", "t5"]);
+    expect(filtered.map((t) => t.toolCallId)).toEqual(["t2", "custom", "t3", "t4", "t5"]);
 
     // When the Agent composes bespoke OpenUI widget(s) owned by `hint.system`, hide the monolithic fallback card.
     const composedSegments = splitMessageSegments(
@@ -236,7 +238,7 @@ describe("OpenUI helpers and collision safety", () => {
         makeTool("rec-2", "recovery", "ref_d", "studio.weather.set_alert"),
       ],
       [],
-      () => false,
+      (opId) => opId === "studio.weather.forecast",
       () => [],
     );
     expect(dupes.map((t) => t.toolCallId)).toEqual(["new-f", "rec-1", "rec-2"]);
@@ -269,7 +271,7 @@ describe("OpenUI helpers and collision safety", () => {
       (owner) => (owner === "studio.weather" ? ["WeatherDaily"] : []),
       { deferPluginFallback: true },
     );
-    expect(deferred.map((t) => t.toolCallId)).toEqual(["plain-1", "auth-1"]);
+    expect(deferred.map((t) => t.toolCallId)).toEqual(["auth-1"]);
   });
 
   it("normalizes single-line packed OpenUI assignments without touching quoted strings", () => {
