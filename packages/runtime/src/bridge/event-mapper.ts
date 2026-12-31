@@ -157,6 +157,10 @@ export function handlePiSessionEvent(
       if (matchIdx !== -1) {
         const [delivered] = slot.queuedMessages.splice(matchIdx, 1);
         if (delivered) {
+          if (delivered.hookContexts?.length) {
+            slot.queuedContexts ??= [];
+            slot.queuedContexts.push(...delivered.hookContexts);
+          }
           const userMessage: ChatMessage = {
             id: delivered.id,
             role: "user",

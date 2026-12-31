@@ -1,3 +1,4 @@
+import { validateHeaderName, validateHeaderValue } from "node:http";
 import {
   AGENT_PLUGIN_HOOKS_SCHEMA_URL,
   AGENT_PLUGIN_MCP_SCHEMA_URL,
@@ -17,6 +18,7 @@ import {
 } from "@coco/plugin-sdk";
 import { z } from "zod";
 import { AppError } from "../errors.js";
+import { logWarn } from "../logger.js";
 
 export {
   AGENT_PLUGIN_HOOKS_SCHEMA_URL,
@@ -94,16 +96,15 @@ export const AgentPluginManifestSchema = z
     $schema: z.literal(AGENT_PLUGIN_SCHEMA_URL),
     name: z
       .string()
-      .trim()
       .min(1)
       .max(64)
       .regex(
         AGENT_PLUGIN_NAME_RE,
         "Agent plugin name must be 1-64 lowercase alphanumeric characters with single '-' or '.' separators",
       ),
-    version: z.string().trim().min(1).max(64).optional(),
-    displayName: z.string().trim().min(1).max(120).optional(),
-    description: z.string().trim().max(500).optional(),
+    version: z.string().optional(),
+    displayName: z.string().optional(),
+    description: z.string().optional(),
     author: z
       .object({
         name: z.string().optional(),
@@ -120,7 +121,7 @@ export const AgentPluginManifestSchema = z
     keywords: z.array(z.string()).optional(),
     extensions: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
   })
-  .passthrough();
+  .strip();
 
 export const PluginManifestSchema = z
   .object({
@@ -130,9 +131,9 @@ export const PluginManifestSchema = z
       .min(1)
       .max(64)
       .regex(AGENT_PLUGIN_NAME_RE, "Plugin name must be valid kebab/dot identifier"),
-    version: z.string().trim().regex(SEMVER_RE, "Plugin version must be valid semver"),
-    title: z.string().trim().min(1).max(120),
-    description: z.string().trim().max(500),
+    version: z.string().min(1),
+    title: z.string().trim().min(1),
+    description: z.string(),
     icon: z
       .string()
       .trim()
@@ -153,13 +154,8 @@ const McpCwdSchema = z
   .string()
   .min(1)
   .refine(
-    (v) =>
-      v === "${PLUGIN_ROOT}" ||
-      v.startsWith("${PLUGIN_ROOT}/") ||
-      v === "${PLUGIN_DATA}" ||
-      v.startsWith("${PLUGIN_DATA}/") ||
-      v.startsWith("./"),
-    "cwd must be relative (./) or rooted at ${PLUGIN_ROOT} or ${PLUGIN_DATA}",
+    (v) => /^\$\{PLUGIN_(?:ROOT|DATA)\}(?:\/|$)/.test(v) || v.startsWith("./"),
+    "cwd must be relative (./) or rooted at PLUGIN_ROOT or PLUGIN_DATA",
   );
 
 export const McpStdioServerSchema = z
@@ -179,11 +175,58 @@ export const McpStdioServerSchema = z
   })
   .strict();
 
+export function isPortableCommand(command: string) {
+  if (!command || command.includes("\0")) return false;
+  if (command.startsWith("./")) return command.length > 2;
+  return !/[\s/\\:]/.test(command) && command !== "." && command !== "..";
+}
+
+function validEndpoint(value: string) {
+  if (
+    !/^https?:\/\/[^/?#]+/i.test(value) ||
+    /[\s#\\]/.test(value) ||
+    value.split(/[/?#]/)[3]?.includes("@")
+  )
+    return false;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password) return false;
+    return (
+      url.protocol === "https:" ||
+      url.hostname === "localhost" ||
+      url.hostname === "[::1]" ||
+      /^127\.\d+\.\d+\.\d+$/.test(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function validHeaders(headers: Record<string, string>) {
+  const names = new Set<string>();
+  try {
+    for (const [name, value] of Object.entries(headers)) {
+      validateHeaderName(name);
+      validateHeaderValue(name, value);
+      if (names.has(name.toLowerCase())) return false;
+      names.add(name.toLowerCase());
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const McpHttpServerSchema = z
   .object({
     type: z.enum(["streamable-http", "sse"]),
-    url: z.string().min(1),
-    headers: z.record(z.string(), z.string()).optional(),
+    url: z
+      .string()
+      .refine(validEndpoint, "Expected HTTPS or loopback HTTP without credentials or fragment"),
+    headers: z
+      .record(z.string(), z.string())
+      .refine(validHeaders, "Invalid or duplicate HTTP header")
+      .optional(),
     extensions: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
   })
   .strict();
@@ -193,10 +236,14 @@ export const McpServerConfigSchema = z.discriminatedUnion("type", [
   McpHttpServerSchema,
 ]);
 
+export const PortableMcpServerSchema = McpServerConfigSchema.refine(
+  (cfg) => cfg.type !== "stdio" || isPortableCommand(cfg.command),
+  "Expected a bare command or ./ executable",
+);
 export const McpConfigSchema = z
   .object({
     $schema: z.literal(AGENT_PLUGIN_MCP_SCHEMA_URL),
-    mcpServers: z.record(z.string().min(1), McpServerConfigSchema),
+    mcpServers: z.record(z.string(), PortableMcpServerSchema),
   })
   .strict();
 
@@ -205,7 +252,7 @@ export type McpConfig = z.infer<typeof McpConfigSchema>;
 
 export const HookHandlerSchema = z
   .object({
-    command: z.string().min(1),
+    command: z.string().refine(isPortableCommand),
     args: z.array(z.string()).optional(),
     extensions: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
   })
@@ -248,6 +295,12 @@ export function parsePluginManifest(raw: unknown): PluginManifest {
     if (!parsed.success) {
       throw new AppError("BAD_REQUEST", `Invalid plugin.json: ${parsed.error.message}`);
     }
+    for (const key of Object.keys(raw as object)) {
+      if (!Object.hasOwn(AgentPluginManifestSchema.shape, key))
+        logWarn(
+          `plugin ${parsed.data.name}: ignoring unknown plugin.json field ${JSON.stringify(key)}`,
+        );
+    }
     const rawCocoExt = parsed.data.extensions?.[COCO_EXTENSION_NAMESPACE];
     let cocoExt: z.infer<typeof CocoPluginExtensionSchema> = {};
     if (rawCocoExt !== undefined) {
@@ -260,14 +313,13 @@ export function parsePluginManifest(raw: unknown): PluginManifest {
       }
       cocoExt = extParsed.data;
     }
-    const version =
-      parsed.data.version && SEMVER_RE.test(parsed.data.version) ? parsed.data.version : "0.0.0";
+    const version = parsed.data.version || "0.0.0";
     const normalized: PluginManifest = {
       format: "agent-plugins",
       $schema: parsed.data.$schema,
       name: parsed.data.name,
       version,
-      title: parsed.data.displayName ?? cocoExt.title ?? parsed.data.name,
+      title: parsed.data.displayName?.trim() || cocoExt.title || parsed.data.name,
       description: parsed.data.description ?? "",
       ...(cocoExt.icon ? { icon: cocoExt.icon } : {}),
       ...(cocoExt.capabilities ? { capabilities: cocoExt.capabilities } : {}),

@@ -59,6 +59,7 @@ export function createPluginDevelopment(options: {
   installed: (name: string) => PluginLockEntry | undefined;
   validate: (dir: string) => PluginManifest;
   changed: (error?: string) => void;
+  published?: (entry: PluginLockEntry) => Promise<void>;
 }) {
   const { root, host, changed } = options;
   mkdirSync(root, { recursive: true });
@@ -132,6 +133,7 @@ export function createPluginDevelopment(options: {
       forget(name, serverDir);
       revisions.set(name, { entry, serverDir });
       published = true;
+      await options.published?.(entry);
       changed();
     } finally {
       if (!published) discard(dir);

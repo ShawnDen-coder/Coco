@@ -33,6 +33,7 @@ import {
 import { createPluginHooksRegistry, type PluginHooksRegistry } from "./domain/plugin-hooks.js";
 import { createPluginHost, type PluginHost } from "./domain/plugin-loader.js";
 import { createPluginManager, type PluginManager } from "./domain/plugin-manager.js";
+import { pluginSkillPaths } from "./domain/plugin-skills.js";
 import { createScheduledOperationResolver } from "./domain/scheduled-operations.js";
 import { createScheduler } from "./domain/scheduler.js";
 import { openDomainDb } from "./domain/storage/db.js";
@@ -207,7 +208,59 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       // Fail closed: allow only explicitly configured commands and outbound URL prefixes.
       policy: pluginRunPolicy,
     });
+    const skillsByPlugin = new Map<string, string[]>();
+    const skillPaths: string[] = [];
+    let skillRevision = 0;
+    // RPC contexts retain this array by reference. A package recovery must not
+    // erase independent component failures, or vice versa.
+    const clearIssues = (name: string, scope: "package" | "component") => {
+      for (let i = pluginIssues.length - 1; i >= 0; i--) {
+        const issue = pluginIssues[i];
+        if (issue?.name === name && (issue.component ? "component" : "package") === scope)
+          pluginIssues.splice(i, 1);
+      }
+    };
     pluginManager = createPluginManager({
+      onPackageIssueChanged: ({ name, version }, error) => {
+        clearIssues(name, "package");
+        if (error !== undefined)
+          pluginIssues.push({ name, version, reason: "load_error", message: error });
+      },
+      onComponentsChanged: async (name, plugin) => {
+        if (!pluginHooks || !mcpHost) return;
+        pluginHooks.unregisterPlugin(name);
+        const closed = mcpHost.deactivatePlugin(name);
+        const previous = skillsByPlugin.delete(name);
+        clearIssues(name, "component");
+        const paths = plugin ? pluginSkillPaths(plugin.pluginDir, plugin.manifest) : [];
+        if (paths.length) skillsByPlugin.set(name, paths);
+        if (paths.length || previous) {
+          skillRevision++;
+          skillPaths.splice(0, skillPaths.length, ...[...skillsByPlugin.values()].flat());
+        }
+        if (!plugin) {
+          await closed;
+          return;
+        }
+        const report = (component: "Hooks" | "MCP", error: unknown) => {
+          pluginIssues.push({
+            name,
+            component,
+            version: plugin.manifest.version,
+            reason: "load_error",
+            message: `Portable ${component}: ${error instanceof Error ? error.message : String(error)}`,
+          });
+        };
+        try {
+          pluginHooks.registerPlugin(name, plugin.pluginDir);
+        } catch (err) {
+          report("Hooks", err);
+        }
+        await Promise.all([
+          closed,
+          mcpHost.activatePlugin(name, plugin.pluginDir).catch((err) => report("MCP", err)),
+        ]);
+      },
       dataDir: config.dataDir,
       pluginsRootDir: dirs.pluginsDir,
       catalogDirs: [config.pluginCatalogDir ?? resolve(import.meta.dirname, "../../../packages")],
@@ -221,32 +274,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       loadDisabled: true,
     });
     pluginIssues = discovered.issues;
-    for (const plugin of discovered.pluginDirs) {
-      if (plugin.hasMcp) {
-        try {
-          await mcpHost.activatePlugin(plugin.name, plugin.pluginDir);
-        } catch (err) {
-          pluginIssues.push({
-            name: plugin.name,
-            version: plugin.version,
-            reason: "load_error",
-            message: `MCP init failed: ${err instanceof Error ? err.message : String(err)}`,
-          });
-        }
-      }
-      if (plugin.hasHooks) {
-        try {
-          pluginHooks.registerPlugin(plugin.name, plugin.pluginDir);
-        } catch (err) {
-          pluginIssues.push({
-            name: plugin.name,
-            version: plugin.version,
-            reason: "load_error",
-            message: `Hooks init failed: ${err instanceof Error ? err.message : String(err)}`,
-          });
-        }
-      }
-    }
+    for (const plugin of discovered.pluginDirs) await pluginManager.syncComponents(plugin.name);
     for (const userServer of mcpUserConfig.listUserServers()) {
       try {
         await mcpHost.activateUserServer(userServer.name, userServer.config, userServer.enabled);
@@ -363,7 +391,8 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       mcpHost,
       mcpPolicy,
       pluginHooks,
-      additionalSkillPaths: discovered.skillPaths,
+      additionalSkillPaths: skillPaths,
+      getSkillRevision: () => skillRevision,
     });
 
     let started = false;

@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { RuntimePluginDeclarationBuilder, RuntimePluginFacet } from "@coco/plugin-sdk/runtime";
 import type { ConnectorDescriptor } from "../connectors/types.js";
 import { AppError } from "../errors.js";
@@ -22,6 +22,7 @@ import {
   type RunPolicy,
   type RunTarget,
 } from "./plugin-manifest.js";
+import { pluginStatePath } from "./plugin-paths.js";
 import type { UiActionHandlerDef, UiActionRegistry } from "./ui-actions.js";
 
 /**
@@ -154,7 +155,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     }
 
     const pluginStateDir = options.pluginStateRootDir
-      ? resolve(options.pluginStateRootDir, manifest.name)
+      ? pluginStatePath(options.pluginStateRootDir, manifest.name)
       : undefined;
     if (pluginStateDir) {
       mkdirSync(pluginStateDir, { recursive: true });
@@ -290,6 +291,9 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       const manifestPath = join(pluginDir, "plugin.json");
       let raw: unknown;
       try {
+        if (lstatSync(pluginDir).isSymbolicLink()) throw new Error("Invalid plugin root");
+        if (!lstatSync(manifestPath).isFile())
+          throw new Error("Expected a regular plugin.json file");
         raw = JSON.parse(readFileSync(manifestPath, "utf8"));
       } catch (err) {
         throw new AppError(

@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { orpc } from "@/lib/orpc";
+import { MCP_SERVERS_CHANGED } from "@/lib/session-mcp";
 import { cn } from "@/lib/utils";
 import { SettingRow } from "@/settings/controls";
 
@@ -105,6 +106,15 @@ function isOverrideMode(value: unknown): value is OverrideMode {
 }
 
 function parseSpaceArgs(raw: string): string[] {
+  if (raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.every((value) => typeof value === "string"))
+        return parsed;
+    } catch {
+      /* Not a JSON argument array. */
+    }
+  }
   const tokens: string[] = [];
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
   let match = re.exec(raw);
@@ -157,7 +167,7 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
   const [mcpFormOpen, setMcpFormOpen] = useState(false);
   const [editingServerName, setEditingServerName] = useState<string | null>(null);
   const [serverName, setServerName] = useState("");
-  const [serverType, setServerType] = useState<"streamable-http" | "stdio">("streamable-http");
+  const [serverType, setServerType] = useState<McpTransportType>("streamable-http");
   const [serverUrl, setServerUrl] = useState("");
   const [serverCommand, setServerCommand] = useState("");
   const [serverArgs, setServerArgs] = useState("");
@@ -191,6 +201,8 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
   useEffect(() => {
     void refreshToken;
     void loadData();
+    window.addEventListener(MCP_SERVERS_CHANGED, loadData);
+    return () => window.removeEventListener(MCP_SERVERS_CHANGED, loadData);
   }, [loadData, refreshToken]);
 
   const resetMcpForm = () => {
@@ -211,7 +223,10 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
     if (entry.config.type === "stdio") {
       setServerType("stdio");
       setServerCommand(entry.config.command);
-      setServerArgs((entry.config.args ?? []).join(" "));
+      const args = entry.config.args ?? [];
+      setServerArgs(
+        args.some((arg) => !arg || /[\s"']/.test(arg)) ? JSON.stringify(args) : args.join(" "),
+      );
       setServerEnv(
         Object.entries(entry.config.env ?? {})
           .map(([k, v]) => `${k}=${v}`)
@@ -219,7 +234,7 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
       );
       setServerUrl("");
     } else {
-      setServerType("streamable-http");
+      setServerType(entry.config.type);
       setServerUrl(entry.config.url);
       setServerCommand("");
       setServerArgs("");
@@ -269,7 +284,7 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
             ...(parseEnvLines(serverEnv) ? { env: parseEnvLines(serverEnv) } : {}),
           }
         : {
-            type: "streamable-http" as const,
+            type: serverType,
             url: serverUrl.trim(),
           };
 
@@ -277,8 +292,8 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
       setError("stdio 模式必须填写启动命令（command）");
       return;
     }
-    if (config.type === "streamable-http" && !config.url) {
-      setError("streamable-http 模式必须填写服务 URL");
+    if (config.type !== "stdio" && !config.url) {
+      setError("请填写服务 URL");
       return;
     }
 
@@ -289,10 +304,17 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
       await orpc.mcp.saveUserServer({
         name: trimmedName,
         enabled: existing?.enabled ?? true,
-        config,
+        config:
+          existing?.config.type === config.type
+            ? ({
+                ...existing.config,
+                ...config,
+                ...(config.type === "stdio" ? { args: config.args, env: config.env } : {}),
+              } as typeof config)
+            : config,
       });
       resetMcpForm();
-      await loadData();
+      window.dispatchEvent(new Event(MCP_SERVERS_CHANGED));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "保存 MCP 服务失败");
     } finally {
@@ -309,7 +331,7 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
         enabled: nextEnabled,
         config: entry.config,
       });
-      await loadData();
+      window.dispatchEvent(new Event(MCP_SERVERS_CHANGED));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "切换 MCP 服务状态失败");
     } finally {
@@ -322,7 +344,7 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
     setError(null);
     try {
       await orpc.mcp.removeUserServer({ name });
-      await loadData();
+      window.dispatchEvent(new Event(MCP_SERVERS_CHANGED));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "删除 MCP 服务失败");
     } finally {
@@ -336,7 +358,7 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
     setError(null);
     try {
       await orpc.mcp.reconnectServer({ pluginName, serverName });
-      await loadData();
+      window.dispatchEvent(new Event(MCP_SERVERS_CHANGED));
       if (expandedServers[key]) {
         const tools = await orpc.mcp.listServerTools({ pluginName, serverName });
         setToolsByServer((prev) => ({ ...prev, [key]: tools }));
@@ -491,7 +513,7 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
                 <Select
                   value={serverType}
                   onValueChange={(v) => {
-                    if (v === "stdio" || v === "streamable-http") setServerType(v);
+                    if (v === "stdio" || v === "streamable-http" || v === "sse") setServerType(v);
                   }}
                 >
                   <SelectTrigger size="sm" aria-label="MCP 传输类型" className="h-8 w-full">
@@ -500,10 +522,11 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
                   <SelectContent>
                     <SelectItem value="streamable-http">streamable-http</SelectItem>
                     <SelectItem value="stdio">stdio</SelectItem>
+                    <SelectItem value="sse">sse</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              {serverType === "streamable-http" ? (
+              {serverType !== "stdio" ? (
                 <Input
                   aria-label="MCP 服务 URL"
                   placeholder="https://mcp.deepwiki.com/mcp"
@@ -531,9 +554,7 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
                   </div>
                   <textarea
                     aria-label="MCP 环境变量"
-                    placeholder={
-                      "可选环境变量，每行 KEY=VALUE\nMEMORY_FILE_PATH=${PLUGIN_DATA}/memory.jsonl"
-                    }
+                    placeholder={`可选环境变量，每行 KEY=VALUE\nMEMORY_FILE_PATH=\${PLUGIN_DATA}/memory.jsonl`}
                     value={serverEnv}
                     onChange={(e) => setServerEnv(e.target.value)}
                     rows={2}
@@ -683,7 +704,7 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
                           <Button
                             variant="ghost"
                             size="sm"
-                            disabled={busyKey !== null}
+                            disabled={busyKey !== null || server.status === "disabled"}
                             onClick={() =>
                               void handleReconnect(server.pluginName, server.serverName)
                             }

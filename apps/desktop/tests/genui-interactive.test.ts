@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
 import { MessageTranscript } from "../renderer/components/chat/MessageTranscript";
+import { SessionMcpPicker } from "../renderer/components/chat/SessionMcpPicker";
 import { ExtensionsPanel } from "../renderer/components/panels/ExtensionsPanel";
 import { WindowControls } from "../renderer/components/WindowControls";
 import { registerOpenUIComponent, unregisterOpenUIByOwner } from "../renderer/genui/library";
@@ -12,6 +13,11 @@ import { OpenUIBlock } from "../renderer/genui/OpenUIBlock";
 import type { CocoState } from "../renderer/hooks/useCoco";
 import { orpc, type SessionSummary } from "../renderer/lib/orpc";
 import { DEFAULT_APP_PREFERENCES } from "../renderer/lib/preferences";
+import {
+  MCP_SERVERS_CHANGED,
+  readSessionMcpSelection,
+  writeSessionMcpSelection,
+} from "../renderer/lib/session-mcp";
 import { activateWebPlugin, deactivateWebPlugin } from "../renderer/plugins/loader";
 import { loadInstalledWebPlugins } from "../renderer/plugins/runtime";
 import {
@@ -213,6 +219,26 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     );
   });
 
+  it("refreshes a previously empty picker and keeps an explicit empty MCP scope per session", async () => {
+    const change = vi.fn();
+    const status = await orpc.mcp.status();
+    vi.mocked(orpc.mcp.status).mockResolvedValueOnce({ ...status, servers: [] });
+    const view = render(createElement(SessionMcpPicker, { value: undefined, onChange: change }));
+    window.dispatchEvent(new Event(MCP_SERVERS_CHANGED));
+    const trigger = await screen.findByRole("button", { name: "选择当前会话启用的 MCP 服务" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: /studio.weather\/meteo/ }));
+    expect(change).toHaveBeenCalledWith([]);
+    writeSessionMcpSelection("a", []);
+    expect(readSessionMcpSelection("a")).toEqual([]);
+    expect(readSessionMcpSelection("b")).toBeUndefined();
+    view.rerender(
+      createElement(SessionMcpPicker, { value: readSessionMcpSelection("a"), onChange: change }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "全选" }));
+    expect(change).toHaveBeenLastCalledWith(undefined);
+    writeSessionMcpSelection("a", undefined);
+  });
   it("distinguishes an expired snapshot from unrelated RPC errors by code", async () => {
     const onExpired = vi.fn();
     vi.mocked(orpc.dataRef.getPage)

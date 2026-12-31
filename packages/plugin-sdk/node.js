@@ -142,7 +142,7 @@ function hashPluginDirectory(pluginDir, manifest, legacy) {
     manifest.capabilities?.contract,
     manifest.capabilities?.server,
     manifest.capabilities?.web,
-    manifest.capabilities?.skills,
+    manifest.format === "agent-plugins" ? undefined : manifest.capabilities?.skills,
   ]) {
     if (rel) declared.push(rel);
   }
@@ -182,8 +182,9 @@ export function savePluginLock(lockPath, lock) {
  * Atomically copies `sourceDir` into `targetDir` using a staging directory,
  * Win32 retry semantics, and rollback to the previous directory on failure.
  */
-export function copyPluginDirAtomically(sourceDir, targetDir, pluginsRootDir) {
-  assertNoSymlinks(sourceDir);
+export function copyPluginDirAtomically(sourceDir, targetDir, pluginsRootDir, options = {}) {
+  if (!options.portable) assertNoSymlinks(sourceDir);
+  else if (lstatSync(sourceDir).isSymbolicLink()) throw new PluginSymlinkError(sourceDir);
   const stagingDir = resolve(pluginsRootDir, `.staging-${Date.now()}-${randomUUID().slice(0, 8)}`);
   const backupDir = resolve(pluginsRootDir, `.backup-${Date.now()}-${randomUUID().slice(0, 8)}`);
   let movedOld = false;
@@ -193,9 +194,19 @@ export function copyPluginDirAtomically(sourceDir, targetDir, pluginsRootDir) {
       filter: (src) => {
         const rel = relative(sourceDir, src);
         if (!rel) return true;
+        // Portable components fail independently. Never follow or install a
+        // package link, even if it appears between validation and staging.
+        if (options.portable) {
+          const stat = lstatSync(src);
+          if (!stat.isDirectory() && !stat.isFile()) {
+            if (rel === "plugin.json") throw new PluginSymlinkError(rel);
+            return false;
+          }
+        }
         return !rel.split(sep).some((seg) => SKIP_COPY_NAMES.has(seg));
       },
     });
+    if (options.portable) assertNoSymlinks(stagingDir);
     if (existsSync(targetDir)) {
       renameDirWithWinRetry(targetDir, backupDir);
       movedOld = true;
@@ -223,6 +234,7 @@ function readJson(filePath, findings, label, required) {
     return null;
   }
   try {
+    if (!lstatSync(filePath).isFile()) throw new Error("Expected a regular file");
     return JSON.parse(readFileSync(filePath, "utf8"));
   } catch (err) {
     findings.push(`Invalid JSON in ${label}: ${err instanceof Error ? err.message : String(err)}`);
@@ -276,12 +288,13 @@ export function checkPluginDirectory(pluginDir, options = {}) {
   const isAgentFormat = isAgentPluginManifest(manifest);
   const requirePackageJson =
     options.requirePackageJson !== undefined ? options.requirePackageJson : !isAgentFormat;
-  const pkg = readJson(
-    resolve(rootDir, "package.json"),
-    findings,
-    "package.json",
-    requirePackageJson,
-  );
+  const portableOnly = options.manifestOnly && isAgentFormat;
+  const pkg =
+    portableOnly &&
+    !manifest.extensions?.[COCO_EXTENSION_NAMESPACE]?.capabilities?.server &&
+    !manifest.extensions?.[COCO_EXTENSION_NAMESPACE]?.capabilities?.web
+      ? null
+      : readJson(resolve(rootDir, "package.json"), findings, "package.json", requirePackageJson);
 
   if (manifest && typeof manifest === "object" && !Array.isArray(manifest)) {
     if (isAgentFormat) {
@@ -311,6 +324,33 @@ export function checkPluginDirectory(pluginDir, options = {}) {
       if (manifest.description !== undefined && typeof manifest.description !== "string") {
         findings.push('plugin.json "description" must be a string');
       }
+      for (const key of [
+        "homepage",
+        "repository",
+        "license",
+        "privacyPolicyUrl",
+        "termsOfServiceUrl",
+      ]) {
+        if (manifest[key] !== undefined && typeof manifest[key] !== "string")
+          findings.push(`plugin.json ${key} must be a string`);
+      }
+      const object = (value) =>
+        value !== null && typeof value === "object" && !Array.isArray(value);
+      if (
+        manifest.author !== undefined &&
+        (!object(manifest.author) ||
+          Object.entries(manifest.author).some(
+            ([key, value]) => !["name", "email", "url"].includes(key) || typeof value !== "string",
+          ))
+      ) {
+        findings.push("plugin.json author must contain only name, email and url strings");
+      }
+      if (
+        manifest.keywords !== undefined &&
+        (!Array.isArray(manifest.keywords) ||
+          manifest.keywords.some((value) => typeof value !== "string"))
+      )
+        findings.push("plugin.json keywords must be an array of strings");
       if (manifest.extensions !== undefined) {
         if (
           !manifest.extensions ||
@@ -319,6 +359,8 @@ export function checkPluginDirectory(pluginDir, options = {}) {
         ) {
           findings.push('plugin.json "extensions" must be an object');
         } else {
+          if (Object.values(manifest.extensions).some((value) => !object(value)))
+            findings.push("plugin.json extension values must be objects");
           const cocoExt = manifest.extensions[COCO_EXTENSION_NAMESPACE];
           if (cocoExt && typeof cocoExt === "object" && !Array.isArray(cocoExt)) {
             for (const key of Object.keys(cocoExt)) {
@@ -369,8 +411,9 @@ export function checkPluginDirectory(pluginDir, options = {}) {
     findings.push("plugin.json root must be a JSON object");
   }
 
+  // Installation validates each portable component separately, after verifying the package.
   const mcpPath = resolve(rootDir, "mcp.json");
-  if (existsSync(mcpPath)) {
+  if (!portableOnly && existsSync(mcpPath)) {
     const mcp = readJson(mcpPath, findings, "mcp.json", false);
     if (mcp && typeof mcp === "object" && !Array.isArray(mcp)) {
       if (mcp.$schema !== AGENT_PLUGIN_MCP_SCHEMA_URL) {
@@ -407,7 +450,7 @@ export function checkPluginDirectory(pluginDir, options = {}) {
   }
 
   const hooksPath = resolve(rootDir, "hooks.json");
-  if (existsSync(hooksPath)) {
+  if (!portableOnly && existsSync(hooksPath)) {
     const hooks = readJson(hooksPath, findings, "hooks.json", false);
     if (hooks && typeof hooks === "object" && !Array.isArray(hooks)) {
       if (hooks.$schema !== AGENT_PLUGIN_HOOKS_SCHEMA_URL) {

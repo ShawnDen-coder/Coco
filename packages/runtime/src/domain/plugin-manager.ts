@@ -70,6 +70,8 @@ export interface ResolvedPluginAsset {
 }
 
 export interface PluginManager {
+  syncComponents(name: string): Promise<void>;
+  whenComponentsReady(name: string): Promise<void>;
   watchDevelopmentPlugins(changed: (error?: string) => void): Promise<() => Promise<void>>;
   listInstalled(): InstalledPluginSummary[];
   listAvailable(): AvailablePluginSummary[];
@@ -126,6 +128,12 @@ export function createPluginManager(options: {
   catalogDirs?: string[];
   audit?: AuditLogger;
   allowReserved?: boolean;
+  /** Clear the previous package issue on recovery or removal; replace it on failure. */
+  onPackageIssueChanged?: (entry: PluginLockEntry, error?: string) => void;
+  onComponentsChanged?: (
+    name: string,
+    plugin: { pluginDir: string; manifest: PluginManifest } | null,
+  ) => Promise<void>;
 }): PluginManager {
   const lockPath = options.lockPath ?? resolve(options.dataDir, "plugins.lock.json");
   const pluginsRootDir = options.pluginsRootDir ?? resolve(options.dataDir, "plugins");
@@ -166,9 +174,34 @@ export function createPluginManager(options: {
     }
   };
 
+  const pendingComponents = new Map<string, Promise<void>>();
+  function syncComponents(name: string) {
+    if (!options.onComponentsChanged) return Promise.resolve();
+    const entry = readLock().plugins.find((p) => p.name === name);
+    const update = options.onComponentsChanged(
+      name,
+      entry ? readVerifiedEntry(currentEntry(entry)) : null,
+    );
+    pendingComponents.set(name, update);
+    void update
+      .catch((err) => logWarn("Failed to synchronize plugin components", err))
+      .finally(() => {
+        if (pendingComponents.get(name) === update) pendingComponents.delete(name);
+      });
+    return update;
+  }
+
+  const hasSkillsAt = (manifest: PluginManifest | null, dir: string) =>
+    Boolean(
+      manifest &&
+        (manifest.format === "agent-plugins"
+          ? existsSync(join(dir, "skills"))
+          : manifest.capabilities?.skills),
+    );
   const validateSource = (resolvedSource: string, allowReserved = options.allowReserved) => {
     const staticFindings = checkPluginDirectory(resolvedSource, {
       allowReserved,
+      manifestOnly: true,
       requirePackageJson: existsSync(join(resolvedSource, "package.json")),
     });
     if (staticFindings.length > 0) {
@@ -204,7 +237,12 @@ export function createPluginManager(options: {
 
     if (!alreadyInsideRoot) {
       try {
-        copyPluginDirAtomically(resolvedSource, targetDir, pluginsRootDir);
+        copyPluginDirAtomically(resolvedSource, targetDir, pluginsRootDir, {
+          portable:
+            manifest.format === "agent-plugins" &&
+            !manifest.capabilities?.server &&
+            !manifest.capabilities?.web,
+        });
       } catch (err) {
         const msg = toErrorMessage(err);
         const code = err instanceof PluginSymlinkError ? "BAD_REQUEST" : "INTERNAL";
@@ -244,6 +282,8 @@ export function createPluginManager(options: {
   };
 
   return {
+    syncComponents,
+    whenComponentsReady: (name) => pendingComponents.get(name) ?? Promise.resolve(),
     async watchDevelopmentPlugins(changed) {
       if (development) throw new Error("Already watching development plugins");
       const watcher = createPluginDevelopment({
@@ -255,6 +295,10 @@ export function createPluginManager(options: {
           return entry && readVerifiedEntry(entry) ? entry : undefined;
         },
         validate: validateSource,
+        published: (entry) => {
+          options.onPackageIssueChanged?.(entry);
+          return syncComponents(entry.name);
+        },
         changed,
       });
       development = watcher;
@@ -288,7 +332,7 @@ export function createPluginManager(options: {
           activated: Boolean(active),
           hasServer,
           hasWeb: Boolean(manifest?.capabilities?.web),
-          hasSkills: Boolean(manifest?.capabilities?.skills),
+          hasSkills: hasSkillsAt(manifest, resolve(pluginsRootDir, entry.dir)),
           checksum: entry.checksum,
           operationCount: active?.operationCount ?? 0,
           connectorCount: active?.connectorCount ?? 0,
@@ -343,7 +387,7 @@ export function createPluginManager(options: {
             sourceDir: candidateDir,
             hasServer: Boolean(manifest.capabilities?.server),
             hasWeb: Boolean(manifest.capabilities?.web),
-            hasSkills: Boolean(manifest.capabilities?.skills),
+            hasSkills: hasSkillsAt(manifest, candidateDir),
             installed: Boolean(lockEntry),
             enabled: lockEntry?.enabled ?? false,
             activated: activatedNames.has(manifest.name),
@@ -381,6 +425,7 @@ export function createPluginManager(options: {
 
     installFromDir: (sourceDir, installOpts) => {
       const { entry } = installCore(sourceDir, installOpts);
+      void syncComponents(entry.name);
       restartRequired = true;
       return { entry, requiresRestart: true };
     },
@@ -398,7 +443,7 @@ export function createPluginManager(options: {
             cacheKey: entry.checksum.slice(0, 12),
           });
           const current = readLock().plugins.find((p) => p.name === entry.name);
-          if (!current || current.checksum !== entry.checksum)
+          if (!current || currentEntry(current).checksum !== entry.checksum)
             throw new AppError("CONFLICT", "Installation superseded");
           options.host.registerLoaded(manifest, facet, {
             allowReserved: installOpts?.allowReserved ?? options.allowReserved,
@@ -412,7 +457,14 @@ export function createPluginManager(options: {
       } else {
         options.host.unload(manifest.name);
       }
-      const needsRestart = !hotLoaded || Boolean(manifest.capabilities?.skills);
+      // A late import must not replace the diagnostics of a newer revision.
+      const installed = readLock().plugins.find((p) => p.name === entry.name);
+      if (installed && currentEntry(installed).checksum === entry.checksum) {
+        options.onPackageIssueChanged?.(entry, hotLoadError);
+        await syncComponents(entry.name);
+      }
+      const needsRestart =
+        !hotLoaded || (!options.onComponentsChanged && hasSkillsAt(manifest, targetDir));
       if (needsRestart) {
         restartRequired = true;
       }
@@ -439,9 +491,11 @@ export function createPluginManager(options: {
       savePluginLock(lockPath, lock);
 
       development?.schedule();
+      void syncComponents(name);
       const manifest = loadEntryManifest(currentEntry(updated));
       const hasServer = Boolean(manifest?.capabilities?.server);
-      const hasSkills = Boolean(manifest?.capabilities?.skills);
+      const hasSkills =
+        !options.onComponentsChanged && hasSkillsAt(manifest, resolve(pluginsRootDir, updated.dir));
       let hostToggled = true;
       if (hasServer) {
         hostToggled = options.host.setEnabled(name, enabled);
@@ -469,11 +523,16 @@ export function createPluginManager(options: {
         throw new AppError("NOT_FOUND", `Plugin not found in lockfile: "${name}"`);
       }
       const [removed] = lock.plugins.splice(idx, 1);
-      const hadSkills = removed ? Boolean(loadEntryManifest(removed)?.capabilities?.skills) : false;
+      const hadSkills =
+        removed && !options.onComponentsChanged
+          ? hasSkillsAt(loadEntryManifest(removed), resolve(pluginsRootDir, removed.dir))
+          : false;
       options.host.unload(name);
       development?.forget(name);
       development?.schedule();
       savePluginLock(lockPath, lock);
+      if (removed) options.onPackageIssueChanged?.(removed);
+      void syncComponents(name);
       if (removed) {
         const pluginDir = resolve(pluginsRootDir, removed.dir);
         if (

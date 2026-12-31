@@ -261,18 +261,22 @@ export const pluginRouter = {
     }),
   setEnabled: admin
     .input(z.object({ name: z.string().trim().min(1).max(120), enabled: z.boolean() }))
-    .handler(({ input, context }) =>
-      requireDep(context.pluginManager, "PluginManager").setEnabled(input.name, input.enabled, {
+    .handler(async ({ input, context }) => {
+      const manager = requireDep(context.pluginManager, "PluginManager");
+      const result = manager.setEnabled(input.name, input.enabled, {
         actorId: context.principal.actorId,
-      }),
-    ),
+      });
+      await manager.whenComponentsReady(input.name);
+      return result;
+    }),
   remove: admin
     .input(z.object({ name: z.string().trim().min(1).max(120) }))
-    .handler(({ input, context }) =>
-      requireDep(context.pluginManager, "PluginManager").remove(input.name, {
-        actorId: context.principal.actorId,
-      }),
-    ),
+    .handler(async ({ input, context }) => {
+      const manager = requireDep(context.pluginManager, "PluginManager");
+      const result = manager.remove(input.name, { actorId: context.principal.actorId });
+      await manager.whenComponentsReady(input.name);
+      return result;
+    }),
   invokeOperation: operator
     .input(
       z.object({
@@ -378,7 +382,7 @@ export const mcpRouter = {
     .input(
       z.object({
         pluginName: z.string().trim().min(1).max(120),
-        serverName: z.string().trim().min(1).max(120),
+        serverName: z.string(),
       }),
     )
     .handler(({ input, context }) =>
@@ -423,7 +427,7 @@ export const mcpRouter = {
     .input(
       z.object({
         pluginName: z.string().trim().min(1).max(120),
-        serverName: z.string().trim().min(1).max(120),
+        serverName: z.string(),
       }),
     )
     .handler(async ({ input, context }) => {

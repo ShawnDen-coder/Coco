@@ -1,4 +1,5 @@
 ---
+
 name: mcp-hooks-demo
 description: Demonstrates Agent Plugins 1.1.0 skills auto-discovery alongside MCP servers (DeepWiki, Memory, Fetch) and lifecycle hooks.
 ---

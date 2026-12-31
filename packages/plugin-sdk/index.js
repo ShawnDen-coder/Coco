@@ -79,8 +79,7 @@ export function normalizePluginManifest(raw) {
     (typeof raw.displayName === "string" && raw.displayName.trim()) ||
     (typeof cocoExt.title === "string" && cocoExt.title.trim()) ||
     (typeof raw.name === "string" ? raw.name : "");
-  const version =
-    typeof raw.version === "string" && raw.version.trim() ? raw.version.trim() : "0.0.0";
+  const version = typeof raw.version === "string" && raw.version ? raw.version : "0.0.0";
   const description = typeof raw.description === "string" ? raw.description.trim() : "";
   const icon = typeof cocoExt.icon === "string" ? cocoExt.icon.trim() : undefined;
   return {

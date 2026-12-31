@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { type SessionInfo, SessionManager } from "@earendil-works/pi-coding-agent";
 import { assertInboxAttachment } from "../attachments.js";
 import { DEFAULT_START_TIMEOUT_MS } from "../constants.js";
@@ -716,13 +716,32 @@ export class CocoBridge {
       this.validateAttachmentPaths(input.attachments);
     }
 
-    slot.activeCapabilities = input.capabilities;
-
     const cleanText = uiAction ? input.text : stripUiActionMarker(input.text);
     const attachmentNote =
       input.attachments && input.attachments.length > 0
         ? `\n\n[Attachments]\n${input.attachments.map((a) => `- ${sanitizeAttachmentName(a.name)} (${a.path})`).join("\n")}`
         : "";
+    const submitted = await this.options.pluginHooks?.runEvent("UserPromptSubmit", {
+      session_id: slot.sessionId,
+      cwd: resolve(this.options.workspaceDir),
+      prompt: cleanText + attachmentNote,
+    });
+    if (submitted?.blockReason) throw new AppError("BAD_REQUEST", submitted.blockReason);
+    if (this.disposed || this.deletingSessionIds.has(slot.sessionId))
+      throw new AppError("CONFLICT", "Session closed");
+    this.requireCurrentModel(slot);
+    slot.requestGeneration = (slot.requestGeneration ?? 0) + 1;
+    const start = async () => {
+      const revision = this.options.getSkillRevision?.();
+      if (slot.skillRevision !== revision) {
+        await slot.session.reload();
+        slot.skillRevision = revision;
+      }
+      slot.activeCapabilities = input.capabilities;
+      slot.promptContexts = submitted?.additionalContexts;
+      slot.messageCount += 1;
+      this.startIdlePrompt(slot, promptText, userMessage);
+    };
     const marker = uiAction ? encodeUiActionMarker(uiAction) : "";
     const promptText = `${marker}${cleanText}${attachmentNote}`;
     const ts = nowIso();
@@ -761,8 +780,7 @@ export class CocoBridge {
         slot.uiBridge?.denyAllPending();
         await slot.session.abort();
         this.requireCurrentModel(slot);
-        slot.messageCount += 1;
-        this.startIdlePrompt(slot, promptText, userMessage);
+        await start();
         const result: SendResult = { accepted: true, dispatch: "interrupt_requested" };
         cacheRequest(slot, input.clientRequestId, result);
         return result;
@@ -773,6 +791,7 @@ export class CocoBridge {
         id: userMessage.id,
         text: userMessage.text,
         promptText,
+        hookContexts: submitted?.additionalContexts,
         mode,
         paused: false,
         createdAt: ts,
@@ -805,8 +824,7 @@ export class CocoBridge {
       return result;
     }
 
-    slot.messageCount += 1;
-    this.startIdlePrompt(slot, promptText, userMessage);
+    await start();
     const result: SendResult = { accepted: true, dispatch: "started" };
     cacheRequest(slot, input.clientRequestId, result);
     return result;
@@ -952,6 +970,7 @@ export class CocoBridge {
     if (!slot) return;
     this.assertSessionAccess(slot.sessionId, actor);
     await withQueueLock(slot, async () => {
+      slot.requestGeneration = (slot.requestGeneration ?? 0) + 1;
       const wasStreaming = slot.session.isStreaming;
       this.clearStartTimer(slot);
       pauseSessionQueue(slot, this.getQueueCallbacks());
