@@ -26,6 +26,7 @@ describe("studio.shotgrid webFacet registration", () => {
     assert.equal(webFacet.version, PLUGIN_VERSION);
 
     let settingsCard = null;
+    let view;
     const blocks = new Map();
     const fakeReact = {
       createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
@@ -33,6 +34,9 @@ describe("studio.shotgrid webFacet registration", () => {
 
     webFacet.declare(
       {
+        appView: (spec, component) => {
+          view = { spec, component };
+        },
         settingsCard: (fn) => {
           settingsCard = fn;
         },
@@ -49,6 +53,8 @@ describe("studio.shotgrid webFacet registration", () => {
     assert.equal(typeof settingsCard, "function");
     const workbenchEl = settingsCard();
     assert.equal(workbenchEl.props.embedded, true);
+    assert.equal(view.spec.id, "workbench");
+    assert.equal(view.component, workbenchEl.type);
 
     const blockRenderer = blocks.get(SHOTGRID_FORM_BLOCK_LANG);
     assert.equal(typeof blockRenderer, "function");

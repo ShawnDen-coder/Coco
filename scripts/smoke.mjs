@@ -37,10 +37,19 @@ try {
     await mkdir(cli, { recursive: true });
     await writeFile(
       join(cli, "main.js"),
-      `console.log(JSON.stringify({ok:true,data:{
-   smoke:process.argv.slice(2).join(" ")==="auth status --json",
-   isolated:!process.env.DEEPSEEK_API_KEY&&!process.env.COCO_ACCESS_TOKEN
-   }}))`,
+      `const args=process.argv.slice(2);
+      const ok=(data,meta={})=>console.log(JSON.stringify({ok:true,data,meta}));
+      if(args.join(" ")==="--version --json")ok({name:"shotgrid-cli",contractVersion:1,version:"0.3.2"});
+      else if(args.join(" ")==="auth status --json")ok({smoke:true,isolated:!process.env.DEEPSEEK_API_KEY&&!process.env.COCO_ACCESS_TOKEN});
+      else if(args[0]==="auth")ok({profiles:[]});
+      else if(args[0]==="entities")ok([{name:"Task"}]);
+      else if(args[0]==="explain")ok({fields:[]});
+      else if(args.join(" ")==="find -f - --json"){
+        const query=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+        if(query.entity!=="Task"||query.filters[0]?.[2]?.id!==91||query.limit!==25)process.exit(2);
+        const count=query.page===1?25:1;
+        ok(Array.from({length:count},(_,i)=>({type:"Task",id:25*(query.page-1)+i+1})),{hasMore:count===25?null:false});
+      }else process.exit(2);`,
     );
   }
   const { seedAppViewSession, viewCard } = await import(
@@ -54,6 +63,9 @@ try {
       "在设置 → 扩展 → [MCP 服务](coco://ui/settings/extensions/mcp) 中管理服务器。",
       viewCard("coco://ui/settings/extensions/mcp"),
       "[AI Provider](coco://ui/settings/providers)",
+      ...(process.platform === "win32"
+        ? ["[工作台](coco://ui/plugins/studio.shotgrid/workbench)"]
+        : []),
       history,
       `[拒绝写操作](${preferences}?save=1)`,
       viewCard("coco://app/index.html"),
@@ -103,12 +115,12 @@ try {
   assert(await entries.nth(2).isDisabled(), "Unclosed OpenUI card enabled navigation");
   assert.equal(await settingsDialog.count(), 0);
   const unavailable = page.getByRole("button", { name: "此入口不可用" });
-  await unavailable.nth(2).waitFor();
-  assert.deepEqual(await unavailable.evaluateAll((buttons) => buttons.map((el) => el.disabled)), [
-    true,
-    true,
-    true,
-  ]);
+  const unavailableCount = process.platform === "win32" ? 4 : 3;
+  await unavailable.nth(unavailableCount - 1).waitFor();
+  assert.deepEqual(
+    await unavailable.evaluateAll((buttons) => buttons.map((el) => el.disabled)),
+    Array(unavailableCount).fill(true),
+  );
   assert.equal(await page.locator('a[href^="coco:"]').count(), 0);
   const composer = page.locator("textarea").first();
   await composer.fill("未发送的测试草稿");
@@ -288,7 +300,7 @@ try {
   const attachSmokeClient = () =>
     page.evaluate(`${bundle[0].output[0].code};globalThis.smokeRpc=SmokeClient.orpc;void 0`);
   await attachSmokeClient();
-  await page.evaluate(async () => {
+  await page.evaluate(async (installShotGrid) => {
     const rpc = globalThis.smokeRpc;
     const plugins = await rpc.plugin.list();
     const weather = plugins.available.find((p) => p.name === "studio.weather");
@@ -300,6 +312,10 @@ try {
       if (error.code !== "BAD_REQUEST") throw error;
     }
     await rpc.plugin.install({ dir: weather.sourceDir });
+    if (installShotGrid) {
+      const sg = plugins.available.find((p) => p.name === "studio.shotgrid");
+      await rpc.plugin.install({ dir: sg.sourceDir });
+    }
     const [plugin] = await rpc.plugin.webList();
     if (!plugin.entryUrl.startsWith("coco://app/plugins/")) throw new Error(plugin.entryUrl);
     await import(plugin.entryUrl);
@@ -307,11 +323,30 @@ try {
       const response = await fetch(new URL(path, plugin.entryUrl));
       if (response.status !== 404) throw new Error("private plugin resource available");
     }
-  });
+  }, process.platform === "win32");
   await page.reload();
   await ready();
   const { checkResponseLayout } = await import("./smoke-response-layout.mjs");
   await checkResponseLayout(page);
+  if (process.platform === "win32") {
+    await page.getByRole("button", { name: "打开ShotGrid 工作台" }).click();
+    const workbench = page.getByRole("dialog", { name: "ShotGrid 工作台" });
+    await workbench.getByText("CLI 0.3.2").waitFor();
+    const find = workbench.getByRole("button", { name: "查询", exact: true });
+    await find.first().click();
+    await workbench.getByLabel("实体 API 名称").fill("Task");
+    await workbench.getByLabel("项目 ID（可选）").fill("91");
+    await find.last().click();
+    await workbench.getByText("第 1 页 · 本页 25 条").waitFor();
+    await workbench.getByRole("button", { name: "检查下一页" }).click();
+    await workbench.getByText("第 2 页 · 本页 1 条").waitFor();
+    assert(await workbench.getByRole("button", { name: "下一页", exact: true }).isDisabled());
+    await workbench.getByLabel("项目 ID（可选）").fill("92");
+    assert.equal(await workbench.getByText(/本页 1 条/).count(), 0);
+    await page.keyboard.press("Escape");
+    await workbench.waitFor({ state: "hidden" });
+    console.log("ShotGrid workbench passed: version, scoped query, unknown next page, reset.");
+  }
   await attachSmokeClient();
   const resetResult = await page.evaluate(async () => {
     const rpc = globalThis.smokeRpc;
@@ -364,7 +399,6 @@ try {
       const rpc = globalThis.smokeRpc;
       const plugins = await rpc.plugin.list();
       const sg = plugins.available.find((entry) => entry.name === "studio.shotgrid");
-      await rpc.plugin.install({ dir: sg.sourceDir });
       return rpc.plugin.invokeOperation({
         pluginName: sg.name,
         operationId: "studio.shotgrid.authStatus",
