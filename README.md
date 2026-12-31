@@ -12,7 +12,7 @@ Coco 是一个基于 [Pi](https://github.com/earendil-works/pi) 的基础 **ADE�
 
 - **Pi 原生基础设施**：直接复用 `@earendil-works/pi-coding-agent`（`ModelRuntime`、`SessionManager`、`DefaultResourceLoader`、`createAgentSession` 等），不重复造 Agent 循环、模型注册表或会话存储。
 - **三层隔离与 MessagePort 通信**：Electron Main 负责窗口、单实例锁、系统凭证与受控资源协议；Renderer 启用沙箱与上下文隔离，仅通过 `@coco/runtime/rpc` 类型导入经 oRPC MessagePort 调用本地运行时；嵌入式运行时独立运行在 Utility Process 中，不依赖 Electron 与 React。
-- **插件化扩展底座**：通过 `@coco/plugin-sdk` 提供统一契约与双端入口（运行时 `server.js`、界面 `web.js`），支持从内置目录或授权本地目录安装可信插件；资源通过带校验和的协议加载。仓库内置 ShotGrid、Weather 插件及 `examples/plugin-hello` 示例。
+- **插件化扩展底座**：通过 `@coco/plugin-sdk` 提供统一契约与双端入口（运行时 `server.js`、界面 `web.js`），支持从内置目录或授权本地目录安装可信插件；资源通过带校验和的协议加载。仓库中的插件和示例均用 TypeScript / TSX 开发，构建后以原生 JavaScript ESM 交付。桌面安装包内置 ShotGrid 和 Weather。
 - **生成式 UI（OpenUI）**：`packages/openui-catalog` 与 Renderer 的 `genui/library.tsx` 保持同步；后端文本流与 JSONL 保持原始文本，前端经 `splitter.ts` + `BlockRegistry.tsx` 渲染，交互事件统一经 `apps/desktop/renderer/lib/actions.ts` 分发。
 - **安全基线**：启动前剥离 `COCO_ACCESS_TOKEN` 与 LLM Provider API Key，通过 `modelRuntime.setRuntimeApiKey(...)` 注入，避免 `bash` 等子进程继承密钥；持久化密钥使用 Electron `safeStorage`；高危工具调用经 `packages/runtime/src/approval.ts` 拦截，并强制超时自动拒绝。
 - **形式化验证**：`verification/` 提供 `EventStream`、`Approval`、`PersistentApproval`、`ChangeSet`、`SchedulerLease`、`PluginLifecycle` 的 TLA+ 与 Lean 4 模型，校验事件流、审批幂等、租约与插件生命周期等关键不变量。
@@ -28,8 +28,11 @@ packages/
   plugin-sdk/            插件契约与类型（runtime / renderer / node 入口）
   plugin-shotgrid/       内置 ShotGrid CLI 插件
   plugin-weather/        内置 Weather 插件（Open-Meteo）
+  plugin-planner/        日程看板插件（演示数据）
 examples/
-  plugin-hello/          最小插件示例
+  plugin-hello-ts/       TypeScript 插件模板
+  plugin-hello/          便签与侧边栏示例
+  plugin-mcp-hooks-demo/ MCP 与命令钩子示例
 verification/            TLA+（tla/）与 Lean 4（lean/）形式化规范
 docs/                    中英文架构、部署、验证与 RFC 文档
 ```

@@ -32,9 +32,10 @@ pnpm dev
 
 ### TypeScript 插件
 
-从 `examples/plugin-hello-ts/` 复制模板到 `packages/plugin-<名称>/`，不要复制 `dist/` 和 `node_modules/`。更新包名、`src/plugin.json` 和 `src/contract.ts` 中的身份信息，在 `pnpm-workspace.yaml` 注册目录并运行 `pnpm install`。内置的 ShotGrid 插件使用同一套构建流程。
+从 `examples/plugin-hello-ts/` 复制模板到 `packages/plugin-<名称>/`，不要复制 `dist/` 和 `node_modules/`。更新包名、`src/plugin.json` 和 `src/contract.ts` 中的身份信息，在 `pnpm-workspace.yaml` 注册目录并运行 `pnpm install`。仓库内的所有插件和示例都使用这套构建流程。
 
 - 在 `src/contract.ts` 共享操作名、参数和回执类型。在 `src/server.ts` 用 SDK 声明操作，仍需在运行时校验输入。在 `src/web.tsx` 使用宿主注入的 React 和 `TypedRendererPluginHost`，不要导入 React 运行库或后端模块。
+- 仅提供 MCP 和钩子的插件可参考 `examples/plugin-mcp-hooks-demo/`。构建时会把 `src/hook-guard.mts` 编译为 `dist/hook-guard.mjs`，并复制 `mcp.json`、`hooks.json` 和 `skills/`。钩子配置应引用编译后的文件名。
 - 运行 `pnpm typecheck` 检查类型，`pnpm plugin:build` 构建插件，`pnpm plugin:test` 重新构建并测试交付产物。测试放在 `tests/*.test.mjs`，从 `dist/` 加载真实入口，至少覆盖一次成功调用和一次非法输入。
 - 手动安装或分发时只选插件的 `dist/`。该目录包含 ESM 入口、清单和资源，不依赖 TypeScript。已有 JavaScript 插件继续使用原目录。
 
@@ -42,7 +43,7 @@ pnpm dev
 
 `pnpm dev` 会自动编译 TypeScript 插件并监听 `src/`。编译或静态检查失败时保留上次可用的 `dist/`，修复后保存即可。只开发插件时可单独运行 `pnpm plugin:watch`，不要同时运行两个监听进程。
 
-运行 `pnpm dev` 后，在「设置 → 扩展」中打开插件开关，首次开启会自动安装插件。启动时，Coco 会为已安装且启用的同名插件加载可信工作区 `packages/plugin-*/` 下的开发副本。保存 `web.js`、`web/`、`server.js`、`server/`、`contract.js` 或 `plugin.json` 后自动更新，无需刷新窗口。修改界面不会重新初始化插件后端。后端加载失败时请查看开发终端；修正后再次保存即可。
+运行 `pnpm dev` 后，在「设置 → 扩展」中打开插件开关，首次开启会自动安装插件。启动时，Coco 会为已安装且启用的同名插件加载可信工作区 `packages/plugin-*/` 下的开发副本。修改 `src/` 下的界面、服务端、共享契约或清单后，Coco 会在构建成功时加载新产物，无需刷新窗口。旧版 JavaScript 插件仍直接监听原目录。修改界面不会重新初始化插件后端。后端加载失败时请查看开发终端；修正后再次保存即可。
 
 热重载不会改写已安装副本或锁文件。插件持久化状态仍使用当前数据目录，建议设置独立的 `DATA_DIR`。新增插件目录后请重启开发进程。技能文件不参与热重载，修改后仍需重新安装插件并重启。运行 `pnpm build && pnpm test:plugin-dev` 可在临时目录验证热重载。
 
