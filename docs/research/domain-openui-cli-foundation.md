@@ -9,7 +9,7 @@
 
 ## 背景与目标
 
-后续计划在 `coco` 上接入领域数据（例如英雄联盟手游的皮肤数据），让 Agent 协同 **APM 管理**（按游戏业务语境主要是产品/运营/资产协同管理；若指 Application Performance Management，大载荷直查、实时视图与指标口径分离的结论同样适用）。核心诉求包括：
+后续计划在 `coco` 上接入领域数据（例如业务资产与任务数据），让 Agent 协同 **领域运营与流程管理**（大载荷直查、实时视图与指标口径分离）。核心诉求包括：
 
 1. 大量业务语义（实体、枚举、口径、风险级别、跨系统映射）；
 2. 生成式 UI（之前评估过 OpenUI）；
@@ -21,7 +21,7 @@
 
 ### 结论
 
-**不需要推翻重来**。当前 `coco` 作为“个人/单机通用 Agent”底座很干净；但升级到“领域数据 + 业务语义 + 多人协同 APM + 生产级 OpenUI”时，存在明确的 P0/P1 结构缺口。
+**不需要推翻重来**。当前 `coco` 作为“个人/单机通用 Agent”底座很干净；但升级到“领域数据 + 业务语义 + 多人协同运营 + 生产级 OpenUI”时，存在明确的 P0/P1 结构缺口。
 
 ### 可直接复用的部分（不动）
 
@@ -33,26 +33,26 @@
 
 1. **底座仍是“编码/Shell Agent”，缺少领域工具层与业务语义层**
    - `apps/server/src/bridge.ts:270-275` 构造 `DefaultResourceLoader` 时只注入了 `approval.extension` 和 `createClientContextExtension`，`cwd` 固定为全局 `dirs.brainDir`，没有独立的领域 Tool / MCP 挂载、数据源适配器或业务 Ontology/口径字典注入机制。
-   - `apps/server/src/approval.ts:27-68` 的风控分类完全硬编码为 `bash`/`powershell`/`read`/`write`/`edit` 及 `.env`、`auth.json` 正则。未来的业务写工具（改皮肤定价、上下架、排期、发布活动）会直接返回 `null`（默认放行、无审批），也无实体/字段级 diff 预览。
+   - `apps/server/src/approval.ts:27-68` 的风控分类完全硬编码为 `bash`/`powershell`/`read`/`write`/`edit` 及 `.env`、`auth.json` 正则。未来的业务写工具（改字段取值、变更状态、排期、发布）会直接返回 `null`（默认放行、无审批），也无实体/字段级 diff 预览。
 2. **缺少用户身份、RBAC 与操作审计归属**
    - `apps/server/src/auth.ts:12-24` 与 `apps/server/src/rpc/router.ts:21-54` 只有单一静态口令 `COCO_ACCESS_TOKEN`，上下文只有 `authenticated: boolean`。
    - 协作场景下无法区分操作者身份、项目权限与审批责任人；`sessionsDir` 和元数据全局共享，审批记录也没有 `actorId`。
 3. **单机文件型存储撑不住业务对象与协同状态**
    - `apps/server/src/session-meta.ts` 使用单个 `sessions-meta.json` 全量序列化覆盖写；会话列表依赖 `SessionManager.list()` 扫磁盘。
-   - 缺少关系型/结构化存储（如 SQLite / Postgres）来承载操作审计日志、幂等变更单、跨会话共享的任务/皮肤草稿/看板状态，以及供 OpenUI 直拉的数据快照。
+   - 缺少关系型/结构化存储（如 SQLite / Postgres）来承载操作审计日志、幂等变更单、跨会话共享的任务/草稿/看板状态，以及供 OpenUI 直拉的数据快照。
 
 ### P1 — OpenUI 接缝上的 3 个结构断层
 
 1. **工具结果被压成纯文本并 4KB 硬截断，缺少“数据与视图分离”通道**
    - `apps/server/src/bridge.ts:553-570` 和 `apps/server/src/messages.ts:138-144` 将 `toolResult` 转为纯文本并 `.slice(0, 4000)` 硬截断，`argsSummary` 截断到 400 字符。
-   - 皮肤表、指标等结构化数据不应让 LLM 手写进 ` ```openui `（慢、贵、易截断、且易幻觉）。正确方式是：**工具产出带 `dataRef` 的结构化快照，OpenUI 只输出引用 `dataRef` 的布局声明，前端走 RPC 拉权威数据渲染**。
+   - 业务表、指标等结构化数据不应让 LLM 手写进 ` ```openui `（慢、贵、易截断、且易幻觉）。正确方式是：**工具产出带 `dataRef` 的结构化快照，OpenUI 只输出引用 `dataRef` 的布局声明，前端走 RPC 拉权威数据渲染**。
 2. **三层 `ActionDispatcher` 的 `rpc` 层未接线，缺少可信协议与状态回写**
    - `apps/web/src/components/ChatView.tsx:332-347` 调用 `createActionDispatcher` 时未传 `rpcHandlers`，`layer: "rpc"` 目前是静默 no-op（`apps/web/src/lib/actions.ts:40-45`）。
    - `apps/server/src/bridge.ts:1143-1189` 将 `ui_action` 的 `params` / `formState` 直接 `JSON.stringify` 拼进 user prompt，并通过 HTML 注释 `<!-- coco:ui_action:... -->` 混存在正文里（`apps/server/src/messages.ts:4-32`）。
    - 缺失：action 白名单与 Zod Schema 校验、权限检查、以及卡片**原地状态回写**（`pending -> applied / failed` 持久化，刷新不丢失）。
    - 能力协商脆弱：`apps/web/src/hooks/useCoco.ts:21` 硬编码 `genui: "none"`；`bridge.ts:212-227` 仅靠 `existsSync(openuiSkillPath)` 追加一句话提示，缺少版本化的组件目录/Schema 同步；`slot.activeCapabilities`（`bridge.ts:975`）是会话级可变字段，多端并发发消息会相互覆盖。
 3. **前端只有窄聊天气泡，缺少工作台画布 + 解析器边界脆弱**
-   - `apps/web/src/App.tsx` 只有 `ChatView`，`InspectorPanel.tsx` 只是 268px 的会话概览，缺少“左侧对话 + 右侧常驻 Artifact / 皮肤详情 / 排期 / Diff 审阅台”插槽。
+   - `apps/web/src/App.tsx` 只有 `ChatView`，`InspectorPanel.tsx` 只是 268px 的会话概览，缺少“左侧对话 + 右侧常驻 Artifact / 详情 / 排期 / Diff 审阅台”插槽。
    - `apps/web/src/renderers/splitter.ts:43-56` 的 block ID 基于数组下标（非稳定服务端 `blockId`），且遇等长嵌套围栏会提前截断。
 
 ### P2 — 演进时很快会撞到的工程隐患
@@ -81,7 +81,7 @@
 
 ### 文档已明确的边界（接入时注意）
 
-- **Phase D 未实现**：`batch`、`file` / 缩略图上传下载尚未实现（游戏皮肤资产管理强依赖）。
+- **Phase D 未实现**：`batch`、`file` / 缩略图上传下载尚未实现（资产管理场景��用）。
 - **凭证平台限制**：本地 `auth login` 依赖 Windows DPAPI；Linux / macOS / Podman 容器必须走环境变量或独立凭证代理。
 - **缓存 Token 未远端核验**：`auth status` 对有效缓存 Token 返回 `verified: false`。
 - **无 `create` 幂等键**：目前靠禁止自动重放 + 人工核验兜底。
@@ -127,7 +127,7 @@ flowchart TD
 
 把 `shotgrid-cli` 的优秀设计抽成多平台公共契约（或复用公共 `cli-kernel` 包）：
 
-- **全局资源定位符**：升级 `Type/ID` 为 `<system>:<scope>:<Type>/<ID>`（例如 `sg:91:Task/123`、`lolm:prod:Skin/8801`、`jira:WR:Issue/456`），防跨平台 ID 撞车与写错环境。
+- **全局资源定位符**：升级 `Type/ID` 为 `<system>:<scope>:<Type>/<ID>`（例如 `sg:101:Task/123`、`asset:prod:Item/8801`、`jira:WR:Issue/456`），防跨平台 ID 撞车与写错环境。
 - **统一的离线发现**：所有 CLI 必须支持 `commands --json` / `inspect <cmd> --json`，按需查契约，避免 N 个平台命令撑爆上下文。
 - **统一的信封 / 退出码 / 安全核**：`stdout`/`stderr` 分离、`--validate` / `-n` / `-n --diff` / `-y`、统一退出码 `0/2/3/4/5/6/7/130`、`sanitizeInline` 控制字符转义、严格 JSON 解析。
 
@@ -161,7 +161,7 @@ flowchart TD
    - 在 `coco` 侧实现：`ctx.ui.confirm` → `ApprovalController` 桥、`result.details.data` → `dataRef` 通道、扩展 `ApprovalRecord`（diff）与 `ToolCallView`（`unknown` + `recoveryCommand`）。
    - 明确 Linux/Podman 无 DPAPI 场景下的凭证注入方案，隔离 `bash` 凭据访问。
 2. **固化《Agent-CLI 契约 v1》并用第 2 个平台反向验证**
-   - 用真实皮肤数据 / APM 平台接入校验 `<system>:<scope>:<Type>/<ID>` 与语义映射抽象，避免过度面向 ShotGrid 设计。
+   - 用第二类业务平台接入校验 `<system>:<scope>:<Type>/<ID>` 与语义映射抽象，避免过度面向单一系统设计。
 3. **落地 OpenUI 工作台画布 + `ChangeSet` 编排**
    - 接通 `rpcHandlers`、OpenUI 数据与布局分离（只引用 `dataRef`）、右侧常驻 Artifact / Diff 面板，并给 `splitter` 加 `memo` 与稳定块 ID。
    - 按业务需要补齐 `shotgrid-cli` Phase D（`batch`、文件/缩略图）。
@@ -170,6 +170,6 @@ flowchart TD
 
 ## 待继续确认的问题
 
-- [ ] **APM 范围确认**：后续涉及的“多个流程管理平台”具体是哪几个（除 ShotGrid 外，如 TAPD / Jira / 飞书多维表 / 内部皮肤配置库 / 监控平台）？
+- [ ] **业务平台范围确认**：后续涉及的“多个流程管理平台”具体是哪几个（例如 ShotGrid、Issue Tracker、电子表格、配置库、监控平台）？
 - [ ] **部署形态**：`coco` 服务端主要跑在 Windows 本机还是 Linux/Podman 容器？是否多人共用同一实例（决定 `actor`/RBAC 和 DPAPI vs Credential Broker 优先级）？
 - [ ] **下一步优先产出**：先出《`coco` `details/dataRef` 与 `ctx.ui` 审批桥接口设计 RFC》，还是先出《多平台 Agent-CLI 契约 v1》？
