@@ -2,6 +2,44 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.6.0](https://github.com/ShawnDen-coder/Coco/compare/c37f1b12ed40135de60c6eaa934fc1c1664d7261..v0.6.0) - 2026-12-31
+#### Features
+- (**desktop**) watch plugin sources and include TSX in typography checks - ([340a8c5](https://github.com/ShawnDen-coder/Coco/commit/340a8c50efbf71c28ecb3fb976faad258db69cd1)) - ShawnDen-coder
+- (**desktop**) trace runtime lifecycle in the terminal and rotating logs - ([ded9dc5](https://github.com/ShawnDen-coder/Coco/commit/ded9dc50301569a802b38cf531c606052dd49248)) - ShawnDen-coder
+- (**genui**) display task effort in eight-hour workdays using column formats - ([1fcb063](https://github.com/ShawnDen-coder/Coco/commit/1fcb063b609a5c83277fc1f357d384cf2631ef10)) - ShawnDen-coder
+- (**genui**) render people with WOA avatars in cards and tables - ([0f51317](https://github.com/ShawnDen-coder/Coco/commit/0f51317014cebf5f651d1c27ec31e6d242d445f1)) - ShawnDen-coder
+- (**plugin-sdk**) type renderer operation calls and resolve installable packages - ([aceaf73](https://github.com/ShawnDen-coder/Coco/commit/aceaf73bcec0e11099ab2c95647f7fcf3ccc0834)) - ShawnDen-coder
+- (**plugins**) discover and reload compiled packages alongside JavaScript plugins - ([f676b57](https://github.com/ShawnDen-coder/Coco/commit/f676b57434a16cbe8a50bf61e26cdc7bfc5d804a)) - ShawnDen-coder
+- (**runtime**) emit structured diagnostics without raw error details - ([859e1fc](https://github.com/ShawnDen-coder/Coco/commit/859e1fc3fc627efe41356c7f430a1611f405e277)) - ShawnDen-coder
+- (**runtime**) preserve source pagination in plugin tool receipts - ([c37f1b1](https://github.com/ShawnDen-coder/Coco/commit/c37f1b12ed40135de60c6eaa934fc1c1664d7261)) - ShawnDen-coder
+- (**shotgrid**) advertise plugin capabilities and verify the approval flow - ([7b2f0de](https://github.com/ShawnDen-coder/Coco/commit/7b2f0deb4844e2a7644ae0fed1fa0d91f010137e)) - ShawnDen-coder
+- (**shotgrid**) open the workbench from chat and page through project records - ([45724c9](https://github.com/ShawnDen-coder/Coco/commit/45724c90c11d48769e192f051ca12925cef06916)) - ShawnDen-coder
+- (**shotgrid**) guard updates, soft deletes and restores with approval previews - ([645f5e1](https://github.com/ShawnDen-coder/Coco/commit/645f5e12853bd484d2a651325c782c79f4e4069b)) - ShawnDen-coder
+- (**shotgrid**) scope queries by project and support pagination and summaries - ([07e880b](https://github.com/ShawnDen-coder/Coco/commit/07e880b6295731b0fd70ed55bf350e4e03808454)) - ShawnDen-coder
+- (**shotgrid**) detect CLI compatibility and isolate login credentials - ([285d743](https://github.com/ShawnDen-coder/Coco/commit/285d743529b5311e56cf44ab93b3607d99dc7809)) - ShawnDen-coder
+#### Bug Fixes
+- (**desktop**) open plugin settings from login prompts without replacing drafts - ([8138eac](https://github.com/ShawnDen-coder/Coco/commit/8138eac38ce7cb5ee9db38734385e4da8ef4472a)) - ShawnDen-coder
+- (**desktop**) load query tables only when a tool call is expanded - ([fbe14a3](https://github.com/ShawnDen-coder/Coco/commit/fbe14a3a9623124345f6371143936c2ad9f7d802)) - ShawnDen-coder
+- (**genui**) guide models to show only requested final tables - ([16bf8a6](https://github.com/ShawnDen-coder/Coco/commit/16bf8a62a937718f6fa17195994d69145197630f)) - ShawnDen-coder
+- (**shotgrid**) keep account settings separate from the workbench - ([6329a37](https://github.com/ShawnDen-coder/Coco/commit/6329a377959e008e46197ff3ea83e3a75d822911)) - ShawnDen-coder
+- (**shotgrid**) bind create previews to the connection and submitted fields - ([2e81a3f](https://github.com/ShawnDen-coder/Coco/commit/2e81a3fd3ea566b69c4d74e0ac3fa3d1f8060ffd)) - ShawnDen-coder
+#### Documentation
+- (**plugins**) describe TypeScript sources and native ESM distribution - ([d007781](https://github.com/ShawnDen-coder/Coco/commit/d007781651259cde2dad59d19b77ba92e7432588)) - ShawnDen-coder
+- (**plugins**) explain TypeScript authoring, hot reload and distribution - ([0231235](https://github.com/ShawnDen-coder/Coco/commit/0231235211eb7d1a9571e7464a0f246bdb41984c)) - ShawnDen-coder
+- explain where to find runtime diagnostics - ([045086e](https://github.com/ShawnDen-coder/Coco/commit/045086e9ed30aa3e2799cd12e575e5ef1f570919)) - ShawnDen-coder
+#### Tests
+- (**plugins**) verify compiled distributions and legacy JavaScript reloads - ([0ff8262](https://github.com/ShawnDen-coder/Coco/commit/0ff82620c798637ebde74fddfc60f60abcc22b06)) - ShawnDen-coder
+#### Build system
+- (**plugins**) compile TypeScript hooks and migrate the MCP demo - ([9a4c16d](https://github.com/ShawnDen-coder/Coco/commit/9a4c16def635a458e1bac0ad0af82d681daef037)) - ShawnDen-coder
+- (**plugins**) compile TypeScript plugins and add a typed starter workspace - ([32583ea](https://github.com/ShawnDen-coder/Coco/commit/32583eaaee06b1ed46b358249d2237bdff4988ea)) - ShawnDen-coder
+#### Refactoring
+- (**planner**) migrate the schedule workbench and operations to TypeScript - ([a97e6c5](https://github.com/ShawnDen-coder/Coco/commit/a97e6c50ac0a110e094a118a2901bc60b8454ea6)) - ShawnDen-coder
+- (**plugins**) type sidebar navigation and migrate Hello Notes to TSX - ([46a44c7](https://github.com/ShawnDen-coder/Coco/commit/46a44c7584f9df151d455bbb1da9dd3854838ace)) - ShawnDen-coder
+- (**shotgrid**) migrate server operations to TypeScript and views to TSX - ([5f44be6](https://github.com/ShawnDen-coder/Coco/commit/5f44be6902dcbf7404b2a17d0858008512fea0ea)) - ShawnDen-coder
+- (**weather**) share typed forecast and alert contracts across server and TSX views - ([af0697a](https://github.com/ShawnDen-coder/Coco/commit/af0697a090f9241c0a0760f533403737cf106bbf)) - ShawnDen-coder
+
+- - -
+
 ## [v0.5.0](https://github.com/ShawnDen-coder/Coco/compare/e580fda8fdbd1c75414fb0a9ae717fc21d02ef4d..v0.5.0) - 2026-12-31
 #### Features
 - (**desktop**) adapt answer layouts and expose turn-scoped plugin previews - ([bec70f5](https://github.com/ShawnDen-coder/Coco/commit/bec70f506d4b0d51a913fca1ef957cca825a2d27)) - ShawnDen-coder
