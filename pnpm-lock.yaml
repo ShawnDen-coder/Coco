@@ -173,6 +173,25 @@ importers:
         specifier: workspace:*
         version: link:../app-protocol
 
+  packages/plugin-shotgrid:
+    dependencies:
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
+    devDependencies:
+      '@coco/plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.4
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+
   packages/runtime:
     dependencies:
       '@coco/app-protocol':

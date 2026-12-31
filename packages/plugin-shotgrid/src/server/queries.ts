@@ -1,3 +1,4 @@
+import type { Field, RecordSummary } from "../contract.js";
 import {
   ENTITY_NAME_RE,
   FIELD_PATH_RE,
@@ -9,7 +10,10 @@ import {
   PLUGIN_NAME,
   TARGET_RE,
 } from "../contract.js";
+import type { Builder, Client } from "./auth.js";
+import type { Envelope } from "./cli.js";
 import { classifyError, parseEnvelope, redactDeep } from "./cli.js";
+import type { RawInput, Validation } from "./input.js";
 import { isPositiveInt, objectSchema, parseFieldPathList } from "./input.js";
 
 const projectSchema = { type: "integer", minimum: 1 };
@@ -32,20 +36,22 @@ const filtersSchema = {
 };
 
 // Validate the shape here; the CLI validates the operator-specific arity and values.
-function validGroup(group, depth = 0) {
+function validGroup(value: unknown, depth = 0): boolean {
+  if (!value || typeof value !== "object") return false;
+  const group = value as RawInput;
   return (
     depth < 16 &&
-    ["any", "all"].includes(group?.filter_operator) &&
+    (group.filter_operator === "any" || group.filter_operator === "all") &&
     Array.isArray(group.filters) &&
     group.filters.every((item) => validFilter(item, depth + 1))
   );
 }
-function validFilter(item, depth) {
+function validFilter(item: unknown, depth: number): boolean {
   return Array.isArray(item)
     ? item.length >= 3 && validPath(item[0]) && typeof item[1] === "string" && item[1].length > 0
     : validGroup(item, depth);
 }
-function scopedQuery(raw) {
+function scopedQuery(raw: RawInput): Validation<{ entity: string; filters: unknown[] }> {
   const entity = typeof raw.entity === "string" ? raw.entity.trim() : "";
   if (!ENTITY_NAME_RE.test(entity)) return { ok: false, message: "非法实体名" };
   if (raw.projectId !== undefined && !isPositiveInt(raw.projectId))
@@ -65,7 +71,7 @@ function scopedQuery(raw) {
     );
   return { ok: true, data: { entity, filters: list } };
 }
-function schemaPage(env, count) {
+function schemaPage(env: Envelope<unknown>, count: number) {
   return { count, nextOffset: env.meta?.nextOffset ?? null };
 }
 const summaryTypes = [
@@ -102,14 +108,14 @@ const groupingTypes = [
   "fivedays",
   "entitytype",
 ];
-function validPath(value) {
+function validPath(value: unknown) {
   return typeof value === "string" && FIELD_PATH_RE.test(value);
 }
-function validDirection(value) {
+function validDirection(value: unknown) {
   return value === "asc" || value === "desc";
 }
 
-export function declareQueries(builder, { getActiveEnv, runCli }) {
+export function declareQueries(builder: Builder, { getActiveEnv, runCli }: Client) {
   builder.operation({
     operationId: OP_ENTITIES,
     description: "按项目、名称和偏移量分页查看 ShotGrid 实体类型，支持自定义实体。",
@@ -130,7 +136,13 @@ export function declareQueries(builder, { getActiveEnv, runCli }) {
     inputSchema: objectSchema(({ projectId, search, custom, limit = 100, offset = 0 }) => {
       if (projectId !== undefined && !isPositiveInt(projectId))
         return { ok: false, message: "projectId 必须是正整数" };
-      if (!isPositiveInt(limit) || limit > 200 || !Number.isSafeInteger(offset) || offset < 0)
+      if (
+        !isPositiveInt(limit) ||
+        limit > 200 ||
+        typeof offset !== "number" ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0
+      )
         return { ok: false, message: "limit 必须是 1..200，offset 必须是非负整数" };
       if (
         (search !== undefined && (typeof search !== "string" || !search.trim())) ||
@@ -140,7 +152,7 @@ export function declareQueries(builder, { getActiveEnv, runCli }) {
       return { ok: true, data: { projectId, search: search?.trim(), custom, limit, offset } };
     }),
     preview: async () => ({
-      targetUris: ["coco:plugin:studio.shotgrid:entities"],
+      targetUris: ["coco:plugin:studio.shotgrid/entities"],
       preimageHash: "read",
       diffs: [],
       affectedRows: 0,
@@ -153,7 +165,7 @@ export function declareQueries(builder, { getActiveEnv, runCli }) {
       if (input.custom) args.push("--custom");
       args.push("--limit", String(input.limit), "--offset", String(input.offset), "--json");
       const result = await runCli(args, { env: activeEnv }, ctx);
-      const env = parseEnvelope(result.stdout);
+      const env = parseEnvelope<unknown[]>(result.stdout);
       if (result.exitCode === 0 && env?.ok === true) {
         return {
           outcome: "confirmed",
@@ -205,7 +217,7 @@ export function declareQueries(builder, { getActiveEnv, runCli }) {
         return { ok: false, message: "limit 必须是 1..200 的整数" };
       }
       const offset = raw.offset === undefined ? 0 : raw.offset;
-      if (!Number.isSafeInteger(offset) || offset < 0)
+      if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
         return { ok: false, message: "offset 必须是非负整数" };
       const search = typeof raw.search === "string" ? raw.search.trim() : undefined;
       return {
@@ -223,7 +235,7 @@ export function declareQueries(builder, { getActiveEnv, runCli }) {
       };
     }),
     preview: async (input) => ({
-      targetUris: [`shotgrid:schema:${input.target}`],
+      targetUris: [`shotgrid:query:schema/${input.target}`],
       preimageHash: "read",
       diffs: [],
       affectedRows: 0,
@@ -243,7 +255,7 @@ export function declareQueries(builder, { getActiveEnv, runCli }) {
       args.push("--json");
 
       const result = await runCli(args, { env: activeEnv }, ctx);
-      const env = parseEnvelope(result.stdout);
+      const env = parseEnvelope<{ fields?: Field[] }>(result.stdout);
       if (result.exitCode === 0 && env?.ok === true) {
         return {
           outcome: "confirmed",
@@ -319,7 +331,7 @@ export function declareQueries(builder, { getActiveEnv, runCli }) {
       };
     }),
     preview: async (input) => ({
-      targetUris: [`shotgrid:find:${input.entity}`],
+      targetUris: [`shotgrid:query:find/${input.entity}`],
       preimageHash: "read",
       diffs: [],
       affectedRows: 0,
@@ -340,7 +352,7 @@ export function declareQueries(builder, { getActiveEnv, runCli }) {
         { stdin: payload, env: activeEnv },
         ctx,
       );
-      const env = parseEnvelope(result.stdout);
+      const env = parseEnvelope<RecordSummary[]>(result.stdout);
       if (result.exitCode === 0 && env?.ok === true) {
         const records = redactDeep(env.data ?? [], activeEnv);
         return {
@@ -439,7 +451,7 @@ export function declareQueries(builder, { getActiveEnv, runCli }) {
       return { ok: true, data: { ...query.data, summaryFields, grouping } };
     }),
     preview: async (input) => ({
-      targetUris: [`shotgrid:summarize:${input.entity}`],
+      targetUris: [`shotgrid:query:summarize/${input.entity}`],
       preimageHash: "read",
       diffs: [],
       affectedRows: 0,
@@ -497,7 +509,7 @@ export function declareQueries(builder, { getActiveEnv, runCli }) {
       };
     }),
     preview: async (input) => ({
-      targetUris: [`shotgrid:${input.entity}:${input.id}`],
+      targetUris: [`shotgrid:record:${input.entity}/${input.id}`],
       preimageHash: "read",
       diffs: [],
       affectedRows: 0,

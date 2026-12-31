@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { createShotGridServerFacet } from "../server.js";
+import { createShotGridServerFacet } from "../dist/server.js";
 
 const ok = (data, meta = {}) => ({
   exitCode: 0,

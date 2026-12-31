@@ -1,3 +1,8 @@
+import type {
+  OperationCallContext,
+  RuntimePluginDeclarationBuilder,
+} from "@coco/plugin-sdk/runtime";
+import type { AuthInfo, AuthState, CliStatus, Credentials, Profile } from "../contract.js";
 import {
   OP_AUTH_CONNECT,
   OP_AUTH_DISCONNECT,
@@ -9,10 +14,21 @@ import {
   PLUGIN_NAME,
   PROFILE_NAME_RE,
 } from "../contract.js";
+import type { CliOptions, RunCli } from "./cli.js";
 import { classifyError, isReadOnly, parseEnvelope, redactDeep, redactSecrets } from "./cli.js";
 import { objectSchema } from "./input.js";
 
-function mergeShotGridEnv(baseEnv = process.env, overrideEnv = null) {
+export interface Principal {
+  kind: "user" | "scheduler";
+  actorId: string;
+  authMode?: string;
+}
+export type Context = OperationCallContext<Principal>;
+export type Builder = RuntimePluginDeclarationBuilder<Principal>;
+export type Client = ReturnType<typeof createShotGridClient>;
+export type WriteTarget = Awaited<ReturnType<Client["writeTarget"]>>;
+type Profiles = { current: string | null; profiles: Profile[] };
+function mergeShotGridEnv(baseEnv = process.env, overrideEnv?: NodeJS.ProcessEnv) {
   const merged = { ...baseEnv };
   for (const key of Object.keys(merged)) {
     if (/^SHOTGRID_/i.test(key) && key !== key.toUpperCase()) {
@@ -38,7 +54,9 @@ function mergeShotGridEnv(baseEnv = process.env, overrideEnv = null) {
   return merged;
 }
 
-function validateBaseUrl(raw) {
+function validateBaseUrl(
+  raw: unknown,
+): { ok: false; message: string } | { ok: true; value: string } {
   const text = typeof raw === "string" ? raw.trim() : "";
   if (!text) return { ok: false, message: "请输入 ShotGrid 站点地址" };
   try {
@@ -52,8 +70,8 @@ function validateBaseUrl(raw) {
   }
 }
 
-function buildCredentialEnv(input) {
-  const env = { SHOTGRID_BASE_URL: input.baseUrl };
+function buildCredentialEnv(input: Credentials) {
+  const env: NodeJS.ProcessEnv = { SHOTGRID_BASE_URL: input.baseUrl };
   if (input.method === "script") {
     env.SHOTGRID_SCRIPT_NAME = input.scriptName;
     env.SHOTGRID_SCRIPT_KEY = input.scriptKey;
@@ -69,36 +87,36 @@ function buildCredentialEnv(input) {
   return env;
 }
 
-export function createShotGridClient(rawRunCli, baseEnv) {
+export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessEnv) {
   // In-memory only: keyed per actor in team mode so credentials never leak across users.
-  const authEnvByActor = new Map();
-  const resolveActorKey = (ctx) =>
+  const authEnvByActor = new Map<string, { credentials: NodeJS.ProcessEnv; revision: number }>();
+  const resolveActorKey = (ctx?: Context) =>
     ctx?.principal?.authMode === "team" ? `team:${ctx.principal.actorId ?? ""}` : "local";
 
   let connectionRevision = 0;
-  const connectionByEnv = new WeakMap();
-  const getActiveEnv = (ctx) => {
+  const connectionByEnv = new WeakMap<NodeJS.ProcessEnv, number>();
+  const getActiveEnv = (ctx?: Context) => {
     const connection = authEnvByActor.get(resolveActorKey(ctx));
     const env = mergeShotGridEnv(baseEnv, connection?.credentials);
     if (connection) connectionByEnv.set(env, connection.revision);
     return env;
   };
 
-  const runCli = (args, runOpts = {}, ctx = undefined) => {
+  const runCli = (args: string[], runOpts: CliOptions = {}, ctx?: Context) => {
     const env = runOpts.env ?? getActiveEnv(ctx);
     return rawRunCli(args, { ...runOpts, env, signal: runOpts.signal ?? ctx?.signal });
   };
 
   // Resolve the effective target without refreshing credentials during a dry run.
   // Only return public identity fields; never persist tokens or profile contents.
-  async function writeTarget(env, ctx) {
+  async function writeTarget(env: NodeJS.ProcessEnv, ctx: Context) {
     if (env.SHOTGRID_BASE_URL) {
       const url = validateBaseUrl(env.SHOTGRID_BASE_URL);
       if (!url.ok) throw Error(url.message);
       return { site: url.value, source: "environment", revision: connectionByEnv.get(env) };
     }
     const list = await runCli(["auth", "list", "--json"], { env }, ctx);
-    const envelope = parseEnvelope(list.stdout);
+    const envelope = parseEnvelope<Profiles>(list.stdout);
     const profiles = envelope?.data;
     const profile = profiles?.profiles?.find((p) => p.name === profiles.current);
     const url = validateBaseUrl(profile?.site);
@@ -107,8 +125,8 @@ export function createShotGridClient(rawRunCli, baseEnv) {
     return { site: url.value, source: "profile", profile: profile.name };
   }
 
-  function declareAuth(builder) {
-    builder.operation({
+  function declareAuth(builder: Builder) {
+    builder.operation<Record<string, never>, CliStatus>({
       operationId: OP_CLI_STATUS,
       description: "离线检测本机 ShotGrid CLI 版本、契约兼容性与只读模式，不访问站点。",
       system: PLUGIN_NAME,
@@ -117,7 +135,7 @@ export function createShotGridClient(rawRunCli, baseEnv) {
       parameterSchema: { type: "object", properties: {}, additionalProperties: false },
       inputSchema: objectSchema(() => ({ ok: true, data: {} })),
       preview: async () => ({
-        targetUris: ["coco:plugin:studio.shotgrid:cli"],
+        targetUris: ["coco:plugin:studio.shotgrid/cli"],
         preimageHash: "read",
         diffs: [],
         affectedRows: 0,
@@ -129,7 +147,7 @@ export function createShotGridClient(rawRunCli, baseEnv) {
           { env: activeEnv, timeoutMs: 8000 },
           ctx,
         );
-        const envelope = parseEnvelope(result.stdout);
+        const envelope = parseEnvelope<CliStatus & { name: string }>(result.stdout);
         const info = envelope?.ok === true ? envelope.data : null;
         const readOnly = isReadOnly(activeEnv);
         const ready =
@@ -155,7 +173,7 @@ export function createShotGridClient(rawRunCli, baseEnv) {
         };
       },
     });
-    builder.operation({
+    builder.operation<Record<string, never>, AuthState>({
       operationId: OP_AUTH_STATUS,
       description: "检查当前 ShotGrid CLI 登录状态",
       system: PLUGIN_NAME,
@@ -163,7 +181,7 @@ export function createShotGridClient(rawRunCli, baseEnv) {
       hasWrites: false,
       inputSchema: objectSchema(() => ({ ok: true, data: {} })),
       preview: async () => ({
-        targetUris: ["coco:plugin:studio.shotgrid"],
+        targetUris: ["coco:plugin:studio.shotgrid/status"],
         preimageHash: "read",
         diffs: [],
         affectedRows: 0,
@@ -173,7 +191,8 @@ export function createShotGridClient(rawRunCli, baseEnv) {
         const hasMemoryAuth = authEnvByActor.has(actorKey);
         const activeEnv = getActiveEnv(ctx);
         const result = await runCli(["auth", "status", "--json"], { env: activeEnv }, ctx);
-        const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
+        const env =
+          parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
         if (result.exitCode === 0 && env?.ok === true) {
           const info = env.data ? redactDeep({ ...env.data }, activeEnv) : null;
           if (info && hasMemoryAuth) {
@@ -208,7 +227,7 @@ export function createShotGridClient(rawRunCli, baseEnv) {
       system: PLUGIN_NAME,
       declaredRiskLevel: "draft_write",
       hasWrites: false,
-      inputSchema: objectSchema((raw) => {
+      inputSchema: objectSchema<Credentials>((raw) => {
         const urlCheck = validateBaseUrl(raw.baseUrl);
         if (!urlCheck.ok) return urlCheck;
         const method = raw.method;
@@ -266,7 +285,8 @@ export function createShotGridClient(rawRunCli, baseEnv) {
           env: candidateEnv,
           signal: ctx?.signal,
         });
-        const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
+        const env =
+          parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
         if (result.exitCode === 0 && env?.ok === true) {
           authEnvByActor.set(actorKey, {
             credentials: candidateCreds,
@@ -292,7 +312,7 @@ export function createShotGridClient(rawRunCli, baseEnv) {
       hasWrites: false,
       inputSchema: objectSchema(() => ({ ok: true, data: {} })),
       preview: async () => ({
-        targetUris: ["coco:plugin:studio.shotgrid:auth"],
+        targetUris: ["coco:plugin:studio.shotgrid/auth"],
         preimageHash: "memory",
         diffs: [],
         affectedRows: 0,
@@ -311,7 +331,7 @@ export function createShotGridClient(rawRunCli, baseEnv) {
       hasWrites: false,
       inputSchema: objectSchema(() => ({ ok: true, data: {} })),
       preview: async () => ({
-        targetUris: ["coco:plugin:studio.shotgrid:auth"],
+        targetUris: ["coco:plugin:studio.shotgrid/auth"],
         preimageHash: "read",
         diffs: [],
         affectedRows: 0,
@@ -319,7 +339,8 @@ export function createShotGridClient(rawRunCli, baseEnv) {
       execute: async (_input, ctx) => {
         const activeEnv = getActiveEnv(ctx);
         const result = await runCli(["auth", "list", "--json"], { env: activeEnv }, ctx);
-        const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
+        const env =
+          parseEnvelope<Profiles>(result.stdout) ?? parseEnvelope<Profiles>(result.stderr);
         if (result.exitCode === 0 && env?.ok === true) {
           return {
             outcome: "confirmed",
@@ -350,15 +371,23 @@ export function createShotGridClient(rawRunCli, baseEnv) {
         return { ok: true, data: { name } };
       }),
       preview: async (input) => ({
-        targetUris: [`coco:plugin:studio.shotgrid:auth:${input.name}`],
+        targetUris: [`coco:plugin:studio.shotgrid/auth/${input.name}`],
         preimageHash: "local",
-        diffs: [{ path: "currentProfile", before: null, after: input.name }],
+        diffs: [
+          {
+            targetUri: "coco:plugin:studio.shotgrid/auth",
+            field: "currentProfile",
+            before: null,
+            after: input.name,
+          },
+        ],
         affectedRows: 1,
       }),
       execute: async (input, ctx) => {
         const activeEnv = getActiveEnv(ctx);
         const result = await runCli(["auth", "use", input.name, "--json"], { env: activeEnv }, ctx);
-        const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
+        const env =
+          parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
         if (result.exitCode === 0 && env?.ok === true) {
           return {
             outcome: "confirmed",
@@ -377,7 +406,7 @@ export function createShotGridClient(rawRunCli, baseEnv) {
       hasWrites: false,
       inputSchema: objectSchema(() => ({ ok: true, data: {} })),
       preview: async () => ({
-        targetUris: ["coco:plugin:studio.shotgrid:auth"],
+        targetUris: ["coco:plugin:studio.shotgrid/auth"],
         preimageHash: "local",
         diffs: [],
         affectedRows: 1,
@@ -385,7 +414,8 @@ export function createShotGridClient(rawRunCli, baseEnv) {
       execute: async (_input, ctx) => {
         const activeEnv = getActiveEnv(ctx);
         const result = await runCli(["auth", "logout", "--json"], { env: activeEnv }, ctx);
-        const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
+        const env =
+          parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
         if (result.exitCode === 0 && env?.ok === true) {
           return {
             outcome: "confirmed",

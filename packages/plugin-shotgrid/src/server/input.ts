@@ -1,6 +1,8 @@
 import { FIELD_NAME_RE, FIELD_PATH_RE } from "../contract.js";
 
-export function parseFieldPathList(raw, label) {
+export type Validation<T> = { ok: true; data: T } | { ok: false; message: string };
+export type RawInput = Record<string, unknown>;
+export function parseFieldPathList(raw: unknown, label: string): Validation<string[]> {
   if (raw === undefined || raw === null) return { ok: true, data: [] };
   if (!Array.isArray(raw)) return { ok: false, message: `${label} 必须是字符串数组` };
   const result = [];
@@ -13,27 +15,29 @@ export function parseFieldPathList(raw, label) {
   return { ok: true, data: result };
 }
 
-export function isPositiveInt(value) {
+export function isPositiveInt(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-export function objectSchema(validate) {
+export function objectSchema<T>(validate: (raw: RawInput) => Validation<T>) {
   return {
-    safeParse(value) {
-      const result = validate(value ?? {});
+    safeParse(value: unknown = {}) {
+      if (!value || typeof value !== "object" || Array.isArray(value))
+        return { success: false as const, error: { message: "请输入参数对象" } };
+      const result = validate(value as RawInput);
       if (!result.ok) {
-        return { success: false, error: { message: result.message } };
+        return { success: false as const, error: { message: result.message } };
       }
-      return { success: true, data: result.data };
+      return { success: true as const, data: result.data };
     },
   };
 }
 
-export function normalizeFieldData(rawData) {
+export function normalizeFieldData(rawData: unknown): Validation<RawInput> {
   if (!rawData || typeof rawData !== "object" || Array.isArray(rawData)) {
     return { ok: false, message: "data 必须是字段键值对对象" };
   }
-  const clean = {};
+  const clean: RawInput = {};
   for (const [key, value] of Object.entries(rawData)) {
     if (
       !FIELD_NAME_RE.test(key) ||

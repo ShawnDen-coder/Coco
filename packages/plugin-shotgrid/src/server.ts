@@ -1,12 +1,17 @@
+import type { RuntimePluginFacet } from "@coco/plugin-sdk/runtime";
 import { PLUGIN_NAME, PLUGIN_VERSION } from "./contract.js";
+import type { Principal } from "./server/auth.js";
 import { createShotGridClient } from "./server/auth.js";
+import type { RunCli } from "./server/cli.js";
 import { defaultRunCli } from "./server/cli.js";
 import { createWriteOperations } from "./server/create.js";
 import { declareMutations } from "./server/mutations.js";
 import { declareQueries } from "./server/queries.js";
 
 export { defaultRunCli };
-export function createShotGridServerFacet(options = {}) {
+export function createShotGridServerFacet(
+  options: { runCli?: RunCli; env?: NodeJS.ProcessEnv } = {},
+): RuntimePluginFacet<Principal> {
   const client = createShotGridClient(options.runCli ?? defaultRunCli, options.env ?? process.env);
   const declareWrites = createWriteOperations(client);
   return {
