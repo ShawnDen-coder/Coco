@@ -38,7 +38,18 @@ try {
     `
  import {label} from "./web/label.js";
  import {shared} from "./contract.js";
+ let previousClose;
  export default {name:"test.hotreload",version:"1.0.0",declare(builder,{React,invokeOperation}) {
+   for (const id of ["dialog", "panel", "workspace"]) {
+     builder.appView({id, title: id, ...(id === "dialog" ? {} : {presentation: id}), parameters: {day: "date"}}, ({params,close}) =>
+       React.createElement("div",null,
+         React.createElement("button",{onClick: close},label + ":" + id + ":" + params.day),
+         React.createElement("button",{onClick: ()=>{previousClose=close}},"保留关闭回调"),
+         React.createElement("button",{onClick: ()=>previousClose()},"调用旧回调"),
+         React.createElement("input",{"aria-label":"插件草稿"})
+       )
+     );
+   }
    builder.settingsCard(function Demo(){
      const [reply,setReply]=React.useState("");
      React.useEffect(()=>{invokeOperation("test.hotreload.read",{}).then(res=>setReply(res.data))},[]);
@@ -86,6 +97,19 @@ try {
     COCO_DEV_PORT: String(vite.httpServer.address().port),
   };
   delete env.ELECTRON_RUN_AS_NODE;
+  const { seedAppViewSession, viewCard } = await import(
+    "../packages/runtime/tests/fixtures/app-view-session.mjs"
+  );
+  const presentations = ["dialog", "panel", "workspace"];
+  const base = "coco://ui/plugins/test.hotreload";
+  await seedAppViewSession(data, [
+    ...presentations.flatMap((id) => {
+      const uri = `${base}/${id}?day=2024-02-29`;
+      return [`[Demo](${uri})`, viewCard(uri)];
+    }),
+    `[错误日期](${base}/panel?day=2025-02-29)`,
+    viewCard(`${base}/panel?day=2024-02-29&day=2024-03-01`),
+  ]);
   app = await electron.launch({
     executablePath: require("electron"),
     args: [appDir, `--user-data-dir=${profile}`],
@@ -180,10 +204,130 @@ try {
     assert.deepEqual(await toolbarBounds(), bounds);
     await click("按插件");
     assert.deepEqual(await toolbarBounds(), bounds);
+    await click("关闭设置");
+    await panel.waitFor({ state: "hidden" });
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const entry = (id, index = 0) => button(`打开${id}`).nth(index);
+    const closeButton = button("关闭插件界面");
+    const composer = page.locator("textarea").first();
+    const draft = "插件导航期间保留";
+    const unavailable = button("此入口不可用");
+    const checkUnavailable = async (count) => {
+      await unavailable.nth(count - 1).waitFor();
+      assert.equal(await unavailable.count(), count);
+      assert(await unavailable.evaluateAll((items) => items.every((item) => item.disabled)));
+    };
+    await entry("workspace", 1).waitFor();
+    await checkUnavailable(3); // missing plugin, bad date, duplicate key
+    assert.equal(await closeButton.count(), 0);
+    await composer.fill(draft);
+    for (const id of presentations) {
+      assert.equal(await button(`打开${id}`).count(), 2);
+      const host = page.getByRole(
+        { dialog: "dialog", panel: "complementary", workspace: "region" }[id],
+        { name: id, exact: true },
+      );
+      for (const index of [0, 1]) {
+        const trigger = entry(id, index);
+        const width = await trigger.evaluate((el) => el.closest("main").clientWidth);
+        await trigger.click();
+        const content = host.getByRole("button", { name: `restored:${id}:2024-02-29` });
+        await content.waitFor();
+        assert.equal(await closeButton.count(), 1);
+        if (id === "dialog") {
+          assert(
+            await host.evaluate(
+              (el) => el.matches(":modal") && el.contains(document.activeElement),
+            ),
+          );
+          assert.equal(
+            await page
+              .locator("main")
+              .first()
+              .evaluate((el) => el.clientWidth),
+            width,
+            "Modal resized transcript",
+          );
+        }
+        assert.equal(await composer.isVisible(), id !== "workspace");
+        if (index === 1) await closeButton.click();
+        else if (id === "dialog") await page.keyboard.press("Escape");
+        else await content.click();
+        await host.waitFor({ state: "detached" });
+        assert.equal(await composer.inputValue(), draft);
+        assert(
+          await trigger.evaluate((el) => document.activeElement === el),
+          `Lost focus on ${id} entry ${index}`,
+        );
+      }
+    }
+    console.log("Plugin app views passed: Markdown and OpenUI × dialog, panel, workspace.");
+
+    await entry("panel").click();
+    const field = page.getByRole("textbox", { name: "插件草稿" });
+    await field.fill("local");
+    await button("保留关闭回调").click();
+    await entry("panel", 1).dblclick();
+    assert.equal(await closeButton.count(), 1);
+    assert.equal(await field.inputValue(), "local", "Repeated open remounted the component");
+    await closeButton.click();
+    await entry("panel").click();
+    await field.fill("new instance");
+    await button("调用旧回调").click();
+    assert.equal(await field.inputValue(), "new instance", "A late close dismissed a new view");
+
+    await button("新对话").click();
+    await closeButton.waitFor({ state: "detached" });
+    await entry("panel").waitFor({ state: "hidden" });
+    assert.equal(await composer.inputValue(), "");
+    await button("导航测试会话").click();
+    await entry("panel").waitFor();
+    assert.equal(await closeButton.count(), 0, "Session change restored a stale view");
+    assert.equal(await composer.inputValue(), draft);
+
+    await entry("panel").click();
+    await button("restored:panel:2024-02-29").waitFor();
+    await save("web/label.js", 'export const label = "new";');
+    await closeButton.waitFor({ state: "detached" });
+    await entry("panel", 1).click();
+    await button("new:panel:2024-02-29").click();
+    assert.equal(await readFile(join(data, "plugins.lock.json"), "utf8"), initial);
+    console.log("Repeated open, late close, session switch and hot replacement passed.");
+
+    const openExtensions = async () => {
+      await settings.click();
+      await click("扩展");
+    };
+    const updatedToggle = panel.getByRole("switch", { name: "Updated demo" });
+    await entry("panel").click();
+    await openExtensions();
+    await updatedToggle.click();
+    await panel.locator('[role="switch"][aria-checked="false"]').waitFor();
+    await click("关闭设置");
+    await checkUnavailable(9);
+    assert.equal(await closeButton.count(), 0);
+    await openExtensions();
+    await updatedToggle.click();
+    await panel.locator('[role="switch"][aria-checked="true"]').waitFor();
+    await click("关闭设置");
+    await entry("workspace", 1).waitFor();
+    assert.equal(await closeButton.count(), 0);
+    await entry("panel").click();
+    await button("new:panel:2024-02-29").waitFor();
+    await openExtensions();
+    await click("移除 Updated demo");
+    await confirmRemove.click();
+    await panel.getByTitle("安装并启用", { exact: true }).waitFor();
+    assert.equal(await updatedToggle.getAttribute("aria-checked"), "false");
+    assert.equal(await button("移除 Updated demo").count(), 0);
+    await click("关闭设置");
+    await checkUnavailable(9);
+    assert.equal(await closeButton.count(), 0);
+    assert.equal(await composer.inputValue(), draft);
+    console.log("Open view invalidation passed: disable, re-enable and removal.");
     assert.deepEqual(errors, []);
     assert.equal(await page.evaluate(() => window.samePage), true);
     assert.equal(await pid(), runtimePid);
-    assert.equal(await readFile(join(data, "plugins.lock.json"), "utf8"), initial);
     console.log("Desktop development reload passed.");
   } catch (e) {
     console.error(warnings, errors, (await page.locator("body").innerText()).slice(-620));

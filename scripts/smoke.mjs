@@ -43,6 +43,21 @@ try {
    }}))`,
     );
   }
+  const { seedAppViewSession, viewCard } = await import(
+    "../packages/runtime/tests/fixtures/app-view-session.mjs"
+  );
+  const preferences = "coco://ui/settings/preferences";
+  const history = Array.from({ length: 36 }, (_, i) => `第 ${i + 1} 段上下文。\n\n`).join("");
+  await seedAppViewSession(
+    dataDir,
+    [
+      history,
+      `[拒绝写操作](${preferences}?save=1)`,
+      viewCard("coco://app/index.html"),
+      viewCard(preferences).slice(0, -3), // unfinished OpenUI block from an interrupted turn
+    ],
+    history,
+  );
   app = await electron.launch({
     executablePath,
     args: [...(packaged ? [] : [desktop]), `--user-data-dir=${profile}`],
@@ -74,6 +89,84 @@ try {
     assert.equal(await page.evaluate(() => typeof window.require), "undefined");
   };
   await ready();
+  const entries = page.getByRole("button", { name: "打开偏好设置", exact: true });
+  const settingsDialog = page.getByRole("dialog", { name: "设置", exact: true });
+  await entries.nth(2).waitFor();
+  assert.equal(await entries.count(), 3);
+  assert(await entries.nth(2).isDisabled(), "Unclosed OpenUI card enabled navigation");
+  assert.equal(await settingsDialog.count(), 0);
+  const unavailable = page.getByRole("button", { name: "此入口不可用" });
+  await unavailable.nth(2).waitFor();
+  assert.deepEqual(await unavailable.evaluateAll((buttons) => buttons.map((el) => el.disabled)), [
+    true,
+    true,
+    true,
+  ]);
+  assert.equal(await page.locator('a[href^="coco:"]').count(), 0);
+  const composer = page.locator("textarea").first();
+  await composer.fill("未发送的测试草稿");
+  // Measure real layout at an intermediate scroll position, not an empty or bottom-pinned chat.
+  const layout = () =>
+    entries.first().evaluate((el) => {
+      const main = el.closest("main");
+      return {
+        width: main.clientWidth,
+        scroll: main.scrollTop,
+        top: el.getBoundingClientRect().top,
+      };
+    });
+  await entries.first().evaluate(async (el) => {
+    await document.fonts.ready;
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+    const p = el.closest("p");
+    if (!p || !el.previousSibling || !el.nextSibling) throw new Error("Missing inline prose");
+    for (const sibling of [el.previousSibling, el.nextSibling]) {
+      const range = document.createRange();
+      range.selectNodeContents(sibling);
+      const text = range.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      if (text.bottom <= box.top || text.top >= box.bottom) throw new Error("Link broke the line");
+    }
+    const style = getComputedStyle(el);
+    if (
+      style.fontSize !== getComputedStyle(p).fontSize ||
+      style.borderTopWidth !== "0px" ||
+      style.paddingInlineStart !== "0px" ||
+      !style.textDecorationLine.includes("underline")
+    )
+      throw new Error("App link no longer matches body text");
+  });
+  assert.equal(await entries.first().textContent(), "偏好设置");
+  assert(
+    await entries.nth(1).evaluate((el) => !el.closest(".coco-surface-card")),
+    "Lone OpenView rendered as a card",
+  );
+  const before = await layout();
+  assert(before.scroll > 0);
+  for (const index of [0, 1]) {
+    if (index === 0) await entries.nth(index).click();
+    else await entries.nth(index).press("Enter");
+    await settingsDialog.getByRole("heading", { name: "偏好设置" }).waitFor();
+    assert.equal(await settingsDialog.count(), 1);
+    assert.deepEqual(await layout(), before, "Dialog moved the chat");
+    await page.keyboard.press("Escape");
+    await settingsDialog.waitFor({ state: "hidden" });
+    assert.equal(await composer.inputValue(), "未发送的测试草稿");
+    assert.deepEqual(await layout(), before, "Closing the dialog moved the chat");
+    assert(
+      await entries.nth(index).evaluate((el) => el === document.activeElement),
+      `Lost focus on entry ${index}`,
+    );
+  }
+  await composer.fill("");
+  await page.reload();
+  await ready();
+  await entries.nth(2).waitFor();
+  assert.equal(await settingsDialog.count(), 0, "Reload opened a historical link");
+  assert(await entries.nth(2).isDisabled());
+  console.log(
+    "App links passed: Markdown and OpenUI, reload, invalid and incomplete links, keyboard, focus and draft.",
+  );
   if (process.argv.includes("--settings")) {
     const { checkTypography } = await import("./smoke-typography.mjs");
     await checkTypography(page);
