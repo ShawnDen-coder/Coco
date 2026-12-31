@@ -6,6 +6,11 @@ import {
   MAX_RUN_LIST_LIMIT,
 } from "../../constants.js";
 import { hasRole } from "../../domain/auth.js";
+import {
+  SaveUserHookRuleInputSchema,
+  UserMcpServerEntrySchema,
+} from "../../domain/mcp-config-store.js";
+import { DEFAULT_MCP_APPROVAL_POLICY, McpApprovalPolicySchema } from "../../domain/mcp-policy.js";
 import { operationPolicy } from "../../domain/operation-policy.js";
 import { AppError } from "../../errors.js";
 import {
@@ -344,5 +349,120 @@ export const pluginRouter = {
         detail: { riskLevel: effectiveRisk },
       });
       return result;
+    }),
+};
+
+export const mcpRouter = {
+  getPolicy: base.handler(
+    ({ context }) => context.mcpPolicy?.get() ?? { ...DEFAULT_MCP_APPROVAL_POLICY },
+  ),
+  setPolicy: admin.input(McpApprovalPolicySchema).handler(({ input, context }) => {
+    const store = requireDep(context.mcpPolicy, "McpPolicyStore");
+    const updated = store.set(input);
+    context.audit?.record({
+      actorId: context.principal.actorId,
+      action: "mcp.policy_update",
+      targetUri: "coco:mcp:policy",
+      outcome: "ok",
+      detail: { defaultMode: updated.defaultMode },
+    });
+    return updated;
+  }),
+  status: base.handler(({ context }) => ({
+    servers: context.mcpHost?.listStatus() ?? [],
+    toolCount: context.mcpHost?.listTools().length ?? 0,
+    hookPlugins: context.pluginHooks?.listRegistered() ?? [],
+    hooks: context.pluginHooks?.listDetailed() ?? [],
+  })),
+  listServerTools: base
+    .input(
+      z.object({
+        pluginName: z.string().trim().min(1).max(120),
+        serverName: z.string().trim().min(1).max(120),
+      }),
+    )
+    .handler(({ input, context }) =>
+      (context.mcpHost?.listServerTools(input.pluginName, input.serverName) ?? []).map((t) => ({
+        toolName: t.toolName,
+        originalName: t.originalName,
+        description: t.description,
+        risk: t.risk,
+      })),
+    ),
+  listUserServers: base.handler(({ context }) => context.mcpUserConfig?.listUserServers() ?? []),
+  saveUserServer: admin.input(UserMcpServerEntrySchema).handler(async ({ input, context }) => {
+    const store = requireDep(context.mcpUserConfig, "UserMcpHooksConfigStore");
+    const saved = store.saveUserServer(input);
+    const serverStatus = context.mcpHost
+      ? await context.mcpHost.activateUserServer(saved.name, saved.config, saved.enabled)
+      : null;
+    context.audit?.record({
+      actorId: context.principal.actorId,
+      action: "mcp.user_server_save",
+      targetUri: `coco:mcp:user/${saved.name}`,
+      outcome: "ok",
+      detail: { type: saved.config.type, enabled: saved.enabled },
+    });
+    return { entry: saved, status: serverStatus };
+  }),
+  removeUserServer: admin
+    .input(z.object({ name: z.string().trim().min(1).max(64) }))
+    .handler(async ({ input, context }) => {
+      const store = requireDep(context.mcpUserConfig, "UserMcpHooksConfigStore");
+      const removed = store.removeUserServer(input.name);
+      await context.mcpHost?.deactivateUserServer(input.name);
+      context.audit?.record({
+        actorId: context.principal.actorId,
+        action: "mcp.user_server_remove",
+        targetUri: `coco:mcp:user/${input.name}`,
+        outcome: removed ? "ok" : "error",
+      });
+      return { ok: removed };
+    }),
+  reconnectServer: admin
+    .input(
+      z.object({
+        pluginName: z.string().trim().min(1).max(120),
+        serverName: z.string().trim().min(1).max(120),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const host = requireDep(context.mcpHost, "McpHost");
+      const status = await host.reconnectServer(input.pluginName, input.serverName);
+      if (!status) {
+        throw new AppError(
+          "NOT_FOUND",
+          `MCP server not found: "${input.pluginName}/${input.serverName}"`,
+        );
+      }
+      return status;
+    }),
+  listUserHooks: base.handler(({ context }) => context.mcpUserConfig?.listUserHooks() ?? []),
+  saveUserHook: admin.input(SaveUserHookRuleInputSchema).handler(({ input, context }) => {
+    const store = requireDep(context.mcpUserConfig, "UserMcpHooksConfigStore");
+    const saved = store.saveUserHook(input);
+    context.pluginHooks?.setUserRules(store.listUserHooks());
+    context.audit?.record({
+      actorId: context.principal.actorId,
+      action: "hook.user_rule_save",
+      targetUri: `coco:hook:${saved.id}`,
+      outcome: "ok",
+      detail: { eventName: saved.eventName, command: saved.command, enabled: saved.enabled },
+    });
+    return saved;
+  }),
+  removeUserHook: admin
+    .input(z.object({ id: z.string().trim().min(1).max(128) }))
+    .handler(({ input, context }) => {
+      const store = requireDep(context.mcpUserConfig, "UserMcpHooksConfigStore");
+      const removed = store.removeUserHook(input.id);
+      context.pluginHooks?.setUserRules(store.listUserHooks());
+      context.audit?.record({
+        actorId: context.principal.actorId,
+        action: "hook.user_rule_remove",
+        targetUri: `coco:hook:${input.id}`,
+        outcome: removed ? "ok" : "error",
+      });
+      return { ok: removed };
     }),
 };

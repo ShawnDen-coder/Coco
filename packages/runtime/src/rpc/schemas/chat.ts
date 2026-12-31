@@ -8,6 +8,7 @@ import { UiActionStateDtoSchema } from "./domain.js";
 
 export const ClientCapabilitiesSchema = z.object({
   genui: z.enum(["openui", "none"]).default("none"),
+  enabledMcpServers: z.array(z.string().min(1)).optional(),
 });
 export type ClientCapabilities = z.infer<typeof ClientCapabilitiesSchema>;
 

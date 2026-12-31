@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { normalizePluginManifest } from "@coco/plugin-sdk";
 import {
   checkPluginDirectory,
   computePluginChecksum,
@@ -51,7 +52,11 @@ try {
     if (findings.length > 0) {
       throw new Error(`Plugin check failed:\n  - ${findings.join("\n  - ")}`);
     }
-    const manifest = JSON.parse(readFileSync(join(sourceDir, "plugin.json"), "utf8"));
+    const rawManifest = JSON.parse(readFileSync(join(sourceDir, "plugin.json"), "utf8"));
+    const manifest = normalizePluginManifest(rawManifest);
+    if (!manifest) {
+      throw new Error("Invalid plugin.json");
+    }
     mkdirSync(pluginsRootDir, { recursive: true });
     const insideRoot =
       isInsideRoot(pluginsRootDir, sourceDir) && sourceDir !== resolve(pluginsRootDir);

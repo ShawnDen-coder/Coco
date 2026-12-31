@@ -1,11 +1,23 @@
 export const PLUGIN_NAME_RE: RegExp;
+export const AGENT_PLUGIN_NAME_RE: RegExp;
 export const SEMVER_RE: RegExp;
 export const ENV_SECRET_NAME_RE: RegExp;
 
+export const AGENT_PLUGIN_SPEC_VERSION: string;
+export const AGENT_PLUGIN_SCHEMA_URL: string;
+export const AGENT_PLUGIN_MCP_SCHEMA_URL: string;
+export const AGENT_PLUGIN_HOOKS_SCHEMA_URL: string;
+export const COCO_EXTENSION_NAMESPACE: string;
+
 export const ALLOWED_MANIFEST_KEYS: ReadonlySet<string>;
+export const ALLOWED_AGENT_PLUGIN_MANIFEST_KEYS: ReadonlySet<string>;
+export const ALLOWED_COCO_EXTENSION_KEYS: ReadonlySet<string>;
 export const ALLOWED_CAPABILITY_KEYS: ReadonlySet<string>;
 export const ALLOWED_PERMISSION_KEYS: ReadonlySet<string>;
+export const AGENT_PLUGIN_HOOK_EVENTS: ReadonlySet<string>;
 export const HOST_ONLY_PACKAGES: ReadonlySet<string>;
+
+export type PluginManifestFormat = "coco" | "agent-plugins";
 
 export interface PluginManifestCapabilities {
   contract?: string;
@@ -28,7 +40,13 @@ export interface PluginManifestShape {
   icon?: string;
   capabilities?: PluginManifestCapabilities;
   permissions?: PluginManifestPermissions;
+  format?: PluginManifestFormat;
+  $schema?: string;
+  extensions?: Record<string, Record<string, unknown>>;
 }
+
+export function isAgentPluginManifest(raw: unknown): raw is Record<string, unknown>;
+export function normalizePluginManifest(raw: unknown): PluginManifestShape | null;
 
 export type RunTarget = { kind: "url"; url: string } | { kind: "command"; executable: string };
 

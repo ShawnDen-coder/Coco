@@ -1,6 +1,15 @@
 export const PLUGIN_NAME_RE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
+export const AGENT_PLUGIN_NAME_RE = /^(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 export const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 export const ENV_SECRET_NAME_RE = /^[A-Z][A-Z0-9_]*$/;
+
+export const AGENT_PLUGIN_SPEC_VERSION = "1.1.0";
+export const AGENT_PLUGIN_SCHEMA_URL = "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json";
+export const AGENT_PLUGIN_MCP_SCHEMA_URL =
+  "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json";
+export const AGENT_PLUGIN_HOOKS_SCHEMA_URL =
+  "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json";
+export const COCO_EXTENSION_NAMESPACE = "com.coco.desktop";
 
 export const ALLOWED_MANIFEST_KEYS = new Set([
   "name",
@@ -11,8 +20,82 @@ export const ALLOWED_MANIFEST_KEYS = new Set([
   "capabilities",
   "permissions",
 ]);
+export const ALLOWED_AGENT_PLUGIN_MANIFEST_KEYS = new Set([
+  "$schema",
+  "name",
+  "version",
+  "displayName",
+  "description",
+  "author",
+  "homepage",
+  "repository",
+  "license",
+  "privacyPolicyUrl",
+  "termsOfServiceUrl",
+  "keywords",
+  "extensions",
+]);
+export const ALLOWED_COCO_EXTENSION_KEYS = new Set([
+  "title",
+  "icon",
+  "capabilities",
+  "permissions",
+]);
 export const ALLOWED_CAPABILITY_KEYS = new Set(["contract", "server", "web", "skills"]);
 export const ALLOWED_PERMISSION_KEYS = new Set(["outboundUrls", "commands", "toolsets"]);
+export const AGENT_PLUGIN_HOOK_EVENTS = new Set([
+  "SessionStart",
+  "UserPromptSubmit",
+  "Stop",
+  "PreToolUse",
+  "PostToolUse",
+]);
+
+export function isAgentPluginManifest(raw) {
+  return (
+    Boolean(raw) &&
+    typeof raw === "object" &&
+    !Array.isArray(raw) &&
+    typeof raw.$schema === "string" &&
+    raw.$schema.startsWith("https://agent-plugins.org/schemas/")
+  );
+}
+
+export function normalizePluginManifest(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (!isAgentPluginManifest(raw)) {
+    return { ...raw, format: "coco" };
+  }
+  const cocoExt =
+    raw.extensions &&
+    typeof raw.extensions === "object" &&
+    !Array.isArray(raw.extensions) &&
+    raw.extensions[COCO_EXTENSION_NAMESPACE] &&
+    typeof raw.extensions[COCO_EXTENSION_NAMESPACE] === "object" &&
+    !Array.isArray(raw.extensions[COCO_EXTENSION_NAMESPACE])
+      ? raw.extensions[COCO_EXTENSION_NAMESPACE]
+      : {};
+  const title =
+    (typeof raw.displayName === "string" && raw.displayName.trim()) ||
+    (typeof cocoExt.title === "string" && cocoExt.title.trim()) ||
+    (typeof raw.name === "string" ? raw.name : "");
+  const version =
+    typeof raw.version === "string" && raw.version.trim() ? raw.version.trim() : "0.0.0";
+  const description = typeof raw.description === "string" ? raw.description.trim() : "";
+  const icon = typeof cocoExt.icon === "string" ? cocoExt.icon.trim() : undefined;
+  return {
+    format: "agent-plugins",
+    $schema: raw.$schema,
+    name: raw.name,
+    version,
+    title,
+    description,
+    ...(icon ? { icon } : {}),
+    ...(cocoExt.capabilities ? { capabilities: cocoExt.capabilities } : {}),
+    ...(cocoExt.permissions ? { permissions: cocoExt.permissions } : {}),
+    ...(raw.extensions ? { extensions: raw.extensions } : {}),
+  };
+}
 export const HOST_ONLY_PACKAGES = new Set([
   "react",
   "react-dom",

@@ -6,8 +6,11 @@ import type { ChangeSetEngine } from "../domain/changesets.js";
 import type { ContextReceiptStore } from "../domain/context-receipts.js";
 import type { DataSnapshotStore } from "../domain/data-snapshots.js";
 import type { ExtensionRegistry } from "../domain/extensions.js";
+import type { McpHost } from "../domain/mcp-host.js";
+import type { McpPolicyStore } from "../domain/mcp-policy.js";
 import type { OperationRegistry } from "../domain/operations.js";
 import type { HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
+import type { PluginHooksRegistry } from "../domain/plugin-hooks.js";
 import type { PluginHost } from "../domain/plugin-loader.js";
 import type { DomainDb } from "../domain/storage/db.js";
 import type {
@@ -89,5 +92,8 @@ export interface CocoBridgeOptions {
   extensions?: ExtensionRegistry;
   operations?: OperationRegistry;
   pluginHost?: PluginHost;
+  mcpHost?: McpHost;
+  mcpPolicy?: McpPolicyStore;
+  pluginHooks?: PluginHooksRegistry;
   additionalSkillPaths?: string[];
 }

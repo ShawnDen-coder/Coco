@@ -1,17 +1,22 @@
 {
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "studio.weather",
   "version": "0.2.0",
-  "title": "Weather",
+  "displayName": "Weather",
   "description": "基于 Open-Meteo 的实时天气插件（无需 API Key）：支持全球任意城市搜索、实时天气、7 日预报分页、多城市对比图与持久化预警阈值检测。",
-  "capabilities": {
-    "contract": "./contract.js",
-    "server": "./server.js",
-    "web": "./web.js",
-    "skills": "./skills"
-  },
-  "permissions": {
-    "outboundUrls": ["https://api.open-meteo.com/", "https://geocoding-api.open-meteo.com/"],
-    "commands": [],
-    "toolsets": ["weather"]
+  "extensions": {
+    "com.coco.desktop": {
+      "capabilities": {
+        "contract": "./contract.js",
+        "server": "./server.js",
+        "web": "./web.js",
+        "skills": "./skills"
+      },
+      "permissions": {
+        "outboundUrls": ["https://api.open-meteo.com/", "https://geocoding-api.open-meteo.com/"],
+        "commands": [],
+        "toolsets": ["weather"]
+      }
+    }
   }
 }

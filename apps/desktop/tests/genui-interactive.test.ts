@@ -39,6 +39,56 @@ vi.mock("../renderer/lib/orpc", () => ({
   orpc: {
     extension: { listRevisions: vi.fn(async () => []) },
     finding: { list: vi.fn(async () => []) },
+    mcp: {
+      getPolicy: vi.fn(async () => ({ defaultMode: "always_ask" as const })),
+      setPolicy: vi.fn(async (input: { defaultMode: string }) => input),
+      listUserServers: vi.fn(async () => []),
+      saveUserServer: vi.fn(async (input: unknown) => ({ entry: input, status: null })),
+      removeUserServer: vi.fn(async () => ({ ok: true })),
+      reconnectServer: vi.fn(async () => ({
+        pluginName: "studio.weather",
+        serverName: "meteo",
+        source: "plugin" as const,
+        type: "stdio" as const,
+        status: "connected" as const,
+        toolCount: 2,
+      })),
+      listServerTools: vi.fn(async () => [
+        {
+          toolName: "mcp_studio_weather_meteo_get_forecast",
+          originalName: "get_forecast",
+          description: "Fetch forecast",
+          risk: "read" as const,
+        },
+      ]),
+      saveUserHook: vi.fn(async (input: unknown) => input),
+      removeUserHook: vi.fn(async () => ({ ok: true })),
+      status: vi.fn(async () => ({
+        servers: [
+          {
+            pluginName: "studio.weather",
+            serverName: "meteo",
+            source: "plugin" as const,
+            type: "stdio" as const,
+            status: "connected" as const,
+            toolCount: 2,
+          },
+        ],
+        toolCount: 2,
+        hookPlugins: ["studio.weather"],
+        hooks: [
+          {
+            id: "plugin:studio.weather:PreToolUse:0",
+            source: "plugin" as const,
+            pluginName: "studio.weather",
+            eventName: "PreToolUse" as const,
+            command: "node",
+            args: ["hook.mjs"],
+            enabled: true,
+          },
+        ],
+      })),
+    },
     plugin: {
       install: vi.fn(),
       list: vi.fn(async () => ({
@@ -462,6 +512,30 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     const sheet = dialog.querySelector(".coco-glass-sheet");
     expect(sheet?.className).toContain("w-[clamp(320px,88vw,1080px)]");
     expect(sheet?.className).toContain("h-[clamp(500px,82dvh,760px)]");
+
+    expect(await screen.findByText("MCP 服务")).toBeTruthy();
+    expect(await screen.findByText("默认审批策略")).toBeTruthy();
+    expect(await screen.findByText("studio.weather/meteo")).toBeTruthy();
+    expect(await screen.findByText("Hooks")).toBeTruthy();
+    expect(await screen.findByText("PreToolUse")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "展开 meteo 配置" }));
+    expect(await screen.findByText("get_forecast")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "添加服务" }));
+    fireEvent.change(screen.getByLabelText("MCP 服务名称"), { target: { value: "deepwiki" } });
+    fireEvent.change(screen.getByLabelText("MCP 服务 URL"), {
+      target: { value: "https://mcp.deepwiki.com/mcp" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存并连接" }));
+    expect(orpc.mcp.saveUserServer).toHaveBeenCalledWith({
+      name: "deepwiki",
+      enabled: true,
+      config: { type: "streamable-http", url: "https://mcp.deepwiki.com/mcp" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "添加 Hook" }));
+    expect(screen.getByLabelText("Hook 命令")).toBeTruthy();
     expect(sheet?.innerHTML).not.toContain("max-w-[540px]");
 
     // Plugin settings card starts collapsed so the extensions list stays clean.

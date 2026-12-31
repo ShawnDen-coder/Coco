@@ -19,6 +19,7 @@ import { ContextUsage } from "./ContextUsage";
 import { findCurrentModel } from "./ModelBrowser";
 import { ModelPicker } from "./ModelPicker";
 import { QueueBar } from "./QueueBar";
+import { SessionMcpPicker } from "./SessionMcpPicker";
 import type { SendMode } from "./useChatDrafts";
 
 const PROMPT_TEMPLATES = [
@@ -47,6 +48,8 @@ export function Composer({
   onManageProviders,
   activeModel,
   onSelectModel,
+  enabledMcpServers,
+  onChangeEnabledMcpServers,
   onUploadFiles,
   onStop,
   onSubmit,
@@ -70,6 +73,8 @@ export function Composer({
   configuredModels: ModelInfo[];
   activeModel: ActiveModel | null;
   onSelectModel: (selection: SelectModelInput) => Promise<void>;
+  enabledMcpServers?: string[];
+  onChangeEnabledMcpServers?: (next: string[] | undefined) => void;
   sessionId: string;
   onManageProviders: () => void;
   onUploadFiles: (files: File[]) => Promise<void>;
@@ -243,6 +248,14 @@ export function Composer({
                 onManage={onManageProviders}
                 disabled={isRunning || sending || queuedMessages.length > 0}
               />
+
+              {onChangeEnabledMcpServers && (
+                <SessionMcpPicker
+                  value={enabledMcpServers}
+                  onChange={onChangeEnabledMcpServers}
+                  disabled={sending}
+                />
+              )}
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">

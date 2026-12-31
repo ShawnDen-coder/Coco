@@ -18,6 +18,7 @@ import {
   isReservedPluginName,
   type PluginManifest,
   PluginManifestSchema,
+  parsePluginManifest,
   type RunPolicy,
   type RunTarget,
 } from "./plugin-manifest.js";
@@ -296,17 +297,11 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
           `Failed to read plugin manifest at ${manifestPath}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
-      const parsed = PluginManifestSchema.safeParse(raw);
-      if (!parsed.success) {
-        throw new AppError("BAD_REQUEST", `Invalid plugin.json: ${parsed.error.message}`);
+      const parsed = parsePluginManifest(raw);
+      if (!loadOpts?.allowReserved && isReservedPluginName(parsed.name)) {
+        throw new AppError("BAD_REQUEST", `Plugin name "${parsed.name}" uses a reserved prefix`);
       }
-      if (!loadOpts?.allowReserved && isReservedPluginName(parsed.data.name)) {
-        throw new AppError(
-          "BAD_REQUEST",
-          `Plugin name "${parsed.data.name}" uses a reserved prefix`,
-        );
-      }
-      return parsed.data;
+      return parsed;
     },
 
     activate: (manifestInput, facet, actOpts) => {

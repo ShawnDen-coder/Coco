@@ -3,6 +3,7 @@ import {
   DefaultResourceLoader,
   type ExtensionFactory,
   type SessionManager,
+  type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { createApprovalController } from "../approval.js";
 import type { PersistentApprovalRecord } from "../domain/approvals.js";
@@ -44,6 +45,20 @@ function createClientContextExtension(
         additions.push(
           "[Client Capability] This client currently renders plain Markdown only. Do not output ```openui blocks.",
         );
+      }
+
+      if (capabilities.enabledMcpServers !== undefined && options.mcpHost) {
+        const allowed = new Set(capabilities.enabledMcpServers);
+        const disabledServers = options.mcpHost
+          .listStatus()
+          .filter((s) => s.status === "connected")
+          .map((s) => `${s.pluginName}/${s.serverName}`)
+          .filter((key) => !allowed.has(key));
+        if (disabledServers.length > 0) {
+          additions.push(
+            `[MCP Scope] The following MCP servers are disabled for this session and must not be called: ${disabledServers.join(", ")}.`,
+          );
+        }
       }
 
       const glossary = options.extensions?.getActiveGlossary() ?? [];
@@ -183,7 +198,49 @@ export async function mountPiSession(
     pluginToolOpts,
   );
   const metaTools = buildCliMetaTools(options.operations, options.pluginHost, pluginToolOpts);
-  const customTools = [...readOnlyTools, ...metaTools];
+  const mcpTools: ToolDefinition[] = (options.mcpHost?.listTools() ?? []).map((descriptor) => ({
+    name: descriptor.toolName,
+    label: descriptor.originalName,
+    description: `${descriptor.description} (MCP: ${descriptor.pluginName}/${descriptor.serverName}, risk: ${descriptor.risk})`,
+    parameters: descriptor.inputSchema as never,
+    async execute(_toolCallId, params) {
+      if (!options.mcpHost) {
+        throw new Error(`MCP host unavailable for tool "${descriptor.toolName}"`);
+      }
+      const allowedServers = slotRef?.activeCapabilities.enabledMcpServers;
+      const serverKey = `${descriptor.pluginName}/${descriptor.serverName}`;
+      if (allowedServers !== undefined && !allowedServers.includes(serverKey)) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `MCP server "${serverKey}" is disabled in the current session.`,
+            },
+          ],
+          details: {
+            pluginName: descriptor.pluginName,
+            serverName: descriptor.serverName,
+            originalName: descriptor.originalName,
+            isError: true,
+          },
+        };
+      }
+      const result = await options.mcpHost.callTool(
+        descriptor.toolName,
+        (params ?? {}) as Record<string, unknown>,
+      );
+      return {
+        content: result.content,
+        details: {
+          pluginName: descriptor.pluginName,
+          serverName: descriptor.serverName,
+          originalName: descriptor.originalName,
+          isError: result.isError,
+        },
+      };
+    },
+  }));
+  const customTools = [...readOnlyTools, ...metaTools, ...mcpTools];
   // Allow read-only discovery/query tools without spurious shell-approval modals;
   // `cli_call` writes remain strictly gated by `invokeGuardedOperation` + `uiBridge`.
   const trustedReadTools = new Set<string>([
@@ -198,6 +255,8 @@ export async function mountPiSession(
     timeoutMs: options.approvalTimeoutMs,
     getActiveTurnId: () => slotRef?.activeTurnId || "pending",
     trustedReadTools,
+    mcpHost: options.mcpHost,
+    getMcpPolicy: () => options.mcpPolicy?.get() ?? { defaultMode: "always_ask" },
     onRequired: (record) => {
       if (!slotRef) return;
       host.setSlotStatus(slotRef, "waiting_approval");
@@ -216,11 +275,72 @@ export async function mountPiSession(
     },
   });
 
+  const hookExtensions: ExtensionFactory[] = options.pluginHooks
+    ? [
+        ((pluginHooks) => {
+          const sessionId = sessionManager.getSessionId();
+          const cwd = options.workspaceDir;
+          let sessionStartFired = false;
+          const extension: ExtensionFactory = (pi) => {
+            pi.on("before_agent_start", async (event) => {
+              const additions: string[] = [];
+              if (!sessionStartFired) {
+                sessionStartFired = true;
+                const started = await pluginHooks.runEvent("SessionStart", {
+                  session_id: sessionId,
+                  cwd,
+                });
+                additions.push(...started.additionalContexts);
+              }
+              const submitted = await pluginHooks.runEvent("UserPromptSubmit", {
+                session_id: sessionId,
+                cwd,
+                prompt: "prompt" in event && typeof event.prompt === "string" ? event.prompt : "",
+              });
+              additions.push(...submitted.additionalContexts);
+              if (additions.length === 0) return undefined;
+              return {
+                systemPrompt: `${event.systemPrompt}\n\n${additions.join("\n\n")}`,
+              };
+            });
+
+            pi.on("tool_call", async (event) => {
+              const result = await pluginHooks.runEvent("PreToolUse", {
+                session_id: sessionId,
+                cwd,
+                tool_name: event.toolName,
+                tool_input: event.input ?? {},
+              });
+              if (result.blockReason) {
+                return { block: true, reason: result.blockReason };
+              }
+              return undefined;
+            });
+
+            pi.on("tool_result", async (event) => {
+              await pluginHooks.runEvent("PostToolUse", {
+                session_id: sessionId,
+                cwd,
+                tool_name: event.toolName,
+                tool_input: event.input ?? {},
+              });
+            });
+
+            pi.on("agent_end", async () => {
+              await pluginHooks.runEvent("Stop", { session_id: sessionId, cwd });
+            });
+          };
+          return extension;
+        })(options.pluginHooks),
+      ]
+    : [];
+
   const resourceLoader = new DefaultResourceLoader({
     cwd: options.workspaceDir,
     agentDir: options.agentDir,
     extensionFactories: [
       approval.extension,
+      ...hookExtensions,
       createClientContextExtension(options, cachedOpenUiSkillNote, () => slotRef),
     ],
     ...(options.additionalSkillPaths && options.additionalSkillPaths.length > 0

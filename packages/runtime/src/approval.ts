@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { ExtensionFactory, ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import type { McpHost } from "./domain/mcp-host.js";
+import {
+  evaluateMcpToolApproval,
+  type McpApprovalPolicy,
+  resolveMcpApprovalMode,
+} from "./domain/mcp-policy.js";
 import type { ApprovalRecord } from "./rpc/types.js";
 
 export type ApprovalDecision = "approve" | "deny" | "timeout";
@@ -36,9 +42,29 @@ const SAFE_BUILTIN_TOOLS = new Set(["find", "ls"]);
 function classifyToolCall(
   event: ToolCallEvent,
   trustedReadTools?: ReadonlySet<string>,
+  mcpHost?: McpHost,
+  getMcpPolicy?: () => McpApprovalPolicy,
 ): { riskLevel: "medium" | "high"; preview: string } | null {
   if (SAFE_BUILTIN_TOOLS.has(event.toolName) || trustedReadTools?.has(event.toolName)) {
     return null;
+  }
+
+  const mcpTool = mcpHost?.findTool(event.toolName);
+  if (mcpTool) {
+    const policy = getMcpPolicy?.() ?? { defaultMode: "always_ask" as const };
+    const mode = resolveMcpApprovalMode(policy, mcpTool.pluginName, mcpTool.serverName);
+    const verdict = evaluateMcpToolApproval(mcpTool.risk, mode);
+    if (!verdict.needsApproval) return null;
+    let argPreview = "";
+    try {
+      argPreview = JSON.stringify(event.input ?? {}).slice(0, 500);
+    } catch {
+      argPreview = "[unserializable input]";
+    }
+    return {
+      riskLevel: verdict.riskLevel,
+      preview: `[MCP ${mcpTool.pluginName}/${mcpTool.serverName}] ${mcpTool.originalName} ${argPreview}`,
+    };
   }
 
   if (event.toolName === "grep") {
@@ -109,6 +135,8 @@ export function createApprovalController(options: {
   timeoutMs: number;
   getActiveTurnId: () => string;
   trustedReadTools?: ReadonlySet<string>;
+  mcpHost?: McpHost;
+  getMcpPolicy?: () => McpApprovalPolicy;
   onRequired: (record: ApprovalRecord) => void;
   onResolved: (approvalId: string, decision: ApprovalDecision) => void;
 }): ApprovalController {
@@ -155,7 +183,12 @@ export function createApprovalController(options: {
 
   const extension: ExtensionFactory = (pi) => {
     pi.on("tool_call", async (event) => {
-      const risk = classifyToolCall(event, options.trustedReadTools);
+      const risk = classifyToolCall(
+        event,
+        options.trustedReadTools,
+        options.mcpHost,
+        options.getMcpPolicy,
+      );
       if (!risk) return undefined;
 
       const decision = await requestApproval(
