@@ -1,7 +1,35 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import type { StepExecutionResult } from "@coco/plugin-sdk/runtime";
 import { PLUGIN_NAME } from "../contract.js";
+
+export interface CliOptions {
+  env?: NodeJS.ProcessEnv;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  stdin?: string;
+}
+export interface CliResult {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  spawnError?: string;
+  timedOut?: boolean;
+  aborted?: boolean;
+}
+export type RunCli = (args: string[], options: CliOptions) => Promise<CliResult>;
+export interface Envelope<T = Record<string, unknown>> {
+  ok: boolean;
+  data: T;
+  meta?: {
+    outcome?: string;
+    writeAttempted?: boolean;
+    nextOffset?: number | null;
+    hasMore?: boolean | null;
+  };
+  error?: { code?: string; message?: string; recovery?: { command?: unknown[] } };
+}
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
@@ -24,7 +52,7 @@ const SAFE_ENV_KEYS = [
 ];
 
 function buildIsolatedEnv(baseEnv = process.env) {
-  const env = {};
+  const env: NodeJS.ProcessEnv = {};
   for (const key of SAFE_ENV_KEYS) {
     if (baseEnv[key] !== undefined) env[key] = baseEnv[key];
   }
@@ -36,11 +64,11 @@ function buildIsolatedEnv(baseEnv = process.env) {
   return env;
 }
 
-export function isReadOnly(env) {
+export function isReadOnly(env: NodeJS.ProcessEnv) {
   return /^(1|true|yes|on)$/i.test(env.SHOTGRID_READ_ONLY?.trim() ?? "");
 }
 
-export function redactSecrets(text, env = process.env) {
+export function redactSecrets(text: unknown, env = process.env) {
   let out = String(text ?? "");
   for (const [key, value] of Object.entries(env)) {
     if (value && /SHOTGRID.*(KEY|TOKEN|SECRET|PASS)/i.test(key)) {
@@ -50,17 +78,22 @@ export function redactSecrets(text, env = process.env) {
   return out;
 }
 
-export function redactDeep(value, env = process.env, seen = new WeakSet()) {
-  if (typeof value === "string") return redactSecrets(value, env);
-  if (!value || typeof value !== "object") return value;
-  if (seen.has(value)) return "[Circular]";
-  seen.add(value);
-  if (Array.isArray(value)) return value.map((item) => redactDeep(item, env, seen));
-  const out = {};
-  for (const [k, v] of Object.entries(value)) {
-    out[k] = redactDeep(v, env, seen);
+export function redactDeep<T>(value: T, env?: NodeJS.ProcessEnv): T;
+export function redactDeep(value: unknown, env = process.env): unknown {
+  const seen = new WeakSet();
+  function visit(value: unknown): unknown {
+    if (typeof value === "string") return redactSecrets(value, env);
+    if (!value || typeof value !== "object") return value;
+    if (seen.has(value)) return "[Circular]";
+    seen.add(value);
+    if (Array.isArray(value)) return value.map((item) => visit(item));
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = visit(v);
+    }
+    return out;
   }
-  return out;
+  return visit(value);
 }
 
 function resolveShotGridCommand(env = process.env) {
@@ -78,7 +111,7 @@ function resolveShotGridCommand(env = process.env) {
   return { command: "shotgrid", prefixArgs: [] };
 }
 
-export function defaultRunCli(args, options = {}) {
+export function defaultRunCli(args: string[], options: CliOptions = {}): Promise<CliResult> {
   const env = options.env ?? process.env;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const signal = options.signal;
@@ -118,7 +151,7 @@ export function defaultRunCli(args, options = {}) {
       });
     };
 
-    const finish = (result) => {
+    const finish = (result: CliResult) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -184,16 +217,24 @@ export function defaultRunCli(args, options = {}) {
   });
 }
 
-export function parseEnvelope(raw) {
+export function parseEnvelope<T = Record<string, unknown>>(raw: string): Envelope<T> | null {
   if (!raw?.trim()) return null;
   try {
-    return JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    if (!("ok" in parsed) && "error" in parsed) return { ...parsed, ok: false } as Envelope<T>;
+    if (!("ok" in parsed) || typeof parsed.ok !== "boolean") return null;
+    return parsed as Envelope<T>;
   } catch {
     return null;
   }
 }
 
-export function classifyError(result, isWrite, secretEnv = process.env) {
+export function classifyError(
+  result: CliResult,
+  isWrite: boolean,
+  secretEnv = process.env,
+): StepExecutionResult<never> {
   const envelope = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
   const code = envelope?.error?.code;
   const rawMessage =

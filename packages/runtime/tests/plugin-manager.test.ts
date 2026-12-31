@@ -290,9 +290,17 @@ describe("PluginManager & skillPaths discovery", () => {
       const dataDir = mkdtempSync(join(tmpdir(), "coco-installed-"));
       tempDirs.push(dataDir);
       const host = createPluginHost({ operations: createOperationRegistry() });
-      const manager = createPluginManager({ dataDir, host, allowReserved: true });
+      const catalog = join(import.meta.dirname, "../../../packages");
+      const manager = createPluginManager({
+        dataDir,
+        host,
+        allowReserved: true,
+        catalogDirs: [catalog],
+      });
       const name = `studio.${plugin}`;
-      const source = join(import.meta.dirname, "../../../packages", `plugin-${plugin}`);
+      const source = manager.listAvailable().find((entry) => entry.name === name)?.sourceDir;
+      if (!source) throw Error(`Missing ${name} in plugin catalog`);
+      expect(source).toBe(join(catalog, `plugin-${plugin}`, plugin === "shotgrid" ? "dist" : ""));
       const installed = await manager.hotInstallFromDir(source);
       expect(installed.hotLoaded).toBe(true);
       expect(host.ownsOperation(name, `${name}.${operation}`)).toBe(true);

@@ -2,6 +2,7 @@ packages:
   - "apps/desktop"
   - "packages/runtime"
   - "packages/plugin-sdk"
+  - "packages/plugin-shotgrid"
   - "examples/plugin-hello-ts"
   - "packages/app-protocol"
   - "packages/openui-catalog"

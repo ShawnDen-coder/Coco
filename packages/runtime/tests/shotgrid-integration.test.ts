@@ -11,7 +11,7 @@ import { createPluginHost } from "../src/domain/plugin-loader.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
 
 it("routes ShotGrid writes only through a prepared approval, rechecks drift and never retries ambiguous writes", async () => {
-  const root = join(import.meta.dirname, "../../plugin-shotgrid");
+  const root = join(import.meta.dirname, "../../plugin-shotgrid/dist");
   const { createShotGridServerFacet } = await import(pathToFileURL(join(root, "server.js")).href);
   const operations = createOperationRegistry();
   const host = createPluginHost({ operations });

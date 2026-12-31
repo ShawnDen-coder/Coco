@@ -13,8 +13,8 @@ import {
   OP_GET,
   OP_PREVIEW_CREATE,
   OP_RECENT_CREATES,
-} from "../contract.js";
-import { createShotGridServerFacet } from "../server.js";
+} from "../dist/contract.js";
+import { createShotGridServerFacet } from "../dist/server.js";
 
 function collectOps(facet) {
   const ops = new Map();

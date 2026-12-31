@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import type { EntityRef } from "../contract.js";
 import { ENTITY_NAME_RE, OP_DELETE, OP_REVIVE, OP_UPDATE, PLUGIN_NAME } from "../contract.js";
+import type { Builder, Client, WriteTarget } from "./auth.js";
 import { classifyError, isReadOnly, parseEnvelope, redactDeep } from "./cli.js";
+import type { RawInput, Validation } from "./input.js";
 import { isPositiveInt, normalizeFieldData, objectSchema } from "./input.js";
 
 const targetProperties = { entity: { type: "string" }, id: { type: "integer", minimum: 1 } };
@@ -13,7 +16,20 @@ const updateProperties = {
     additionalProperties: { type: "string", enum: ["add", "remove", "set"] },
   },
 };
-function parseMutation(raw, update) {
+interface Mutation {
+  entity: string;
+  id: number;
+  data?: RawInput;
+  multiEntityUpdateModes?: Record<string, string>;
+}
+interface Preview {
+  dryRun: boolean;
+  action: string;
+  diff: boolean;
+  target: EntityRef;
+  changes: { field: string; operation: string; observed: unknown; proposed: unknown }[];
+}
+function parseMutation(raw: RawInput, update: boolean): Validation<Mutation> {
   if (Object.keys(raw).some((k) => !Object.hasOwn(update ? updateProperties : targetProperties, k)))
     return { ok: false, message: "不支持的写入参数" };
   if (typeof raw.entity !== "string" || !ENTITY_NAME_RE.test(raw.entity) || !isPositiveInt(raw.id))
@@ -29,6 +45,7 @@ function parseMutation(raw, update) {
     for (const [key, mode] of Object.entries(modes)) {
       const links = fields.data[key];
       if (
+        typeof mode !== "string" ||
         !["add", "remove", "set"].includes(mode) ||
         !Array.isArray(links) ||
         links.some(
@@ -43,15 +60,22 @@ function parseMutation(raw, update) {
   }
   return {
     ok: true,
-    data: { ...target, data: fields.data, ...(modes ? { multiEntityUpdateModes: modes } : {}) },
+    data: {
+      ...target,
+      data: fields.data,
+      ...(modes ? { multiEntityUpdateModes: modes as Record<string, string> } : {}),
+    },
   };
 }
 
-function matchesTarget(record, input) {
+function matchesTarget(record: Partial<EntityRef> | undefined, input: Mutation) {
   return record?.type === input.entity && record.id === input.id;
 }
 
-export function declareMutations(builder, { runCli, getActiveEnv, resolveActorKey, writeTarget }) {
+export function declareMutations(
+  builder: Builder,
+  { runCli, getActiveEnv, resolveActorKey, writeTarget }: Client,
+) {
   for (const [action, operationId, description] of [
     [
       "update",
@@ -60,10 +84,10 @@ export function declareMutations(builder, { runCli, getActiveEnv, resolveActorKe
     ],
     ["delete", OP_DELETE, "将一条指定记录移至回收站（软删除）。"],
     ["revive", OP_REVIVE, "从回收站恢复一条指定记录。"],
-  ]) {
+  ] as const) {
     // Only a prepared operation uses the same validated object for preview and
     // execution. A separate plugin.invokeOperation or replay cannot reuse it.
-    const plans = new WeakMap();
+    const plans = new WeakMap<Mutation, { actor: string; target: WriteTarget; stdin: string }>();
     const isUpdate = action === "update";
     builder.operation({
       operationId,
@@ -87,25 +111,26 @@ export function declareMutations(builder, { runCli, getActiveEnv, resolveActorKe
         if (action !== "delete") args.push("--diff");
         const stdin = JSON.stringify(input);
         const result = await runCli(args, { stdin, env }, ctx);
-        const response = parseEnvelope(result.stdout);
+        const response = parseEnvelope<Preview>(result.stdout);
         const plan = response?.data;
         if (result.exitCode !== 0 || response?.ok !== true)
           throw Error(classifyError(result, false, env).errorMessage);
         if (plan?.dryRun !== true || plan.action !== action || !matchesTarget(plan.target, input))
           throw Error("CLI 预览的操作或目标不符");
-        const ref = `${input.entity}/${input.id}`;
-        const targetUri = `shotgrid:${new URL(target.site).host}:${ref}`;
+        const ref = `${input.entity}/${input.id}` as const;
+        const targetUri = `shotgrid:${new URL(target.site).host}:${ref}` as const;
         let changes = plan.changes;
         if (action === "delete") {
           // The CLI's delete dry run is offline. Check visibility separately.
           const get = await runCli(["get", ref, "--fields", "id", "--json"], { env }, ctx);
-          const record = parseEnvelope(get.stdout);
+          const record = parseEnvelope<EntityRef>(get.stdout);
           if (get.exitCode !== 0 || record?.ok !== true || !matchesTarget(record.data, input))
             throw Error("无法确认记录存在且可见，已停止删除");
           changes = [{ field: "retired", operation: "set", observed: false, proposed: true }];
         } else if (plan.diff !== true || !Array.isArray(changes) || !changes.length)
           throw Error("CLI 未返回实际字段差异");
         if (isUpdate) {
+          if (!input.data) throw Error("缺少变更字段");
           const keys = new Set(Object.keys(input.data));
           for (const change of changes) {
             const field = change.field;
@@ -125,7 +150,7 @@ export function declareMutations(builder, { runCli, getActiveEnv, resolveActorKe
         if (
           action === "revive" &&
           (changes.length !== 1 ||
-            changes[0].field !== "retired" ||
+            changes[0]?.field !== "retired" ||
             changes[0].observed !== true ||
             changes[0].proposed !== false)
         )
@@ -163,7 +188,7 @@ export function declareMutations(builder, { runCli, getActiveEnv, resolveActorKe
           return { outcome: "rejected", errorMessage: "请通过审批流程重新预览变更" };
         const env = getActiveEnv(ctx);
         if (isReadOnly(env)) return { outcome: "rejected", errorMessage: "ShotGrid 当前为只读" };
-        let target;
+        let target: WriteTarget;
         try {
           target = await writeTarget(env, ctx);
         } catch {
@@ -176,7 +201,7 @@ export function declareMutations(builder, { runCli, getActiveEnv, resolveActorKe
           { stdin: plan.stdin, env },
           ctx,
         );
-        const response = parseEnvelope(result.stdout);
+        const response = parseEnvelope<EntityRef>(result.stdout);
         if (
           result.exitCode === 0 &&
           response?.ok === true &&

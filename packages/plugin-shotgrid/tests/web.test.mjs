@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { PLUGIN_NAME, PLUGIN_VERSION, SHOTGRID_FORM_BLOCK_LANG } from "../contract.js";
-import { webFacet } from "../web.js";
+import { PLUGIN_NAME, PLUGIN_VERSION, SHOTGRID_FORM_BLOCK_LANG } from "../dist/contract.js";
+import { webFacet } from "../dist/web.js";
 
-const pluginDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+const pluginDir = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 
 describe("studio.shotgrid contract and manifest parity", () => {
   it("matches plugin.json and package.json metadata", () => {
