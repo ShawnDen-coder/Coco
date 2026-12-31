@@ -7,7 +7,7 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "pnpm build:runtime && pnpm --filter @coco/desktop dev",
+    "dev": "pnpm build:runtime && pnpm plugin:build && pnpm --filter @coco/desktop dev",
     "build:runtime": "pnpm --filter @coco/app-protocol build && pnpm --filter @coco/openui-catalog build && pnpm --filter @coco/runtime build",
     "build": "pnpm build:runtime && pnpm plugin:build && pnpm --filter @coco/desktop build",
     "start": "pnpm --filter @coco/desktop start",

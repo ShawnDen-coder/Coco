@@ -42,6 +42,9 @@ describe("interface typography", () => {
       [
         "apps/desktop/renderer/**/*.{ts,tsx,css}",
         "packages/plugin-*/web.js",
+        "packages/plugin-*/src/web.tsx",
+        "packages/plugin-*/src/web/**/*.tsx",
+        "examples/plugin-*/src/**/*.tsx",
         "packages/plugin-*/web/**/*.js",
         "examples/plugin-*/web.js",
       ],
