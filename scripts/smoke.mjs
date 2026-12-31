@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -70,7 +70,10 @@ try {
   });
   app.process().stderr.on("data", (data) => console.error(String(data).slice(0, 480)));
   const page = await app.firstWindow({ timeout: 15000 });
-  assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), profile);
+  // Electron may resolve macOS /var to /private/var. Compare directory identity
+  // without weakening the requirement that this is our isolated test profile.
+  const userData = await app.evaluate(({ app }) => app.getPath("userData"));
+  assert.equal(await realpath(userData), await realpath(profile));
   const runtimePid = await app.evaluate(
     ({ app }) => app.getAppMetrics().find((metric) => metric.name === "Coco Runtime")?.pid,
   );
