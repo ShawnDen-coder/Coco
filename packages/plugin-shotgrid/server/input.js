@@ -35,10 +35,14 @@ export function normalizeFieldData(rawData) {
   }
   const clean = {};
   for (const [key, value] of Object.entries(rawData)) {
-    if (!FIELD_NAME_RE.test(key)) {
+    if (
+      !FIELD_NAME_RE.test(key) ||
+      ["type", "id", "constructor", "prototype", "__proto__"].includes(key)
+    ) {
       return { ok: false, message: `非法字段名: "${key}"` };
     }
     clean[key] = value;
   }
+  if (!Object.keys(clean).length) return { ok: false, message: "请至少提供一个可写字段" };
   return { ok: true, data: clean };
 }

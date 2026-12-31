@@ -3,11 +3,9 @@ import { OP_CREATE, OP_EXPLAIN, OP_PREVIEW_CREATE } from "../contract.js";
 function parseEntityRef(raw) {
   const text = String(raw ?? "").trim();
   if (!text) return null;
-  if (text.includes("/")) {
-    const [type, idStr] = text.split("/");
-    const id = Number.parseInt(idStr, 10);
-    if (type && Number.isInteger(id) && id > 0) return { type: type.trim(), id };
-  }
+  const match = /^([A-Za-z][A-Za-z0-9_]*)\/([1-9]\d*)$/.exec(text);
+  if (match && Number.isSafeInteger(Number(match[2])))
+    return { type: match[1], id: Number(match[2]) };
   return null;
 }
 
@@ -26,17 +24,21 @@ function serializeFieldValue(field, rawValue) {
   if (t === "entity") {
     const ref = parseEntityRef(rawValue);
     if (ref) return ref;
-    const idOnly = Number.parseInt(String(rawValue), 10);
-    if (Number.isInteger(idOnly) && idOnly > 0 && field.name === "project") {
+    const idOnly = Number(rawValue);
+    if (
+      /^[1-9]\d*$/.test(String(rawValue)) &&
+      Number.isSafeInteger(idOnly) &&
+      field.name === "project"
+    ) {
       return { type: "Project", id: idOnly };
     }
-    return rawValue;
+    throw Error(`${field.name} 请使用实体名/ID 格式`);
   }
   if (t === "multi_entity") {
     const refs = String(rawValue)
       .split(",")
-      .map((s) => parseEntityRef(s))
-      .filter(Boolean);
+      .map((s) => parseEntityRef(s));
+    if (refs.some((ref) => !ref)) throw Error(`${field.name} 存在无效的实体引用`);
     return refs.length > 0 ? refs : undefined;
   }
   return rawValue;
@@ -99,14 +101,20 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
     const [showOptional, setShowOptional] = React.useState(!compact);
 
     const parsedProjectId = React.useMemo(() => {
-      const n = Number.parseInt(projectId, 10);
-      return Number.isInteger(n) && n > 0 ? n : undefined;
+      const n = Number(projectId);
+      return /^[1-9]\d*$/.test(projectId) && Number.isSafeInteger(n) ? n : undefined;
     }, [projectId]);
 
     const loadSchema = React.useCallback(async () => {
       const targetEntity = entity.trim();
-      if (!targetEntity) return;
       const reqSeq = ++schemaReqSeqRef.current;
+      if (!targetEntity || (projectId && !parsedProjectId)) {
+        setPreview(null);
+        setSchemaLoading(false);
+        setFields([]);
+        setError(!targetEntity ? "请填写实体类型" : "项目 ID 必须是正整数");
+        return;
+      }
       setSchemaLoading(true);
       setError("");
       setPreview(null);
@@ -168,7 +176,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
           setSchemaLoading(false);
         }
       }
-    }, [entity, parsedProjectId]);
+    }, [entity, parsedProjectId, projectId]);
 
     React.useEffect(() => {
       setEntity(initialEntity);
@@ -182,9 +190,19 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
       const fieldByName = new Map(fields.map((f) => [f.name, f]));
       const payload = {};
       for (const [k, raw] of Object.entries(values)) {
-        const coerced = serializeFieldValue(fieldByName.get(k), raw);
+        const coerced = serializeFieldValue(
+          fieldByName.get(k) ?? (k === "project" ? { name: "project", type: "entity" } : undefined),
+          raw,
+        );
         if (coerced !== undefined) payload[k] = coerced;
       }
+      if (projectId && !parsedProjectId) throw Error("项目 ID 必须是正整数");
+      if (
+        parsedProjectId &&
+        payload.project !== undefined &&
+        (payload.project.type !== "Project" || payload.project.id !== parsedProjectId)
+      )
+        throw Error("项目字段与项目 ID 不一致，请核对后重新预览");
       if (parsedProjectId && payload.project === undefined) {
         payload.project = { type: "Project", id: parsedProjectId };
       }
@@ -234,10 +252,11 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
         } else if (res?.outcome === "unknown") {
           setUnknownOutcome(res.recoveryHint || res.errorMessage || "结果待核实");
         } else {
+          setPreview(null);
           setError(res?.errorMessage || "创建失败");
         }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+      } catch {
+        setUnknownOutcome("创建请求未收到确认，请先只读核实记录，切勿直接重试。");
       } finally {
         setBusy(false);
       }
@@ -511,7 +530,11 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
         ? h(
             "div",
             { className: "space-y-2 rounded-xl bg-[var(--well-bg)] p-3 text-footnote" },
-            h("div", { className: "font-medium text-foreground" }, "预览将写入以下字段："),
+            h(
+              "div",
+              { className: "font-medium text-foreground" },
+              `预览创建 ${entity} · ${preview.site}${preview.profile ? `（${preview.profile}）` : ""}`,
+            ),
             h(
               "div",
               { className: "space-y-1 font-mono text-caption" },
@@ -522,7 +545,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
                   h("span", { className: "text-muted-foreground" }, chg.field),
                   h(
                     "span",
-                    { className: "truncate text-foreground" },
+                    { className: "min-w-0 break-all whitespace-pre-wrap text-foreground" },
                     formatPreviewValue(chg.proposed),
                   ),
                 ),
@@ -537,7 +560,12 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
           "button",
           {
             type: "button",
-            disabled: busy || Boolean(unknownOutcome) || Boolean(created),
+            disabled:
+              busy ||
+              schemaLoading ||
+              !entity.trim() ||
+              Boolean(unknownOutcome) ||
+              Boolean(created),
             onClick: () => void handlePreview(),
             className:
               "rounded-lg bg-muted px-3 py-1.5 text-footnote font-medium text-foreground transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer",
