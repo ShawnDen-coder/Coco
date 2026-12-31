@@ -179,10 +179,12 @@ export function PluginsTab({
   state,
   embedded,
   refreshToken = 0,
+  focusMcp = false,
 }: {
   state: ReturnType<typeof usePluginTab>;
   embedded: boolean;
   refreshToken?: number;
+  focusMcp?: boolean;
 }) {
   const {
     panel,
@@ -411,7 +413,7 @@ export function PluginsTab({
               </AlertDescription>
             </Alert>
           ))}
-          {embedded && <McpHooksSection refreshToken={refreshToken} />}
+          {embedded && <McpHooksSection refreshToken={refreshToken} focusOnMount={focusMcp} />}
         </div>
       )}
     </>

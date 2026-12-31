@@ -15,7 +15,13 @@ const EMPTY_PLUGINS: PluginListDto = {
   webPlugins: [],
   restartRequired: false,
 };
-export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {}) {
+export function ExtensionsPanel({
+  embedded = false,
+  focusMcp = false,
+}: {
+  embedded?: boolean;
+  focusMcp?: boolean;
+} = {}) {
   const plugins = useTabData(EMPTY_PLUGINS, loadPlugins, "加载插件失败");
   const { error, loading, load } = plugins;
   const pluginTab = usePluginTab(plugins);
@@ -28,7 +34,14 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
     if (import.meta.env.DEV) return window.cocoDesktop.onPluginsChanged(() => handleRefresh());
   }, [handleRefresh]);
 
-  const content = <PluginsTab state={pluginTab} embedded={embedded} refreshToken={refreshToken} />;
+  const content = (
+    <PluginsTab
+      state={pluginTab}
+      embedded={embedded}
+      refreshToken={refreshToken}
+      focusMcp={focusMcp}
+    />
+  );
   if (embedded) {
     return (
       <div className="w-full space-y-5">
