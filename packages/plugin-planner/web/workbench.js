@@ -347,7 +347,7 @@ export function createPlannerWorkbench(React, host = {}) {
                       key: p,
                       title: p,
                       className:
-                        "inline-flex h-4 w-4 items-center justify-center rounded-full border border-background bg-muted text-[9px] font-medium text-muted-foreground",
+                        "inline-flex h-4 w-4 items-center justify-center rounded-full border border-background bg-muted text-caption font-medium text-muted-foreground",
                     },
                     initialsOf(p),
                   ),
