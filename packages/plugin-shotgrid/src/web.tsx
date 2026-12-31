@@ -27,7 +27,7 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
     );
     builder.settingsCard?.(() => <ShotGridAuthCard embedded />);
 
-    // Generative UI chat block renderer: ```shotgrid-form { "entity": "...", "projectId": 91, "defaults": {...} } ```
+    // Generative UI chat block renderer: ```shotgrid-form { "entity": "...", "projectId": 101, "defaults": {...} } ```
     builder.blockRenderer(SHOTGRID_FORM_BLOCK_LANG, (props) => {
       if (!props.closed) {
         return (

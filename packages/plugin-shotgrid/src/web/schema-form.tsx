@@ -371,7 +371,7 @@ export function createSchemaFormComponent(
             onChange={(e) => setField(field.name, e.target.value)}
             placeholder={
               field.type === "entity"
-                ? "如 Project/91"
+                ? "如 Project/101"
                 : field.type === "multi_entity"
                   ? "如 HumanUser/12, HumanUser/34"
                   : field.type || "text"
@@ -441,7 +441,7 @@ export function createSchemaFormComponent(
                   type="number"
                   value={projectId}
                   onChange={(e) => setProjectId(e.target.value)}
-                  placeholder="如 91"
+                  placeholder="如 101"
                   className="w-full bg-transparent text-subheadline text-foreground outline-none tabular-nums"
                 />
               </div>
