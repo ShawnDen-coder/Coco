@@ -1,3 +1,4 @@
+import { buildAppLink } from "@coco/app-protocol";
 import { AlertCircle, ArrowDown, Upload, X } from "lucide-react";
 import {
   type DragEvent,
@@ -6,6 +7,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -17,10 +19,17 @@ import { Composer } from "@/components/chat/Composer";
 import { MessageTranscript } from "@/components/chat/MessageTranscript";
 import { useChatDrafts } from "@/components/chat/useChatDrafts";
 import { InspectorPanel } from "@/components/InspectorPanel";
+import { ChatViewLayout, type OpenPluginView } from "@/components/PluginViewHost";
 import { ViewPaneSkeleton } from "@/components/skeletons";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import type { CocoState } from "@/hooks/useCoco";
 import { createActionDispatcher } from "@/lib/actions";
+import {
+  getAppViewsVersion,
+  isCurrentView,
+  type ResolvedAppView,
+  subscribeAppViews,
+} from "@/lib/app-views";
 import { getErrorMessage } from "@/lib/errors";
 import type { AttachmentRef, QueuedMessage, SelectModelInput, UiActionPayload } from "@/lib/orpc";
 import type { AppPreferences } from "@/lib/preferences";
@@ -167,10 +176,51 @@ export function ChatView({
 
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
-  const openSettings = (tab: SettingsTabId = "preferences") => {
+  const openSettings = useCallback((tab: SettingsTabId = "preferences") => {
     setSettingsTab(tab);
     setSettingsOpen(true);
-  };
+  }, []);
+
+  const [opened, setOpened] = useState<OpenPluginView | null>(null);
+  const viewTrigger = useRef<HTMLElement | null>(null);
+  useSyncExternalStore(subscribeAppViews, getAppViewsVersion);
+  const pluginView =
+    opened &&
+    activeView === "chat" &&
+    opened.sessionId === state.sessionId &&
+    isCurrentView(opened.view)
+      ? opened
+      : null;
+  useLayoutEffect(() => {
+    if (pluginView) return;
+    const trigger = viewTrigger.current;
+    viewTrigger.current = null;
+    if (opened) {
+      // Invalidation or session change: never move focus back to the old session.
+      setOpened(null);
+    } else if (trigger?.isConnected && document.activeElement === document.body) {
+      // The workspace hides the transcript until this commit has finished.
+      trigger.focus();
+    }
+  }, [opened, pluginView]);
+  const openView = useCallback(
+    ({ view, intent }: ResolvedAppView) => {
+      if (view.kind === "preferences") {
+        openSettings();
+        return;
+      }
+      setInspectorOpen(false);
+      viewTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const uri = buildAppLink(view.route, intent.params);
+      setOpened((current) =>
+        current?.view === view && current.sessionId === state.sessionId && current.uri === uri
+          ? current
+          : { view, intent, uri, sessionId: state.sessionId },
+      );
+    },
+    [openSettings, state.sessionId],
+  );
 
   const handleChangeTheme = (next: ThemePreference) => {
     setTheme(next);
@@ -215,6 +265,7 @@ export function ChatView({
   const dispatchAction = useMemo(
     () =>
       createActionDispatcher({
+        onOpenView: openView,
         onPrefillInput: (text) => {
           setDraftForSession(state.sessionId, text);
           textareaRef.current?.focus();
@@ -234,7 +285,7 @@ export function ChatView({
         getActionState: (actionId) => uiActionStatesRef.current[actionId],
         rpcHandlers: createRpcActionHandlers(state.sessionId),
       }),
-    [onSubmitUiAction, setDraftForSession, state.sessionId],
+    [onSubmitUiAction, setDraftForSession, state.sessionId, openView],
   );
 
   const prevSessionIdRef = useRef(state.sessionId);
@@ -407,7 +458,7 @@ export function ChatView({
     state.activeTools.length > 0 ||
     state.pendingApprovals.length > 0 ||
     isRunning;
-  const showInspectorToggle = activeView === "chat" && hasSessionContent;
+  const showInspectorToggle = activeView === "chat" && hasSessionContent && !pluginView;
   const isInspectorVisible = inspectorOpen && activeView === "chat";
   const bannerError = state.error || uploadError || actionError;
 
@@ -494,7 +545,10 @@ export function ChatView({
         )}
 
         {activeView === "chat" || !customViewRenderer ? (
-          <>
+          <ChatViewLayout
+            target={pluginView}
+            close={() => setOpened((current) => (current === pluginView ? null : current))}
+          >
             <MessageTranscript
               state={state}
               isRunning={isRunning}
@@ -560,7 +614,7 @@ export function ChatView({
               textareaRef={textareaRef}
               fileInputRef={fileInputRef}
             />
-          </>
+          </ChatViewLayout>
         ) : (
           <Suspense fallback={<ViewFallback />}>{customViewRenderer()}</Suspense>
         )}

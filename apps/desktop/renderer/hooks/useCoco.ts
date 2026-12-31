@@ -8,6 +8,7 @@ import {
 } from "@/hooks/coco-state";
 import { useCocoStream } from "@/hooks/useCocoStream";
 import { useSessionSnapshot } from "@/hooks/useSessionSnapshot";
+import { listAppViewRoutes } from "@/lib/app-views";
 import { getErrorMessage } from "@/lib/errors";
 import {
   type AttachmentRef,
@@ -26,11 +27,8 @@ export type { CocoState } from "@/hooks/coco-state";
 
 export const DEFAULT_CAPABILITIES: ClientCapabilities = { genui: "openui" };
 
-function sessionCapabilities(sessionId: string): ClientCapabilities {
-  const enabledMcpServers = readSessionMcpSelection(sessionId);
-  return enabledMcpServers === undefined
-    ? DEFAULT_CAPABILITIES
-    : { ...DEFAULT_CAPABILITIES, enabledMcpServers };
+function sessionCapabilities(enabledMcpServers?: string[]): ClientCapabilities {
+  return { ...DEFAULT_CAPABILITIES, appViews: listAppViewRoutes(), enabledMcpServers };
 }
 
 export function useCoco() {
@@ -300,10 +298,7 @@ export function useCoco() {
             text,
             attachments: options?.attachments,
             mode: options?.mode ?? "auto",
-            capabilities:
-              options?.enabledMcpServers !== undefined
-                ? { ...DEFAULT_CAPABILITIES, enabledMcpServers: options.enabledMcpServers }
-                : DEFAULT_CAPABILITIES,
+            capabilities: sessionCapabilities(options?.enabledMcpServers),
             clientRequestId: crypto.randomUUID(),
           }),
         "发送消息失败",
@@ -342,7 +337,7 @@ export function useCoco() {
             sessionId: activeSessionIdRef.current || undefined,
             itemId,
             mode,
-            capabilities: sessionCapabilities(activeSessionIdRef.current),
+            capabilities: sessionCapabilities(readSessionMcpSelection(activeSessionIdRef.current)),
           }),
         "发送排队消息失败",
       );
@@ -393,7 +388,7 @@ export function useCoco() {
             kind: "ui_action",
             sessionId: activeSessionIdRef.current || undefined,
             id: payload.id,
-            capabilities: sessionCapabilities(activeSessionIdRef.current),
+            capabilities: sessionCapabilities(readSessionMcpSelection(activeSessionIdRef.current)),
             payload: {
               actionType: payload.actionType,
               label: payload.label,
