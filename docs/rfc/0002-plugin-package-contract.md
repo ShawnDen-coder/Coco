@@ -119,7 +119,9 @@ coco-plugin-example/
 
 ### 前端（`apps/web/src/plugins/loader.ts`）
 
-- 插件导出 `WebPluginFacet`，`declare(builder)` 只收集声明：`sidebarNavItem`、`sidebarSection`、`blockRenderer`、`toolCardRenderer`、`openuiComponent`、`openuiAction`。
+- 插件导出 `WebPluginFacet`，`declare(builder, host)` 只收集声明：`sidebarNavItem`、`sidebarSection`、`blockRenderer`、`toolCardRenderer`、`openuiComponent`、`openuiAction`、`appView`。
+- `toolCardRenderer(name, renderer, { responseLayout: "summary" })` 和 `openuiComponent(component, { responseLayout: "summary" })` 可将紧凑摘要交给宿主排版。宽容器可将单个摘要与正文并排，同一张 OpenUI 卡片中的多个摘要可组成网格；窄容器自动堆叠。表格、图表和复杂控件应省略该选项（默认 `"full"`）。模型不指定列宽。
+- 组件可在渲染时调用 `host.useTurnPreviews?.(operationId)`。返回本回答内该插件同一操作的成功预览，最新在前。先校验业务标识和数据形状再展示；旧宿主可能没有此 Hook，截断或失败的回执不会返回。该接口不发起新请求，也不代表业务写入成功。
 - `activateWebPlugin(facet)` 原子挂载全部 UI 贡献（统一打标 `ownerId = facet.name`）；若中途失败（如试图覆盖内置 OpenUI `Card`），立刻回滚已挂载项。
 - `deactivateWebPlugin(pluginName)` 统一调用 `unregisterSidebarByOwner`、`unregisterBlockRenderersByOwner`、`unregisterToolCardsByOwner`、`unregisterOpenUIByOwner`，触发 React 订阅重绘并回收视图。
 
