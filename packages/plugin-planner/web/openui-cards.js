@@ -38,7 +38,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
       "div",
       {
         className:
-          "coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-xs",
+          "coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-footnote",
       },
       h(
         "div",
@@ -46,7 +46,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
         h("span", { className: "font-semibold text-foreground" }, title || "今日时间轴"),
         h(
           "span",
-          { className: "font-mono text-[10px] text-muted-foreground" },
+          { className: "font-mono text-caption text-muted-foreground" },
           `${targetDate} · ${blocks.length} 块`,
         ),
       ),
@@ -72,7 +72,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
                 h(
                   "span",
                   {
-                    className: "ml-2 shrink-0 font-mono text-[10px]",
+                    className: "ml-2 shrink-0 font-mono text-caption",
                     style: { color: meta.color },
                   },
                   `${b.startTime}-${b.endTime}`,
@@ -91,7 +91,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
               {
                 key: `${slot.startTime}-${slot.endTime}`,
                 className:
-                  "rounded-md border border-dashed border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-500",
+                  "rounded-md border border-dashed border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-caption text-emerald-500",
               },
               `空闲 ${slot.startTime}-${slot.endTime} (${slot.durationMin}m)`,
             ),
@@ -112,7 +112,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
       "div",
       {
         className:
-          "coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-xs",
+          "coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-footnote",
       },
       h(
         "div",
@@ -120,7 +120,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
         h("span", { className: "font-semibold text-foreground" }, title || "今日看板"),
         h(
           "span",
-          { className: "text-[10px] text-muted-foreground" },
+          { className: "text-caption text-muted-foreground" },
           `${items.length} 项 · 零远端回写`,
         ),
       ),
@@ -156,7 +156,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
                   ),
                   h(
                     "div",
-                    { className: "text-[10px] text-muted-foreground" },
+                    { className: "text-caption text-muted-foreground" },
                     `${meta.shortLabel}${cross ? ` · 跨天 ${cross}` : ""}`,
                   ),
                 ),
@@ -171,7 +171,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
                         type: "button",
                         onClick: () => store.updateOverlay(item.uri, { localStatus: st }),
                         className:
-                          "rounded border px-1.5 py-0.5 text-[10px] transition " +
+                          "rounded border px-1.5 py-0.5 text-caption transition " +
                           (item.effectiveStatus === st
                             ? "border-primary bg-primary/15 text-primary"
                             : "border-border/60 text-muted-foreground hover:bg-muted"),
@@ -196,7 +196,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
       "div",
       {
         className:
-          "coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-xs",
+          "coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-footnote",
       },
       h(
         "div",
@@ -204,7 +204,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
         h("span", { className: "font-semibold text-foreground" }, title || "本周排期"),
         h(
           "span",
-          { className: "font-mono text-[10px] text-muted-foreground" },
+          { className: "font-mono text-caption text-muted-foreground" },
           `${formatShortDay(start)} - ${formatShortDay(dateKeys[dateKeys.length - 1])}`,
         ),
       ),
@@ -224,15 +224,15 @@ export function createPlannerOpenUICards(React, invokeOperation) {
               { key: dk, className: "rounded-lg border border-border/40 bg-background/40 p-1.5" },
               h(
                 "div",
-                { className: "text-[10px] text-muted-foreground" },
+                { className: "text-caption text-muted-foreground" },
                 `${getWeekdayLabel(dk)} ${formatShortDay(dk)}`,
               ),
               h(
                 "div",
-                { className: "mt-1 font-mono text-sm font-semibold text-foreground" },
+                { className: "mt-1 font-mono text-headline font-semibold text-foreground" },
                 count,
               ),
-              h("div", { className: "text-[9px] text-muted-foreground" }, "项"),
+              h("div", { className: "text-caption text-muted-foreground" }, "项"),
             );
           }),
         ),
@@ -254,7 +254,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
       "div",
       {
         className:
-          "coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-xs",
+          "coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-footnote",
       },
       h("div", { className: "font-semibold text-foreground" }, title || "选择今日专注时段"),
       target
@@ -284,7 +284,7 @@ export function createPlannerOpenUICards(React, invokeOperation) {
                   localStatus: "doing",
                 }),
               className:
-                "rounded-md border px-2.5 py-1 font-mono text-[11px] transition " +
+                "rounded-md border px-2.5 py-1 font-mono text-caption transition " +
                 (active
                   ? "border-emerald-500 bg-emerald-500/20 text-emerald-500"
                   : "border-emerald-500/40 bg-emerald-500/5 text-emerald-500 hover:bg-emerald-500/15"),
