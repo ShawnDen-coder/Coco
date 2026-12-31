@@ -134,12 +134,42 @@ try {
     if (
       style.fontSize !== getComputedStyle(p).fontSize ||
       style.borderTopWidth !== "0px" ||
-      style.paddingInlineStart !== "0px" ||
-      !style.textDecorationLine.includes("underline")
+      parseFloat(style.paddingInlineStart) <= 0 ||
+      parseFloat(style.borderRadius) <= 0 ||
+      el.offsetHeight > parseFloat(getComputedStyle(p).lineHeight) + 1
     )
       throw new Error("App link no longer matches body text");
   });
   assert.equal(await entries.first().textContent(), "偏好设置");
+  const colors = await entries.first().evaluate((el) => {
+    const root = document.documentElement;
+    const previous = root.dataset.theme;
+    try {
+      return ["dark", "light"].map((theme) => {
+        root.dataset.theme = theme;
+        const style = getComputedStyle(el);
+        const rgb = (value) => value.match(/\d+/g).map(Number);
+        return { theme, fg: rgb(style.color), bg: rgb(style.backgroundColor) };
+      });
+    } finally {
+      root.dataset.theme = previous;
+    }
+  });
+  const luminance = (rgb) =>
+    rgb.reduce((sum, value, i) => {
+      const s = value / 255;
+      return (
+        sum +
+        [0.2126, 0.7152, 0.0722][i] * (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4)
+      );
+    }, 0);
+  for (const { theme, fg, bg } of colors) {
+    assert(bg[2] > bg[0] && fg[2] > fg[0], `Expected a blue app link in ${theme} mode`);
+    const [low, high] = [luminance(fg), luminance(bg)].sort((a, b) => a - b);
+    const contrast = (high + 0.05) / (low + 0.05);
+    assert(contrast >= 4.5, `Insufficient app link contrast: ${contrast}`);
+    console.log(`App link ${theme} contrast: ${contrast.toFixed(2)}:1`);
+  }
   assert(
     await entries.nth(1).evaluate((el) => !el.closest(".coco-surface-card")),
     "Lone OpenView rendered as a card",
