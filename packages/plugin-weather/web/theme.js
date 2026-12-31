@@ -156,6 +156,40 @@ export function computeTempRangeBar(lowC, highC, weekMin, weekMax, currentTempC 
   return { leftPct: adjustedLeftPct, widthPct, dotPct };
 }
 
+// The model receipt carries aligned columns rather than the renderer-only widget payload.
+function previewHours(columns) {
+  const times = columns?.time;
+  if (
+    !Array.isArray(times) ||
+    times.length > 48 ||
+    !times.every((t) => typeof t === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(t))
+  )
+    return [];
+  for (const key of ["tempC", "rainPct", "weatherCode", "isDay"]) {
+    const values = columns[key];
+    if (
+      !Array.isArray(values) ||
+      values.length !== times.length ||
+      !values.every((v) => v === null || Number.isFinite(v))
+    )
+      return [];
+  }
+  return times.map((time, i) => ({
+    time,
+    hour:
+      i === 0
+        ? "现在"
+        : time.slice(11, 13) === "00"
+          ? time.slice(5, 10)
+          : `${time.slice(11, 13)}时`,
+    isNow: i === 0,
+    tempC: columns.tempC[i],
+    rainPct: columns.rainPct[i],
+    weatherCode: columns.weatherCode[i],
+    isDay: columns.isDay[i] !== 0,
+  }));
+}
+
 /**
  * Normalize an OP_CURRENT result into the widget data model, falling back gracefully
  * if a server mock returns only `data` without `details.weatherWidget`.
@@ -193,7 +227,7 @@ export function parseWidgetFromResult(res) {
     uvMax: null,
     sunrise: sunParts[0] ?? "",
     sunset: sunParts[1] ?? "",
-    hourly: [],
+    hourly: previewHours(d.hourly),
     daily: [],
     source: typeof d.数据源 === "string" ? d.数据源 : "Open-Meteo",
   };

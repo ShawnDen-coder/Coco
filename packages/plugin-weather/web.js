@@ -53,10 +53,10 @@ const summaryWidgets = new Set([
   "WeatherAtmosphere",
 ]);
 
-function previewHero(h, preview, city, compact) {
+function previewWidget(preview, city) {
   if (preview?.type !== "CityWeather" || !city?.trim()) return null;
   const widget = parseWidgetFromResult({ data: preview });
-  if (!widget || !Number.isFinite(widget.tempC)) return null;
+  if (!widget) return null;
   const requested = city.trim().toLowerCase();
   if (![widget.city, widget.label].some((name) => name.trim().toLowerCase() === requested))
     return null;
@@ -65,6 +65,12 @@ function previewHero(h, preview, city, compact) {
     widget.isDay = time >= widget.sunrise && time < widget.sunset;
   const country = preview.城市?.match?.(/\(([^()]*)\)$/)?.[1];
   if (country) widget.country = country;
+  return widget;
+}
+
+function previewHero(h, preview, city, compact) {
+  const widget = previewWidget(preview, city);
+  if (!Number.isFinite(widget?.tempC)) return null;
   return renderSkyShell(h, widget, renderHeroSection(h, widget, compact));
 }
 
@@ -255,8 +261,15 @@ export const webFacet = {
             city: z.string(),
             hours: z.number().optional(),
           }),
-          component: ({ props }) =>
-            h(HourlyPart, { city: props.city, options: { hours: props.hours } }),
+          component: function WeatherHourly({ props }) {
+            const previews = useTurnPreviews(OP_CURRENT);
+            for (const preview of previews) {
+              const widget = previewWidget(preview, props.city);
+              if (!widget?.hourly.length) continue;
+              return renderSkyShell(h, widget, renderHourlyStrip(h, widget, props.hours ?? 12));
+            }
+            return h(HourlyPart, { city: props.city, options: { hours: props.hours } });
+          },
         }),
         getSpecRegistrationOpts("WeatherHourly"),
       );
