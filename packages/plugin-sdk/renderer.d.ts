@@ -33,6 +33,25 @@ export interface RendererPluginHost<ReactApi = unknown, OpenUI = unknown> {
 /** Summaries can share a row with prose or other summaries. Omit for full width. */
 export type ResponseLayout = "summary" | "full";
 
+/** Navigation subset available to plugins without importing desktop implementation types. */
+export interface PluginSidebarContext {
+  activeView?: string;
+  onSelectView?(view: string): void;
+  closeMobileDrawer(): void;
+}
+
+export interface PluginSidebarNavItem<Icon, Node> {
+  id: string;
+  label: string;
+  description?: string;
+  icon: Icon;
+  defaultVisible: boolean;
+  order: number;
+  renderView?(): Node;
+  onSelect(ctx: PluginSidebarContext): void;
+  isActive?(ctx: PluginSidebarContext): boolean;
+}
+
 export interface RendererPluginBuilder<
   Nav = unknown,
   Section = unknown,
