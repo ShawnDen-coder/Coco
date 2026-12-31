@@ -78,7 +78,7 @@ describe("openDomainDb & SessionMetaStore", () => {
       expect(rolledBack).toBeUndefined();
 
       const meta = new SessionMetaStore(db1);
-      meta.set("sess-1", { pinned: true, ownerActorId: "alice", entityUri: "sg:91:Task/1" });
+      meta.set("sess-1", { pinned: true, ownerActorId: "alice", entityUri: "sg:101:Task/1" });
       db1.close();
 
       const db2 = await openDomainDb({ dbPath, backupDir: join(dir, "backups") });
@@ -87,7 +87,7 @@ describe("openDomainDb & SessionMetaStore", () => {
       expect(meta2.get("sess-1")).toMatchObject({
         pinned: true,
         ownerActorId: "alice",
-        entityUri: "sg:91:Task/1",
+        entityUri: "sg:101:Task/1",
       });
       db2.close();
     } finally {

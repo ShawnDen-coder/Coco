@@ -229,7 +229,7 @@ describe("studio.shotgrid serverFacet", () => {
     const originalFilters = [["code", "is", "010"]];
     const parsedFind = ops.get(OP_FIND).inputSchema.safeParse({
       entity: "Shot",
-      projectId: 91,
+      projectId: 101,
       filters: originalFilters,
     });
     assert.equal(parsedFind.success, true);

@@ -80,10 +80,10 @@ it("scopes nested filters with an outer AND, preserves unknown pagination and us
       ["code", "is", "B"],
     ],
   };
-  const common = { entity: "Shot", projectId: 91, filters };
+  const common = { entity: "Shot", projectId: 101, filters };
   const order = [{ field_name: "code", direction: "asc" }];
   const result = await run("find", { ...common, order, limit: 1, page: 2 });
-  assert.deepEqual(calls[0][1].filters, [filters, ["project", "is", { type: "Project", id: 91 }]]);
+  assert.deepEqual(calls[0][1].filters, [filters, ["project", "is", { type: "Project", id: 101 }]]);
   assert.deepEqual(calls[0][1].order, order);
   assert.deepEqual(result.data.pagination, { count: 1, hasMore: null, page: 2, limit: 1 });
   const totals = await run("summarize", {
@@ -94,13 +94,13 @@ it("scopes nested filters with an outer AND, preserves unknown pagination and us
   assert.equal(totals.data.summaries.id, 12);
   assert.deepEqual(calls[1][1].filters, calls[0][1].filters);
   assert.deepEqual(calls[1][0], ["summarize", "-f", "-", "--json"]);
-  const schema = await run("explain", { target: "Shot.code", projectId: 91 });
+  const schema = await run("explain", { target: "Shot.code", projectId: 101 });
   assert.notEqual(schema.details?.uiHint?.operationId, "studio.shotgrid.get");
-  await run("entities", { projectId: 91, search: "Task", limit: 10, offset: 20 });
+  await run("entities", { projectId: 101, search: "Task", limit: 10, offset: 20 });
   assert.deepEqual(calls.at(-1)[0], [
     "entities",
     "-p",
-    "91",
+    "101",
     "--search",
     "Task",
     "--limit",
@@ -111,7 +111,7 @@ it("scopes nested filters with an outer AND, preserves unknown pagination and us
   ]);
   for (const invalid of [
     { projectId: 0 },
-    { projectId: "91" },
+    { projectId: "101" },
     { filters: {} },
     { filters: "x" },
     { filters: ["wrong"] },
@@ -121,8 +121,8 @@ it("scopes nested filters with an outer AND, preserves unknown pagination and us
   ])
     assert.equal(parse("find", { ...common, ...invalid }).success, false);
   assert.equal(parse("summarize", { ...common, summaryFields: [] }).success, false);
-  await run("find", { entity: "Project", projectId: 91 });
-  assert.deepEqual(calls.at(-1)[1].filters, [["id", "is", 91]]);
+  await run("find", { entity: "Project", projectId: 101 });
+  assert.deepEqual(calls.at(-1)[1].filters, [["id", "is", 101]]);
   await run("get", { entity: "Task", id: 7, retiredOnly: true });
   assert.deepEqual(calls.at(-1)[0], ["get", "Task/7", "--retired", "--json"]);
 });
