@@ -41,7 +41,7 @@ try {
  let previousClose;
  export default {name:"test.hotreload",version:"1.0.0",declare(builder,{React,invokeOperation}) {
    for (const id of ["dialog", "panel", "workspace"]) {
-     builder.appView({id, title: id, ...(id === "dialog" ? {} : {presentation: id}), parameters: {day: "date"}}, ({params,close}) =>
+     builder.appView({id, title: id, ...(id === "dialog" ? {description: "按日期查看日程。"} : {presentation: id}), parameters: {day: "date"}}, ({params,close}) =>
        React.createElement("div",null,
          React.createElement("button",{onClick: close},label + ":" + id + ":" + params.day),
          React.createElement("button",{onClick: ()=>{previousClose=close}},"保留关闭回调"),
