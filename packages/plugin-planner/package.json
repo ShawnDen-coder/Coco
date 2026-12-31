@@ -1,0 +1,15 @@
+{
+  "name": "@coco/plugin-planner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Unified personal planner workbench (Gantt/Calendar + Today Kanban + OpenUI cards) with local-only overlay state.",
+  "exports": {
+    "./contract": "./contract.js",
+    "./server": "./server.js",
+    "./web": "./web.js"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

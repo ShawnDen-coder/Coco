@@ -1,0 +1,15 @@
+{
+  "name": "studio.planner",
+  "version": "0.1.0",
+  "title": "日程与看板",
+  "description": "统一个人日程甘特图与单日待办看板（Phase 1 只读聚合 + 本地 Overlay 态 + OpenUI 对话卡片）。",
+  "capabilities": {
+    "contract": "./contract.js",
+    "server": "./server.js",
+    "web": "./web.js"
+  },
+  "permissions": {
+    "commands": [],
+    "toolsets": ["planner"]
+  }
+}
