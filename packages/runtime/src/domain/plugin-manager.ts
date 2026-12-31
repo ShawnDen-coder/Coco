@@ -6,6 +6,7 @@ import {
   isInsideRoot,
   matchesPluginChecksum,
   PluginSymlinkError,
+  resolvePluginPackageDir,
   SKIP_COPY_NAMES,
   savePluginLock,
 } from "@coco/plugin-sdk/node";
@@ -358,16 +359,15 @@ export function createPluginManager(options: {
         }
         for (const entry of entries) {
           if (entry.name.startsWith(".") || SKIP_COPY_NAMES.has(entry.name)) continue;
-          const candidateDir = resolve(resolvedCatalog, entry.name);
-          if (!isInsideRoot(resolvedCatalog, candidateDir)) continue;
-          let stat: ReturnType<typeof lstatSync>;
+          const project = resolve(resolvedCatalog, entry.name);
+          if (!isInsideRoot(resolvedCatalog, project)) continue;
+          let candidateDir: string | null;
           try {
-            stat = lstatSync(candidateDir);
+            candidateDir = resolvePluginPackageDir(project);
           } catch {
             continue;
           }
-          if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
-          if (!existsSync(join(candidateDir, "plugin.json"))) continue;
+          if (!candidateDir) continue;
           let manifest: PluginManifest;
           try {
             manifest = options.host.loadManifestFromDir(candidateDir, {

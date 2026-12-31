@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { resolvePluginPackageDir } from "@coco/plugin-sdk/node";
 import { describe, expect, it } from "vitest";
 import {
   createParser,
@@ -73,7 +74,9 @@ describe("OpenUI catalog parity between runtime prompt and renderer library", ()
       .filter((d) => d.isDirectory() && d.name.startsWith("plugin-") && d.name !== "plugin-sdk")
       .map((d) => join(packagesRoot, d.name));
 
-    for (const pluginDir of pluginDirs) {
+    for (const project of pluginDirs) {
+      const pluginDir = resolvePluginPackageDir(project);
+      if (!pluginDir) throw Error(`Build plugin first: ${project}`);
       const serverEntry = join(pluginDir, "server.js");
       const webEntry = join(pluginDir, "web.js");
       const serverMod = (await import(pathToFileURL(serverEntry).href)) as {

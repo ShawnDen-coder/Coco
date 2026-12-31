@@ -14,6 +14,7 @@ import { join, relative, resolve, sep } from "node:path";
 import {
   collectPluginFiles,
   copyPluginDirAtomically,
+  resolvePluginPackageDir,
   SKIP_COPY_NAMES,
 } from "@coco/plugin-sdk/node";
 import { toErrorMessage } from "../errors.js";
@@ -179,10 +180,18 @@ export function createPluginDevelopment(options: {
       if (!existsSync(catalog)) continue;
       for (const item of readdirSync(catalog, { withFileTypes: true })) {
         if (!item.isDirectory() || !item.name.startsWith("plugin-")) continue;
-        const source = resolve(catalog, item.name);
-        if (!existsSync(join(source, "plugin.json"))) continue;
+        const project = resolve(catalog, item.name);
         try {
-          const watcher = watch(source, { recursive: true }, (_, path) => {
+          const source = resolvePluginPackageDir(project);
+          if (!source) continue;
+          // Compiled packages replace dist as a directory. Watch its stable
+          // parent instead of the discarded directory's inode.
+          const compiled = source !== project;
+          const watcher = watch(project, { recursive: !compiled }, (_, path) => {
+            if (compiled) {
+              if (!path || path === "dist") schedule();
+              return;
+            }
             if (path?.split(sep).some((segment) => SKIP_COPY_NAMES.has(segment))) return;
             if (!path || /\.(?:[cm]?js|json|css)$/i.test(path)) schedule();
           });

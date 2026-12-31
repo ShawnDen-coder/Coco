@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { checkPluginDirectory } from "@coco/plugin-sdk/node";
+import { checkPluginDirectory, resolvePluginPackageDir } from "@coco/plugin-sdk/node";
 
 export { checkPluginDirectory };
 
@@ -12,7 +12,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.error("Usage: pnpm plugin:check <plugin-dir> [--allow-reserved]");
     process.exit(1);
   }
-  const findings = checkPluginDirectory(targetDir, { allowReserved });
+  const packageDir = resolvePluginPackageDir(targetDir) ?? targetDir;
+  const findings = checkPluginDirectory(packageDir, { allowReserved });
   if (findings.length > 0) {
     console.error("Plugin check failed:");
     for (const item of findings) {
@@ -20,5 +21,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     }
     process.exit(1);
   }
-  console.log(`Plugin check OK: ${resolve(targetDir)}`);
+  console.log(`Plugin check OK: ${resolve(packageDir)}`);
 }
