@@ -60,6 +60,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm eval:tools
       - run: pnpm plugin:check:all && pnpm plugin:test
       - run: xvfb-run -a pnpm smoke
       - run: xvfb-run -a pnpm test:plugin-dev

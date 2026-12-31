@@ -82,6 +82,7 @@ const STRIP_SECRET_ENV_NAMES = [
 
 export function stripSecrets(env: NodeJS.ProcessEnv) {
   delete env.COCO_ACCESS_TOKEN;
+  delete env.COCO_EVAL_API_KEY;
   // A terminal launching Coco may itself be a Pi session. Do not pass its CLI
   // configuration, identifiers or extension-specific environment to the utility process.
   for (const key of Object.keys(env))
