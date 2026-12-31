@@ -206,8 +206,8 @@ export function ChatView({
   }, [opened, pluginView]);
   const openView = useCallback(
     ({ view, intent }: ResolvedAppView) => {
-      if (view.kind === "preferences") {
-        openSettings();
+      if (view.kind === "builtin") {
+        view.open({ openSettings });
         return;
       }
       setInspectorOpen(false);

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildAppLink,
+  builtinViewRoute,
   isAppViewRoute,
   matchesAppView,
-  PREFERENCES_PATH,
   parseAppLink,
   pluginViewRoute,
 } from "../src/index.js";
@@ -18,8 +18,8 @@ const base = "coco://ui/plugins/example.tools/calendar";
 
 describe("app links", () => {
   it("keeps the built-in namespace separate and sorts query keys on output", () => {
-    expect(buildAppLink({ path: PREFERENCES_PATH, parameters: {} })).toBe(
-      "coco://ui/settings/preferences",
+    expect(buildAppLink({ path: "library/recent", parameters: {} })).toBe(
+      "coco://ui/library/recent",
     );
     for (const params of [{ day: "2024-02-29", item: "a_2" }, { day: "2026-12-01" }]) {
       const uri = buildAppLink(route, params);
@@ -32,13 +32,35 @@ describe("app links", () => {
     );
   });
 
+  it.each(["library/recent", "library/collections/favorites", "reports/daily-summary"])(
+    "only allows parameter-free navigation to %s",
+    (path) => {
+      const uri = `coco://ui/${path}`;
+      const target = parseAppLink(uri);
+      expect(target).toEqual({ path, params: {} });
+      expect(buildAppLink({ path, parameters: {} })).toBe(uri);
+      expect(parseAppLink(`${uri}?add=1`)).toBeNull();
+      expect(isAppViewRoute({ path, parameters: { id: "id?" } })).toBe(false);
+      expect(() => buildAppLink({ path, parameters: {} }, { submit: "yes" })).toThrow();
+    },
+  );
+
   it.each([
+    "coco://ui/library",
+    "coco://ui/library//recent",
+    "coco://ui/library/../recent",
+    "coco://ui/library/recent/",
+    "coco://ui/Library/recent",
+    "coco://ui/plugins/demo",
+    "coco://ui/plugins/demo/view/extra",
+    "coco://ui/plugins/demo.tools/view/extra",
+    `coco://ui/library/${"a".repeat(49)}`,
+    `coco://ui/library/${"a/".repeat(95)}x`,
     "https://example.com",
     "coco://app/index.html",
     "coco://user@ui/settings/preferences",
     "coco://ui:80/settings/preferences",
     "coco://ui/settings/preferences?submit=1",
-    "coco://ui/settings/unknown",
     `${base}/../item`,
     `${base}%2Fitem`,
     `${base}#part`,
@@ -58,6 +80,18 @@ describe("app links", () => {
     expect(parseAppLink(uri)).toBeNull();
   });
 
+  it("keeps host hints out of URLs and rejects inherited parameter names without throwing", () => {
+    const route = builtinViewRoute("library/recent", "资料库 → 最近浏览");
+    expect(buildAppLink(route)).toBe("coco://ui/library/recent");
+    expect(Object.isFrozen(route)).toBe(true);
+    expect(Object.isFrozen(route.parameters)).toBe(true);
+    expect(matchesAppView(route, { path: route.path, params: { toString: "a" } })).toBe(false);
+    expect(() => buildAppLink(route, { constructor: "a" })).toThrow(
+      expect.objectContaining({ code: "INVALID_PARAMS" }),
+    );
+    expect(() => builtinViewRoute("plugins/demo/recent", "插件")).toThrow();
+    expect(isAppViewRoute({ ...route, open: () => {} })).toBe(false);
+  });
   it("checks required, typed and unknown fields against the actual declaration", () => {
     for (const query of [
       "",

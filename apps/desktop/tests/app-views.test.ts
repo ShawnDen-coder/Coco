@@ -148,6 +148,57 @@ describe("app view entry points", () => {
     await expect(noHost({ ...action, uri: settings })).rejects.toThrow("此入口不可用");
   });
 
+  it.each([
+    ["settings/preferences", "偏好设置", "preferences"],
+    ["settings/extensions/mcp", "MCP 服务", "mcp"],
+    ["settings/providers", "AI Provider", "providers"],
+  ])("dispatches the exact built-in destination for %s", async (path, title, destination) => {
+    const link = `coco://ui/${path}`;
+    const onOpenView = vi.fn();
+    const dispatch = createActionDispatcher({
+      onOpenView,
+      onPrefillInput: vi.fn(),
+      onAgentAction: vi.fn(),
+    });
+    expect(listAppViewRoutes()).toContainEqual({
+      path,
+      parameters: {},
+      hint: expect.stringContaining(`→ ${title}`),
+    });
+    render(message(`[偏好设置](${link})\n\n${card(link)}`, dispatch));
+    const entries = () => screen.getAllByRole("button", { name: `打开${title}` });
+    await waitFor(() => expect(entries()).toHaveLength(2));
+    for (const entry of entries()) fireEvent.click(entry);
+    expect(onOpenView).toHaveBeenCalledTimes(2);
+    const openSettings = vi.fn();
+    for (const [target] of onOpenView.mock.calls) {
+      expect(target.view.kind).toBe("builtin");
+      target.view.open({ openSettings });
+    }
+    expect(openSettings.mock.calls).toEqual([[destination], [destination]]);
+  });
+
+  it.each([
+    "settings/unknown",
+    "settings/extensions/mcp/add",
+    "settings/extensions/unknown",
+    "settings/preferences?add=1",
+    "library/recent",
+  ])("rejects unregistered paths or parameters on dispatch: %s", async (path) => {
+    const onOpenView = vi.fn();
+    const dispatch = createActionDispatcher({
+      onOpenView,
+      onPrefillInput: vi.fn(),
+      onAgentAction: vi.fn(),
+    });
+    const uri = `coco://ui/${path}`;
+    expect(resolveAppView(uri)).toBeNull();
+    await expect(dispatch({ layer: "local", type: "open_view", uri })).rejects.toThrow(
+      "此入口不可用",
+    );
+    expect(onOpenView).not.toHaveBeenCalled();
+  });
+
   it("checks capacity before replacement and releases all slots on unload", () => {
     const batch = (count: number): WebPluginFacet => ({
       ...plugin,
@@ -209,6 +260,6 @@ describe("app view entry points", () => {
         },
       }),
     ).toThrow("Invalid app view");
-    expect(resolveAppView(settings)?.view.kind).toBe("preferences");
+    expect(resolveAppView(settings)?.view).toMatchObject({ kind: "builtin", title: "偏好设置" });
   });
 });

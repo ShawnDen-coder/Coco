@@ -51,6 +51,9 @@ try {
   await seedAppViewSession(
     dataDir,
     [
+      "在设置 → 扩展 → [MCP 服务](coco://ui/settings/extensions/mcp) 中管理服务器。",
+      viewCard("coco://ui/settings/extensions/mcp"),
+      "[AI Provider](coco://ui/settings/providers)",
       history,
       `[拒绝写操作](${preferences}?save=1)`,
       viewCard("coco://app/index.html"),
@@ -147,6 +150,7 @@ try {
     if (index === 0) await entries.nth(index).click();
     else await entries.nth(index).press("Enter");
     await settingsDialog.getByRole("heading", { name: "偏好设置" }).waitFor();
+    await settingsDialog.getByLabel("字号", { exact: true }).waitFor();
     assert.equal(await settingsDialog.count(), 1);
     assert.deepEqual(await layout(), before, "Dialog moved the chat");
     await page.keyboard.press("Escape");
@@ -158,6 +162,67 @@ try {
       `Lost focus on entry ${index}`,
     );
   }
+  const mcpEntries = page.getByRole("button", { name: "打开MCP 服务", exact: true });
+  await mcpEntries.nth(1).waitFor();
+  for (const [trigger, tab] of [
+    [mcpEntries.first(), "扩展"],
+    [mcpEntries.nth(1), "扩展"],
+    [page.getByRole("button", { name: "打开AI Provider", exact: true }), "AI Provider"],
+  ]) {
+    const isMcp = tab === "扩展";
+    await trigger.click();
+    await settingsDialog
+      .getByRole("button", { name: tab, exact: true })
+      .and(page.locator('[aria-current="page"]'))
+      .waitFor();
+    const heading = settingsDialog.getByRole("heading", {
+      name: isMcp ? "MCP 服务" : tab,
+      exact: true,
+    });
+    await heading.waitFor();
+    if (isMcp) {
+      assert(
+        await heading.evaluate((el) => el === document.activeElement),
+        "MCP heading did not receive focus",
+      );
+      assert.equal(await settingsDialog.getByLabel("MCP 服务名称").count(), 0);
+      assert.notEqual(
+        await heading.evaluate((el) => getComputedStyle(el).backgroundColor),
+        "rgba(0, 0, 0, 0)",
+      );
+    }
+    // A locator click would auto-scroll and mask a missed deep link.
+    const control = settingsDialog.getByRole("button", {
+      name: isMcp ? "添加服务" : "添加 Provider",
+      exact: true,
+    });
+    await control.waitFor();
+    assert(
+      await control.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+        );
+      }),
+      `${tab} target below the fold or covered`,
+    );
+    if (isMcp) {
+      await page.keyboard.press("Tab");
+      assert(
+        await control.evaluate((el) => el === document.activeElement),
+        "Tab should reach 添加服务",
+      );
+      assert.equal(
+        await heading.evaluate((el) => getComputedStyle(el).backgroundColor),
+        "rgba(0, 0, 0, 0)",
+      );
+    }
+    await page.keyboard.press("Escape");
+    await settingsDialog.waitFor({ state: "hidden" });
+    assert(await trigger.evaluate((el) => document.activeElement === el));
+    assert.equal(await composer.inputValue(), "未发送的测试草稿");
+  }
+  console.log("Settings destinations passed: preferences, MCP services and AI Provider.");
   await composer.fill("");
   await page.reload();
   await ready();

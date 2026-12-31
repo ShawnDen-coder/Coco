@@ -56,12 +56,13 @@ function formatPluginComponentGroups(
 }
 
 export function formatAppViewPrompt(routes: readonly AppViewRoute[], openui: boolean): string {
-  const entries = routes.map(({ path, parameters }) => {
+  const entries = routes.map(({ path, parameters, hint }) => {
+    if (hint) return `${APP_LINK_PREFIX}${path} — ${hint}`;
     const fields = Object.entries(parameters).map(([key, type]) => `${key}: ${type}`);
     return `${APP_LINK_PREFIX}${path}${fields.length ? ` (query: ${fields.join(", ")})` : ""}`;
   });
   return [
-    "[Client Capability] Embed Markdown [title](URI) inline in the sentence, with a readable menu path. The host displays the view title. Do not create a card just for navigation.",
+    "[Client Capability] Embed Markdown [title](URI) inline in the sentence, with a readable menu path. Choose the most specific listed destination for the question. The host displays the view title. Do not create a card just for navigation.",
     openui
       ? "Only inside an existing content card use OpenView(uri) instead. Never use open_url for app links."
       : "",

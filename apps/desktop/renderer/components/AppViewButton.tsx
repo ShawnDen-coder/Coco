@@ -18,8 +18,7 @@ export function AppViewButton({
   const enabled = useContext(AppViewLinksEnabled);
   useSyncExternalStore(subscribeAppViews, getAppViewsVersion, getAppViewsVersion);
   const target = resolveAppView(uri);
-  const opensDialog =
-    target && (target.view.kind === "preferences" || target.view.presentation === "dialog");
+  const opensDialog = target?.view.presentation === "dialog";
   // This looks like a prose link, but opens host UI, never a browser URL.
   return (
     <button

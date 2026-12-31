@@ -24,9 +24,35 @@ describe("app view discovery", () => {
     expect(prompt).not.toContain("Private UI label");
     expect(formatAppViewPrompt(routes, false)).not.toContain("OpenView");
   });
+  it("discovers previously unknown host destinations only from this turn's metadata", () => {
+    const routes = [
+      { path: "library/recent", parameters: {}, hint: "资料库 → 最近浏览 (recent items)" },
+    ];
+    const parsed = SendInputSchema.parse({
+      text: "打开最近浏览",
+      capabilities: { appViews: routes },
+    });
+    const prompt = formatAppViewPrompt(parsed.capabilities.appViews ?? [], false);
+    expect(prompt).toContain("coco://ui/library/recent — 资料库 → 最近浏览 (recent items)");
+    expect(prompt).not.toContain("settings/");
+    expect(
+      formatAppViewPrompt([{ path: "settings/preferences", parameters: {} }], true),
+    ).not.toContain("最近浏览");
+  });
   it("rejects unbounded or non-routing data before building an agent prompt", () => {
     for (const appViews of [
       [{ ...route, callback: "ignored" }],
+      [{ ...route, hint: "plugin-supplied text" }],
+      ...[
+        "",
+        " ",
+        "a".repeat(129),
+        "bad\nextra",
+        "\u202etest",
+        "[title](coco://ui/other/page)",
+        false,
+        null,
+      ].map((hint) => [{ path: "library/recent", parameters: {}, hint }]),
       [{ ...route, path: "settings/preferences\nextra" }],
       [{ ...route, parameters: { id: "arbitrary text" } }],
       [route, route],
