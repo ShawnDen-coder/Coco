@@ -48,10 +48,14 @@ export const WEATHER_OPENUI_COMPONENTS = [
     name: "WeatherHourly",
     group: "趋势预报",
     description:
-      "未来 12–24 小时横向滚动预报条（时间、图标、降水概率、温度）。仅当用户询问逐时变化或接下来几点下雨时使用。",
+      "逐小时预报条（时间、图标、降水概率、温度）。先用 studio.weather.current 传 hours 查询，从本轮逐小时结果判断几点下雨。",
     args: [
       { name: "city", type: "string", required: true, description: "城市名" },
-      { name: "hours", type: "number", description: "显示小时数，默认 12，最大 24" },
+      {
+        name: "hours",
+        type: "number",
+        description: "显示小时数，默认 12，最大 48，不超过本轮查询时长",
+      },
     ],
     example: [
       'root = Card("深圳 · 逐时预报", null, [], null, null, [hourly])',

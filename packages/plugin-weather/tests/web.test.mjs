@@ -181,6 +181,13 @@ describe("studio.weather webFacet registration", () => {
       城市: "深圳 (中国)",
       温度: "19.1℃",
       天气: "晴",
+      hourly: {
+        time: ["2026-03-01T23:00", "2026-03-02T00:00"],
+        tempC: [19, 18],
+        rainPct: [10, 80],
+        weatherCode: [1, 61],
+        isDay: [0, 0],
+      },
     };
     const openuiRegistered = [];
     const pinned = new Map();
@@ -234,6 +241,17 @@ describe("studio.weather webFacet registration", () => {
       assert.match(JSON.stringify(hero(city)), /19\.1°/);
     }
     assert.equal(hero("苏州").props.city, "苏州");
+    const hourly = openuiRegistered.find((c) => c.name === "WeatherHourly").component;
+    const strip = JSON.stringify(hourly({ props: { city: "深圳", hours: 48 } }));
+    assert.match(strip, /未来 2 小时/);
+    assert.match(strip, /03-02/);
+    assert.match(strip, /80%/);
+    assert.equal(hourly({ props: { city: "苏州" } }).props.city, "苏州");
+    assert.deepEqual(
+      parseWidgetFromResult({ data: { ...preview, hourly: { ...preview.hourly, tempC: [] } } })
+        .hourly,
+      [],
+    );
     const card = pinned.get(OP_CURRENT);
     assert.equal(card.options.responseLayout, "summary");
     const render = (output) =>

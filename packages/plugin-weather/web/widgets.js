@@ -173,7 +173,7 @@ export function renderHeroSection(h, widget, isCompact = false) {
 export function renderHourlyStrip(h, widget, maxHours = 12) {
   const hourlyRows = Array.isArray(widget?.hourly) ? widget.hourly : [];
   if (hourlyRows.length === 0) return null;
-  const count = Math.max(1, Math.min(24, Math.round(maxHours)));
+  const count = Math.max(1, Math.min(hourlyRows.length, 48, Math.round(maxHours)));
   return h(
     "div",
     { className: "rounded-2xl px-3 py-2.5", style: GLASS_MODULE_STYLE },
