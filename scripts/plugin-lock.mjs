@@ -48,7 +48,7 @@ try {
     }
   } else if (command === "add" && target) {
     const sourceDir = resolve(target);
-    const findings = checkPluginDirectory(sourceDir, { allowReserved });
+    const findings = checkPluginDirectory(sourceDir, { allowReserved, manifestOnly: true });
     if (findings.length > 0) {
       throw new Error(`Plugin check failed:\n  - ${findings.join("\n  - ")}`);
     }
@@ -65,7 +65,12 @@ try {
       : manifest.name;
     const destDir = resolve(pluginsRootDir, dirName);
     if (!insideRoot) {
-      copyPluginDirAtomically(sourceDir, destDir, pluginsRootDir);
+      copyPluginDirAtomically(sourceDir, destDir, pluginsRootDir, {
+        portable:
+          manifest.format === "agent-plugins" &&
+          !manifest.capabilities?.server &&
+          !manifest.capabilities?.web,
+      });
     }
     const checksum = computePluginChecksum(destDir, manifest);
     const lock = loadLock(lockPath);

@@ -31,6 +31,7 @@ export type RawEventPayload = {
 
 export interface TrackedQueuedMessage extends QueuedMessage {
   promptText: string;
+  hookContexts?: string[];
 }
 
 export interface SessionSlot {
@@ -52,6 +53,10 @@ export interface SessionSlot {
   activeTurnThinking: string;
   activeTools: Map<string, ToolCallView>;
   activeCapabilities: ClientCapabilities;
+  promptContexts?: string[];
+  queuedContexts?: string[];
+  requestGeneration?: number;
+  skillRevision?: number;
   inFlightReceiptIds: string[];
   seenRequests: Map<string, SendResult>;
   queuedMessages: TrackedQueuedMessage[];
@@ -96,4 +101,5 @@ export interface CocoBridgeOptions {
   mcpPolicy?: McpPolicyStore;
   pluginHooks?: PluginHooksRegistry;
   additionalSkillPaths?: string[];
+  getSkillRevision?: () => number;
 }

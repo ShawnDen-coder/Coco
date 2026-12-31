@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
 import { logWarn } from "../logger.js";
 import type { AuditLogger } from "./audit.js";
@@ -9,11 +10,14 @@ import { buildSafeChildEnv, substitutePluginVars } from "./mcp-host.js";
 import {
   evaluateRunPolicy,
   type HookEventName,
+  HookEventNameSchema,
   type HookHandler,
+  HookHandlerSchema,
   type HooksConfig,
   HooksConfigSchema,
   type RunPolicy,
 } from "./plugin-manifest.js";
+import { componentPath, pluginStatePath, resolvePluginCommand } from "./plugin-paths.js";
 
 const DEFAULT_HOOK_TIMEOUT_MS = 10_000;
 const MAX_HOOK_OUTPUT_BYTES = 256 * 1024;
@@ -40,18 +44,23 @@ export interface HookExecutionResult {
   stdout: string;
   stderr: string;
   timedOut: boolean;
+  failed?: boolean;
+  allow?: boolean;
+  continueReason?: string;
   additionalContext?: string;
   blockReason?: string;
 }
 
 export interface HookEventOutcome {
   additionalContexts: string[];
+  allow?: boolean;
+  continueReasons?: string[];
   blockReason?: string;
 }
 
 export function loadHooksConfigFromDir(pluginDir: string): HooksConfig | null {
-  const hooksPath = resolve(pluginDir, "hooks.json");
-  if (!existsSync(hooksPath)) return null;
+  const hooksPath = componentPath(pluginDir, "hooks.json");
+  if (!hooksPath) return null;
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(hooksPath, "utf8"));
@@ -61,11 +70,79 @@ export function loadHooksConfigFromDir(pluginDir: string): HooksConfig | null {
       `Invalid JSON in hooks.json at "${hooksPath}": ${toErrorMessage(err)}`,
     );
   }
-  const parsed = HooksConfigSchema.safeParse(raw);
-  if (!parsed.success) {
+  const parsed = HooksConfigSchema.extend({ hooks: z.record(z.string(), z.unknown()) }).safeParse(
+    raw,
+  );
+  if (!parsed.success)
     throw new AppError("BAD_REQUEST", `Invalid hooks.json: ${parsed.error.message}`);
+  const hooks: HooksConfig["hooks"] = {};
+  for (const [name, handlers] of Object.entries(parsed.data.hooks)) {
+    const event = HookEventNameSchema.safeParse(name);
+    if (!event.success || !Array.isArray(handlers) || !handlers.length) {
+      logWarn(`Skipping invalid hook event ${name}`);
+      continue;
+    }
+    for (const handler of handlers) {
+      const entry = HookHandlerSchema.safeParse(handler);
+      if (!entry.success) {
+        logWarn(`Skipping invalid ${name} handler`);
+        continue;
+      }
+      try {
+        resolvePluginCommand(entry.data.command, [], pluginDir);
+        const entries = hooks[event.data] ?? [];
+        entries.push(entry.data);
+        hooks[event.data] = entries;
+      } catch {
+        logWarn(`Skipping invalid ${name} executable`);
+      }
+    }
   }
-  return parsed.data;
+  return { $schema: parsed.data.$schema, hooks };
+}
+
+const contextOutput = z.strictObject({ additional_context: z.string().min(1) });
+const denyOutput = z.strictObject({ decision: z.literal("deny"), reason: z.string().min(1) });
+const outputs = {
+  SessionStart: contextOutput,
+  UserPromptSubmit: z.union([contextOutput, denyOutput]),
+  PreToolUse: z.union([denyOutput, z.strictObject({ decision: z.literal("allow") })]),
+  PostToolUse: contextOutput,
+  Stop: z.strictObject({ decision: z.literal("continue"), reason: z.string().min(1) }),
+};
+
+function parseResult(result: HookExecutionResult, event: unknown, native: boolean) {
+  const canDeny = event === "PreToolUse" || event === "UserPromptSubmit";
+  // Only Coco's own user rules retain the historical exit-2 / block convention.
+  if (native && canDeny && result.exitCode === 2 && !result.failed) {
+    result.blockReason = result.stderr.trim() || "Blocked by user hook";
+    return;
+  }
+  if (result.failed || result.exitCode !== 0) {
+    result.failed = true;
+    return;
+  }
+  if (/^[\x20\t\r\n]*$/.test(result.stdout)) return;
+  try {
+    const raw = JSON.parse(result.stdout);
+    if (
+      native &&
+      canDeny &&
+      raw?.decision === "block" &&
+      typeof raw.reason === "string" &&
+      raw.reason
+    ) {
+      result.blockReason = raw.reason;
+      return;
+    }
+    const output = outputs[HookEventNameSchema.parse(event)].parse(raw);
+    if ("additional_context" in output) result.additionalContext = output.additional_context;
+    else if (output.decision === "deny") result.blockReason = output.reason;
+    else if (output.decision === "allow") result.allow = true;
+    else result.continueReason = output.reason;
+  } catch {
+    result.failed = true;
+  }
 }
 
 export function runHookHandler(options: {
@@ -85,7 +162,8 @@ export function runHookHandler(options: {
     );
     if (!policyCheck.allowed) {
       return Promise.resolve({
-        exitCode: 2,
+        exitCode: null,
+        failed: true,
         stdout: "",
         stderr: policyCheck.reason ?? "Hook command denied by host policy",
         timedOut: false,
@@ -94,26 +172,31 @@ export function runHookHandler(options: {
     }
   }
 
-  const args = (options.handler.args ?? []).map((arg) =>
-    substitutePluginVars(arg, options.pluginDir, options.pluginDataDir),
+  const root = realpathSync(options.pluginDir);
+  const data = resolve(options.pluginDataDir);
+  mkdirSync(data, { recursive: true });
+  const args = (options.handler.args ?? []).map((arg) => substitutePluginVars(arg, root, data));
+  const executable = resolvePluginCommand(
+    options.handler.command,
+    args,
+    root,
+    options.bypassPolicy,
   );
   const timeoutMs = options.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS;
 
   return new Promise<HookExecutionResult>((resolvePromise) => {
-    let stdout = "";
-    let stderr = "";
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
     let timedOut = false;
     let settled = false;
-
-    const child = spawn(options.handler.command, args, {
-      cwd: options.pluginDir,
+    let failed = false;
+    const child = spawn(executable.command, executable.args, {
+      cwd: root,
       shell: false,
       env: {
         ...buildSafeChildEnv(undefined, options.stripEnv),
-        PLUGIN_ROOT: options.pluginDir,
-        PLUGIN_DATA: options.pluginDataDir,
+        PLUGIN_ROOT: root,
+        PLUGIN_DATA: data,
       },
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -122,63 +205,57 @@ export function runHookHandler(options: {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      const result: HookExecutionResult = { exitCode, stdout, stderr, timedOut };
-      const trimmed = stdout.trim();
-      if (trimmed) {
-        try {
-          const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-          if (typeof parsed.additional_context === "string" && parsed.additional_context.trim()) {
-            result.additionalContext = parsed.additional_context.trim();
-          }
-          if (parsed.decision === "block" && typeof parsed.reason === "string") {
-            result.blockReason = parsed.reason;
-          }
-        } catch {
-          // Non-JSON stdout is ignored unless exit code signals blocking.
-        }
+      const result: HookExecutionResult = {
+        exitCode,
+        timedOut,
+        failed,
+        stdout: "",
+        stderr: Buffer.concat(stderr).toString("utf8"),
+      };
+      try {
+        result.stdout = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+          Buffer.concat(stdout),
+        );
+      } catch {
+        result.failed = true;
       }
-      if (exitCode === 2 && !result.blockReason) {
-        result.blockReason = stderr.trim() || "Blocked by plugin hook";
-      }
+      parseResult(result, options.payload.hook_event_name, Boolean(options.bypassPolicy));
       resolvePromise(result);
     };
 
+    const terminate = () => {
+      child.kill("SIGKILL");
+      // Descendants may have inherited a pipe. Close our ends and wait for
+      // the handler's close event before releasing the plugin directory.
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
-      finish(null);
+      terminate();
     }, timeoutMs);
     timer.unref?.();
 
-    child.stdout?.on("data", (chunk: Buffer) => {
-      if (stdoutBytes >= MAX_HOOK_OUTPUT_BYTES) return;
-      const slice = chunk.subarray(0, MAX_HOOK_OUTPUT_BYTES - stdoutBytes);
-      stdoutBytes += slice.length;
-      stdout += slice.toString("utf8");
-    });
-
-    child.stderr?.on("data", (chunk: Buffer) => {
-      if (stderrBytes >= MAX_HOOK_OUTPUT_BYTES) return;
-      const slice = chunk.subarray(0, MAX_HOOK_OUTPUT_BYTES - stderrBytes);
-      stderrBytes += slice.length;
-      stderr += slice.toString("utf8");
-    });
-
-    child.on("error", (err) => {
-      stderr += err.message;
-      finish(1);
-    });
-
-    child.on("close", (code) => {
-      finish(code);
-    });
-
-    try {
-      child.stdin?.write(JSON.stringify(options.payload));
-      child.stdin?.end();
-    } catch {
-      // Child may exit before stdin completes.
+    function capture(chunks: Buffer[]) {
+      let bytes = 0;
+      return (chunk: Buffer) => {
+        if (settled) return;
+        bytes += chunk.length;
+        if (bytes > MAX_HOOK_OUTPUT_BYTES) {
+          failed = true;
+          terminate();
+        } else chunks.push(chunk);
+      };
     }
+    child.stdout.on("data", capture(stdout));
+    child.stderr.on("data", capture(stderr));
+    child.once("error", () => finish(null));
+    child.once("close", finish);
+    child.stdin.on("error", () => {
+      failed = true;
+    });
+    child.stdin.end(JSON.stringify(options.payload));
   });
 }
 
@@ -206,89 +283,73 @@ export function createPluginHooksRegistry(options: {
     eventName: HookEventName,
     payload: Record<string, unknown>,
   ): Promise<HookEventOutcome> => {
-    const additionalContexts: string[] = [];
-    for (const entry of registered.values()) {
-      const handlers = entry.config.hooks[eventName];
-      if (!handlers?.length) continue;
-      for (const handler of handlers) {
-        const res = await runHookHandler({
-          handler,
-          payload: { hook_event_name: eventName, ...payload },
-          pluginDir: entry.pluginDir,
-          pluginDataDir: entry.pluginDataDir,
+    const outcome: HookEventOutcome = { additionalContexts: [] };
+    const invocations = [...registered.values()].flatMap((entry) =>
+      (entry.config.hooks[eventName] ?? []).map((handler) => ({
+        id: entry.pluginName,
+        handler,
+        pluginDir: entry.pluginDir,
+        pluginDataDir: entry.pluginDataDir,
+        native: false,
+      })),
+    );
+    for (const rule of userRules) {
+      if (rule.enabled && rule.eventName === eventName)
+        invocations.push({
+          id: rule.id,
+          handler: { command: rule.command, args: rule.args },
+          pluginDir: userDataDir,
+          pluginDataDir: userDataDir,
+          native: true,
+        });
+    }
+    const input = { ...payload, hook_event_name: eventName };
+    for (const call of invocations) {
+      try {
+        if (call.native) mkdirSync(userDataDir, { recursive: true });
+        const result = await runHookHandler({
+          ...call,
+          payload: input,
           policy: options.policy,
+          bypassPolicy: call.native,
           stripEnv: options.stripEnv,
           timeoutMs: options.timeoutMs,
         });
-        if (res.timedOut) {
-          logWarn(`hook ${entry.pluginName}:${eventName} timed out`);
+        if (!result.failed) {
+          if (result.additionalContext) outcome.additionalContexts.push(result.additionalContext);
+          if (result.blockReason) outcome.blockReason ??= result.blockReason;
+          if (result.allow) outcome.allow = true;
+          if (result.continueReason) {
+            outcome.continueReasons ??= [];
+            outcome.continueReasons.push(result.continueReason);
+          }
+        }
+        if (result.failed || result.blockReason) {
+          const status = result.timedOut ? "timeout" : result.failed ? "failed" : "block";
+          if (result.failed)
+            logWarn(`Hook ${call.id}:${eventName} ${status} (exit ${result.exitCode})`);
           options.audit?.record({
             actorId: "system",
-            action: "plugin.hook_timeout",
-            targetUri: `coco:plugin:${entry.pluginName}:hook:${eventName}`,
-            outcome: "error",
-            detail: { command: handler.command },
+            action: (call.native ? "hook.user_" : "plugin.hook_") + status,
+            targetUri: `coco:hook:${call.id}:${eventName}`,
+            outcome: result.failed ? "error" : "denied",
+            detail: { command: call.handler.command, exitCode: result.exitCode },
           });
-        } else if (res.blockReason) {
-          options.audit?.record({
-            actorId: "system",
-            action: "plugin.hook_block",
-            targetUri: `coco:plugin:${entry.pluginName}:hook:${eventName}`,
-            outcome: "denied",
-            detail: { command: handler.command, reason: res.blockReason },
-          });
-          return { additionalContexts, blockReason: res.blockReason };
         }
-        if (res.additionalContext) {
-          additionalContexts.push(res.additionalContext);
-        }
+      } catch (err) {
+        logWarn(`Hook ${call.id}:${eventName} failed: ${toErrorMessage(err)}`);
       }
     }
-
-    for (const rule of userRules) {
-      if (!rule.enabled || rule.eventName !== eventName) continue;
-      mkdirSync(userDataDir, { recursive: true });
-      const res = await runHookHandler({
-        handler: { command: rule.command, args: rule.args },
-        payload: { hook_event_name: eventName, ...payload },
-        pluginDir: userDataDir,
-        pluginDataDir: userDataDir,
-        bypassPolicy: true,
-        stripEnv: options.stripEnv,
-        timeoutMs: options.timeoutMs,
-      });
-      if (res.timedOut) {
-        logWarn(`user hook ${rule.id}:${eventName} timed out`);
-        options.audit?.record({
-          actorId: "system",
-          action: "hook.user_timeout",
-          targetUri: `coco:hook:${rule.id}:${eventName}`,
-          outcome: "error",
-          detail: { command: rule.command },
-        });
-      } else if (res.blockReason) {
-        options.audit?.record({
-          actorId: "system",
-          action: "hook.user_block",
-          targetUri: `coco:hook:${rule.id}:${eventName}`,
-          outcome: "denied",
-          detail: { command: rule.command, reason: res.blockReason },
-        });
-        return { additionalContexts, blockReason: res.blockReason };
-      }
-      if (res.additionalContext) {
-        additionalContexts.push(res.additionalContext);
-      }
-    }
-
-    return { additionalContexts };
+    if (outcome.blockReason) return { additionalContexts: [], blockReason: outcome.blockReason };
+    return outcome;
   };
 
   return {
     registerPlugin: (pluginName, pluginDir) => {
+      registered.delete(pluginName);
       const config = loadHooksConfigFromDir(pluginDir);
       if (!config) return false;
-      const pluginDataDir = join(options.pluginStateRootDir, pluginName);
+      const pluginDataDir = pluginStatePath(options.pluginStateRootDir, pluginName);
       mkdirSync(pluginDataDir, { recursive: true });
       registered.set(pluginName, { pluginName, pluginDir, pluginDataDir, config });
       return true;

@@ -253,7 +253,7 @@ export function Composer({
                 <SessionMcpPicker
                   value={enabledMcpServers}
                   onChange={onChangeEnabledMcpServers}
-                  disabled={sending}
+                  disabled={sending || isRunning || queuedMessages.length > 0}
                 />
               )}
             </div>

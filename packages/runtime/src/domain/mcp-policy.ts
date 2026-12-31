@@ -28,14 +28,14 @@ export function resolveMcpApprovalMode(
   pluginName?: string,
   serverName?: string,
 ): McpApprovalMode {
-  if (pluginName && serverName) {
+  if (pluginName && serverName !== undefined) {
     const serverKey = `${pluginName}/${serverName}`;
     const perServer = policy.perServer?.[serverKey];
     if (perServer) return perServer;
   }
   if (pluginName) {
     const perPlugin = policy.perPlugin?.[pluginName];
-    if (perPlugin) return perPlugin;
+    if (perPlugin && Object.hasOwn(policy.perPlugin ?? {}, pluginName)) return perPlugin;
   }
   return policy.defaultMode;
 }

@@ -9,12 +9,13 @@ import {
 import { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
 import type { ActivatedPluginRecord, PluginHost, ServerPluginFacet } from "./plugin-loader.js";
-import { AGENT_PLUGIN_NAME_RE, type PluginManifest, SEMVER_RE } from "./plugin-manifest.js";
+import { AGENT_PLUGIN_NAME_RE, type PluginManifest } from "./plugin-manifest.js";
+import { pluginSkillPaths } from "./plugin-skills.js";
 
 export const PluginLockEntrySchema = z
   .object({
     name: z.string().trim().min(1).max(64).regex(AGENT_PLUGIN_NAME_RE),
-    version: z.string().trim().regex(SEMVER_RE),
+    version: z.string().min(1),
     dir: z.string().trim().min(1).max(240),
     enabled: z.boolean().default(true),
     checksum: z
@@ -48,6 +49,7 @@ export interface PluginDiscoveryIssue {
   name: string;
   version: string;
   reason: PluginDiscoveryIssueReason;
+  component?: "Hooks" | "MCP";
   message: string;
 }
 
@@ -258,24 +260,8 @@ export async function discoverAndActivatePlugins(options: {
     }
 
     const serverEntry = manifest.capabilities?.server;
-    const skillsEntry = manifest.capabilities?.skills;
-    const registerSkills = () => {
-      if (!entry.enabled) return;
-      if (skillsEntry) {
-        const absSkillsDir = resolve(pluginDir, skillsEntry);
-        if (isInsideRoot(pluginDir, absSkillsDir) && existsSync(absSkillsDir)) {
-          skillPaths.push(absSkillsDir);
-        }
-        return;
-      }
-      // Agent Plugins 1.1.0 auto-discovers `<pluginDir>/skills`.
-      const defaultSkillsDir = resolve(pluginDir, "skills");
-      if (isInsideRoot(pluginDir, defaultSkillsDir) && existsSync(defaultSkillsDir)) {
-        skillPaths.push(defaultSkillsDir);
-      }
-    };
-    const recordPluginDir = () => {
-      if (!entry.enabled) return;
+    if (entry.enabled) {
+      skillPaths.push(...pluginSkillPaths(pluginDir, manifest));
       pluginDirs.push({
         name: manifest.name,
         version: manifest.version,
@@ -284,13 +270,8 @@ export async function discoverAndActivatePlugins(options: {
         hasMcp: existsSync(resolve(pluginDir, "mcp.json")),
         hasHooks: existsSync(resolve(pluginDir, "hooks.json")),
       });
-    };
-
-    if (!serverEntry) {
-      registerSkills();
-      recordPluginDir();
-      continue;
     }
+    if (!serverEntry) continue;
 
     const absServerEntry = resolve(pluginDir, serverEntry);
     if (!isInsideRoot(pluginDir, absServerEntry)) {
@@ -316,8 +297,6 @@ export async function discoverAndActivatePlugins(options: {
       if (result.activated) {
         loaded.push(result.activated);
       }
-      registerSkills();
-      recordPluginDir();
     } catch (err) {
       const msg = toErrorMessage(err);
       issues.push({

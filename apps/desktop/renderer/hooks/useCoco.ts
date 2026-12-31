@@ -20,9 +20,18 @@ import {
   type UiActionStateDto,
 } from "@/lib/orpc";
 
+import { readSessionMcpSelection, writeSessionMcpSelection } from "@/lib/session-mcp";
+
 export type { CocoState } from "@/hooks/coco-state";
 
 export const DEFAULT_CAPABILITIES: ClientCapabilities = { genui: "openui" };
+
+function sessionCapabilities(sessionId: string): ClientCapabilities {
+  const enabledMcpServers = readSessionMcpSelection(sessionId);
+  return enabledMcpServers === undefined
+    ? DEFAULT_CAPABILITIES
+    : { ...DEFAULT_CAPABILITIES, enabledMcpServers };
+}
 
 export function useCoco() {
   const [state, setState] = useState<CocoState>(initialCocoState);
@@ -260,6 +269,7 @@ export function useCoco() {
     async (sessionId: string) => {
       const res = await runAction(() => orpc.session.delete({ sessionId }), "删除对话失败");
       if (!res) return;
+      writeSessionMcpSelection(sessionId, undefined);
       if (sessionId === activeSessionIdRef.current) {
         // Let commitSnapshot update activeSessionIdRef only after the replacement snapshot loads.
         await runAction(() => loadSnapshotAndModels(res.nextSessionId), "刷新对话失败");
@@ -332,7 +342,7 @@ export function useCoco() {
             sessionId: activeSessionIdRef.current || undefined,
             itemId,
             mode,
-            capabilities: DEFAULT_CAPABILITIES,
+            capabilities: sessionCapabilities(activeSessionIdRef.current),
           }),
         "发送排队消息失败",
       );
@@ -383,7 +393,7 @@ export function useCoco() {
             kind: "ui_action",
             sessionId: activeSessionIdRef.current || undefined,
             id: payload.id,
-            capabilities: DEFAULT_CAPABILITIES,
+            capabilities: sessionCapabilities(activeSessionIdRef.current),
             payload: {
               actionType: payload.actionType,
               label: payload.label,

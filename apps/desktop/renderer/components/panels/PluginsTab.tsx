@@ -18,6 +18,7 @@ import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { type InstalledPluginSummaryDto, orpc, type PluginListDto } from "@/lib/orpc";
+import { MCP_SERVERS_CHANGED } from "@/lib/session-mcp";
 import { cn } from "@/lib/utils";
 import {
   getWebPluginIssues,
@@ -102,7 +103,10 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
   const [expandedPlugins, setExpandedPlugins] = useState<Record<string, boolean>>({});
   const [confirmRemoveName, setConfirmRemoveName] = useState<string | null>(null);
 
-  const refreshPlugins = () => Promise.all([load(), loadInstalledWebPlugins({ force: true })]);
+  const refreshPlugins = () => {
+    window.dispatchEvent(new Event(MCP_SERVERS_CHANGED));
+    return Promise.all([load(), loadInstalledWebPlugins({ force: true })]);
+  };
   const installDir = (dir?: string, busyKey = "__install__") =>
     runMutation(
       busyKey,
@@ -233,7 +237,7 @@ export function PluginsTab({
 
       {isInitialPluginsLoading ? (
         <PanelListSkeleton rows={3} />
-      ) : totalPluginCount === 0 && allIssues.length === 0 ? (
+      ) : !embedded && totalPluginCount === 0 && allIssues.length === 0 ? (
         <PanelEmptyState icon={Package} title="暂无插件" description="" />
       ) : (
         <div className="space-y-5">

@@ -15,10 +15,6 @@ import { CommandSearchDialog } from "@/components/CommandSearchDialog";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Composer } from "@/components/chat/Composer";
 import { MessageTranscript } from "@/components/chat/MessageTranscript";
-import {
-  readSessionMcpSelection,
-  writeSessionMcpSelection,
-} from "@/components/chat/SessionMcpPicker";
 import { useChatDrafts } from "@/components/chat/useChatDrafts";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { ViewPaneSkeleton } from "@/components/skeletons";
@@ -29,6 +25,7 @@ import { getErrorMessage } from "@/lib/errors";
 import type { AttachmentRef, QueuedMessage, SelectModelInput, UiActionPayload } from "@/lib/orpc";
 import type { AppPreferences } from "@/lib/preferences";
 import { createRpcActionHandlers } from "@/lib/rpc-action-handlers";
+import { readSessionMcpSelection, writeSessionMcpSelection } from "@/lib/session-mcp";
 import { applyThemePreference, readThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import type { SettingsTabId } from "@/settings/SettingsDialog";
@@ -115,16 +112,16 @@ export function ChatView({
   const [actionError, setActionError] = useState<string | null>(null);
   const [composerHeight, setComposerHeight] = useState(116);
   const [dragActive, setDragActive] = useState(false);
-  const [enabledMcpServers, setEnabledMcpServers] = useState<string[] | undefined>(() =>
-    readSessionMcpSelection(state.sessionId),
+  const [mcpSelection, setMcpSelection] = useState<{ sessionId: string; servers?: string[] }>();
+  const enabledMcpServers = useMemo(
+    () =>
+      mcpSelection?.sessionId === state.sessionId
+        ? mcpSelection.servers
+        : readSessionMcpSelection(state.sessionId),
+    [mcpSelection, state.sessionId],
   );
-
-  useEffect(() => {
-    setEnabledMcpServers(readSessionMcpSelection(state.sessionId));
-  }, [state.sessionId]);
-
   const handleChangeEnabledMcpServers = (next: string[] | undefined) => {
-    setEnabledMcpServers(next);
+    setMcpSelection({ sessionId: state.sessionId, servers: next });
     writeSessionMcpSelection(state.sessionId, next);
   };
 

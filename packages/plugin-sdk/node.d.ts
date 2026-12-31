@@ -21,8 +21,9 @@ export function copyPluginDirAtomically(
   sourceDir: string,
   targetDir: string,
   pluginsRootDir: string,
+  options?: { portable?: boolean },
 ): void;
 export function checkPluginDirectory(
   pluginDir: string,
-  options?: { allowReserved?: boolean; requirePackageJson?: boolean },
+  options?: { allowReserved?: boolean; requirePackageJson?: boolean; manifestOnly?: boolean },
 ): string[];

@@ -2,40 +2,13 @@ import { Check } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { McpLogo } from "@/components/McpLogo";
 import { orpc } from "@/lib/orpc";
+import { MCP_SERVERS_CHANGED } from "@/lib/session-mcp";
 import { cn } from "@/lib/utils";
 
 interface ConnectedMcpServerOption {
   key: string;
   label: string;
   toolCount: number;
-}
-
-const STORAGE_PREFIX = "coco.session.mcp.";
-
-export function readSessionMcpSelection(sessionId: string): string[] | undefined {
-  if (!sessionId) return undefined;
-  try {
-    const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${sessionId}`);
-    if (!raw) return undefined;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return undefined;
-    return parsed.filter((item): item is string => typeof item === "string");
-  } catch {
-    return undefined;
-  }
-}
-
-export function writeSessionMcpSelection(sessionId: string, selected: string[] | undefined) {
-  if (!sessionId) return;
-  try {
-    if (selected === undefined) {
-      window.localStorage.removeItem(`${STORAGE_PREFIX}${sessionId}`);
-    } else {
-      window.localStorage.setItem(`${STORAGE_PREFIX}${sessionId}`, JSON.stringify(selected));
-    }
-  } catch {
-    // Ignore storage quota / access errors.
-  }
 }
 
 /**
@@ -55,9 +28,12 @@ export function SessionMcpPicker({
   const [servers, setServers] = useState<ConnectedMcpServerOption[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const revision = useRef(0);
   const loadServers = useCallback(async () => {
+    const current = ++revision.current;
     try {
       const res = await orpc.mcp.status();
+      if (current !== revision.current) return;
       setServers(
         res.servers
           .filter((s) => s.status === "connected")
@@ -68,12 +44,14 @@ export function SessionMcpPicker({
           })),
       );
     } catch {
-      setServers([]);
+      if (current === revision.current) setServers([]);
     }
   }, []);
 
   useEffect(() => {
     void loadServers();
+    window.addEventListener(MCP_SERVERS_CHANGED, loadServers);
+    return () => window.removeEventListener(MCP_SERVERS_CHANGED, loadServers);
   }, [loadServers]);
 
   useEffect(() => {
@@ -102,11 +80,10 @@ export function SessionMcpPicker({
   const isFiltered = activeCount < servers.length;
 
   const toggleServer = (key: string) => {
-    const next = new Set(activeSet);
+    const next = new Set(value ?? allKeys);
     if (next.has(key)) next.delete(key);
     else next.add(key);
-    if (next.size === servers.length) onChange(undefined);
-    else onChange([...next]);
+    onChange([...next]);
   };
 
   return (
@@ -135,7 +112,7 @@ export function SessionMcpPicker({
         </span>
       </button>
 
-      {open && (
+      {open && !disabled && (
         <div className="coco-glass-popover absolute bottom-10 left-0 z-40 w-56 overflow-hidden rounded-xl p-1.5 text-footnote">
           <div className="flex items-center justify-between px-2 py-1 text-caption text-muted-foreground">
             <span>当前会话 MCP</span>

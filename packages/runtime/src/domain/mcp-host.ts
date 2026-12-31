@@ -1,12 +1,13 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { sanitizePluginToolName } from "@coco/plugin-sdk";
-import { isInsideRoot } from "@coco/plugin-sdk/node";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
 import { logWarn } from "../logger.js";
 import type { AuditLogger } from "./audit.js";
@@ -16,8 +17,15 @@ import {
   type McpConfig,
   McpConfigSchema,
   type McpServerConfig,
+  PortableMcpServerSchema,
   type RunPolicy,
 } from "./plugin-manifest.js";
+import {
+  componentPath,
+  containedPath,
+  pluginStatePath,
+  resolvePluginCommand,
+} from "./plugin-paths.js";
 
 export interface McpToolDescriptor {
   toolName: string;
@@ -55,7 +63,9 @@ export function substitutePluginVars(
   pluginRoot: string,
   pluginData: string,
 ): string {
-  return value.replaceAll("${PLUGIN_ROOT}", pluginRoot).replaceAll("${PLUGIN_DATA}", pluginData);
+  return value.replace(/\$\{PLUGIN_(ROOT|DATA)\}/g, (_, kind) =>
+    kind === "ROOT" ? pluginRoot : pluginData,
+  );
 }
 
 export function classifyMcpToolRisk(annotations?: {
@@ -68,8 +78,8 @@ export function classifyMcpToolRisk(annotations?: {
 }
 
 export function loadMcpConfigFromDir(pluginDir: string): McpConfig | null {
-  const mcpPath = resolve(pluginDir, "mcp.json");
-  if (!existsSync(mcpPath)) return null;
+  const mcpPath = componentPath(pluginDir, "mcp.json");
+  if (!mcpPath) return null;
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(mcpPath, "utf8"));
@@ -79,11 +89,18 @@ export function loadMcpConfigFromDir(pluginDir: string): McpConfig | null {
       `Invalid JSON in mcp.json at "${mcpPath}": ${toErrorMessage(err)}`,
     );
   }
-  const parsed = McpConfigSchema.safeParse(raw);
-  if (!parsed.success) {
+  const parsed = McpConfigSchema.extend({
+    mcpServers: z.record(z.string(), z.unknown()),
+  }).safeParse(raw);
+  if (!parsed.success)
     throw new AppError("BAD_REQUEST", `Invalid mcp.json: ${parsed.error.message}`);
+  const mcpServers: McpConfig["mcpServers"] = Object.create(null);
+  for (const [name, value] of Object.entries(parsed.data.mcpServers)) {
+    const server = PortableMcpServerSchema.safeParse(value);
+    if (server.success) mcpServers[name] = server.data;
+    else logWarn(`Skipping invalid MCP server ${name}: ${server.error.message}`);
   }
-  return parsed.data;
+  return { $schema: parsed.data.$schema, mcpServers };
 }
 
 export function buildSafeChildEnv(
@@ -92,32 +109,76 @@ export function buildSafeChildEnv(
 ): Record<string, string> {
   const base: NodeJS.ProcessEnv = { ...process.env };
   stripEnv?.(base);
-  const env: Record<string, string> = {};
-  for (const [key, val] of Object.entries(base)) {
-    if (typeof val === "string") env[key] = val;
-  }
-  if (declaredEnv) {
-    for (const [key, val] of Object.entries(declaredEnv)) {
-      if (key === "PLUGIN_ROOT" || key === "PLUGIN_DATA") continue;
-      env[key] = val;
-    }
+  const env: Record<string, string> = Object.create(null);
+  const keys = new Map<string, string>();
+  for (const [key, val] of [...Object.entries(base), ...Object.entries(declaredEnv ?? {})]) {
+    if (typeof val !== "string") continue;
+    const id = process.platform === "win32" ? key.toUpperCase() : key;
+    if (id === "PLUGIN_ROOT" || id === "PLUGIN_DATA") continue;
+    const prior = keys.get(id);
+    if (prior !== undefined) delete env[prior];
+    keys.set(id, key);
+    env[key] = val;
   }
   return env;
 }
 
-function resolveServerCwd(cwd: string | undefined, pluginRoot: string, pluginData: string): string {
+export function resolveServerCwd(cwd: string | undefined, pluginRoot: string, pluginData: string) {
   if (!cwd) return pluginRoot;
-  const resolved = cwd.startsWith("./")
-    ? resolve(pluginRoot, cwd)
-    : resolve(substitutePluginVars(cwd, pluginRoot, pluginData));
-  if (!isInsideRoot(pluginRoot, resolved) && !isInsideRoot(pluginData, resolved)) {
-    throw new AppError(
-      "BAD_REQUEST",
-      `MCP server cwd "${cwd}" escapes plugin root and data directories`,
-    );
-  }
-  return resolved;
+  const root = /^\$\{PLUGIN_DATA\}/.test(cwd) ? pluginData : pluginRoot;
+  const expanded = substitutePluginVars(cwd, pluginRoot, pluginData);
+  return containedPath(root, resolve(pluginRoot, expanded), "directory");
 }
+
+function transportFor(
+  cfg: McpServerConfig,
+  pluginDir: string,
+  pluginData: string,
+  user: boolean,
+  stripEnv?: (env: NodeJS.ProcessEnv) => void,
+): Transport {
+  if (cfg.type === "stdio") {
+    const expand = (value: string) => substitutePluginVars(value, pluginDir, pluginData);
+    const declared = Object.fromEntries(
+      Object.entries(cfg.env ?? {}).map(([k, v]) => [k, expand(v)]),
+    );
+    return new StdioClientTransport({
+      ...resolvePluginCommand(cfg.command, (cfg.args ?? []).map(expand), pluginDir, user),
+      cwd: resolveServerCwd(cfg.cwd, pluginDir, pluginData),
+      env: {
+        ...buildSafeChildEnv(declared, stripEnv),
+        PLUGIN_ROOT: pluginDir,
+        PLUGIN_DATA: pluginData,
+      },
+      stderr: "ignore",
+    });
+  }
+  const endpoint = new URL(cfg.url);
+  const configured = new Headers(cfg.headers);
+  const scopedFetch = async (input: string | URL | Request, init?: RequestInit) => {
+    const target = new URL(input instanceof Request ? input.url : input);
+    if (target.origin !== endpoint.origin) throw new Error("Cross-origin MCP request refused");
+    const headers = new Headers(init?.headers);
+    for (const [name, value] of configured) {
+      if (
+        !headers.has(name) &&
+        !/^(host|content-length|connection|transfer-encoding|mcp-session-id|mcp-protocol-version)$/i.test(
+          name,
+        )
+      )
+        headers.set(name, value);
+    }
+    return fetch(input, { ...init, headers, redirect: "manual" });
+  };
+  return cfg.type === "sse"
+    ? new SSEClientTransport(endpoint, { fetch: scopedFetch })
+    : new StreamableHTTPClientTransport(endpoint, { fetch: scopedFetch });
+}
+
+// Distinguish a valid plugin called "user" from manually configured services.
+const pluginOwner = (name: string) => (name === USER_MCP_OWNER ? "plugin:user" : name);
+
+const structuredContentSchema = z.record(z.string(), z.json());
 
 export interface McpHost {
   activatePlugin(pluginName: string, pluginDir: string): Promise<McpServerStatus[]>;
@@ -136,7 +197,11 @@ export interface McpHost {
   callTool(
     toolName: string,
     args: Record<string, unknown>,
-  ): Promise<{ content: Array<{ type: "text"; text: string }>; isError: boolean }>;
+  ): Promise<{
+    content: Array<{ type: "text"; text: string }>;
+    isError: boolean;
+    structuredContent?: z.infer<typeof structuredContentSchema>;
+  }>;
   closeAll(): Promise<void>;
 }
 
@@ -147,8 +212,28 @@ export function createMcpHost(options: {
   stripEnv?: (env: NodeJS.ProcessEnv) => void;
 }): McpHost {
   const servers = new Map<string, ConnectedMcpServer>();
+  const connecting = new Map<string, Client>();
   const statuses = new Map<string, McpServerStatus>();
   const toolsByName = new Map<string, McpToolDescriptor>();
+  // Reserve names for the life of the host so a reconnect cannot redirect an
+  // already approved call to another tool with the same sanitized spelling.
+  const identitiesByName = new Map<string, string>();
+  function reserveName(plugin: string, server: string, tool: string) {
+    const identity = JSON.stringify([plugin, server, tool]);
+    const base = sanitizePluginToolName(`mcp_${plugin}_${server}_${tool}`);
+    let name = base;
+    let attempt = 0;
+    while (identitiesByName.has(name) && identitiesByName.get(name) !== identity) {
+      const suffix = createHash("sha256")
+        .update(identity)
+        .update(String(attempt++))
+        .digest("hex")
+        .slice(0, 12);
+      name = `${base.slice(0, 51)}_${suffix}`;
+    }
+    identitiesByName.set(name, identity);
+    return name;
+  }
   const configs = new Map<
     string,
     {
@@ -174,9 +259,13 @@ export function createMcpHost(options: {
   };
 
   const closeServer = async (key: string) => {
+    const pending = connecting.get(key);
+    connecting.delete(key);
     const existing = servers.get(key);
+    if (pending) await pending.close().catch(() => {});
     if (!existing) return;
     servers.delete(key);
+    rebuildToolIndex();
     try {
       await existing.client.close();
     } catch {
@@ -198,8 +287,19 @@ export function createMcpHost(options: {
     bypassPolicy = false,
   ): Promise<McpServerStatus> => {
     const key = serverKey(pluginName, serverName);
-    configs.set(key, { pluginName, serverName, source, pluginDir, pluginData, cfg, bypassPolicy });
+    const config = { pluginName, serverName, source, pluginDir, pluginData, cfg, bypassPolicy };
+    configs.set(key, config);
+    statuses.delete(key);
+    const superseded: McpServerStatus = {
+      pluginName,
+      serverName,
+      source,
+      type: cfg.type,
+      status: "disabled",
+      toolCount: 0,
+    };
     await closeServer(key);
+    if (configs.get(key) !== config) return superseded;
 
     if (!bypassPolicy) {
       if (cfg.type === "stdio") {
@@ -252,50 +352,51 @@ export function createMcpHost(options: {
       }
     }
 
-    let transport: Transport;
-    if (cfg.type === "stdio") {
-      const args = (cfg.args ?? []).map((arg) => substitutePluginVars(arg, pluginDir, pluginData));
-      const declaredEnv: Record<string, string> = {};
-      if (cfg.env) {
-        for (const [k, v] of Object.entries(cfg.env)) {
-          declaredEnv[k] = substitutePluginVars(v, pluginDir, pluginData);
-        }
-      }
-      const cwd = resolveServerCwd(cfg.cwd, pluginDir, pluginData);
-      transport = new StdioClientTransport({
-        command: cfg.command,
-        args,
-        env: buildSafeChildEnv(declaredEnv, options.stripEnv),
-        cwd,
-      });
-    } else if (cfg.type === "streamable-http") {
-      transport = new StreamableHTTPClientTransport(new URL(cfg.url), {
-        ...(cfg.headers ? { requestInit: { headers: cfg.headers } } : {}),
-      });
-    } else {
-      transport = new SSEClientTransport(new URL(cfg.url), {
-        ...(cfg.headers ? { requestInit: { headers: cfg.headers } } : {}),
-      });
-    }
-
     const client = new Client({ name: "coco-desktop", version: "1.0.0" }, { capabilities: {} });
-
     try {
-      await client.connect(transport);
-      const listed = await client.listTools();
-      const tools: McpToolDescriptor[] = (listed.tools ?? []).map((t) => ({
-        toolName: sanitizePluginToolName(`mcp_${pluginName}_${serverName}_${t.name}`),
-        originalName: t.name,
-        pluginName,
-        serverName,
-        description: t.description ?? `MCP tool ${t.name} from ${pluginName}/${serverName}`,
-        inputSchema: (t.inputSchema as Record<string, unknown>) ?? {
-          type: "object",
-          properties: {},
-        },
-        risk: classifyMcpToolRisk(t.annotations),
-      }));
-
+      const transport = transportFor(cfg, pluginDir, pluginData, bypassPolicy, options.stripEnv);
+      connecting.set(key, client);
+      const signal = AbortSignal.timeout(15000);
+      await client.connect(transport, { timeout: 15000, signal });
+      const tools: McpToolDescriptor[] = [];
+      const cursors = new Set<string>();
+      let cursor: string | undefined;
+      if (client.getServerCapabilities()?.tools)
+        do {
+          const page = await client.listTools({ cursor }, { timeout: 15000, signal });
+          for (const t of page.tools) {
+            tools.push({
+              toolName: reserveName(pluginName, serverName, t.name),
+              originalName: t.name,
+              pluginName,
+              serverName,
+              description: t.description ?? `MCP tool ${t.name} from ${pluginName}/${serverName}`,
+              inputSchema: (t.inputSchema as Record<string, unknown>) ?? {
+                type: "object",
+                properties: {},
+              },
+              risk: classifyMcpToolRisk(t.annotations),
+            });
+          }
+          cursor = page.nextCursor;
+          if (cursor !== undefined) {
+            if (cursors.has(cursor)) throw new Error("Repeated MCP tools cursor");
+            cursors.add(cursor);
+          }
+        } while (cursor !== undefined && configs.get(key) === config);
+      if (configs.get(key) !== config) {
+        await client.close();
+        return superseded;
+      }
+      connecting.delete(key);
+      const onClose = client.onclose;
+      client.onclose = () => {
+        onClose?.();
+        if (servers.get(key)?.client !== client) return;
+        servers.delete(key);
+        rebuildToolIndex();
+        statuses.set(key, { ...superseded, status: "error", error: "MCP disconnected" });
+      };
       servers.set(key, {
         pluginName,
         serverName,
@@ -329,6 +430,8 @@ export function createMcpHost(options: {
       } catch {
         // Ignore teardown error.
       }
+      if (configs.get(key) !== config) return superseded;
+      connecting.delete(key);
       const message = toErrorMessage(err);
       logWarn(`mcp server ${key} failed to connect: ${message}`);
       const status: McpServerStatus = {
@@ -353,34 +456,29 @@ export function createMcpHost(options: {
   };
 
   return {
-    activatePlugin: async (pluginName, pluginDir) => {
+    activatePlugin: async (name, pluginDir) => {
       const config = loadMcpConfigFromDir(pluginDir);
       if (!config) return [];
-      const pluginData = join(options.pluginStateRootDir, pluginName);
+      const pluginName = pluginOwner(name);
+      const pluginData = pluginStatePath(options.pluginStateRootDir, name);
       mkdirSync(pluginData, { recursive: true });
-      const results: McpServerStatus[] = [];
-      for (const [serverName, cfg] of Object.entries(config.mcpServers)) {
-        results.push(
-          await connectServer(pluginName, serverName, pluginDir, pluginData, cfg, "plugin", false),
-        );
-      }
-      return results;
+      const root = realpathSync(pluginDir);
+      return Promise.all(
+        Object.entries(config.mcpServers).map(([serverName, cfg]) =>
+          connectServer(pluginName, serverName, root, pluginData, cfg),
+        ),
+      );
     },
 
-    deactivatePlugin: async (pluginName) => {
-      const keys = [...servers.keys()].filter((k) => k.startsWith(`${pluginName}/`));
-      for (const key of keys) {
-        await closeServer(key);
-        statuses.delete(key);
-        configs.delete(key);
-      }
-      for (const key of [...statuses.keys()]) {
-        if (key.startsWith(`${pluginName}/`)) {
+    deactivatePlugin: async (name) => {
+      const keys = [...configs.keys()].filter((key) => key.startsWith(pluginOwner(name) + "/"));
+      await Promise.all(
+        keys.map((key) => {
           statuses.delete(key);
           configs.delete(key);
-        }
-      }
-      rebuildToolIndex();
+          return closeServer(key);
+        }),
+      );
     },
 
     activateUserServer: async (serverName, cfg, enabled = true) => {
@@ -388,8 +486,7 @@ export function createMcpHost(options: {
       mkdirSync(pluginData, { recursive: true });
       const key = serverKey(USER_MCP_OWNER, serverName);
       if (!enabled) {
-        await closeServer(key);
-        rebuildToolIndex();
+        const closed = closeServer(key);
         configs.set(key, {
           pluginName: USER_MCP_OWNER,
           serverName,
@@ -408,6 +505,7 @@ export function createMcpHost(options: {
           toolCount: 0,
         };
         statuses.set(key, disabledStatus);
+        await closed;
         return disabledStatus;
       }
       return connectServer(USER_MCP_OWNER, serverName, pluginData, pluginData, cfg, "user", true);
@@ -415,16 +513,15 @@ export function createMcpHost(options: {
 
     deactivateUserServer: async (serverName) => {
       const key = serverKey(USER_MCP_OWNER, serverName);
-      await closeServer(key);
       statuses.delete(key);
       configs.delete(key);
-      rebuildToolIndex();
+      await closeServer(key);
     },
 
     reconnectServer: async (pluginName, serverName) => {
       const key = serverKey(pluginName, serverName);
       const saved = configs.get(key);
-      if (!saved) return null;
+      if (!saved || statuses.get(key)?.status === "disabled") return null;
       return connectServer(
         saved.pluginName,
         saved.serverName,
@@ -468,15 +565,18 @@ export function createMcpHost(options: {
       if (textParts.length === 0) {
         textParts.push({ type: "text", text: JSON.stringify(result) });
       }
-      return { content: textParts, isError: Boolean(result.isError) };
+      const structured = structuredContentSchema.safeParse(result.structuredContent);
+      return {
+        content: textParts,
+        isError: Boolean(result.isError),
+        ...(structured.success ? { structuredContent: structured.data } : {}),
+      };
     },
 
     closeAll: async () => {
-      for (const key of [...servers.keys()]) {
-        await closeServer(key);
-      }
-      statuses.clear();
       configs.clear();
+      statuses.clear();
+      await Promise.all([...servers.keys(), ...connecting.keys()].map(closeServer));
       toolsByName.clear();
     },
   };

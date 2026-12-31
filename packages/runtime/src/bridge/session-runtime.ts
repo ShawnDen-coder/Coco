@@ -8,6 +8,7 @@ import {
 import { createApprovalController } from "../approval.js";
 import type { PersistentApprovalRecord } from "../domain/approvals.js";
 import { formatContextReceiptsBlock } from "../domain/context-receipts.js";
+import type { McpToolDescriptor } from "../domain/mcp-host.js";
 import { createHeadlessUiBridge, type HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
 import { formatCoreOpenUIPrompt } from "../genui/catalog.js";
 import { logWarn } from "../logger.js";
@@ -21,6 +22,7 @@ import {
 } from "./event-mapper.js";
 import { bindSelection, initialSelection } from "./model-selection.js";
 import { buildCliMetaTools, buildReadOnlyPluginTools } from "./plugin-tools.js";
+import { portableHooks } from "./portable-hooks.js";
 import type { CocoBridgeOptions, SessionSlot } from "./types.js";
 
 function createClientContextExtension(
@@ -45,20 +47,6 @@ function createClientContextExtension(
         additions.push(
           "[Client Capability] This client currently renders plain Markdown only. Do not output ```openui blocks.",
         );
-      }
-
-      if (capabilities.enabledMcpServers !== undefined && options.mcpHost) {
-        const allowed = new Set(capabilities.enabledMcpServers);
-        const disabledServers = options.mcpHost
-          .listStatus()
-          .filter((s) => s.status === "connected")
-          .map((s) => `${s.pluginName}/${s.serverName}`)
-          .filter((key) => !allowed.has(key));
-        if (disabledServers.length > 0) {
-          additions.push(
-            `[MCP Scope] The following MCP servers are disabled for this session and must not be called: ${disabledServers.join(", ")}.`,
-          );
-        }
       }
 
       const glossary = options.extensions?.getActiveGlossary() ?? [];
@@ -198,7 +186,13 @@ export async function mountPiSession(
     pluginToolOpts,
   );
   const metaTools = buildCliMetaTools(options.operations, options.pluginHost, pluginToolOpts);
-  const mcpTools: ToolDefinition[] = (options.mcpHost?.listTools() ?? []).map((descriptor) => ({
+  const isEnabled = (descriptor: McpToolDescriptor) => {
+    const allowed = slotRef?.activeCapabilities.enabledMcpServers;
+    return (
+      allowed === undefined || allowed.includes(`${descriptor.pluginName}/${descriptor.serverName}`)
+    );
+  };
+  const mcpTool = (descriptor: McpToolDescriptor): ToolDefinition => ({
     name: descriptor.toolName,
     label: descriptor.originalName,
     description: `${descriptor.description} (MCP: ${descriptor.pluginName}/${descriptor.serverName}, risk: ${descriptor.risk})`,
@@ -207,23 +201,8 @@ export async function mountPiSession(
       if (!options.mcpHost) {
         throw new Error(`MCP host unavailable for tool "${descriptor.toolName}"`);
       }
-      const allowedServers = slotRef?.activeCapabilities.enabledMcpServers;
-      const serverKey = `${descriptor.pluginName}/${descriptor.serverName}`;
-      if (allowedServers !== undefined && !allowedServers.includes(serverKey)) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `MCP server "${serverKey}" is disabled in the current session.`,
-            },
-          ],
-          details: {
-            pluginName: descriptor.pluginName,
-            serverName: descriptor.serverName,
-            originalName: descriptor.originalName,
-            isError: true,
-          },
-        };
+      if (!isEnabled(descriptor) || options.mcpHost.findTool(descriptor.toolName) !== descriptor) {
+        throw new Error("MCP server disabled or reconfigured; retry in the next turn");
       }
       const result = await options.mcpHost.callTool(
         descriptor.toolName,
@@ -231,6 +210,8 @@ export async function mountPiSession(
       );
       return {
         content: result.content,
+        structuredContent: result.structuredContent,
+        isError: result.isError,
         details: {
           pluginName: descriptor.pluginName,
           serverName: descriptor.serverName,
@@ -239,8 +220,33 @@ export async function mountPiSession(
         },
       };
     },
-  }));
-  const customTools = [...readOnlyTools, ...metaTools, ...mcpTools];
+  });
+  const mcpExtension: ExtensionFactory = (pi) => {
+    if (!options.mcpHost) return;
+    const registered = new Map<string, McpToolDescriptor>();
+    pi.on("before_agent_start", () => {
+      const active = pi.getActiveTools().filter((name) => !registered.has(name));
+      for (const descriptor of options.mcpHost?.listTools() ?? []) {
+        if (!isEnabled(descriptor)) continue;
+        if (registered.get(descriptor.toolName) !== descriptor) {
+          pi.registerTool(mcpTool(descriptor));
+          registered.set(descriptor.toolName, descriptor);
+        }
+        active.push(descriptor.toolName);
+      }
+      pi.setActiveTools(active);
+    });
+    pi.on("tool_call", (event) => {
+      const descriptor = registered.get(event.toolName);
+      if (
+        descriptor &&
+        (!isEnabled(descriptor) || options.mcpHost?.findTool(event.toolName) !== descriptor)
+      ) {
+        return { block: true, reason: "MCP server disabled or reconfigured" };
+      }
+    });
+  };
+  const customTools = [...readOnlyTools, ...metaTools];
   // Allow read-only discovery/query tools without spurious shell-approval modals;
   // `cli_call` writes remain strictly gated by `invokeGuardedOperation` + `uiBridge`.
   const trustedReadTools = new Set<string>([
@@ -275,78 +281,18 @@ export async function mountPiSession(
     },
   });
 
-  const hookExtensions: ExtensionFactory[] = options.pluginHooks
-    ? [
-        ((pluginHooks) => {
-          const sessionId = sessionManager.getSessionId();
-          const cwd = options.workspaceDir;
-          let sessionStartFired = false;
-          const extension: ExtensionFactory = (pi) => {
-            pi.on("before_agent_start", async (event) => {
-              const additions: string[] = [];
-              if (!sessionStartFired) {
-                sessionStartFired = true;
-                const started = await pluginHooks.runEvent("SessionStart", {
-                  session_id: sessionId,
-                  cwd,
-                });
-                additions.push(...started.additionalContexts);
-              }
-              const submitted = await pluginHooks.runEvent("UserPromptSubmit", {
-                session_id: sessionId,
-                cwd,
-                prompt: "prompt" in event && typeof event.prompt === "string" ? event.prompt : "",
-              });
-              additions.push(...submitted.additionalContexts);
-              if (additions.length === 0) return undefined;
-              return {
-                systemPrompt: `${event.systemPrompt}\n\n${additions.join("\n\n")}`,
-              };
-            });
-
-            pi.on("tool_call", async (event) => {
-              const result = await pluginHooks.runEvent("PreToolUse", {
-                session_id: sessionId,
-                cwd,
-                tool_name: event.toolName,
-                tool_input: event.input ?? {},
-              });
-              if (result.blockReason) {
-                return { block: true, reason: result.blockReason };
-              }
-              return undefined;
-            });
-
-            pi.on("tool_result", async (event) => {
-              await pluginHooks.runEvent("PostToolUse", {
-                session_id: sessionId,
-                cwd,
-                tool_name: event.toolName,
-                tool_input: event.input ?? {},
-              });
-            });
-
-            pi.on("agent_end", async () => {
-              await pluginHooks.runEvent("Stop", { session_id: sessionId, cwd });
-            });
-          };
-          return extension;
-        })(options.pluginHooks),
-      ]
-    : [];
-
   const resourceLoader = new DefaultResourceLoader({
     cwd: options.workspaceDir,
     agentDir: options.agentDir,
     extensionFactories: [
+      portableHooks(options, sessionManager.getSessionId(), !seed?.diskPath, () => slotRef),
+      mcpExtension,
       approval.extension,
-      ...hookExtensions,
       createClientContextExtension(options, cachedOpenUiSkillNote, () => slotRef),
     ],
-    ...(options.additionalSkillPaths && options.additionalSkillPaths.length > 0
-      ? { additionalSkillPaths: options.additionalSkillPaths }
-      : {}),
+    additionalSkillPaths: options.additionalSkillPaths,
   });
+  const skillRevision = options.getSkillRevision?.();
   await resourceLoader.reload();
 
   const isNew = !seed?.diskPath;
@@ -373,6 +319,7 @@ export async function mountPiSession(
   const ts = nowIso();
   const slot: SessionSlot = {
     sessionId: session.sessionId,
+    skillRevision,
     selection,
     session,
     sessionManager,

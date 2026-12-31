@@ -26,7 +26,8 @@ if (event.hook_event_name === "PreToolUse") {
       serialized,
     )
   ) {
-    console.error("demo-hook blocked tool access to .env");
-    process.exit(2);
+    console.log(
+      JSON.stringify({ decision: "deny", reason: "demo-hook blocked tool access to .env" }),
+    );
   }
 }
