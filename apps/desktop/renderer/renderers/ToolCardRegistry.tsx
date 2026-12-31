@@ -53,7 +53,10 @@ export function resolveStatusBadgeTone(
   return "info";
 }
 
-export type ToolCardRenderer = (props: { tool: ToolCallView }) => ReactNode;
+export type ToolCardRenderer = (props: {
+  tool: ToolCallView;
+  refreshButton?: ReactNode;
+}) => ReactNode;
 
 const toolCardRegistry = createOwnerMapRegistry<ToolCardRenderer>();
 
@@ -285,10 +288,34 @@ export function PinnedToolOutputCard({
 
   const title = hint.title || tool.toolName;
 
+  const refreshButton =
+    hint.operationId && hint.retryReadParams ? (
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() =>
+          onAction({
+            layer: "agent",
+            id: `${tool.toolCallId}:refresh`,
+            actionType: "cli_refresh_read",
+            label: "重新拉取",
+            params: {
+              system: hint.system,
+              operationId: hint.operationId,
+              params: hint.retryReadParams,
+            },
+          })
+        }
+      >
+        <RefreshCw className="mr-1 h-3 w-3" />
+        重新拉取
+      </Button>
+    ) : null;
+
   if (PinnedCustomRenderer) {
     return (
       <PinnedCardErrorBoundary title={title}>
-        <PinnedCustomRenderer tool={tool} />
+        <PinnedCustomRenderer tool={tool} refreshButton={refreshButton} />
       </PinnedCardErrorBoundary>
     );
   }
@@ -349,30 +376,6 @@ export function PinnedToolOutputCard({
   const fallbackPreview = receipt?.preview;
   const rawData = page?.data ?? fallbackPreview;
 
-  const renderRefreshButton = () =>
-    expired && hint.operationId && hint.retryReadParams ? (
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() =>
-          onAction({
-            layer: "agent",
-            id: `${tool.toolCallId}:refresh`,
-            actionType: "cli_refresh_read",
-            label: "重新拉取",
-            params: {
-              system: hint.system,
-              operationId: hint.operationId,
-              params: hint.retryReadParams,
-            },
-          })
-        }
-      >
-        <RefreshCw className="mr-1 h-3 w-3" />
-        重新拉取
-      </Button>
-    ) : null;
-
   if (hint.view === "table") {
     const rows = asRecordArray(rawData);
     const columns =
@@ -397,7 +400,7 @@ export function PinnedToolOutputCard({
             )}
           </div>
           {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
-          {renderRefreshButton()}
+          {expired && refreshButton}
         </div>
         <DataTableView
           columns={columns}
@@ -463,7 +466,7 @@ export function PinnedToolOutputCard({
         <div className="mb-2 flex items-center justify-between gap-2">
           <span className="font-mono font-medium text-foreground">{title}</span>
           {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
-          {renderRefreshButton()}
+          {expired && refreshButton}
         </div>
         <div className="mb-2">
           <SnapshotStatusNotice loading={loading} error={loadError} />
@@ -494,7 +497,7 @@ export function PinnedToolOutputCard({
           title={title}
           items={items}
           unit={hint.unit}
-          headerAction={renderRefreshButton()}
+          headerAction={expired ? refreshButton : null}
           onSelectItem={(item) =>
             onAction({
               layer: "agent",

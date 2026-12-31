@@ -11,6 +11,11 @@ export class PluginSymlinkError extends Error {
 export function assertNoSymlinks(dir: string): void;
 export function collectPluginFiles(rootDir: string, currentDir?: string, out?: string[]): string[];
 export function computePluginChecksum(pluginDir: string, manifest: PluginManifestShape): string;
+export function matchesPluginChecksum(
+  pluginDir: string,
+  manifest: PluginManifestShape,
+  expected: string,
+): boolean;
 export function savePluginLock(lockPath: string, lock: unknown): void;
 export function copyPluginDirAtomically(
   sourceDir: string,

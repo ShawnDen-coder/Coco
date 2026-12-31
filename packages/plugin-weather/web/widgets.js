@@ -7,6 +7,7 @@ import {
   formatUvLabel,
   GLASS_MODULE_STYLE,
   getWeatherTheme,
+  inferCodeFromLabel,
   parseWidgetFromResult,
 } from "./theme.js";
 
@@ -234,7 +235,30 @@ export function renderHourlyStrip(h, widget, maxHours = 12) {
   );
 }
 
-export function renderDailyList(h, widget, maxDays = 7) {
+export function renderForecastCards(h, rows) {
+  const byCity = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (typeof row?.city !== "string" || typeof row.date !== "string") continue;
+    const days = byCity.get(row.city) ?? [];
+    days.push({
+      ...row,
+      weekday: row.date.slice(5),
+      weatherCode: inferCodeFromLabel(row.condition),
+    });
+    byCity.set(row.city, days);
+  }
+  if (!byCity.size)
+    return h("span", { className: "text-xs text-muted-foreground" }, "暂无天气预报");
+  return h(
+    "div",
+    { className: "space-y-2" },
+    ...Array.from(byCity, ([city, daily]) =>
+      h("div", { key: city }, renderSkyShell(h, daily[0], renderDailyList(h, { daily }, 7, city))),
+    ),
+  );
+}
+
+export function renderDailyList(h, widget, maxDays = 7, city) {
   const dailyRows = Array.isArray(widget?.daily) ? widget.daily : [];
   if (dailyRows.length === 0) return null;
   const count = Math.max(1, Math.min(7, Math.round(maxDays)));
@@ -257,7 +281,7 @@ export function renderDailyList(h, widget, maxDays = 7) {
         className: "mb-1.5 text-[10px] font-medium uppercase tracking-[0.04em]",
         style: { color: "rgba(255,255,255,0.68)" },
       },
-      `${visible.length} 日预报`,
+      `${city ? `${city} · ` : ""}${visible.length} 日预报`,
     ),
     h(
       "div",

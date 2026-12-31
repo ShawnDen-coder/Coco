@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import {
   computePluginChecksum as computeSdkPluginChecksum,
   isInsideRoot,
+  matchesPluginChecksum,
 } from "@coco/plugin-sdk/node";
 import { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
@@ -222,9 +223,9 @@ export async function discoverAndActivatePlugins(options: {
       continue;
     }
 
-    let actualChecksum: string;
+    let verified: boolean;
     try {
-      actualChecksum = computePluginChecksum(pluginDir, manifest);
+      verified = matchesPluginChecksum(pluginDir, manifest, entry.checksum);
     } catch (err) {
       issues.push({
         name: entry.name,
@@ -235,12 +236,12 @@ export async function discoverAndActivatePlugins(options: {
       continue;
     }
 
-    if (actualChecksum !== entry.checksum) {
+    if (!verified) {
       issues.push({
         name: entry.name,
         version: entry.version,
         reason: "checksum_mismatch",
-        message: `Checksum mismatch (expected ${entry.checksum.slice(0, 12)}, got ${actualChecksum.slice(0, 12)})`,
+        message: "插件文件与安装记录不符，已停止加载。请确认来源后重新安装。",
       });
       continue;
     }

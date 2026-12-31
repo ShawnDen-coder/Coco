@@ -1,5 +1,7 @@
 import {
+  DEFAULT_COMPARE_CITIES,
   OP_CURRENT,
+  OP_FORECAST,
   PLUGIN_NAME,
   PLUGIN_VERSION,
   WEATHER_BLOCK_LANG,
@@ -16,6 +18,7 @@ import {
   createStandalonePart,
   renderAtmosphereCard,
   renderDailyList,
+  renderForecastCards,
   renderHeroSection,
   renderHourlyStrip,
   renderMetricsGrid,
@@ -72,6 +75,34 @@ export const webFacet = {
         options: { compact: true },
       });
     });
+
+    const useDataSnapshot = host.openui?.useDataSnapshot;
+    if (useDataSnapshot) {
+      builder.toolCardRenderer?.(OP_FORECAST, function ForecastCard({ tool, refreshButton }) {
+        // The operation returns at most seven days per city. Never refetch live data on replay.
+        const { page, loading, expired, error } = useDataSnapshot(tool.dataRef, {
+          limit: DEFAULT_COMPARE_CITIES.length * 7,
+        });
+        if (error)
+          return h(
+            "div",
+            { className: "flex items-center gap-2 text-xs" },
+            error,
+            expired && refreshButton,
+          );
+        if (tool.dataRef && (loading || page?.dataRef !== tool.dataRef))
+          return h("span", { role: "status" }, "正在读取天气预报…");
+        let rows = page?.data;
+        if (!tool.dataRef) {
+          try {
+            rows = JSON.parse(tool.output)?.preview;
+          } catch {
+            rows = null;
+          }
+        }
+        return renderForecastCards(h, rows);
+      });
+    }
 
     // Manual ```weather-card JSON block renderer.
     builder.blockRenderer(WEATHER_BLOCK_LANG, (props) => {
