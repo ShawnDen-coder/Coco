@@ -1,5 +1,5 @@
 import { RefreshCw } from "lucide-react";
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PanelErrorBanner, PanelShell } from "@/components/PanelLayout";
 import { orpc, type PluginListDto } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
@@ -19,11 +19,16 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
   const plugins = useTabData(EMPTY_PLUGINS, loadPlugins, "加载插件失败");
   const { error, loading, load } = plugins;
   const pluginTab = usePluginTab(plugins);
-  useEffect(() => {
-    if (import.meta.env.DEV) return window.cocoDesktop.onPluginsChanged(() => void load());
+  const [refreshToken, setRefreshToken] = useState(0);
+  const handleRefresh = useCallback(() => {
+    setRefreshToken((n) => n + 1);
+    void load();
   }, [load]);
+  useEffect(() => {
+    if (import.meta.env.DEV) return window.cocoDesktop.onPluginsChanged(() => handleRefresh());
+  }, [handleRefresh]);
 
-  const content = <PluginsTab state={pluginTab} embedded={embedded} />;
+  const content = <PluginsTab state={pluginTab} embedded={embedded} refreshToken={refreshToken} />;
   if (embedded) {
     return (
       <div className="w-full space-y-5">
@@ -32,7 +37,7 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
           {pluginTab.addButton}
           <button
             type="button"
-            onClick={() => void load()}
+            onClick={handleRefresh}
             disabled={loading}
             title="刷新"
             aria-label="刷新"

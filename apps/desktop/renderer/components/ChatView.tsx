@@ -15,6 +15,10 @@ import { CommandSearchDialog } from "@/components/CommandSearchDialog";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Composer } from "@/components/chat/Composer";
 import { MessageTranscript } from "@/components/chat/MessageTranscript";
+import {
+  readSessionMcpSelection,
+  writeSessionMcpSelection,
+} from "@/components/chat/SessionMcpPicker";
 import { useChatDrafts } from "@/components/chat/useChatDrafts";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { ViewPaneSkeleton } from "@/components/skeletons";
@@ -75,6 +79,7 @@ export function ChatView({
     options?: {
       mode?: "auto" | "steer" | "follow_up" | "interrupt";
       attachments?: AttachmentRef[];
+      enabledMcpServers?: string[];
     },
   ) => Promise<boolean>;
   onWithdrawQueued: (itemId: string) => Promise<QueuedMessage | undefined>;
@@ -110,6 +115,18 @@ export function ChatView({
   const [actionError, setActionError] = useState<string | null>(null);
   const [composerHeight, setComposerHeight] = useState(116);
   const [dragActive, setDragActive] = useState(false);
+  const [enabledMcpServers, setEnabledMcpServers] = useState<string[] | undefined>(() =>
+    readSessionMcpSelection(state.sessionId),
+  );
+
+  useEffect(() => {
+    setEnabledMcpServers(readSessionMcpSelection(state.sessionId));
+  }, [state.sessionId]);
+
+  const handleChangeEnabledMcpServers = (next: string[] | undefined) => {
+    setEnabledMcpServers(next);
+    writeSessionMcpSelection(state.sessionId, next);
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -304,6 +321,7 @@ export function ChatView({
       const ok = await onSend(trimmed, {
         mode: isRunning ? sendMode : "auto",
         attachments: submittedAttachments.length > 0 ? submittedAttachments : undefined,
+        enabledMcpServers,
       });
       if (!ok) return;
       consumeSubmitted(targetSessionId, submittedText, submittedIds);
@@ -536,6 +554,8 @@ export function ChatView({
               configuredModels={configuredModels}
               activeModel={state.activeModel}
               onSelectModel={onSelectModel}
+              enabledMcpServers={enabledMcpServers}
+              onChangeEnabledMcpServers={handleChangeEnabledMcpServers}
               onUploadFiles={uploadFiles}
               onStop={onStop}
               onSubmit={handleSubmit}

@@ -15,15 +15,9 @@ import { useState, useSyncExternalStore } from "react";
 import { PanelEmptyState } from "@/components/PanelLayout";
 import { PanelListSkeleton } from "@/components/skeletons";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import {
-  type ExtensionRevisionDto,
-  type InstalledPluginSummaryDto,
-  orpc,
-  type PluginListDto,
-} from "@/lib/orpc";
+import { type InstalledPluginSummaryDto, orpc, type PluginListDto } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import {
   getWebPluginIssues,
@@ -36,6 +30,7 @@ import {
   subscribePluginSettingsRegistry,
 } from "@/plugins/settings-registry";
 import { InsetDivider, type TabData } from "./extension-tab";
+import { McpHooksSection } from "./McpHooksSection";
 
 const ISSUE_REASON_LABEL: Record<string, string> = {
   disabled: "已停用",
@@ -176,128 +171,14 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
   };
 }
 
-const REVISION_STATUS_LABEL: Record<string, string> = {
-  draft: "草稿",
-  validated: "已校验",
-  active: "生效中",
-  superseded: "已替换",
-  disabled: "已停用",
-};
-
-function ExtensionRevisionsSection() {
-  const [open, setOpen] = useState(false);
-  const [revisions, setRevisions] = useState<ExtensionRevisionDto[]>([]);
-  const [loadedOnce, setLoadedOnce] = useState(false);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  const loadRevisions = async () => {
-    setLoadError(null);
-    try {
-      const next = await orpc.extension.listRevisions();
-      setRevisions(next);
-      setLoadedOnce(true);
-    } catch (cause) {
-      setLoadError(cause instanceof Error ? cause.message : "加载扩展修订失败");
-    }
-  };
-
-  const handleToggleOpen = () => {
-    const next = !open;
-    setOpen(next);
-    if (next && !loadedOnce) {
-      void loadRevisions();
-    }
-  };
-
-  const handleRollback = async (extId: string, version: number) => {
-    setBusyKey(`${extId}:${version}`);
-    setLoadError(null);
-    try {
-      await orpc.extension.rollback({ extensionId: extId, targetVersion: version });
-      await loadRevisions();
-    } catch (cause) {
-      setLoadError(cause instanceof Error ? cause.message : "回滚扩展修订失败");
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  return (
-    <section className="rounded-xl border border-border/60 bg-muted/15">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={handleToggleOpen}
-        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-footnote font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
-      >
-        <span className="flex items-center gap-1.5">
-          {open ? (
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          扩展修订与回滚
-        </span>
-        {loadedOnce && (
-          <span className="font-mono text-caption tabular-nums">{revisions.length}</span>
-        )}
-      </button>
-      {open && (
-        <div className="divide-y divide-border/50 border-t border-border/50 px-3.5 py-1.5">
-          {loadError && (
-            <p role="alert" data-text-selectable className="py-2 text-footnote text-destructive">
-              {loadError}
-            </p>
-          )}
-          {!loadedOnce && !loadError ? (
-            <p className="py-3 text-footnote text-muted-foreground">正在加载修订历史…</p>
-          ) : revisions.length === 0 ? (
-            <p className="py-3 text-footnote text-muted-foreground">暂无声明式扩展修订记录。</p>
-          ) : (
-            revisions.map((rev) => {
-              const key = `${rev.extensionId}:${rev.version}`;
-              return (
-                <div key={key} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        data-text-selectable
-                        className="truncate font-mono text-footnote font-medium text-foreground"
-                      >
-                        {rev.extensionId}@v{rev.version}
-                      </span>
-                      <Badge tone={rev.status === "active" ? "success" : "neutral"}>
-                        {REVISION_STATUS_LABEL[rev.status] ?? rev.status}
-                      </Badge>
-                    </div>
-                  </div>
-                  {rev.status !== "active" && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busyKey !== null}
-                      onClick={() => void handleRollback(rev.extensionId, rev.version)}
-                    >
-                      {busyKey === key ? "回滚中…" : "回滚至此版本"}
-                    </Button>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
 export function PluginsTab({
   state,
   embedded,
+  refreshToken = 0,
 }: {
   state: ReturnType<typeof usePluginTab>;
   embedded: boolean;
+  refreshToken?: number;
 }) {
   const {
     panel,
@@ -355,156 +236,163 @@ export function PluginsTab({
       ) : totalPluginCount === 0 && allIssues.length === 0 ? (
         <PanelEmptyState icon={Package} title="暂无插件" description="" />
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {totalPluginCount > 0 && (
-            <div
-              className={cn(
-                embedded ? "divide-y divide-border/60" : "coco-surface-card rounded-2xl py-1",
+            <section className={embedded ? "space-y-1.5" : undefined}>
+              {embedded && (
+                <h3 className="px-1 text-caption font-medium text-muted-foreground">插件</h3>
               )}
-            >
-              {rows.map((plugin, index) => {
-                const fromCatalog = "sourceDir" in plugin;
-                const enabled = !fromCatalog && plugin.enabled;
-                const warnings = issuesByName.get(plugin.name);
-                const status = fromCatalog
-                  ? { dot: "bg-muted-foreground/35", label: "未安装" }
-                  : getInstalledStatus(plugin);
-                const SettingsCard = enabled ? getPluginSettingsCard(plugin.name) : undefined;
-                const expanded = isPluginExpanded(plugin.name, Boolean(SettingsCard));
-                return (
-                  <div key={plugin.name} className={embedded ? "py-2.5 first:pt-0.5" : undefined}>
-                    {!embedded && index > 0 && <InsetDivider />}
-                    <div
-                      className={cn(
-                        "flex flex-wrap items-center justify-between gap-3 transition-colors",
-                        embedded ? "py-1" : "px-4 py-3 hover:bg-muted/35",
+              <div
+                className={cn(
+                  embedded
+                    ? "divide-y divide-border/50 rounded-xl border border-border/60 bg-muted/20 px-3.5"
+                    : "coco-surface-card rounded-2xl py-1",
+                )}
+              >
+                {rows.map((plugin, index) => {
+                  const fromCatalog = "sourceDir" in plugin;
+                  const enabled = !fromCatalog && plugin.enabled;
+                  const warnings = issuesByName.get(plugin.name);
+                  const status = fromCatalog
+                    ? { dot: "bg-muted-foreground/35", label: "未安装" }
+                    : getInstalledStatus(plugin);
+                  const SettingsCard = enabled ? getPluginSettingsCard(plugin.name) : undefined;
+                  const expanded = isPluginExpanded(plugin.name, Boolean(SettingsCard));
+                  return (
+                    <div key={plugin.name} className={embedded ? "py-1.5" : undefined}>
+                      {!embedded && index > 0 && <InsetDivider />}
+                      <div
+                        className={cn(
+                          "flex flex-wrap items-center justify-between gap-3 transition-colors",
+                          embedded ? "py-1" : "px-4 py-3 hover:bg-muted/35",
+                        )}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-footnote font-semibold text-foreground">
+                            {plugin.title.slice(0, 1).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-subheadline font-medium text-foreground">
+                                {plugin.title}
+                              </span>
+                              {warnings ? (
+                                <PluginWarning title={plugin.title} messages={warnings} />
+                              ) : (
+                                <span
+                                  role="img"
+                                  className={cn("h-1.5 w-1.5 shrink-0 rounded-full", status.dot)}
+                                  title={status.label}
+                                  aria-label={status.label}
+                                />
+                              )}
+                              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                                {plugin.hasServer && (
+                                  <span role="img" title="包含后台能力" aria-label="后台">
+                                    <Server className="h-3 w-3" aria-hidden="true" />
+                                  </span>
+                                )}
+                                {plugin.hasWeb && (
+                                  <span role="img" title="包含界面部件" aria-label="界面">
+                                    <Globe className="h-3 w-3" aria-hidden="true" />
+                                  </span>
+                                )}
+                                {plugin.hasSkills && (
+                                  <span role="img" title="包含技能" aria-label="技能">
+                                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                            <div
+                              data-text-selectable
+                              className="truncate font-mono text-caption text-muted-foreground tabular-nums"
+                            >
+                              {plugin.name}@{plugin.version}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {SettingsCard && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title={expanded ? "收起配置" : "展开配置"}
+                              aria-label={expanded ? "收起配置" : "展开配置"}
+                              aria-expanded={expanded}
+                              onClick={() => togglePluginExpanded(plugin.name, expanded)}
+                              className="h-7 gap-1 px-2 text-caption text-muted-foreground hover:text-foreground"
+                            >
+                              {expanded ? (
+                                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                              <span>{expanded ? "收起" : "配置"}</span>
+                            </Button>
+                          )}
+                          {!fromCatalog && (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              title={`移除 ${plugin.title}`}
+                              aria-label={`移除 ${plugin.title}`}
+                              disabled={busyId !== null}
+                              onClick={() => setConfirmRemoveName(plugin.name)}
+                              className="text-muted-foreground hover:text-destructive"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Button>
+                          )}
+                          <Switch
+                            size="sm"
+                            checked={enabled}
+                            disabled={busyId !== null}
+                            aria-label={plugin.title}
+                            title={fromCatalog ? "安装并启用" : enabled ? "停用" : "启用"}
+                            onCheckedChange={(checked) => {
+                              if (fromCatalog) {
+                                void installDir(plugin.sourceDir, plugin.name);
+                              } else {
+                                void handleTogglePlugin(plugin, checked);
+                              }
+                            }}
+                          />
+                        </div>
+                      </div>
+                      {!fromCatalog && confirmRemoveName === plugin.name && (
+                        <div className="mx-1 mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-footnote">
+                          <span>确定移除 {plugin.title}？相关界面和工具将停用。</span>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={busyId !== null}
+                              onClick={() => setConfirmRemoveName(null)}
+                            >
+                              取消
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              disabled={busyId !== null}
+                              onClick={() => void handleRemovePlugin(plugin.name)}
+                            >
+                              确认移除
+                            </Button>
+                          </div>
+                        </div>
                       )}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-footnote font-semibold text-foreground">
-                          {plugin.title.slice(0, 1).toUpperCase()}
+                      {SettingsCard && expanded && (
+                        <div className={cn("mt-2.5", embedded ? "pb-1" : "px-4 pb-3 sm:pl-[56px]")}>
+                          <SettingsCard />
                         </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate text-subheadline font-medium text-foreground">
-                              {plugin.title}
-                            </span>
-                            {warnings ? (
-                              <PluginWarning title={plugin.title} messages={warnings} />
-                            ) : (
-                              <span
-                                role="img"
-                                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", status.dot)}
-                                title={status.label}
-                                aria-label={status.label}
-                              />
-                            )}
-                            <span className="inline-flex items-center gap-1 text-muted-foreground">
-                              {plugin.hasServer && (
-                                <span role="img" title="包含后台能力" aria-label="后台">
-                                  <Server className="h-3 w-3" aria-hidden="true" />
-                                </span>
-                              )}
-                              {plugin.hasWeb && (
-                                <span role="img" title="包含界面部件" aria-label="界面">
-                                  <Globe className="h-3 w-3" aria-hidden="true" />
-                                </span>
-                              )}
-                              {plugin.hasSkills && (
-                                <span role="img" title="包含技能" aria-label="技能">
-                                  <Sparkles className="h-3 w-3" aria-hidden="true" />
-                                </span>
-                              )}
-                            </span>
-                          </div>
-                          <div
-                            data-text-selectable
-                            className="truncate font-mono text-caption text-muted-foreground tabular-nums"
-                          >
-                            {plugin.name}@{plugin.version}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {SettingsCard && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            title={expanded ? "收起配置" : "展开配置"}
-                            aria-label={expanded ? "收起配置" : "展开配置"}
-                            aria-expanded={expanded}
-                            onClick={() => togglePluginExpanded(plugin.name, expanded)}
-                            className="h-7 gap-1 px-2 text-caption text-muted-foreground hover:text-foreground"
-                          >
-                            {expanded ? (
-                              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                            ) : (
-                              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                            <span>{expanded ? "收起" : "配置"}</span>
-                          </Button>
-                        )}
-                        {!fromCatalog && (
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            title={`移除 ${plugin.title}`}
-                            aria-label={`移除 ${plugin.title}`}
-                            disabled={busyId !== null}
-                            onClick={() => setConfirmRemoveName(plugin.name)}
-                            className="text-muted-foreground hover:text-destructive"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Button>
-                        )}
-                        <Switch
-                          size="sm"
-                          checked={enabled}
-                          disabled={busyId !== null}
-                          aria-label={plugin.title}
-                          title={fromCatalog ? "安装并启用" : enabled ? "停用" : "启用"}
-                          onCheckedChange={(checked) => {
-                            if (fromCatalog) {
-                              void installDir(plugin.sourceDir, plugin.name);
-                            } else {
-                              void handleTogglePlugin(plugin, checked);
-                            }
-                          }}
-                        />
-                      </div>
+                      )}
                     </div>
-                    {!fromCatalog && confirmRemoveName === plugin.name && (
-                      <div className="mx-1 mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-footnote">
-                        <span>确定移除 {plugin.title}？相关界面和工具将停用。</span>
-                        <div className="flex items-center gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={busyId !== null}
-                            onClick={() => setConfirmRemoveName(null)}
-                          >
-                            取消
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            disabled={busyId !== null}
-                            onClick={() => void handleRemovePlugin(plugin.name)}
-                          >
-                            确认移除
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                    {SettingsCard && expanded && (
-                      <div className={cn("mt-2.5", embedded ? "pb-1" : "px-4 pb-3 sm:pl-[56px]")}>
-                        <SettingsCard />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            </section>
           )}
           {unmatchedIssues.map((issue) => (
             <Alert key={`${issue.name}:${issue.reason}:${issue.message}`} variant="warning">
@@ -519,7 +407,7 @@ export function PluginsTab({
               </AlertDescription>
             </Alert>
           ))}
-          {embedded && <ExtensionRevisionsSection />}
+          {embedded && <McpHooksSection refreshToken={refreshToken} />}
         </div>
       )}
     </>

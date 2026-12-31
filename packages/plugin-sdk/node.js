@@ -16,10 +16,18 @@ import {
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import {
+  AGENT_PLUGIN_HOOK_EVENTS,
+  AGENT_PLUGIN_HOOKS_SCHEMA_URL,
+  AGENT_PLUGIN_MCP_SCHEMA_URL,
+  AGENT_PLUGIN_NAME_RE,
+  AGENT_PLUGIN_SCHEMA_URL,
   ALLOWED_CAPABILITY_KEYS,
+  ALLOWED_COCO_EXTENSION_KEYS,
   ALLOWED_MANIFEST_KEYS,
   ALLOWED_PERMISSION_KEYS,
+  COCO_EXTENSION_NAMESPACE,
   HOST_ONLY_PACKAGES,
+  isAgentPluginManifest,
   isReservedPluginName,
   PLUGIN_NAME_RE,
   SEMVER_RE,
@@ -222,16 +230,52 @@ function readJson(filePath, findings, label, required) {
   }
 }
 
+function validateCapabilities(rootDir, capabilities, findings, prefix) {
+  if (!capabilities || typeof capabilities !== "object" || Array.isArray(capabilities)) return;
+  for (const [key, val] of Object.entries(capabilities)) {
+    if (!ALLOWED_CAPABILITY_KEYS.has(key)) {
+      findings.push(`${prefix} capabilities contains disallowed key "${key}"`);
+      continue;
+    }
+    if (typeof val !== "string" || !val.trim()) {
+      findings.push(`${prefix} capabilities.${key} must be a non-empty relative path`);
+      continue;
+    }
+    if (!isInsideRoot(rootDir, resolve(rootDir, val))) {
+      findings.push(`${prefix} capabilities.${key} escapes plugin directory ("${val}")`);
+      continue;
+    }
+    if (!existsSync(resolve(rootDir, val))) {
+      findings.push(`${prefix} capabilities.${key} target does not exist ("${val}")`);
+    }
+  }
+}
+
+function validatePermissions(permissions, findings, prefix) {
+  if (!permissions || typeof permissions !== "object" || Array.isArray(permissions)) return;
+  for (const [key, val] of Object.entries(permissions)) {
+    if (!ALLOWED_PERMISSION_KEYS.has(key)) {
+      findings.push(`${prefix} permissions contains disallowed key "${key}"`);
+      continue;
+    }
+    if (!Array.isArray(val) || val.some((entry) => typeof entry !== "string" || !entry.trim())) {
+      findings.push(`${prefix} permissions.${key} must be an array of non-empty strings`);
+    }
+  }
+}
+
 /**
- * Pure static validator for Coco plugin package directories.
+ * Pure static validator for Coco and Agent Plugins 1.1.0 package directories.
  * Never imports or executes plugin code.
  */
 export function checkPluginDirectory(pluginDir, options = {}) {
   const rootDir = resolve(pluginDir);
-  const requirePackageJson = options.requirePackageJson !== false;
   const findings = [];
 
   const manifest = readJson(resolve(rootDir, "plugin.json"), findings, "plugin.json", true);
+  const isAgentFormat = isAgentPluginManifest(manifest);
+  const requirePackageJson =
+    options.requirePackageJson !== undefined ? options.requirePackageJson : !isAgentFormat;
   const pkg = readJson(
     resolve(rootDir, "package.json"),
     findings,
@@ -240,60 +284,164 @@ export function checkPluginDirectory(pluginDir, options = {}) {
   );
 
   if (manifest && typeof manifest === "object" && !Array.isArray(manifest)) {
-    for (const key of Object.keys(manifest)) {
-      if (!ALLOWED_MANIFEST_KEYS.has(key)) {
-        findings.push(`plugin.json contains disallowed key "${key}"`);
+    if (isAgentFormat) {
+      if (manifest.$schema !== AGENT_PLUGIN_SCHEMA_URL) {
+        findings.push(
+          `plugin.json "$schema" must be "${AGENT_PLUGIN_SCHEMA_URL}" (got "${manifest.$schema}")`,
+        );
       }
-    }
-    if (typeof manifest.name !== "string" || !PLUGIN_NAME_RE.test(manifest.name)) {
-      findings.push('plugin.json "name" must be dot-separated kebab-case');
-    } else if (!options.allowReserved && isReservedPluginName(manifest.name)) {
-      findings.push(`plugin.json "name" "${manifest.name}" uses a reserved prefix`);
-    }
-    if (typeof manifest.version !== "string" || !SEMVER_RE.test(manifest.version)) {
-      findings.push('plugin.json "version" must be valid semver');
-    }
-    if (typeof manifest.title !== "string" || !manifest.title.trim()) {
-      findings.push('plugin.json "title" is required');
-    }
-    if (typeof manifest.description !== "string" || !manifest.description.trim()) {
-      findings.push('plugin.json "description" is required');
-    }
-    if (manifest.capabilities && typeof manifest.capabilities === "object") {
-      for (const [key, val] of Object.entries(manifest.capabilities)) {
-        if (!ALLOWED_CAPABILITY_KEYS.has(key)) {
-          findings.push(`plugin.json capabilities contains disallowed key "${key}"`);
-          continue;
-        }
-        if (typeof val !== "string" || !val.trim()) {
-          findings.push(`plugin.json capabilities.${key} must be a non-empty relative path`);
-          continue;
-        }
-        if (!isInsideRoot(rootDir, resolve(rootDir, val))) {
-          findings.push(`plugin.json capabilities.${key} escapes plugin directory ("${val}")`);
-          continue;
-        }
-        if (!existsSync(resolve(rootDir, val))) {
-          findings.push(`plugin.json capabilities.${key} target does not exist ("${val}")`);
-        }
+      if (
+        typeof manifest.name !== "string" ||
+        manifest.name.length < 1 ||
+        manifest.name.length > 64 ||
+        !AGENT_PLUGIN_NAME_RE.test(manifest.name)
+      ) {
+        findings.push(
+          'plugin.json "name" must be 1-64 lowercase alphanumeric characters with single "-" or "." separators',
+        );
+      } else if (!options.allowReserved && isReservedPluginName(manifest.name)) {
+        findings.push(`plugin.json "name" "${manifest.name}" uses a reserved prefix`);
       }
-    }
-    if (manifest.permissions && typeof manifest.permissions === "object") {
-      for (const [key, val] of Object.entries(manifest.permissions)) {
-        if (!ALLOWED_PERMISSION_KEYS.has(key)) {
-          findings.push(`plugin.json permissions contains disallowed key "${key}"`);
-          continue;
-        }
+      if (manifest.version !== undefined && typeof manifest.version !== "string") {
+        findings.push('plugin.json "version" must be a string');
+      }
+      if (manifest.displayName !== undefined && typeof manifest.displayName !== "string") {
+        findings.push('plugin.json "displayName" must be a string');
+      }
+      if (manifest.description !== undefined && typeof manifest.description !== "string") {
+        findings.push('plugin.json "description" must be a string');
+      }
+      if (manifest.extensions !== undefined) {
         if (
-          !Array.isArray(val) ||
-          val.some((entry) => typeof entry !== "string" || !entry.trim())
+          !manifest.extensions ||
+          typeof manifest.extensions !== "object" ||
+          Array.isArray(manifest.extensions)
         ) {
-          findings.push(`plugin.json permissions.${key} must be an array of non-empty strings`);
+          findings.push('plugin.json "extensions" must be an object');
+        } else {
+          const cocoExt = manifest.extensions[COCO_EXTENSION_NAMESPACE];
+          if (cocoExt && typeof cocoExt === "object" && !Array.isArray(cocoExt)) {
+            for (const key of Object.keys(cocoExt)) {
+              if (!ALLOWED_COCO_EXTENSION_KEYS.has(key)) {
+                findings.push(
+                  `plugin.json extensions["${COCO_EXTENSION_NAMESPACE}"] contains disallowed key "${key}"`,
+                );
+              }
+            }
+            validateCapabilities(
+              rootDir,
+              cocoExt.capabilities,
+              findings,
+              `plugin.json extensions["${COCO_EXTENSION_NAMESPACE}"]`,
+            );
+            validatePermissions(
+              cocoExt.permissions,
+              findings,
+              `plugin.json extensions["${COCO_EXTENSION_NAMESPACE}"]`,
+            );
+          }
         }
       }
+    } else {
+      for (const key of Object.keys(manifest)) {
+        if (!ALLOWED_MANIFEST_KEYS.has(key)) {
+          findings.push(`plugin.json contains disallowed key "${key}"`);
+        }
+      }
+      if (typeof manifest.name !== "string" || !PLUGIN_NAME_RE.test(manifest.name)) {
+        findings.push('plugin.json "name" must be dot-separated kebab-case');
+      } else if (!options.allowReserved && isReservedPluginName(manifest.name)) {
+        findings.push(`plugin.json "name" "${manifest.name}" uses a reserved prefix`);
+      }
+      if (typeof manifest.version !== "string" || !SEMVER_RE.test(manifest.version)) {
+        findings.push('plugin.json "version" must be valid semver');
+      }
+      if (typeof manifest.title !== "string" || !manifest.title.trim()) {
+        findings.push('plugin.json "title" is required');
+      }
+      if (typeof manifest.description !== "string" || !manifest.description.trim()) {
+        findings.push('plugin.json "description" is required');
+      }
+      validateCapabilities(rootDir, manifest.capabilities, findings, "plugin.json");
+      validatePermissions(manifest.permissions, findings, "plugin.json");
     }
   } else if (manifest !== null) {
     findings.push("plugin.json root must be a JSON object");
+  }
+
+  const mcpPath = resolve(rootDir, "mcp.json");
+  if (existsSync(mcpPath)) {
+    const mcp = readJson(mcpPath, findings, "mcp.json", false);
+    if (mcp && typeof mcp === "object" && !Array.isArray(mcp)) {
+      if (mcp.$schema !== AGENT_PLUGIN_MCP_SCHEMA_URL) {
+        findings.push(
+          `mcp.json "$schema" must be "${AGENT_PLUGIN_MCP_SCHEMA_URL}" (got "${mcp.$schema}")`,
+        );
+      }
+      if (!mcp.mcpServers || typeof mcp.mcpServers !== "object" || Array.isArray(mcp.mcpServers)) {
+        findings.push('mcp.json "mcpServers" must be an object');
+      } else {
+        for (const [serverName, cfg] of Object.entries(mcp.mcpServers)) {
+          if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) {
+            findings.push(`mcp.json mcpServers["${serverName}"] must be an object`);
+            continue;
+          }
+          if (cfg.type === "stdio") {
+            if (typeof cfg.command !== "string" || !cfg.command.trim()) {
+              findings.push(`mcp.json mcpServers["${serverName}"].command is required`);
+            }
+          } else if (cfg.type === "streamable-http" || cfg.type === "sse") {
+            if (typeof cfg.url !== "string" || !cfg.url.trim()) {
+              findings.push(`mcp.json mcpServers["${serverName}"].url is required`);
+            }
+          } else {
+            findings.push(
+              `mcp.json mcpServers["${serverName}"].type must be "stdio", "streamable-http", or "sse"`,
+            );
+          }
+        }
+      }
+    } else if (mcp !== null) {
+      findings.push("mcp.json root must be a JSON object");
+    }
+  }
+
+  const hooksPath = resolve(rootDir, "hooks.json");
+  if (existsSync(hooksPath)) {
+    const hooks = readJson(hooksPath, findings, "hooks.json", false);
+    if (hooks && typeof hooks === "object" && !Array.isArray(hooks)) {
+      if (hooks.$schema !== AGENT_PLUGIN_HOOKS_SCHEMA_URL) {
+        findings.push(
+          `hooks.json "$schema" must be "${AGENT_PLUGIN_HOOKS_SCHEMA_URL}" (got "${hooks.$schema}")`,
+        );
+      }
+      if (!hooks.hooks || typeof hooks.hooks !== "object" || Array.isArray(hooks.hooks)) {
+        findings.push('hooks.json "hooks" must be an object');
+      } else {
+        for (const [eventName, handlers] of Object.entries(hooks.hooks)) {
+          if (!AGENT_PLUGIN_HOOK_EVENTS.has(eventName)) {
+            findings.push(`hooks.json contains unsupported event "${eventName}"`);
+            continue;
+          }
+          if (!Array.isArray(handlers) || handlers.length === 0) {
+            findings.push(`hooks.json hooks.${eventName} must be a non-empty array`);
+            continue;
+          }
+          for (const handler of handlers) {
+            if (
+              !handler ||
+              typeof handler !== "object" ||
+              typeof handler.command !== "string" ||
+              !handler.command.trim()
+            ) {
+              findings.push(`hooks.json hooks.${eventName} handler requires a non-empty "command"`);
+            }
+          }
+        }
+      }
+    } else if (hooks !== null) {
+      findings.push("hooks.json root must be a JSON object");
+    }
   }
 
   if (pkg && typeof pkg === "object" && !Array.isArray(pkg)) {

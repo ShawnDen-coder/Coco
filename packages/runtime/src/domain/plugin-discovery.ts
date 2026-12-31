@@ -9,11 +9,11 @@ import {
 import { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
 import type { ActivatedPluginRecord, PluginHost, ServerPluginFacet } from "./plugin-loader.js";
-import { PLUGIN_NAME_RE, type PluginManifest, SEMVER_RE } from "./plugin-manifest.js";
+import { AGENT_PLUGIN_NAME_RE, type PluginManifest, SEMVER_RE } from "./plugin-manifest.js";
 
 export const PluginLockEntrySchema = z
   .object({
-    name: z.string().trim().regex(PLUGIN_NAME_RE),
+    name: z.string().trim().min(1).max(64).regex(AGENT_PLUGIN_NAME_RE),
     version: z.string().trim().regex(SEMVER_RE),
     dir: z.string().trim().min(1).max(240),
     enabled: z.boolean().default(true),
@@ -51,10 +51,20 @@ export interface PluginDiscoveryIssue {
   message: string;
 }
 
+export interface DiscoveredPluginDir {
+  name: string;
+  version: string;
+  pluginDir: string;
+  format: "coco" | "agent-plugins";
+  hasMcp: boolean;
+  hasHooks: boolean;
+}
+
 export interface PluginDiscoveryResult {
   loaded: ActivatedPluginRecord[];
   issues: PluginDiscoveryIssue[];
   skillPaths: string[];
+  pluginDirs: DiscoveredPluginDir[];
 }
 
 class InvalidServerEntryError extends AppError {}
@@ -158,13 +168,14 @@ export async function discoverAndActivatePlugins(options: {
     ((absPath: string) => import(pathToFileURL(absPath).href) as Promise<Record<string, unknown>>);
 
   const lock = loadPluginLock(lockPath);
-  if (!lock) {
-    return { loaded: [], issues: [], skillPaths: [] };
-  }
-
   const loaded: ActivatedPluginRecord[] = [];
   const issues: PluginDiscoveryIssue[] = [];
   const skillPaths: string[] = [];
+  const pluginDirs: DiscoveredPluginDir[] = [];
+
+  if (!lock) {
+    return { loaded, issues, skillPaths, pluginDirs };
+  }
 
   for (const entry of lock.plugins) {
     if (!entry.enabled && !options.loadDisabled) {
@@ -249,14 +260,35 @@ export async function discoverAndActivatePlugins(options: {
     const serverEntry = manifest.capabilities?.server;
     const skillsEntry = manifest.capabilities?.skills;
     const registerSkills = () => {
-      if (!entry.enabled || !skillsEntry) return;
-      const absSkillsDir = resolve(pluginDir, skillsEntry);
-      if (!isInsideRoot(pluginDir, absSkillsDir) || !existsSync(absSkillsDir)) return;
-      skillPaths.push(absSkillsDir);
+      if (!entry.enabled) return;
+      if (skillsEntry) {
+        const absSkillsDir = resolve(pluginDir, skillsEntry);
+        if (isInsideRoot(pluginDir, absSkillsDir) && existsSync(absSkillsDir)) {
+          skillPaths.push(absSkillsDir);
+        }
+        return;
+      }
+      // Agent Plugins 1.1.0 auto-discovers `<pluginDir>/skills`.
+      const defaultSkillsDir = resolve(pluginDir, "skills");
+      if (isInsideRoot(pluginDir, defaultSkillsDir) && existsSync(defaultSkillsDir)) {
+        skillPaths.push(defaultSkillsDir);
+      }
+    };
+    const recordPluginDir = () => {
+      if (!entry.enabled) return;
+      pluginDirs.push({
+        name: manifest.name,
+        version: manifest.version,
+        pluginDir,
+        format: manifest.format ?? "coco",
+        hasMcp: existsSync(resolve(pluginDir, "mcp.json")),
+        hasHooks: existsSync(resolve(pluginDir, "hooks.json")),
+      });
     };
 
     if (!serverEntry) {
       registerSkills();
+      recordPluginDir();
       continue;
     }
 
@@ -285,6 +317,7 @@ export async function discoverAndActivatePlugins(options: {
         loaded.push(result.activated);
       }
       registerSkills();
+      recordPluginDir();
     } catch (err) {
       const msg = toErrorMessage(err);
       issues.push({
@@ -296,5 +329,5 @@ export async function discoverAndActivatePlugins(options: {
     }
   }
 
-  return { loaded, issues, skillPaths };
+  return { loaded, issues, skillPaths, pluginDirs };
 }

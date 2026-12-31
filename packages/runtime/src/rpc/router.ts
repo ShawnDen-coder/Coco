@@ -13,6 +13,7 @@ import {
   extensionRouter,
   findingRouter,
   grantRouter,
+  mcpRouter,
   pluginRouter,
 } from "./routes/governance.js";
 import { modelRouter, providerRouter } from "./routes/model.js";
@@ -36,6 +37,7 @@ export const appRouter = {
   finding: findingRouter,
   extension: extensionRouter,
   plugin: pluginRouter,
+  mcp: mcpRouter,
   dataRef: dataRefRouter,
 };
 

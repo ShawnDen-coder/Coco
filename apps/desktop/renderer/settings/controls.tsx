@@ -1,5 +1,4 @@
-import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { Switch } from "@/components/ui/switch";
 
 /** Clean switch control backed by ReUI/Base UI Switch primitive. */
@@ -44,7 +43,7 @@ export function SettingRow({
   label,
   control,
 }: {
-  icon?: LucideIcon;
+  icon?: ComponentType<{ className?: string }>;
   label: string;
   control: ReactNode;
 }) {

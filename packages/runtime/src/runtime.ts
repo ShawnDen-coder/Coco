@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { CocoBridge } from "./bridge.js";
 import { createChatGPTAccess } from "./chatgpt.js";
-import type { RuntimeConfig } from "./config.js";
+import { type RuntimeConfig, stripSecrets } from "./config.js";
 import { createPersistentApprovalStore, createStandingGrantStore } from "./domain/approvals.js";
 import { createAuditLogger } from "./domain/audit.js";
 import { localPrincipal } from "./domain/auth.js";
@@ -19,11 +19,18 @@ import { resolveDesktopOwner } from "./domain/desktop-owner.js";
 import { createExtensionRegistry } from "./domain/extensions.js";
 import { createFindingStore } from "./domain/findings.js";
 import { createMaintenanceWorker } from "./domain/maintenance.js";
+import {
+  createUserMcpHooksConfigStore,
+  type UserMcpHooksConfigStore,
+} from "./domain/mcp-config-store.js";
+import { createMcpHost, type McpHost } from "./domain/mcp-host.js";
+import { createMcpPolicyStore, type McpPolicyStore } from "./domain/mcp-policy.js";
 import { createOperationRegistry } from "./domain/operations.js";
 import {
   discoverAndActivatePlugins,
   type PluginDiscoveryIssue,
 } from "./domain/plugin-discovery.js";
+import { createPluginHooksRegistry, type PluginHooksRegistry } from "./domain/plugin-hooks.js";
 import { createPluginHost, type PluginHost } from "./domain/plugin-loader.js";
 import { createPluginManager, type PluginManager } from "./domain/plugin-manager.js";
 import { createScheduledOperationResolver } from "./domain/scheduled-operations.js";
@@ -109,6 +116,10 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
   let domainDb: Awaited<ReturnType<typeof openDomainDb>> | undefined;
   let pluginHost: PluginHost | undefined;
   let pluginManager: PluginManager | undefined;
+  let mcpHost: McpHost | undefined;
+  let mcpPolicy: McpPolicyStore | undefined;
+  let mcpUserConfig: UserMcpHooksConfigStore | undefined;
+  let pluginHooks: PluginHooksRegistry | undefined;
   let stopPluginWatcher: (() => Promise<void>) | undefined;
   let pluginIssues: PluginDiscoveryIssue[] = [];
   let scheduler: ReturnType<typeof createScheduler> | undefined;
@@ -125,6 +136,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       await providers?.dispose();
       if (bridge) await bridge.dispose().catch(() => {});
       else await modelRuntime?.dispose().catch(() => {});
+      await mcpHost?.closeAll().catch(() => {});
       for (const plugin of pluginHost?.listActivated() ?? []) pluginHost?.deactivate(plugin.name);
     } finally {
       try {
@@ -165,6 +177,27 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       onStateChanged: (state) => bridge?.emitUiActionUpdated(state),
       onEntitiesInvalidated: (event) => bridge?.emitEntityInvalidated(event),
     });
+    const pluginRunPolicy = {
+      allow: [
+        ...config.pluginAllowedCommands.map((command) => ({ command })),
+        ...config.pluginAllowedUrls.map((urlPrefix) => ({ urlPrefix })),
+      ],
+    };
+    mcpPolicy = createMcpPolicyStore(domainDb);
+    mcpUserConfig = createUserMcpHooksConfigStore(domainDb);
+    mcpHost = createMcpHost({
+      pluginStateRootDir: dirs.pluginStateDir,
+      policy: pluginRunPolicy,
+      audit,
+      stripEnv: stripSecrets,
+    });
+    pluginHooks = createPluginHooksRegistry({
+      pluginStateRootDir: dirs.pluginStateDir,
+      policy: pluginRunPolicy,
+      audit,
+      stripEnv: stripSecrets,
+    });
+    pluginHooks.setUserRules(mcpUserConfig.listUserHooks());
     pluginHost = createPluginHost({
       operations,
       connectors,
@@ -172,12 +205,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       audit,
       pluginStateRootDir: dirs.pluginStateDir,
       // Fail closed: allow only explicitly configured commands and outbound URL prefixes.
-      policy: {
-        allow: [
-          ...config.pluginAllowedCommands.map((command) => ({ command })),
-          ...config.pluginAllowedUrls.map((urlPrefix) => ({ urlPrefix })),
-        ],
-      },
+      policy: pluginRunPolicy,
     });
     pluginManager = createPluginManager({
       dataDir: config.dataDir,
@@ -193,6 +221,44 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       loadDisabled: true,
     });
     pluginIssues = discovered.issues;
+    for (const plugin of discovered.pluginDirs) {
+      if (plugin.hasMcp) {
+        try {
+          await mcpHost.activatePlugin(plugin.name, plugin.pluginDir);
+        } catch (err) {
+          pluginIssues.push({
+            name: plugin.name,
+            version: plugin.version,
+            reason: "load_error",
+            message: `MCP init failed: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+      }
+      if (plugin.hasHooks) {
+        try {
+          pluginHooks.registerPlugin(plugin.name, plugin.pluginDir);
+        } catch (err) {
+          pluginIssues.push({
+            name: plugin.name,
+            version: plugin.version,
+            reason: "load_error",
+            message: `Hooks init failed: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+      }
+    }
+    for (const userServer of mcpUserConfig.listUserServers()) {
+      try {
+        await mcpHost.activateUserServer(userServer.name, userServer.config, userServer.enabled);
+      } catch (err) {
+        pluginIssues.push({
+          name: `user/${userServer.name}`,
+          version: "0.0.0",
+          reason: "load_error",
+          message: `User MCP init failed: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
+    }
     if (config.onDevelopmentPluginsChanged) {
       stopPluginWatcher = await pluginManager.watchDevelopmentPlugins(
         config.onDevelopmentPluginsChanged,
@@ -294,7 +360,9 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       extensions,
       operations,
       pluginHost,
-
+      mcpHost,
+      mcpPolicy,
+      pluginHooks,
       additionalSkillPaths: discovered.skillPaths,
     });
 
@@ -317,6 +385,10 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
         pluginHost,
         pluginManager,
         pluginIssues,
+        mcpHost,
+        mcpPolicy,
+        mcpUserConfig,
+        pluginHooks,
         operations,
         dataSnapshots,
         uiActions,

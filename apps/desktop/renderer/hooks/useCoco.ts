@@ -279,6 +279,7 @@ export function useCoco() {
       options?: {
         mode?: "auto" | "steer" | "follow_up" | "interrupt";
         attachments?: AttachmentRef[];
+        enabledMcpServers?: string[];
       },
     ): Promise<boolean> => {
       const res = await runAction(
@@ -289,7 +290,10 @@ export function useCoco() {
             text,
             attachments: options?.attachments,
             mode: options?.mode ?? "auto",
-            capabilities: DEFAULT_CAPABILITIES,
+            capabilities:
+              options?.enabledMcpServers !== undefined
+                ? { ...DEFAULT_CAPABILITIES, enabledMcpServers: options.enabledMcpServers }
+                : DEFAULT_CAPABILITIES,
             clientRequestId: crypto.randomUUID(),
           }),
         "发送消息失败",

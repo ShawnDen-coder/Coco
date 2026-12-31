@@ -1,16 +1,21 @@
 {
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "studio.shotgrid",
   "version": "0.1.0",
-  "title": "ShotGrid",
+  "displayName": "ShotGrid",
   "description": "通用 ShotGrid CLI 拓展：支持任意实体动态字段检查、记录查询、生成式建单表单与安全预览写入。",
-  "capabilities": {
-    "contract": "./contract.js",
-    "server": "./server.js",
-    "web": "./web.js",
-    "skills": "./skills"
-  },
-  "permissions": {
-    "commands": ["shotgrid"],
-    "toolsets": ["shotgrid"]
+  "extensions": {
+    "com.coco.desktop": {
+      "capabilities": {
+        "contract": "./contract.js",
+        "server": "./server.js",
+        "web": "./web.js",
+        "skills": "./skills"
+      },
+      "permissions": {
+        "commands": ["shotgrid"],
+        "toolsets": ["shotgrid"]
+      }
+    }
   }
 }
