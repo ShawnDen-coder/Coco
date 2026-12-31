@@ -54,6 +54,17 @@ it("separates installation, CLI contract and login; never drops read-only policy
   await run("authConnect", credentials);
   assert.equal((await run("authStatus")).data.info.source, "memory");
 });
+it("declares presentation units only for tasks and preserves the source minutes", async () => {
+  const { run } = setup(async () => ok([{ id: 1, duration: 7200 }]));
+  const result = await run("find", { entity: "Task" });
+  assert.deepEqual(result.details.uiHint.columnFormats, {
+    task_assignees: "person",
+    duration: "workMinutes",
+  });
+  assert.equal(result.data.records[0].duration, 7200);
+  assert.equal((await run("find", { entity: "Version" })).details.uiHint.columnFormats, undefined);
+});
+
 it("scopes nested filters with an outer AND, preserves unknown pagination and uses the correct schema operation", async () => {
   const calls = [];
   const { run, parse } = setup(async (args, opts) => {

@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { createElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { OpenUIBlock } from "../renderer/genui/OpenUIBlock";
-import { orpc } from "../renderer/lib/orpc";
+import { TurnTools } from "../renderer/genui/turn-previews";
+import { orpc, type ToolCallView } from "../renderer/lib/orpc";
+import { PinnedToolOutputCard } from "../renderer/renderers/ToolCardRegistry";
 
 vi.mock("../renderer/lib/orpc", () => ({ orpc: { dataRef: { getPage: vi.fn() } } }));
 afterEach(cleanup);
@@ -51,7 +53,7 @@ function mockPage() {
   });
 }
 
-it("renders an existing OpenUI snapshot with WOA identities without touching raw rows", async () => {
+it("renders an existing OpenUI snapshot with WOA identities and eight-hour workdays without touching raw rows", async () => {
   mockPage();
   const original = structuredClone(rows);
   render(
@@ -61,8 +63,16 @@ it("renders an existing OpenUI snapshot with WOA identities without touching raw
     ),
   );
   const table = await screen.findByRole("table");
-  await within(table).findByText("7200");
+  await within(table).findByText("15");
+  expect(within(table).getByRole("columnheader", { name: "工时（天）" })).toBeTruthy();
   const cells = within(table).getAllByRole("cell");
+  expect(cells.filter((_, i) => i % 2).map((c) => c.textContent)).toEqual([
+    "15",
+    "3",
+    "0.5",
+    "—",
+    "0",
+  ]);
   expect(cells[0]?.textContent).toContain("王明");
   expect(cells[0]?.textContent).toContain("李华");
   expect(cells[2]?.textContent).toBe("—");
@@ -77,6 +87,37 @@ it("renders an existing OpenUI snapshot with WOA identities without touching raw
   expect(cells[0]?.querySelectorAll("img")).toHaveLength(1);
   expect(cells[0]?.textContent).toContain("王明");
   expect(rows).toEqual(original);
+});
+
+it("uses only the matching receipt's formats for explicit and process tables", async () => {
+  mockPage();
+  const tool: ToolCallView = {
+    toolCallId: "t",
+    toolName: "example",
+    status: "completed",
+    outcome: "confirmed",
+    argsSummary: "{}",
+    output: "{}",
+    dataRef: "r1",
+    uiHint: {
+      view: "table",
+      pinned: true,
+      columns: [{ key: "duration", label: "duration" }],
+      columnFormats: { duration: "workMinutes" },
+    },
+  };
+  const block = card(
+    'root = Card("工作量", null, [], null, null, [tbl])\ntbl = DataTable([{key:"duration",label:"工时"}], null, "r1", 20)',
+  );
+  const view = render(
+    createElement(TurnTools.Provider, { value: [{ ...tool, dataRef: "other" }] }, block),
+  );
+  expect(await screen.findByText("7200")).toBeTruthy();
+  view.rerender(createElement(TurnTools.Provider, { value: [tool] }, block));
+  expect(await screen.findByText("15")).toBeTruthy();
+  view.rerender(createElement(PinnedToolOutputCard, { tool, onAction: vi.fn() }));
+  expect(await screen.findByText("15")).toBeTruthy();
+  expect(screen.getByText("工时（天）")).toBeTruthy();
 });
 
 it("renders standalone Person without accepting image URLs or guessing from ordinary strings", async () => {

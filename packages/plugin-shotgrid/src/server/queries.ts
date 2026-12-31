@@ -374,6 +374,9 @@ export function declareQueries(builder: Builder, { getActiveEnv, runCli }: Clien
               system: PLUGIN_NAME,
               operationId: OP_FIND,
               statusField: "sg_status_list",
+              ...(input.entity === "Task"
+                ? { columnFormats: { task_assignees: "person", duration: "workMinutes" } }
+                : {}),
             },
           },
         };

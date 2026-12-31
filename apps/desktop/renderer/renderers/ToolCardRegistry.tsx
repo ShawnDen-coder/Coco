@@ -460,6 +460,7 @@ export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
         </div>
         <DataTableView
           columns={columns}
+          columnFormats={hint.columnFormats}
           rows={rows}
           page={page}
           limit={limit}
