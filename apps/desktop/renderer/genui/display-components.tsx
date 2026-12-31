@@ -1,6 +1,7 @@
 import type { ResponseLayout } from "@coco/plugin-sdk/renderer";
 import { defineComponent, useRenderNode } from "@openuidev/react-lang";
 import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
+import { useContext } from "react";
 import { z } from "zod/v4";
 import { cn } from "@/lib/utils";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/renderers/data-views";
 import { PersonBadge } from "@/renderers/person";
 import { useOpenUICardContext } from "./card-context";
+import { TurnTools } from "./turn-previews";
 
 function extractChildTypeNames(children: unknown): string[] {
   if (!Array.isArray(children)) return [];
@@ -176,6 +178,15 @@ export const DataTable = defineComponent({
     const ctx = useOpenUICardContext();
     const limit = props.pageSize ?? 20;
     const activeDataRef = props.dataRef ?? ctx.sourceDataRef;
+    const tools = useContext(TurnTools);
+    const columnFormats = activeDataRef
+      ? tools?.find(
+          (tool) =>
+            tool.dataRef === activeDataRef &&
+            tool.status === "completed" &&
+            tool.outcome === "confirmed",
+        )?.uiHint?.columnFormats
+      : undefined;
     const {
       page,
       loading,
@@ -193,6 +204,7 @@ export const DataTable = defineComponent({
     return (
       <DataTableView
         columns={props.columns}
+        columnFormats={columnFormats}
         rows={resolvedRows}
         page={page}
         limit={limit}

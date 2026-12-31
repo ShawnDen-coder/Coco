@@ -1,7 +1,7 @@
 import { AlertTriangle, BarChart3, Loader2, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { getErrorMessage, hasErrorCode } from "@/lib/errors";
-import { type DataSnapshotPageDto, orpc } from "@/lib/orpc";
+import { type DataSnapshotPageDto, orpc, type ToolCallView } from "@/lib/orpc";
 import { renderPeople } from "./person";
 
 export function formatCell(value: unknown): string {
@@ -151,8 +151,28 @@ export function SnapshotStatusNotice({
   );
 }
 
+const MINUTES_PER_WORKDAY = 8 * 60;
+type ColumnFormats = NonNullable<ToolCallView["uiHint"]>["columnFormats"];
+
+function workdays(value: unknown) {
+  if (value == null || value === "") return "—";
+  const minutes =
+    typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value.trim()) ? Number(value) : value;
+  if (typeof minutes !== "number" || !Number.isFinite(minutes)) return formatCell(value);
+  const days = minutes / MINUTES_PER_WORKDAY;
+  const rounded = Number(days.toFixed(2));
+  const text =
+    rounded === 0 && minutes !== 0 ? (minutes > 0 ? "<0.01" : ">-0.01") : String(rounded);
+  return (
+    <span className="tabular-nums" title={`${value} 分钟`}>
+      {text}
+    </span>
+  );
+}
+
 export function DataTableView({
   columns,
+  columnFormats,
   rows,
   page,
   limit,
@@ -164,6 +184,7 @@ export function DataTableView({
   rowKeyFor,
 }: {
   columns: Array<{ key: string; label: string }>;
+  columnFormats?: ColumnFormats;
   rows: Array<Record<string, unknown>>;
   page: DataSnapshotPageDto | null;
   limit: number;
@@ -178,6 +199,15 @@ export function DataTableView({
   ) => ReactNode;
   rowKeyFor?: (row: Record<string, unknown>, rowIdx: number) => string;
 }) {
+  const displayColumns = columns.map((col) => {
+    // Historical tables have only a label. Never infer minutes from "duration" alone.
+    const format =
+      columnFormats?.[col.key] ??
+      (/^工时\s*[(（]\s*分(?:钟)?\s*[)）]$/.test(col.label?.trim() ?? "")
+        ? "workMinutes"
+        : undefined);
+    return { ...col, format, label: format === "workMinutes" ? "工时（天）" : col.label };
+  });
   return (
     <div className="space-y-2">
       <SnapshotStatusNotice loading={loading} error={error} />
@@ -185,7 +215,7 @@ export function DataTableView({
         <table className="w-full border-collapse text-left text-footnote">
           <thead className="bg-muted/45 text-muted-foreground">
             <tr>
-              {columns.map((col) => (
+              {displayColumns.map((col) => (
                 <th key={col.key} className="whitespace-nowrap px-3 py-1.5 font-medium">
                   {col.label}
                 </th>
@@ -211,10 +241,12 @@ export function DataTableView({
                     : `${columns.map((c) => formatCell(row[c.key])).join("|")}:${rowIdx}`);
                 return (
                   <tr key={rowKey} className="hover:bg-muted/25">
-                    {columns.map((col, colIdx) => (
+                    {displayColumns.map((col, colIdx) => (
                       <td key={col.key} className="px-3 py-1.5 align-top text-foreground">
-                        {renderPeople(row[col.key]) ??
-                          (renderCell ? renderCell(row, col, colIdx) : formatCell(row[col.key]))}
+                        {col.format === "workMinutes"
+                          ? workdays(row[col.key])
+                          : (renderPeople(row[col.key], col.format === "person") ??
+                            (renderCell ? renderCell(row, col, colIdx) : formatCell(row[col.key])))}
                       </td>
                     ))}
                   </tr>

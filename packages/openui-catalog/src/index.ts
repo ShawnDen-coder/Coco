@@ -80,7 +80,7 @@ export const OPENUI_CORE_COMPONENT_GROUPS: readonly OpenUIComponentGroup[] = [
     components: ["KvList", "Person", "DataTable", "SummaryChart"],
     notes: [
       "Use `KvList` for single records, `DataTable` for multi-row tabular snapshots, and `SummaryChart` for numeric comparisons.",
-      "Use `Person(name, login)` for a person with a known WOA account. Never invent an account or supply an avatar URL. DataTable renders person references.",
+      "Use `Person(name, login)` for a person with a known WOA account. Never invent an account or supply an avatar URL. DataTable renders person references and converts `workMinutes` columns to days (480 minutes/day). Pass the original snapshot, never pre-convert its values.",
       "Never pass `null, null` for both `items` and `dataRef` in `SummaryChart`.",
     ],
   },

@@ -180,6 +180,7 @@ export const ToolUiHintSchema = z.object({
   valueFields: z.array(z.string()).optional(),
   unit: z.string().optional(),
   columns: z.array(ToolUiColumnSchema).optional(),
+  columnFormats: z.record(z.string(), z.enum(["person", "workMinutes"])).optional(),
   recoveryCommand: z.array(z.string()).optional(),
   retryReadParams: z.record(z.string(), z.unknown()).optional(),
 });
