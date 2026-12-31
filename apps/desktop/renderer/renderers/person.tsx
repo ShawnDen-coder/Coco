@@ -1,8 +1,23 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
+
+export type AvatarUrlResolver = (account: string) => string | null | undefined;
+
+/** Optional host-provided avatar resolver; defaults to initials-only with no external requests. */
+export const AvatarUrlResolverContext = createContext<AvatarUrlResolver | undefined>(undefined);
 
 interface PersonIdentity {
   name: string;
   login?: string;
+}
+
+function safeAvatarUrl(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function accountOf(login: string | undefined) {
@@ -22,8 +37,11 @@ function identity(name: string, login?: string): PersonIdentity {
 
 export function PersonBadge({ name, login }: PersonIdentity) {
   const person = identity(name, login);
+  const resolveAvatarUrl = useContext(AvatarUrlResolverContext);
   const [failedLogin, setFailedLogin] = useState<string>();
   const account = person.login;
+  const avatarUrl =
+    account && account !== failedLogin ? safeAvatarUrl(resolveAvatarUrl?.(account)) : undefined;
   return (
     <span className="inline-flex max-w-full items-center gap-2 align-middle">
       <span
@@ -31,15 +49,15 @@ export function PersonBadge({ name, login }: PersonIdentity) {
         className="relative inline-grid size-6 shrink-0 place-items-center overflow-hidden rounded-full bg-muted text-caption font-medium text-muted-foreground outline -outline-offset-1 outline-black/10 dark:outline-white/10"
       >
         {Array.from(person.name)[0]?.toUpperCase()}
-        {account && account !== failedLogin && (
+        {avatarUrl && (
           <img
-            key={account}
+            key={avatarUrl}
             alt=""
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
             className="absolute inset-0 size-full object-cover"
-            src={`https://dayu.woa.com/avatars/${encodeURIComponent(account)}/profile.jpg`}
+            src={avatarUrl}
             onError={() => setFailedLogin(account)}
           />
         )}
