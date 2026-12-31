@@ -18,6 +18,16 @@ export type OperationDefinition<TInput = unknown, TOutput = unknown> = PluginOpe
 >;
 export type OperationCallContext = PluginContext<Principal>;
 
+// Distinguish pre-dispatch schema errors from failures inside plugin code.
+export class OperationInputError extends AppError {
+  constructor(
+    readonly operationId: string,
+    message: string,
+  ) {
+    super("BAD_REQUEST", `Invalid input for operation "${operationId}": ${message}`);
+  }
+}
+
 export interface OperationMetadata {
   operationId: string;
   description: string;
@@ -108,11 +118,7 @@ export function createOperationRegistry(): OperationRegistry {
     const def = defs.get(operationId);
     if (!def) throw new AppError("NOT_FOUND", `Operation not registered: ${operationId}`);
     const parsed = def.inputSchema.safeParse(rawInput);
-    if (!parsed.success)
-      throw new AppError(
-        "BAD_REQUEST",
-        `Invalid input for operation "${operationId}": ${parsed.error.message}`,
-      );
+    if (!parsed.success) throw new OperationInputError(operationId, parsed.error.message);
     const effectiveRiskLevel = computeEffectiveRiskLevel(operationId);
     const assertCurrent = () => {
       if (

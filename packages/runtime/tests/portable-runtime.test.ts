@@ -21,6 +21,9 @@ function createPackage(dir: string) {
     version: "dev snapshot",
     displayName: " ",
     future: "ignore",
+    extensions: {
+      "com.coco.desktop": { discovery: { summary: "portable-discovery", useWhen: ["查找录音"] } },
+    },
   });
   for (const script of ["portable-mcp.mjs", "portable-hook.mjs"])
     copyFileSync(join(import.meta.dirname, "fixtures", script), join(dir, script));
@@ -196,6 +199,7 @@ it("runs a portable package through Pi: rejection, context, tools, one aggregate
       /external-ancestor-instructions|isolated-(shared|project)-skill|coding assistant running inside pi|Pi documentation/,
     );
     expect(request).toContain("marker-ok");
+    expect(request).toContain("portable-discovery");
     expect(JSON.stringify(requests[0])).not.toMatch(/marker-bad|marker-deep/);
     expect(JSON.stringify(requests[1])).toContain("fixture-result-context");
     expect(JSON.stringify(requests[2])).toContain("continue-a");
@@ -217,6 +221,8 @@ it("runs a portable package through Pi: rejection, context, tools, one aggregate
     await idle();
     expect(JSON.stringify(requests[3])).not.toContain("library/recent");
     expect(JSON.stringify(requests[3])).not.toContain("按日期查看日程。");
+    expect(JSON.stringify(requests[3])).not.toContain("demo/local");
+    expect(JSON.stringify(requests[3])).toContain("portable-discovery");
     expect(requests[3]?.tools?.some((t) => t.function.name.startsWith("mcp_"))).toBe(false);
     expect(JSON.stringify(requests[4])).toContain("fixture-tool-denial");
     expect(byEvent("PostToolUse")).toHaveLength(1);
@@ -231,6 +237,7 @@ it("runs a portable package through Pi: rejection, context, tools, one aggregate
     await send("disabled");
     await idle();
     expect(requests.at(-1)?.tools?.some((t) => t.function.name.startsWith("mcp_"))).toBe(false);
+    expect(JSON.stringify(requests.at(-1))).not.toContain("portable-discovery");
     pluginManager.setEnabled("demo", true);
     await pluginManager.whenComponentsReady("demo");
     expect(mcpHost.listTools()).toHaveLength(2);

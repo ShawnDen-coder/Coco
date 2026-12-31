@@ -7,7 +7,11 @@ import type { ChangeSetEngine } from "../domain/changesets.js";
 import type { DataSnapshotStore } from "../domain/data-snapshots.js";
 import { operationPolicy } from "../domain/operation-policy.js";
 import { invokeGuardedOperation } from "../domain/operation-tools.js";
-import type { OperationMetadata, OperationRegistry } from "../domain/operations.js";
+import {
+  OperationInputError,
+  type OperationMetadata,
+  type OperationRegistry,
+} from "../domain/operations.js";
 import type { HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
 import type { PluginHost } from "../domain/plugin-loader.js";
 import {
@@ -16,8 +20,43 @@ import {
   type ToolUiHint,
   ToolUiHintSchema,
 } from "../types/primitives.js";
+import { CAPABILITY_SEARCH, capabilityCatalog } from "./capabilities.js";
 
 export { sanitizePluginToolName };
+
+function withInputHelp(tool: ToolDefinition): ToolDefinition {
+  return {
+    ...tool,
+    async execute(...args) {
+      try {
+        return await tool.execute(...args);
+      } catch (error) {
+        if (!(error instanceof OperationInputError)) throw error;
+        const failure = {
+          ok: false,
+          outcome: "rejected",
+          code: "INVALID_INPUT",
+          operationId: error.operationId,
+          error: "Invalid operation parameters",
+          recoveryHint:
+            "Check cli_inspect for this operationId and correct the input. Do not retry unchanged.",
+        };
+        return { content: [{ type: "text", text: JSON.stringify(failure) }], details: failure };
+      }
+    },
+  };
+}
+
+function unavailableOperation(operationId: string) {
+  const failure = {
+    ok: false,
+    outcome: "failed",
+    code: "OPERATION_UNAVAILABLE",
+    error: `Operation not enabled or not found: ${operationId}`,
+    recoveryHint: "Refresh available operations with cli_catalog. Do not bypass disabled plugins.",
+  };
+  return { content: [{ type: "text" as const, text: JSON.stringify(failure) }], details: failure };
+}
 
 const DEFAULT_MAX_DIRECT_READ_TOOLS = 8;
 const COMPACT_PREVIEW_ROWS = 5;
@@ -214,6 +253,7 @@ export interface PluginToolRuntimeOptions {
   changesets?: ChangeSetEngine;
   uiBridge?: HeadlessUiBridge;
   sessionId?: string;
+  operationScores?: ReadonlyMap<string, number>;
   maxDirectReadTools?: number;
   reservedToolNames?: ReadonlySet<string>;
 }
@@ -400,27 +440,33 @@ export function buildReadOnlyPluginTools(
 ): ToolDefinition[] {
   if (!operations || !pluginHost) return [];
 
-  const activated = pluginHost.listActivated();
-  if (activated.length === 0) return [];
+  const activated = new Map(pluginHost.listActivated().map((plugin) => [plugin.name, plugin]));
+  if (activated.size === 0) return [];
 
   const agentPrincipal = createAgentReadPrincipal();
   const usedNames = new Set<string>();
   const tools: ToolDefinition[] = [];
   const limit = options?.maxDirectReadTools ?? DEFAULT_MAX_DIRECT_READ_TOOLS;
 
+  // Assign collision suffixes before ranking so changing tasks never changes
+  // the identity behind a tool name.
   const sortedOps = [...operations.list()].sort((a, b) =>
     a.operationId.localeCompare(b.operationId),
   );
+  const assignments = new Map<string, { toolName: string; owner: string }>();
   for (const op of sortedOps) {
     if (!operationPolicy(op.effectiveRiskLevel).isReadOnly) continue;
-    const owner = activated.find((p) => pluginHost.ownsOperation(p.name, op.operationId));
-    if (!owner) continue;
-    if (tools.length >= limit) break;
-
+    const owner = activated.get(operations.ownerOf(op.operationId) ?? "");
+    if (!owner || !pluginHost.ownsOperation(owner.name, op.operationId)) continue;
     // Never let a plugin inherit a built-in, MCP or CLI tool's approval policy.
     // A conflicting operation remains accessible by ID through the catalog.
     const base = sanitizePluginToolName(op.operationId);
-    if (/^(?:mcp|cli)_/.test(base) || options?.reservedToolNames?.has(base)) continue;
+    if (
+      base === CAPABILITY_SEARCH ||
+      /^(?:mcp|cli)_/.test(base) ||
+      options?.reservedToolNames?.has(base)
+    )
+      continue;
     let toolName = base;
     for (let n = 2; usedNames.has(toolName); n++) {
       const suffix = `_${n}`;
@@ -428,6 +474,16 @@ export function buildReadOnlyPluginTools(
     }
     if (options?.reservedToolNames?.has(toolName)) continue;
     usedNames.add(toolName);
+    assignments.set(op.operationId, { toolName, owner: owner.name });
+  }
+  const scores = options?.operationScores;
+  if (scores)
+    sortedOps.sort((a, b) => (scores.get(b.operationId) ?? 0) - (scores.get(a.operationId) ?? 0));
+  for (const op of sortedOps) {
+    if (tools.length >= limit) break;
+    const assignment = assignments.get(op.operationId);
+    if (!assignment) continue;
+    const { toolName, owner } = assignment;
     const definition = operations.get(op.operationId);
 
     const parameters = toolParameters(
@@ -441,18 +497,18 @@ export function buildReadOnlyPluginTools(
     tools.push({
       name: toolName,
       label: op.operationId,
-      description: `${op.description} (plugin: ${owner.name}, op: ${op.operationId})`,
-      promptSnippet: `${op.description} (plugin: ${owner.title})`,
+      description: `${op.description} (plugin: ${owner}, op: ${op.operationId})`,
       parameters,
       execute: async (toolCallId, params, signal) => {
         if (
           operations.get(op.operationId) !== definition ||
-          !pluginHost.ownsOperation(owner.name, op.operationId) ||
+          !pluginHost.ownsOperation(owner, op.operationId) ||
           !operationPolicy(operations.computeEffectiveRiskLevel(op.operationId)).isReadOnly
         ) {
           const disabledResult = {
             outcome: "failed",
-            errorMessage: `Plugin "${owner.name}" is currently disabled`,
+            errorMessage: `Plugin "${owner}" is disabled or changed`,
+            recoveryHint: "Refresh available operations with cli_catalog.",
             details: { code: "PLUGIN_DISABLED" },
           };
           return {
@@ -480,7 +536,7 @@ export function buildReadOnlyPluginTools(
     });
   }
 
-  return tools;
+  return tools.map(withInputHelp);
 }
 
 /**
@@ -533,6 +589,9 @@ export function buildCliMetaTools(
           ? Math.min(p.limit, 50)
           : 25;
 
+      const scores = q
+        ? capabilityCatalog({ operations, pluginHost, mcp: [], skills: [] }, q).operationScores
+        : undefined;
       const filtered = listOwnedOps()
         .filter((op) => {
           if (sys && !op.system.toLowerCase().includes(sys)) return false;
@@ -543,12 +602,14 @@ export function buildCliMetaTools(
           if (
             q &&
             !op.operationId.toLowerCase().includes(q) &&
-            !op.description.toLowerCase().includes(q)
+            !op.description.toLowerCase().includes(q) &&
+            !scores?.get(op.operationId)
           ) {
             return false;
           }
           return true;
         })
+        .sort((a, b) => (scores?.get(b.operationId) ?? 0) - (scores?.get(a.operationId) ?? 0))
         .slice(0, limit)
         .map((op) => ({
           operationId: op.operationId,
@@ -584,19 +645,14 @@ export function buildCliMetaTools(
       const operationId = typeof p.operationId === "string" ? p.operationId.trim() : "";
       const owner = findOwner(operationId);
       const op = operations.getMetadata(operationId);
-      if (!owner || !op) {
-        const err = { ok: false, error: `Operation not enabled or not found: ${operationId}` };
-        return {
-          content: [{ type: "text", text: JSON.stringify(err, null, 2) }],
-          details: err,
-        };
-      }
+      if (!owner || !op) return unavailableOperation(operationId);
       const payload = {
         ok: true,
         operation: {
           ...op,
           plugin: owner.name,
           pluginVersion: owner.version,
+          discovery: owner.discovery,
         },
       };
       return {
@@ -629,13 +685,7 @@ export function buildCliMetaTools(
       const scope = typeof p.scope === "string" && p.scope.trim() ? p.scope.trim() : "agent";
       const owner = findOwner(operationId);
       const op = operations.getMetadata(operationId);
-      if (!owner || !op) {
-        const err = { ok: false, error: `Operation not enabled or not found: ${operationId}` };
-        return {
-          content: [{ type: "text", text: JSON.stringify(err, null, 2) }],
-          details: err,
-        };
-      }
+      if (!owner || !op) return unavailableOperation(operationId);
       const preview = await operations.preview(operationId, inputParams, {
         principal: agentPrincipal,
         scope,
@@ -705,13 +755,7 @@ export function buildCliMetaTools(
       const scope = typeof p.scope === "string" && p.scope.trim() ? p.scope.trim() : "agent";
       const owner = findOwner(operationId);
       const op = operations.getMetadata(operationId);
-      if (!owner || !op) {
-        const err = { ok: false, error: `Operation not enabled or not found: ${operationId}` };
-        return {
-          content: [{ type: "text", text: JSON.stringify(err, null, 2) }],
-          details: err,
-        };
-      }
+      if (!owner || !op) return unavailableOperation(operationId);
 
       if (operationPolicy(op.effectiveRiskLevel).isReadOnly) {
         const result = await operations.execute(operationId, inputParams, {
@@ -780,5 +824,10 @@ export function buildCliMetaTools(
     },
   };
 
-  return [cliCatalogTool, cliInspectTool, cliPreviewTool, cliCallTool];
+  return [
+    cliCatalogTool,
+    cliInspectTool,
+    withInputHelp(cliPreviewTool),
+    withInputHelp(cliCallTool),
+  ];
 }

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import type { PluginDiscovery } from "@coco/plugin-sdk";
+import { isInsideRoot } from "@coco/plugin-sdk/node";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { CocoBridge } from "./bridge.js";
 import { createChatGPTAccess } from "./chatgpt.js";
@@ -233,6 +235,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       // Fail closed: allow only explicitly configured commands and outbound URL prefixes.
       policy: pluginRunPolicy,
     });
+    const pluginHints = new Map<string, PluginDiscovery>();
     const skillsByPlugin = new Map<string, string[]>();
     // Pi's loader retains this array across reloads; keep the personal directory
     // first and replace the enabled plugin paths in place.
@@ -255,6 +258,8 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       },
       onComponentsChanged: async (name, plugin) => {
         if (!pluginHooks || !mcpHost) return;
+        if (plugin?.manifest.discovery) pluginHints.set(name, plugin.manifest.discovery);
+        else pluginHints.delete(name);
         pluginHooks.unregisterPlugin(name);
         const closed = mcpHost.deactivatePlugin(name);
         const previous = skillsByPlugin.delete(name);
@@ -420,6 +425,13 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       mcpPolicy,
       pluginHooks,
       additionalSkillPaths: skillPaths,
+      pluginHints,
+      skillOwner(filePath) {
+        for (const [owner, roots] of skillsByPlugin) {
+          if (roots.some((root) => isInsideRoot(root, filePath))) return owner;
+        }
+        return undefined;
+      },
       getSkillRevision: () => skillRevision,
     });
 

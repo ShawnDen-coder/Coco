@@ -20,6 +20,13 @@ import type { ApprovalRecord } from "../rpc/types.js";
 import { ThinkingLevelSchema } from "../rpc/types.js";
 import { nowIso } from "../utils.js";
 import {
+  CAPABILITY_SEARCH,
+  capabilityCatalog,
+  capabilitySearchTool,
+  DIRECT_MCP_LIMIT,
+  selectionGuidance,
+} from "./capabilities.js";
+import {
   getPendingApprovals,
   handlePiSessionEvent,
   type SessionEventHost,
@@ -237,6 +244,50 @@ export async function mountPiSession(
   const toolExtension: ExtensionFactory = (pi) => {
     const registeredMcpTools = new Map<string, McpToolDescriptor>();
     const registeredReads = new Map<string, OperationDefinition>();
+    const sources = () => ({
+      pluginHost: options.pluginHost,
+      operations: options.operations,
+      pluginHints: options.pluginHints,
+      mcp: (options.mcpHost?.listTools() ?? []).filter(isEnabled),
+      skills: resourceLoader
+        .getSkills()
+        .skills.map(({ name, description, disableModelInvocation, filePath }) => ({
+          name,
+          description,
+          disableModelInvocation,
+          owner: options.skillOwner?.(filePath),
+        })),
+      views: slotRef?.activeCapabilities.appViews,
+    });
+    // At most the current prompt's direct tools plus one search page. Do not
+    // retain a previously searched service after its permissions change.
+    let selectedMcp = new Set<string>();
+    const registerMcp = (descriptor: McpToolDescriptor) => {
+      if (registeredMcpTools.get(descriptor.toolName) !== descriptor) {
+        pi.registerTool(mcpTool(descriptor));
+        registeredMcpTools.set(descriptor.toolName, descriptor);
+      }
+    };
+    pi.registerTool(
+      capabilitySearchTool(sources, (tools) => {
+        const active = new Set(
+          pi.getActiveTools().filter((name) => {
+            const previous = registeredMcpTools.get(name);
+            return (
+              !previous ||
+              (selectedMcp.has(name) &&
+                isEnabled(previous) &&
+                options.mcpHost?.findTool(name) === previous)
+            );
+          }),
+        );
+        for (const tool of tools) {
+          registerMcp(tool);
+          active.add(tool.toolName);
+        }
+        pi.setActiveTools([...active]);
+      }),
+    );
     pi.on("before_agent_start", (event) => {
       const active = pi
         .getActiveTools()
@@ -249,11 +300,16 @@ export async function mountPiSession(
           .map((t) => t.name)
           .filter((name) => !registeredReads.has(name)),
       );
+      const current = sources();
+      const catalog = capabilityCatalog(current, event.messageType === "user" ? event.prompt : "");
       const direct = buildReadOnlyPluginTools(options.operations, options.pluginHost, {
+        operationScores: catalog.operationScores,
         ...pluginToolOpts,
         reservedToolNames,
       });
       trustedReadTools.clear();
+      trustedReadTools.add(CAPABILITY_SEARCH);
+      if (!active.includes(CAPABILITY_SEARCH)) active.push(CAPABILITY_SEARCH);
       for (const tool of metaTools) trustedReadTools.add(tool.name);
       for (const tool of direct) {
         const def = options.operations?.get(tool.label);
@@ -265,32 +321,19 @@ export async function mountPiSession(
         trustedReadTools.add(tool.name);
         active.push(tool.name);
       }
-      for (const descriptor of options.mcpHost?.listTools() ?? []) {
-        if (!isEnabled(descriptor)) continue;
-        if (registeredMcpTools.get(descriptor.toolName) !== descriptor) {
-          pi.registerTool(mcpTool(descriptor));
-          registeredMcpTools.set(descriptor.toolName, descriptor);
-        }
+      selectedMcp = new Set(catalog.mcpNames.slice(0, DIRECT_MCP_LIMIT));
+      for (const descriptor of current.mcp) {
+        if (!selectedMcp.has(descriptor.toolName)) continue;
+        registerMcp(descriptor);
         active.push(descriptor.toolName);
       }
       pi.setActiveTools(active);
-      if (
-        !active.includes("cli_catalog") ||
-        !options.pluginHost?.listActivated().some((plugin) => plugin.operationCount > 0)
-      )
-        return;
       const directNames = direct.map((tool) => tool.name);
       return {
         systemPrompt: [
           event.systemPrompt,
-          "[Tool selection] For domain queries prefer an enabled specialist tool that covers the requested data over a generic URL fetch, browser or shell. Honor explicit requests for a particular source or tool.",
-          directNames.length
-            ? `Direct read-only plugin tools this turn: ${directNames.join(", ")}.`
-            : "",
-          'If no direct tool fits a domain query, search cli_catalog with effect "read" for other enabled operations, then use cli_inspect and cli_call by operationId. Never invent API URLs or substitute a UI widget for evidence. Use generic tools only for uncovered needs or explicit requests.',
-        ]
-          .filter(Boolean)
-          .join("\n"),
+          selectionGuidance(directNames, active.includes("cli_catalog"), catalog.prompt),
+        ].join("\n"),
       };
     });
     pi.on("tool_call", (event) => {
@@ -299,7 +342,11 @@ export async function mountPiSession(
         descriptor &&
         (!isEnabled(descriptor) || options.mcpHost?.findTool(event.toolName) !== descriptor)
       ) {
-        return { block: true, reason: "MCP server disabled or reconfigured" };
+        return {
+          block: true,
+          reason:
+            "MCP server disabled or reconfigured. Rediscover available tools with capability_search; do not retry a write.",
+        };
       }
     });
   };
