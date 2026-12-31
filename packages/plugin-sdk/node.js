@@ -36,6 +36,18 @@ import {
 
 export const SKIP_COPY_NAMES = new Set(["node_modules", ".git", ".DS_Store", "Thumbs.db"]);
 
+// Source-only projects are not installable. Prefer a legacy package at the
+// catalog root; never follow a dist symlink to a different install source.
+export function resolvePluginPackageDir(directory) {
+  const project = resolve(directory);
+  if (!lstatSync(project, { throwIfNoEntry: false })?.isDirectory()) return null;
+  if (existsSync(join(project, "plugin.json"))) return project;
+  const output = join(project, "dist");
+  if (!existsSync(join(project, "src", "plugin.json"))) return null;
+  if (!lstatSync(output, { throwIfNoEntry: false })?.isDirectory()) return null;
+  return existsSync(join(output, "plugin.json")) ? output : null;
+}
+
 export function isInsideRoot(rootDir, candidate) {
   const resolvedRoot = resolve(rootDir);
   const resolvedCandidate = resolve(candidate);
