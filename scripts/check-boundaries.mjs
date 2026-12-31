@@ -274,7 +274,7 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
     }
   }
 
-  const packageFiles = ["runtime", "openui-catalog", "plugin-sdk"].flatMap((name) =>
+  const packageFiles = ["runtime", "openui-catalog", "plugin-sdk", "app-protocol"].flatMap((name) =>
     listSourceFiles(resolve(rootDir, "packages", name, name === "plugin-sdk" ? "." : "src")),
   );
   const packageFileSet = new Set(
@@ -291,6 +291,12 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
     const content = readFileSync(filePath, "utf8");
     for (const imp of collectImports(filePath, content)) {
       const sourcePackage = relFile.split("/")[1];
+      if (sourcePackage === "app-protocol" && !/^\.\.?\//.test(imp.specifier)) {
+        violations.push(
+          `${relFile}:${imp.line} app-protocol must stay dependency-free ("${imp.specifier}")`,
+        );
+        continue;
+      }
       if (
         imp.specifier === "@coco/desktop" ||
         imp.specifier.startsWith("@coco/desktop/") ||

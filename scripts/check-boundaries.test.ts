@@ -19,6 +19,23 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
 }
 
 describe("checkBoundaries", () => {
+  it("keeps app protocol independent of host, SDK and platform APIs", () => {
+    const files = {
+      "packages/app-protocol/src/index.ts": 'export * from "./links.js";',
+      "packages/app-protocol/src/links.ts": "export const prefix = 'coco://ui/';",
+    };
+    withTempRepo(files, (root) => expect(checkBoundaries(root)).toEqual([]));
+    withTempRepo(
+      {
+        ...files,
+        "packages/app-protocol/src/bad.ts":
+          'import "node:path"; import type { X } from "@coco/plugin-sdk"; import "react";',
+      },
+      (root) =>
+        expect(checkBoundaries(root).filter((v) => v.includes("dependency-free"))).toHaveLength(3),
+    );
+  });
+
   it("resolves configured aliases for cycles and runtime edges without treating types as values", () => {
     const config = JSON.stringify({
       compilerOptions: {

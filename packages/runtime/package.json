@@ -23,6 +23,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@coco/app-protocol": "workspace:*",
     "@coco/openui-catalog": "workspace:*",
     "@coco/plugin-sdk": "workspace:*",
     "@earendil-works/pi-ai": "^1.12.0",

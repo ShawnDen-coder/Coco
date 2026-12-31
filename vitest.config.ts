@@ -6,6 +6,14 @@ export default defineConfig({
     projects: [
       {
         test: {
+          name: "app-protocol",
+          root: resolve(import.meta.dirname, "packages/app-protocol"),
+          include: ["tests/**/*.test.ts"],
+          environment: "node",
+        },
+      },
+      {
+        test: {
           name: "runtime",
           root: resolve(import.meta.dirname, "packages/runtime"),
           include: ["tests/**/*.test.ts"],

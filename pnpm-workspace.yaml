@@ -2,4 +2,5 @@ packages:
   - "apps/desktop"
   - "packages/runtime"
   - "packages/plugin-sdk"
+  - "packages/app-protocol"
   - "packages/openui-catalog"
