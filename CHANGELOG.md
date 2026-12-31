@@ -2,6 +2,42 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.5.0](https://github.com/ShawnDen-coder/Coco/compare/e580fda8fdbd1c75414fb0a9ae717fc21d02ef4d..v0.5.0) - 2026-12-31
+#### Features
+- (**desktop**) adapt answer layouts and expose turn-scoped plugin previews - ([bec70f5](https://github.com/ShawnDen-coder/Coco/commit/bec70f506d4b0d51a913fca1ef957cca825a2d27)) - ShawnDen-coder
+- (**desktop**) style inline app links for light and dark themes - ([d4eb352](https://github.com/ShawnDen-coder/Coco/commit/d4eb3528ff0c9da32d46bea776c90dea1b823ab6)) - ShawnDen-coder
+- (**desktop**) open inline chat links in dialogs and plugin views - ([b0448cc](https://github.com/ShawnDen-coder/Coco/commit/b0448cce4092157b70cf3b7077bc32bb2131a833)) - ShawnDen-coder
+- (**mcp**) refresh tool lists atomically on server notifications - ([950ff8b](https://github.com/ShawnDen-coder/Coco/commit/950ff8bf97edc0cf1731c73d76d329e28502f3e9)) - ShawnDen-coder
+- (**plugins**) validate optional capability discovery metadata - ([b7e7816](https://github.com/ShawnDen-coder/Coco/commit/b7e7816ab13b3834bfac0fb8ed45f2558e9cf572)) - ShawnDen-coder
+- (**plugins**) register app views by owner and validate replacements - ([40374fe](https://github.com/ShawnDen-coder/Coco/commit/40374fe38314605649bfa15231c2c079d439cab2)) - ShawnDen-coder
+- (**protocol**) validate optional plugin view descriptions - ([1610476](https://github.com/ShawnDen-coder/Coco/commit/1610476a313e052f44fb2fbbfd32fa5ce8c09231)) - ShawnDen-coder
+- (**protocol**) add validated app links and workspace integration - ([e580fda](https://github.com/ShawnDen-coder/Coco/commit/e580fda8fdbd1c75414fb0a9ae717fc21d02ef4d)) - ShawnDen-coder
+- (**runtime**) rank session capabilities and load tools on demand - ([8754814](https://github.com/ShawnDen-coder/Coco/commit/8754814837966956e123d5c4f3e30f83682b0850)) - ShawnDen-coder
+- (**runtime**) isolate plugin view descriptions in discovery prompts - ([2e46031](https://github.com/ShawnDen-coder/Coco/commit/2e460312885359a5c2f82bab72b9ee02fb039cca)) - ShawnDen-coder
+- (**runtime**) isolate Coco profiles and migrate legacy agent data - ([339f9b4](https://github.com/ShawnDen-coder/Coco/commit/339f9b48750796ee10af7081ddd6571cce0e0b85)) - ShawnDen-coder
+- (**runtime**) validate and advertise available app views per turn - ([d547a3d](https://github.com/ShawnDen-coder/Coco/commit/d547a3d735cf74adcfd87579be53200fc5ca601b)) - ShawnDen-coder
+- (**settings**) support direct navigation and focus for MCP services - ([e14b300](https://github.com/ShawnDen-coder/Coco/commit/e14b3005311cfd194ae264eb542f2d6c5fed82a4)) - ShawnDen-coder
+- (**weather**) declare forecast coverage and discovery scenarios - ([408e6cb](https://github.com/ShawnDen-coder/Coco/commit/408e6cbe3444bd31acee1ee509b9fede0f5048f6)) - ShawnDen-coder
+- (**weather**) expose up to 48 hours of local forecast data - ([243e1eb](https://github.com/ShawnDen-coder/Coco/commit/243e1eb4ad481c846135f6819a5b09d73639c4f8)) - ShawnDen-coder
+#### Bug Fixes
+- (**runtime**) refresh specialist tools and guide discovery each turn - ([30457de](https://github.com/ShawnDen-coder/Coco/commit/30457de332bf5dfe4682e46b0368673db01114eb)) - ShawnDen-coder
+- (**smoke**) compare canonical Electron profile paths on macOS - ([cea4695](https://github.com/ShawnDen-coder/Coco/commit/cea4695f81d82c8535fb8ed28baf74985bca915f)) - ShawnDen-coder
+- (**weather**) render hourly cards from matching turn previews - ([7693bd4](https://github.com/ShawnDen-coder/Coco/commit/7693bd42e26c8859f1acf8a54a661a9a9700fb13)) - ShawnDen-coder
+- (**weather**) reuse matching observations in chat cards without rounding - ([91b96de](https://github.com/ShawnDen-coder/Coco/commit/91b96de685ee659896d1045dfb20276aee1d1f82)) - ShawnDen-coder
+#### Documentation
+- (**protocol**) explain feature registration and adaptive plugin cards - ([da85036](https://github.com/ShawnDen-coder/Coco/commit/da8503623ab527ba826285fe9a9e9dacf47f38f6)) - ShawnDen-coder
+- (**protocol**) describe app navigation and Lody design references - ([d705848](https://github.com/ShawnDen-coder/Coco/commit/d705848d8ea51c9a13974daa2fff747ee4fcc67b)) - ShawnDen-coder
+- (**runtime**) describe capability discovery and tool selection - ([f927bea](https://github.com/ShawnDen-coder/Coco/commit/f927bea57fb15e9a9cb55c0e262eb57fa1353717)) - ShawnDen-coder
+#### Tests
+- (**desktop**) verify adaptive answers and weather replay in Electron - ([1b9be78](https://github.com/ShawnDen-coder/Coco/commit/1b9be78ecd1f2e6f83053c6b0212f2d27230108f)) - ShawnDen-coder
+- (**desktop**) exercise app navigation and plugin lifecycles in Electron - ([7d304cd](https://github.com/ShawnDen-coder/Coco/commit/7d304cdc5864b4ed1223ccc6a90e5c291e0c8cc6)) - ShawnDen-coder
+- (**runtime**) evaluate tool discovery and model selection in isolation - ([8b3937e](https://github.com/ShawnDen-coder/Coco/commit/8b3937e52104dce2fe2cdf1d1c011e3f7b24adf0)) - ShawnDen-coder
+- (**runtime**) cover weather tool activation alongside MCP fetch - ([fd923a6](https://github.com/ShawnDen-coder/Coco/commit/fd923a6548c670a269a9bab8a75828981a634def)) - ShawnDen-coder
+#### Refactoring
+- (**protocol**) discover built-in views from feature declarations - ([bca2515](https://github.com/ShawnDen-coder/Coco/commit/bca251512aea6659451b414284c6de6cf5fc316d)) - ShawnDen-coder
+
+- - -
+
 ## [v0.4.0](https://github.com/ShawnDen-coder/Coco/compare/a7502a4289e10b5473993a77ec2a712cacc12fc6..v0.4.0) - 2026-12-31
 #### Features
 - (**plugins**) adopt Agent Plugins 1.1.0 with MCP host, Hooks, approval policy, and session picker - ([a7502a4](https://github.com/ShawnDen-coder/Coco/commit/a7502a4289e10b5473993a77ec2a712cacc12fc6)) - ShawnDen-coder
