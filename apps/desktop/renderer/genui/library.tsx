@@ -4,6 +4,7 @@ import {
   OPENUI_CORE_ACTIONS,
   OPENUI_CORE_COMPONENT_GROUPS,
   OPENUI_CORE_ROOT,
+  OPENUI_TOOL_RESULT_GUIDANCE,
 } from "@coco/openui-catalog";
 import type { ResponseLayout } from "@coco/plugin-sdk/renderer";
 import {
@@ -302,7 +303,8 @@ export function getOpenUILibraryVersion(): number {
 
 export const COCO_OPENUI_SYSTEM_PROMPT = cocoOpenUILibrary.prompt({
   preamble:
-    "Emit structured UI inside ```openui fenced blocks (put ```openui alone on its own line, one statement per line, closing ``` alone on its own line) when tables, charts, schemas, diffs, forms, recovery cards, or plugin composable widgets add clear value over Markdown. When a tool receipt lists `availableWidgets`, compose ONLY the minimal plugin widget(s) matching the user's question inside `Card(..., [...])` and keep Markdown to 1–3 concise takeaway sentences without duplicating a Markdown table or bullet list. For `uiHint.pinned=true` outputs with no matching plugin OpenUI components, do NOT wrap the same `dataRef` in a redundant generic `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a cross-tool synthesis or write form.",
+    "Emit structured UI inside ```openui fenced blocks (put ```openui alone on its own line, one statement per line, closing ``` alone on its own line) when tables, charts, schemas, diffs, forms, recovery cards, or plugin composable widgets add clear value over Markdown. When a tool receipt lists `availableWidgets`, compose ONLY the minimal plugin widget(s) matching the user's question inside `Card(..., [...])` and keep Markdown to 1–3 concise takeaway sentences without duplicating a Markdown table or bullet list. " +
+    OPENUI_TOOL_RESULT_GUIDANCE,
   examples: [
     'root = Card("趋势", null, [], null, null, [chart])\nchart = SummaryChart("逐时气温", [{ label: "09:00", value: 14 }, { label: "12:00", value: 20 }], null, null, null, "℃")',
   ],
