@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { build, Platform } from "electron-builder";
+import { resolveElectronDist } from "./electron-dist.mjs";
 
 const desktop = resolve("apps/desktop");
 const require = createRequire(join(desktop, "package.json"));
@@ -63,7 +64,7 @@ await build({
     appId: "dev.coco.app",
     productName,
     electronVersion: require("electron/package.json").version,
-    electronDist: dirname(require("electron")),
+    electronDist: resolveElectronDist(require("electron"), process.platform),
     directories: { output: resolve("release") },
     // Pi discovers its own package resources, optional native modules and CLI files on disk.
     asar: false,
