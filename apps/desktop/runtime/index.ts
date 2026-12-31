@@ -2,14 +2,17 @@ import {
   appRouter,
   type CocoRuntime,
   createCocoRuntime,
+  diagnosticErrorCode,
   importPersonalProfile,
   loadAndStripEnv,
+  setDiagnosticSink,
 } from "@coco/runtime";
 import { RPCHandler } from "@orpc/server/message-port";
 import type { RuntimeCommand, RuntimeEvent } from "../shared/runtime-messages.js";
 
 const parent = process.parentPort;
 const send = (event: RuntimeEvent) => parent.postMessage(event);
+setDiagnosticSink((record) => send({ type: "diagnostic", record }));
 const pendingSaves = new Map<number, (ok: boolean) => void>();
 let nextId = 0;
 let runtime: CocoRuntime | undefined;
@@ -37,7 +40,11 @@ function saveKey(provider: string, key: string | null, connectionId: string) {
   });
 }
 async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
-  if (command.importFrom) await importPersonalProfile(command.importFrom, command.dataDir);
+  if (command.importFrom) {
+    send({ type: "initializing", stage: "import" });
+    await importPersonalProfile(command.importFrom, command.dataDir);
+  }
+  send({ type: "initializing", stage: "configure" });
   const config = loadAndStripEnv({
     ...process.env,
     DATA_DIR: command.dataDir,
@@ -58,6 +65,7 @@ async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
   if (command.watchPlugins) {
     config.onDevelopmentPluginsChanged = (error) => send({ type: "plugins-changed", error });
   }
+  send({ type: "initializing", stage: "create" });
   runtime = await createCocoRuntime(config, saveKey);
   if (stopping) return;
   runtime.start();
@@ -78,7 +86,11 @@ parent.on("message", ({ data, ports }) => {
   switch (command.type) {
     case "start":
       startup ??= start(command).catch(async (err) => {
-        send({ type: "failed", message: err instanceof Error ? err.message : "运行时启动失败" });
+        send({
+          type: "failed",
+          errorCode: diagnosticErrorCode(err),
+          message: err instanceof Error ? err.message : "运行时启动失败",
+        });
       });
       break;
     case "allow-plugin":

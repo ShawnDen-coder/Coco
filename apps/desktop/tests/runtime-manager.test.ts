@@ -1,5 +1,8 @@
 import { EventEmitter } from "node:events";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeCommand, RuntimeEvent } from "../shared/runtime-messages";
 
 class FakeUtilityProcess extends EventEmitter {
@@ -53,7 +56,14 @@ vi.mock("../main/credentials.js", () => ({
 import { startRuntime } from "../main/runtime-manager";
 
 describe("startRuntime", () => {
+  let directory: string;
+  const logText = () => readFileSync(join(directory, "runtime.jsonl"), "utf8");
+  afterEach(() => {
+    rmSync(directory, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
   beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "coco-diagnostics-"));
     mocks.child = new FakeUtilityProcess();
     mocks.fork.mockReset();
     mocks.fork.mockReturnValue(mocks.child);
@@ -68,6 +78,7 @@ describe("startRuntime", () => {
       dataDir: "/tmp/coco-data",
       catalogDir: "/tmp/coco-plugins",
       apiKey: "sk-dev",
+      diagnosticOptions: { directory, dev: true },
       onCrash,
       onPluginsChanged: () => {},
     });
@@ -79,7 +90,17 @@ describe("startRuntime", () => {
   }
 
   it("sends startup config, resolves asset lookups, transfers MessagePorts, and shuts down cleanly", async () => {
+    const terminal = vi.spyOn(console, "info").mockImplementation(() => {});
     const { runtime, onCrash } = await bootRuntime();
+    mocks.child?.emitEvent({
+      type: "diagnostic",
+      record: {
+        event: "mcp.connect_failed",
+        errorCode: "ECONNREFUSED",
+        message: "Bearer fake-secret",
+        detail: { token: "fake-secret" },
+      },
+    });
     const startMsg = mocks.child?.posted[0]?.message;
     expect(startMsg).toMatchObject({
       type: "start",
@@ -117,6 +138,20 @@ describe("startRuntime", () => {
     expect(mocks.child?.posted.some((p) => p.message.type === "stop")).toBe(true);
     mocks.child?.emit("exit", 0);
     await stopPromise;
+    const timeline = terminal.mock.calls.map(([line]) => JSON.parse(line));
+    expect(timeline.map((row) => row.event)).toEqual([
+      "runtime.starting",
+      "runtime.ready",
+      "mcp.connect_failed",
+      "runtime.connected",
+      "runtime.stop_requested",
+      "runtime.exited",
+    ]);
+    expect(new Set(timeline.map((row) => row.runtimeRunId)).size).toBe(1);
+    for (const output of [JSON.stringify(timeline), logText()]) {
+      expect(output).not.toContain("fake-secret");
+      expect(output).toContain("ECONNREFUSED");
+    }
     expect(mocks.flush).toHaveBeenCalledTimes(1);
     expect(onCrash).not.toHaveBeenCalled();
   });
@@ -171,6 +206,13 @@ describe("startRuntime", () => {
 
     mocks.child?.emit("exit", 137);
     expect(onCrash).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(logText().trim().split("\n").at(-1) ?? "")).toMatchObject({
+      event: "runtime.exited",
+      expected: false,
+      stage: "running",
+      exitCode: 137,
+    });
+    expect(logText()).not.toContain("sk-");
   });
 
   it("rejects startup when the runtime emits failed and shuts down without firing onCrash", async () => {
@@ -178,6 +220,7 @@ describe("startRuntime", () => {
     const promise = startRuntime({
       dataDir: "/tmp/coco-data",
       catalogDir: "/tmp/coco-plugins",
+      diagnosticOptions: { directory, dev: false },
       onCrash,
     });
     await vi.waitFor(() => {

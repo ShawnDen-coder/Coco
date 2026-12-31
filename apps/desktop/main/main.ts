@@ -432,6 +432,7 @@ if (!hasSingleInstanceLock) {
         catalogDir,
         importFrom,
         apiKey,
+        diagnosticOptions: { directory: join(app.getPath("userData"), "logs"), dev },
         onCrash: onRuntimeCrash,
         onPluginsChanged: dev
           ? () => mainWindow?.webContents.send("coco:plugins-changed")

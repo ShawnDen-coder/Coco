@@ -243,7 +243,10 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
       if (
         imp.specifier.startsWith("@coco/runtime") &&
         !(layer === "runtime" && imp.specifier === "@coco/runtime") &&
-        !(layer === "main" && imp.specifier === "@coco/runtime/environment")
+        !(
+          layer === "main" &&
+          ["@coco/runtime/environment", "@coco/runtime/diagnostics"].includes(imp.specifier)
+        )
       ) {
         violations.push(`${relFile}:${imp.line} invalid runtime entry point "${imp.specifier}"`);
       }
