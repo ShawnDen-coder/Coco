@@ -187,7 +187,7 @@ describe("PluginManager & skillPaths discovery", () => {
     expect(existsSync(join(dataDir, "plugins", "acme.demo"))).toBe(false);
   });
 
-  it("overlays enabled workspace plugins without replacing their install or caching server children", async () => {
+  it("hot reloads legacy JavaScript workspace plugins without replacing the install or caching server children", async () => {
     const root = mkdtempSync(join(tmpdir(), "coco-plugin-dev-"));
     tempDirs.push(root);
     const catalog = join(root, "packages");
@@ -284,6 +284,7 @@ describe("PluginManager & skillPaths discovery", () => {
   it.each([
     ["shotgrid", "authStatus", "cli.js", "auth-card.js"],
     ["weather", "current", "open-meteo.js", "widgets.js"],
+    ["planner", "snapshot", undefined, "workbench.js"],
   ] as const)(
     "loads installed %s facets without exposing server modules",
     async (plugin, operation, serverModule, webModule) => {
@@ -304,9 +305,10 @@ describe("PluginManager & skillPaths discovery", () => {
       const installed = await manager.hotInstallFromDir(source);
       expect(installed.hotLoaded).toBe(true);
       expect(host.ownsOperation(name, `${name}.${operation}`)).toBe(true);
-      expect(manager.resolvePluginAsset(name, `server/${serverModule}`)).toBeNull();
-      if (webModule)
-        expect(manager.resolvePluginAsset(name, `web/${webModule}`)?.pluginName).toBe(name);
+      expect(manager.resolvePluginAsset(name, "server.js")).toBeNull();
+      if (serverModule)
+        expect(manager.resolvePluginAsset(name, `server/${serverModule}`)).toBeNull();
+      expect(manager.resolvePluginAsset(name, `web/${webModule}`)?.pluginName).toBe(name);
       const entry = manager.resolvePluginAsset(name, "web.js");
       if (!entry) throw new Error("Missing installed web facet");
       const web = await import(/* @vite-ignore */ pathToFileURL(entry.absPath).href);

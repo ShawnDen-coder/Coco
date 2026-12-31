@@ -25,7 +25,7 @@
     "plugin:build": "node scripts/build-plugins.mjs",
     "plugin:watch": "node scripts/build-plugins.mjs --watch",
     "plugin:check": "node scripts/check-plugin.mjs",
-    "plugin:check:all": "node scripts/check-plugin.mjs packages/plugin-shotgrid/dist && node scripts/check-plugin.mjs examples/plugin-hello-ts/dist && node scripts/check-plugin.mjs packages/plugin-weather && node scripts/check-plugin.mjs packages/plugin-planner && node scripts/check-plugin.mjs examples/plugin-hello && node scripts/check-plugin.mjs examples/plugin-mcp-hooks-demo",
+    "plugin:check:all": "node scripts/check-plugin.mjs packages/plugin-shotgrid && node scripts/check-plugin.mjs examples/plugin-hello-ts && node scripts/check-plugin.mjs packages/plugin-weather && node scripts/check-plugin.mjs packages/plugin-planner && node scripts/check-plugin.mjs examples/plugin-hello && node scripts/check-plugin.mjs examples/plugin-mcp-hooks-demo",
     "plugin:lock": "node scripts/plugin-lock.mjs",
     "plugin:test": "pnpm plugin:build && node --test packages/*/tests/*.test.mjs examples/plugin-*/tests/*.test.mjs",
     "eval:genui": "node scripts/eval-genui.mjs",
