@@ -10,7 +10,7 @@ import type { PersistentApprovalRecord } from "../domain/approvals.js";
 import { formatContextReceiptsBlock } from "../domain/context-receipts.js";
 import type { McpToolDescriptor } from "../domain/mcp-host.js";
 import { createHeadlessUiBridge, type HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
-import { formatCoreOpenUIPrompt } from "../genui/catalog.js";
+import { formatAppViewPrompt, formatCoreOpenUIPrompt } from "../genui/catalog.js";
 import { logWarn } from "../logger.js";
 import type { ApprovalRecord } from "../rpc/types.js";
 import { ThinkingLevelSchema } from "../rpc/types.js";
@@ -47,6 +47,10 @@ function createClientContextExtension(
         additions.push(
           "[Client Capability] This client currently renders plain Markdown only. Do not output ```openui blocks.",
         );
+      }
+
+      if (capabilities.appViews?.length) {
+        additions.push(formatAppViewPrompt(capabilities.appViews, capabilities.genui === "openui"));
       }
 
       const glossary = options.extensions?.getActiveGlossary() ?? [];
