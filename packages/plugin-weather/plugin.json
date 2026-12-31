@@ -3,7 +3,7 @@
   "name": "studio.weather",
   "version": "0.2.0",
   "displayName": "Weather",
-  "description": "基于 Open-Meteo 的实时天气插件（无需 API Key）：支持全球任意城市搜索、实时天气、7 日预报分页、多城市对比图与持久化预警阈值检测。",
+  "description": "基于 Open-Meteo 的实时天气插件（无需 API Key）：支持全球任意城市搜索、实时天气、未来 48 小时逐时预报、7 日预报分页、多城市对比图与持久化预警阈值检测。",
   "extensions": {
     "com.coco.desktop": {
       "capabilities": {
