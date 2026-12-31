@@ -133,6 +133,25 @@ importers:
         specifier: ^8.4.6
         version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.0)
 
+  examples/plugin-hello:
+    dependencies:
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
+    devDependencies:
+      '@coco/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.4
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+
   examples/plugin-hello-ts:
     devDependencies:
       '@coco/plugin-sdk':

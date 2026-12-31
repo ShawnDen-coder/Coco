@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import type { RuntimePluginFacet } from "@coco/plugin-sdk/runtime";
+import type { Note } from "./contract.js";
 import {
   OP_ADD_NOTE,
   OP_LIST_NOTES,
@@ -7,21 +9,25 @@ import {
   PLUGIN_VERSION,
 } from "./contract.js";
 
-function objectSchema(validate) {
+type Validation<T> = { ok: true; data: T } | { ok: false; message: string };
+
+function objectSchema<T>(validate: (raw: Record<string, unknown>) => Validation<T>) {
   return {
-    safeParse(value) {
-      const result = validate(value ?? {});
+    safeParse(value: unknown) {
+      const result = validate(
+        value && typeof value === "object" ? (value as Record<string, unknown>) : {},
+      );
       if (!result.ok) {
-        return { success: false, error: { message: result.message } };
+        return { success: false as const, error: { message: result.message } };
       }
-      return { success: true, data: result.data };
+      return { success: true as const, data: result.data };
     },
   };
 }
 
 // Keep sample notes in memory so the installed plugin directory stays read-only
 // and its SHA-256 lockfile checksum remains untouched.
-const notes = [
+const notes: Note[] = [
   {
     id: "welcome",
     text: "欢迎使用 Coco 插件样板！你可以在此添加或删除便签。",
@@ -29,7 +35,7 @@ const notes = [
   },
 ];
 
-export const serverFacet = {
+export const serverFacet: RuntimePluginFacet = {
   name: PLUGIN_NAME,
   version: PLUGIN_VERSION,
   declare(builder) {
@@ -41,7 +47,7 @@ export const serverFacet = {
       hasWrites: false,
       inputSchema: objectSchema(() => ({ ok: true, data: {} })),
       preview: async () => ({
-        targetUris: ["coco:plugin:acme.hello-notes"],
+        targetUris: ["coco:plugin:acme.hello-notes/notes"],
         preimageHash: "mem",
         diffs: [],
         affectedRows: 0,
