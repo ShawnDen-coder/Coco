@@ -25,8 +25,7 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
       },
       Workbench,
     );
-    // Mounted inside Settings → 扩展 → ShotGrid instead of cluttering the primary sidebar.
-    builder.settingsCard?.(() => <Workbench embedded={true} />);
+    builder.settingsCard?.(() => <ShotGridAuthCard embedded />);
 
     // Generative UI chat block renderer: ```shotgrid-form { "entity": "...", "projectId": 91, "defaults": {...} } ```
     builder.blockRenderer(SHOTGRID_FORM_BLOCK_LANG, (props) => {

@@ -21,7 +21,7 @@ describe("studio.shotgrid contract and manifest parity", () => {
 });
 
 describe("studio.shotgrid webFacet registration", () => {
-  it("registers the embedded settings card and shotgrid-form block renderer cleanly", () => {
+  it("keeps account settings separate from the workbench and registers the create form", () => {
     assert.equal(webFacet.name, PLUGIN_NAME);
     assert.equal(webFacet.version, PLUGIN_VERSION);
 
@@ -51,10 +51,11 @@ describe("studio.shotgrid webFacet registration", () => {
     );
 
     assert.equal(typeof settingsCard, "function");
-    const workbenchEl = settingsCard();
-    assert.equal(workbenchEl.props.embedded, true);
+    const accountCard = settingsCard();
+    assert.equal(accountCard.props.embedded, true);
     assert.equal(view.spec.id, "workbench");
-    assert.equal(view.component, workbenchEl.type);
+    assert.notEqual(view.component, accountCard.type);
+    assert.equal(accountCard.type.name, "ShotGridAuthCard");
 
     const blockRenderer = blocks.get(SHOTGRID_FORM_BLOCK_LANG);
     assert.equal(typeof blockRenderer, "function");
