@@ -9,8 +9,10 @@ import {
   ENV_SECRET_NAME_RE,
   evaluateRunPolicy,
   isAgentPluginManifest,
+  isPluginDiscovery,
   isReservedPluginName,
   PLUGIN_NAME_RE,
+  type PluginDiscovery,
   type RunPolicy,
   type RunPolicyRule,
   type RunTarget,
@@ -55,8 +57,14 @@ export const PluginPermissionsSchema = z
   })
   .strict();
 
+const discovery = z
+  .custom<PluginDiscovery>(isPluginDiscovery, "Invalid plugin discovery")
+  .transform((value) => structuredClone(value))
+  .optional();
+
 export const CocoPluginExtensionSchema = z
   .object({
+    discovery,
     title: z.string().trim().min(1).max(120).optional(),
     icon: z
       .string()
@@ -76,6 +84,7 @@ export const CocoPluginExtensionSchema = z
  */
 export const LegacyPluginManifestSchema = z
   .object({
+    discovery,
     name: z.string().trim().regex(PLUGIN_NAME_RE, "Plugin name must be dot-separated kebab-case"),
     version: z.string().trim().regex(SEMVER_RE, "Plugin version must be valid semver"),
     title: z.string().trim().min(1).max(120),
@@ -125,6 +134,7 @@ export const AgentPluginManifestSchema = z
 
 export const PluginManifestSchema = z
   .object({
+    discovery,
     name: z
       .string()
       .trim()
@@ -321,6 +331,7 @@ export function parsePluginManifest(raw: unknown): PluginManifest {
       version,
       title: parsed.data.displayName?.trim() || cocoExt.title || parsed.data.name,
       description: parsed.data.description ?? "",
+      ...(cocoExt.discovery ? { discovery: cocoExt.discovery } : {}),
       ...(cocoExt.icon ? { icon: cocoExt.icon } : {}),
       ...(cocoExt.capabilities ? { capabilities: cocoExt.capabilities } : {}),
       ...(cocoExt.permissions ? { permissions: cocoExt.permissions } : {}),

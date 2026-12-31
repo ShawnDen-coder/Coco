@@ -39,6 +39,8 @@ export interface ActivatedPluginRecord {
   name: string;
   version: string;
   title: string;
+  discovery?: PluginManifest["discovery"];
+  description?: string;
   operationCount: number;
   connectorCount: number;
   uiActionCount: number;
@@ -246,6 +248,8 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       name: manifest.name,
       version: manifest.version,
       title: manifest.title,
+      discovery: manifest.discovery,
+      description: manifest.description,
       operationCount: declared.operations.length,
       connectorCount: declared.connectors.length,
       uiActionCount: declared.uiActions.length,

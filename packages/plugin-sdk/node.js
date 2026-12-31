@@ -28,6 +28,7 @@ import {
   COCO_EXTENSION_NAMESPACE,
   HOST_ONLY_PACKAGES,
   isAgentPluginManifest,
+  isPluginDiscovery,
   isReservedPluginName,
   PLUGIN_NAME_RE,
   SEMVER_RE,
@@ -363,6 +364,8 @@ export function checkPluginDirectory(pluginDir, options = {}) {
             findings.push("plugin.json extension values must be objects");
           const cocoExt = manifest.extensions[COCO_EXTENSION_NAMESPACE];
           if (cocoExt && typeof cocoExt === "object" && !Array.isArray(cocoExt)) {
+            if (cocoExt.discovery !== undefined && !isPluginDiscovery(cocoExt.discovery))
+              findings.push("Invalid plugin.json Coco extension discovery");
             for (const key of Object.keys(cocoExt)) {
               if (!ALLOWED_COCO_EXTENSION_KEYS.has(key)) {
                 findings.push(
@@ -404,6 +407,8 @@ export function checkPluginDirectory(pluginDir, options = {}) {
       if (typeof manifest.description !== "string" || !manifest.description.trim()) {
         findings.push('plugin.json "description" is required');
       }
+      if (manifest.discovery !== undefined && !isPluginDiscovery(manifest.discovery))
+        findings.push("Invalid plugin.json discovery");
       validateCapabilities(rootDir, manifest.capabilities, findings, "plugin.json");
       validatePermissions(manifest.permissions, findings, "plugin.json");
     }

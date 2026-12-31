@@ -12,6 +12,7 @@ export const AGENT_PLUGIN_HOOKS_SCHEMA_URL =
 export const COCO_EXTENSION_NAMESPACE = "com.coco.desktop";
 
 export const ALLOWED_MANIFEST_KEYS = new Set([
+  "discovery",
   "name",
   "version",
   "title",
@@ -36,6 +37,7 @@ export const ALLOWED_AGENT_PLUGIN_MANIFEST_KEYS = new Set([
   "extensions",
 ]);
 export const ALLOWED_COCO_EXTENSION_KEYS = new Set([
+  "discovery",
   "title",
   "icon",
   "capabilities",
@@ -50,6 +52,35 @@ export const AGENT_PLUGIN_HOOK_EVENTS = new Set([
   "PreToolUse",
   "PostToolUse",
 ]);
+
+function isDiscoveryLine(value, max) {
+  return (
+    typeof value === "string" &&
+    value.length <= max &&
+    value === value.trim() &&
+    /[\p{L}\p{N}]/u.test(value) &&
+    !/[\p{C}\p{Zl}\p{Zp}]/u.test(value)
+  );
+}
+
+export function isPluginDiscovery(value) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !Object.hasOwn(value, "summary") ||
+    !isDiscoveryLine(value.summary, 160)
+  )
+    return false;
+  return Object.entries(value).every(
+    ([key, items]) =>
+      key === "summary" ||
+      (["useWhen", "covers", "limitations"].includes(key) &&
+        Array.isArray(items) &&
+        items.length <= 8 &&
+        items.every((item) => isDiscoveryLine(item, 96))),
+  );
+}
 
 export function isAgentPluginManifest(raw) {
   return (
@@ -91,6 +122,7 @@ export function normalizePluginManifest(raw) {
     description,
     ...(icon ? { icon } : {}),
     ...(cocoExt.capabilities ? { capabilities: cocoExt.capabilities } : {}),
+    ...(isPluginDiscovery(cocoExt.discovery) ? { discovery: cocoExt.discovery } : {}),
     ...(cocoExt.permissions ? { permissions: cocoExt.permissions } : {}),
     ...(raw.extensions ? { extensions: raw.extensions } : {}),
   };
