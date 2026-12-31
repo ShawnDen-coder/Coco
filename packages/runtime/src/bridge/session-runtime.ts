@@ -15,7 +15,7 @@ import type { McpToolDescriptor } from "../domain/mcp-host.js";
 import type { OperationDefinition } from "../domain/operations.js";
 import { createHeadlessUiBridge, type HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
 import { formatAppViewPrompt, formatCoreOpenUIPrompt } from "../genui/catalog.js";
-import { logWarn } from "../logger.js";
+import { logDiagnostic } from "../logger.js";
 import type { ApprovalRecord } from "../rpc/types.js";
 import { ThinkingLevelSchema } from "../rpc/types.js";
 import { nowIso } from "../utils.js";
@@ -432,7 +432,7 @@ export async function mountPiSession(
   });
 
   if (modelFallbackMessage) {
-    logWarn(`model notice: ${modelFallbackMessage}`);
+    logDiagnostic("model.fallback");
   }
 
   const ts = nowIso();

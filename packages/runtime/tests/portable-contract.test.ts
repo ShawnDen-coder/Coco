@@ -37,6 +37,32 @@ const write = (name: string, config: unknown) =>
 const handler = (source: string) => ({ command: "node", args: ["-e", source] });
 const result = (value: unknown) => handler(`console.log(${JSON.stringify(JSON.stringify(value))})`);
 
+it("keeps raw MCP connection errors out of diagnostics and audit records", async () => {
+  const audit = { record: vi.fn(() => "id"), listRecent: () => [], listFiltered: () => [] };
+  const terminal = vi.spyOn(console, "info").mockImplementation(() => {});
+  const host = createMcpHost({ pluginStateRootDir: data, audit });
+  try {
+    const canary = "fake-token-mcp-marker";
+    const result = await host.activateUserServer("broken", {
+      type: "stdio",
+      command: `missing-${canary}`,
+      args: [],
+    });
+    expect(result.status).toBe("error");
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "mcp.server_error",
+        detail: expect.objectContaining({ event: "mcp.connect_failed" }),
+      }),
+    );
+    expect(JSON.stringify(terminal.mock.calls)).toContain("mcp.connect_failed");
+    expect(JSON.stringify([terminal.mock.calls, audit.record.mock.calls])).not.toContain(canary);
+  } finally {
+    terminal.mockRestore();
+    await host.closeAll();
+  }
+});
+
 it("refreshes paged MCP lists atomically, coalesces changes and retires stale descriptors", async () => {
   const host = createMcpHost({ pluginStateRootDir: data });
   try {

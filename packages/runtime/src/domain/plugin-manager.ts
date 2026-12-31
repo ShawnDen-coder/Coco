@@ -10,7 +10,7 @@ import {
   savePluginLock,
 } from "@coco/plugin-sdk/node";
 import { AppError, toErrorMessage } from "../errors.js";
-import { logWarn } from "../logger.js";
+import { diagnosticErrorCode, diagnosticSubject, logDiagnostic } from "../logger.js";
 import type { AuditLogger } from "./audit.js";
 import { createPluginDevelopment } from "./plugin-development.js";
 import {
@@ -184,7 +184,7 @@ export function createPluginManager(options: {
     );
     pendingComponents.set(name, update);
     void update
-      .catch((err) => logWarn("Failed to synchronize plugin components", err))
+      .catch((err) => logDiagnostic("plugin.sync_failed", { errorCode: diagnosticErrorCode(err) }))
       .finally(() => {
         if (pendingComponents.get(name) === update) pendingComponents.delete(name);
       });
@@ -452,7 +452,7 @@ export function createPluginManager(options: {
         } catch (err) {
           hotLoaded = false;
           hotLoadError = toErrorMessage(err);
-          logWarn(`plugin hot-load failed for "${manifest.name}": ${hotLoadError}`);
+          logDiagnostic("plugin.hot_load_failed", { subjectRef: diagnosticSubject(manifest.name) });
         }
       } else {
         options.host.unload(manifest.name);

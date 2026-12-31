@@ -10,6 +10,10 @@
     "./rpc": {
       "types": "./dist/rpc/router.d.ts"
     },
+    "./diagnostics": {
+      "types": "./dist/logger.d.ts",
+      "import": "./dist/logger.js"
+    },
     "./environment": {
       "types": "./dist/config.d.ts",
       "import": "./dist/config.js"

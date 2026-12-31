@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { isInsideRoot } from "@coco/plugin-sdk/node";
 import { parse } from "yaml";
 import { z } from "zod";
-import { logWarn } from "../logger.js";
+import { diagnosticSubject, logDiagnostic } from "../logger.js";
 import type { PluginManifest } from "./plugin-manifest.js";
 import { containedPath } from "./plugin-paths.js";
 
@@ -52,11 +52,13 @@ export function pluginSkillPaths(root: string, manifest: PluginManifest) {
         // A directory would allow Pi to recurse into non-standard descendants.
         skills.push(file);
       } catch {
-        logWarn(`Skipping invalid skill ${manifest.name}/${child.name}`);
+        logDiagnostic("skill.invalid", {
+          subjectRef: diagnosticSubject(`${manifest.name}/${child.name}`),
+        });
       }
     }
   } catch {
-    logWarn(`Invalid skills directory in ${manifest.name}`);
+    logDiagnostic("skill.directory_invalid", { subjectRef: diagnosticSubject(manifest.name) });
   }
   return skills;
 }
