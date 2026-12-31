@@ -60,6 +60,7 @@ try {
       viewCard(preferences).slice(0, -3), // unfinished OpenUI block from an interrupted turn
     ],
     history,
+    true,
   );
   app = await electron.launch({
     executablePath,
@@ -284,9 +285,8 @@ try {
   const attachSmokeClient = () =>
     page.evaluate(`${bundle[0].output[0].code};globalThis.smokeRpc=SmokeClient.orpc;void 0`);
   await attachSmokeClient();
-  const result = await page.evaluate(async () => {
+  await page.evaluate(async () => {
     const rpc = globalThis.smokeRpc;
-    const snapshot = await rpc.chat.getSnapshot();
     const plugins = await rpc.plugin.list();
     const weather = plugins.available.find((p) => p.name === "studio.weather");
     if (!weather) throw new Error("Bundled Weather plugin missing");
@@ -304,7 +304,15 @@ try {
       const response = await fetch(new URL(path, plugin.entryUrl));
       if (response.status !== 404) throw new Error("private plugin resource available");
     }
-
+  });
+  await page.reload();
+  await ready();
+  const { checkResponseLayout } = await import("./smoke-response-layout.mjs");
+  await checkResponseLayout(page);
+  await attachSmokeClient();
+  const resetResult = await page.evaluate(async () => {
+    const rpc = globalThis.smokeRpc;
+    const snapshot = await rpc.chat.getSnapshot();
     const reset = await rpc.chat.reset();
     const controller = new AbortController();
     const iterator = await rpc.chat.subscribe(
@@ -326,8 +334,8 @@ try {
     });
     return { events, sessionId: reset.sessionId, attachment };
   });
-  assert(result.events.includes("session_reset"));
-  assert.equal(await readFile(result.attachment.path, "utf8"), "coco");
+  assert(resetResult.events.includes("session_reset"));
+  assert.equal(await readFile(resetResult.attachment.path, "utf8"), "coco");
   console.log("MessagePort RPC, streamed reset, cancellation and attachment passed.");
   if (process.platform === "win32") {
     const secret = "sk-desktop-smoke-fake-credential";
