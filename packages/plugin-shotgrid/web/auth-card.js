@@ -5,6 +5,7 @@ import {
   OP_AUTH_LOGOUT,
   OP_AUTH_STATUS,
   OP_AUTH_USE,
+  OP_CLI_STATUS,
 } from "../contract.js";
 
 function formatExpiry(raw) {
@@ -45,6 +46,7 @@ export function createAuthCardComponent(React, invokeOperation) {
   return function ShotGridAuthCard(props) {
     const compact = Boolean(props.compact);
     const embedded = Boolean(props.embedded);
+    const [cli, setCli] = React.useState(null);
     const [auth, setAuth] = React.useState(props.auth ?? null);
     const [profiles, setProfiles] = React.useState([]);
     const [currentProfile, setCurrentProfile] = React.useState(null);
@@ -75,6 +77,20 @@ export function createAuthCardComponent(React, invokeOperation) {
       setBusy(true);
       setActionError("");
       try {
+        const probe = await invokeOperation(OP_CLI_STATUS, {});
+        if (!probe?.data?.ready) {
+          const state = {
+            authenticated: false,
+            message: probe?.data?.message || "无法检测 ShotGrid CLI",
+            code: probe?.data?.code,
+          };
+          setCli({ ready: false, message: state.message });
+          setProfiles([]);
+          setAuth(state);
+          onStatusChangeRef.current?.(state);
+          return;
+        }
+        setCli(probe.data);
         const [statusRes, listRes] = await Promise.all([
           invokeOperation(OP_AUTH_STATUS, {}),
           invokeOperation(OP_AUTH_LIST, {}).catch(() => null),
@@ -227,6 +243,35 @@ export function createAuthCardComponent(React, invokeOperation) {
       );
     }
 
+    if (cli?.ready === false)
+      return h(
+        "div",
+        { className: "space-y-2 text-footnote" },
+        h("p", { role: "status" }, cli.message),
+        h(
+          "p",
+          null,
+          "使用 Node.js 22 或更高版本，在终端安装或升级：",
+          h("code", { "data-text-selectable": "true" }, "npm install -g shotgrid-cli"),
+        ),
+        h(
+          "p",
+          { className: "text-caption text-muted-foreground" },
+          "安装后重新检查。如果修改了 PATH 或 SHOTGRID_BIN，请重启 Coco。",
+        ),
+        h(
+          "button",
+          { type: "button", disabled: busy, onClick: () => void refresh(), className: "underline" },
+          "重新检查",
+        ),
+      );
+    const cliLabel = cli?.ready
+      ? h(
+          "span",
+          { className: "text-caption text-muted-foreground" },
+          `CLI ${cli.version}${cli.readOnly ? " · 只读" : ""}`,
+        )
+      : null;
     if (isAuthed && !editing) {
       if (compact) return null;
       return h(
@@ -245,6 +290,7 @@ export function createAuthCardComponent(React, invokeOperation) {
             h("span", { className: "h-1.5 w-1.5 rounded-full bg-emerald-500" }),
             SOURCE_LABEL[info?.source] || info?.name || currentProfile || "已登录",
           ),
+          cliLabel,
           info?.site
             ? h(
                 "span",
@@ -270,7 +316,11 @@ export function createAuthCardComponent(React, invokeOperation) {
               )
             : null,
           info && info.verified === false
-            ? h("span", { className: "text-caption text-muted-foreground/80" }, "本地缓存令牌")
+            ? h(
+                "span",
+                { className: "text-caption text-muted-foreground/80" },
+                "本地会话，尚未远程验证",
+              )
             : null,
         ),
         h(
@@ -386,6 +436,10 @@ export function createAuthCardComponent(React, invokeOperation) {
           ? "space-y-3 py-1 text-footnote"
           : "coco-surface-card space-y-3 rounded-xl px-4 py-3.5 text-footnote",
       },
+      cliLabel,
+      !isAuthed && auth?.message
+        ? h("p", { role: "status", className: "text-caption text-muted-foreground" }, auth.message)
+        : null,
       h(
         "div",
         { className: "flex flex-wrap items-center justify-between gap-2" },
@@ -426,7 +480,8 @@ export function createAuthCardComponent(React, invokeOperation) {
         { className: "space-y-2" },
         inputWell({
           type: "url",
-          placeholder: "站点 URL",
+          placeholder: "https://studio.shotgrid.autodesk.com",
+          "aria-label": "ShotGrid 站点 HTTPS 根地址",
           value: baseUrl,
           onChange: (e) => setBaseUrl(e.target.value),
         }),

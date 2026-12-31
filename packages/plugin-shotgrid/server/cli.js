@@ -29,17 +29,21 @@ function buildIsolatedEnv(baseEnv = process.env) {
     if (baseEnv[key] !== undefined) env[key] = baseEnv[key];
   }
   for (const [key, value] of Object.entries(baseEnv)) {
-    if (key.startsWith("SHOTGRID_") && value !== undefined) {
-      env[key] = value;
+    if (/^SHOTGRID_/i.test(key) && value !== undefined) {
+      env[key.toUpperCase()] = value;
     }
   }
   return env;
 }
 
+export function isReadOnly(env) {
+  return /^(1|true|yes|on)$/i.test(env.SHOTGRID_READ_ONLY?.trim() ?? "");
+}
+
 export function redactSecrets(text, env = process.env) {
   let out = String(text ?? "");
   for (const [key, value] of Object.entries(env)) {
-    if (value && value.length >= 6 && /SHOTGRID.*(KEY|TOKEN|SECRET|PASS)/i.test(key)) {
+    if (value && /SHOTGRID.*(KEY|TOKEN|SECRET|PASS)/i.test(key)) {
       out = out.replaceAll(value, "[REDACTED]");
     }
   }
@@ -171,6 +175,8 @@ export function defaultRunCli(args, options = {}) {
       finish({ exitCode: code, stdout, stderr });
     });
 
+    // A CLI rejecting input early may close stdin before the payload drains.
+    child.stdin.on("error", () => {});
     if (options.stdin !== undefined) {
       child.stdin.write(options.stdin, "utf8");
     }
@@ -199,17 +205,29 @@ export function classifyError(result, isWrite, secretEnv = process.env) {
 
   if (
     isWrite &&
-    (result.exitCode === 7 || result.timedOut || result.aborted || code === "WRITE_OUTCOME_UNKNOWN")
+    (result.exitCode === 7 ||
+      result.timedOut ||
+      result.aborted ||
+      code === "WRITE_OUTCOME_UNKNOWN" ||
+      envelope?.meta?.outcome === "unknown" ||
+      (!result.spawnError &&
+        (!envelope ||
+          result.exitCode === null ||
+          result.exitCode === 0 ||
+          result.exitCode === 130) &&
+        envelope?.meta?.writeAttempted !== false))
   ) {
     const rawRecovery = envelope?.error?.recovery;
     const recoveryCommand = Array.isArray(rawRecovery?.command)
-      ? rawRecovery.command.filter((part) => typeof part === "string")
+      ? redactDeep(
+          rawRecovery.command.filter((part) => typeof part === "string"),
+          secretEnv,
+        )
       : undefined;
     return {
       outcome: "unknown",
       errorMessage: message,
-      recoveryHint:
-        "写入结果不确定（exit 7）。请先使用 find/get 只读核实记录是否已创建，切勿盲目重试。",
+      recoveryHint: `写入结果不确定（exit ${result.exitCode ?? "unknown"}）。请先使用 find/get 只读核实记录，切勿盲目重试。`,
       details: {
         code: code ?? "WRITE_OUTCOME_UNKNOWN",
         exitCode: result.exitCode,
