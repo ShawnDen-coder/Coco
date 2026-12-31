@@ -2,6 +2,8 @@
 
 状态：待评审，尚未实施。基线：Coco v0.6.0（`c86c85c`）。
 
+后续通用设计见 [RFC 0007：资源驱动界面、工作草稿与 AI 提案](0007-resource-workspace.md)。本文保留单一插件的案例；通用协议以中性示例评审，采纳建议只修改草稿。
+
 设计依据：[四个开源项目的源码分析与 Coco 离线实验](../research/shotgrid-table-actions.md)。
 
 延伸讨论：[从对话到工作台：让 Coco 应用接收用户选中的记录](../research/app-view-work-context.md)。该报告建议先验证只读打开，再让浮窗和表格共用下述单条写入流程。

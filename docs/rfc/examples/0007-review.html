@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Coco · 采纳与提交 — RFC 0007 离线示例</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --paper: light-dark(#fff, #212121);
+        --muted: light-dark(#5a616c, #bdc2cb);
+        --line: light-dark(#dee1e6, #484b50);
+        --ink: light-dark(#1c2026, #f3f4f6);
+        --blue: light-dark(#1755ae, #9ec5ff);
+        --warn: light-dark(#8c4403, #ffc681);
+        --wash: light-dark(#f5f6f8, #191919);
+        font:
+          100% / 1.6 system-ui,
+          sans-serif;
+        background: var(--wash);
+        color: var(--ink);
+        accent-color: var(--blue);
+      }
+      body {
+        margin: 0;
+        font-size: 0.9375rem;
+      }
+      main {
+        max-width: 54rem;
+        margin: 3rem auto;
+        padding: 0 1rem;
+      }
+      header,
+      footer,
+      .bar,
+      .buttons,
+      label {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+      }
+      header,
+      footer,
+      .bar {
+        justify-content: space-between;
+      }
+      header {
+        padding-bottom: 1rem;
+        border-bottom: 1px solid var(--line);
+      }
+      header strong {
+        font-size: 1.1rem;
+        letter-spacing: -0.04em;
+      }
+      small,
+      p,
+      footer {
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      h1 {
+        font-size: 1.5rem;
+        margin: 1.7rem 0 0.25rem;
+      }
+      p {
+        margin: 0.3rem 0 0.85rem;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin: 0;
+      }
+      section {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 1rem;
+        margin-top: 1rem;
+        padding: 1.2rem;
+      }
+      #items {
+        margin-bottom: 0.6rem;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 0.75rem;
+        align-items: center;
+        padding: 0.8rem 0;
+        border-top: 1px solid var(--line);
+      }
+      label {
+        min-height: 2.5rem;
+        cursor: pointer;
+      }
+      .row label {
+        font-weight: 600;
+      }
+      input {
+        width: 1.1rem;
+        height: 1.1rem;
+        margin: 0;
+      }
+      button,
+      select {
+        border: 1px solid var(--line);
+        color: inherit;
+        background: var(--paper);
+        font: inherit;
+        font-size: 0.875rem;
+        padding: 0.45rem 0.8rem;
+        min-height: 2.5rem;
+        border-radius: 0.6rem;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--ink);
+        color: var(--paper);
+        border-color: var(--ink);
+        font-weight: 600;
+      }
+      button:disabled,
+      input:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      :focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
+      }
+      @media (hover: hover) {
+        button:enabled:hover,
+        select:hover {
+          border-color: var(--blue);
+        }
+      }
+      button:enabled:active {
+        scale: 0.96;
+      }
+      .changed {
+        color: var(--blue);
+        font-weight: 600;
+      }
+      .warning {
+        color: var(--warn);
+      }
+      .number {
+        font-variant-numeric: tabular-nums;
+      }
+      .suggestion {
+        display: grid;
+        grid-template-columns: 1fr 2fr;
+        border-top: 1px solid var(--line);
+        padding: 0.6rem 0;
+      }
+      #status {
+        min-height: 2rem;
+        margin: 0.8rem 0;
+        font-weight: 500;
+      }
+      #action {
+        border-left: 3px solid var(--blue);
+      }
+      #review-title,
+      #action-title {
+        scroll-margin-top: 1.5rem;
+      }
+      footer {
+        padding-top: 1rem;
+        border-top: 1px solid var(--line);
+      }
+      [hidden] {
+        display: none;
+      }
+      @media (max-width: 38rem) {
+        main {
+          margin-top: 1rem;
+          padding: 0 0.75rem;
+        }
+        section {
+          padding: 0.85rem;
+        }
+        .row {
+          grid-template-columns: 1fr auto;
+          gap: 0.45rem;
+        }
+        .row label {
+          grid-column: 1 / -1;
+        }
+        .suggestion {
+          grid-template-columns: 1fr;
+          gap: 0;
+        }
+        button,
+        select {
+          min-height: 2.75rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header><strong>Coco <small> / RFC 0007</small></strong><small>离线演示 · 不连接模型或业务系统</small></header>
+      <h1>调整事项的截止日期</h1>
+      <p>2027 年 6 月 ·「核对清单」已有一处手工修改。让 AI 建议延期，再试试只采纳其中一条。</p>
+      <section aria-labelledby="work-title">
+        <div class="bar">
+          <h2 id="work-title">我的事项</h2>
+          <div class="buttons"><button type="button" id="undo">撤销</button><button type="button" id="redo">重做</button></div>
+        </div>
+        <p id="counts"></p>
+        <div id="rows"></div>
+        <div class="bar">
+          <small id="scope"></small>
+          <button type="button" class="primary" id="ask">让 AI 建议延期两天</button>
+        </div>
+      </section>
+      <section id="review" aria-labelledby="review-title" hidden>
+        <h2 id="review-title" tabindex="-1">AI 建议</h2>
+        <p>范围已固定。试着修改上面的日期，看看哪些建议还能采纳。</p>
+        <div id="items"></div>
+        <div class="buttons"><button type="button" class="primary" id="accept">采纳到草稿</button><button type="button" id="dismiss">放弃建议</button></div>
+      </section>
+      <section id="action" aria-labelledby="action-title" hidden>
+        <h2 id="action-title" tabindex="-1">提交预览</h2>
+        <p id="summary"></p>
+        <div class="buttons" id="controls"></div>
+      </section>
+      <p role="status" id="status">草稿仅在此页保留，刷新后重置。预览和采纳都不会提交。</p>
+      <footer>
+        <label>模拟下一次提交
+          <select id="scenario">
+            <option value="ok">正常回查</option>
+            <option value="drift">确认前原值变化</option>
+            <option value="unknown">写入结果未知</option>
+            <option value="refresh">保存后刷新失败</option>
+          </select>
+        </label>
+        <span id="writes"></span>
+        <button type="button" id="reset">重置演示</button>
+      </footer>
+    </main>
+    <script>
+      // This is a single-page interaction fixture, not a trusted execution or authorization path.
+      const byId = (id) => document.getElementById(id);
+      const records = [
+        { id: 7, title: "核对清单", base: 12, selected: true },
+        { id: 23, title: "整理附件", base: 16, selected: true },
+        { id: 48, title: "更新说明", base: 21, selected: false },
+      ];
+      for (const row of records) Object.assign(row, { day: row.base, revision: 0 });
+      const undo = [];
+      const redo = [];
+      let proposal = [];
+      let action;
+      let writes = 0;
+
+      function apply(group, direction) {
+        for (const change of group) {
+          change.row.day = change[direction];
+          change.row.revision++;
+        }
+      }
+      function edit(group) {
+        apply(group, "after");
+        undo.push(group);
+        redo.length = 0;
+      }
+      edit([{ row: records[0], before: 12, after: 14 }]);
+
+      // Keep the controls mounted while editing, including during a late receipt.
+      for (const row of records) {
+        const line = document.createElement("div");
+        line.className = "row";
+        line.innerHTML = `<label><input type="checkbox" id="pick${row.id}">${row.title}</label>
+                <div class="buttons"><select aria-label="${row.title}截止日期" id="date${row.id}"></select><small id="base${row.id}"></small></div>
+                <button type="button" id="preview${row.id}" aria-label="预览${row.title}变更">预览</button>`;
+        byId("rows").append(line);
+        const pick = byId(`pick${row.id}`);
+        pick.checked = row.selected;
+        pick.onchange = () => {
+          row.selected = pick.checked;
+          render();
+        };
+        const date = byId(`date${row.id}`);
+        for (let i = 1; i <= 30; i++) date.add(new Option(`6 月 ${i} 日`, i));
+        date.onchange = () => {
+          edit([{ row, before: row.day, after: Number(date.value) }]);
+          render("已更新草稿，尚未提交。");
+        };
+        byId(`preview${row.id}`).onclick = () => {
+          action = {
+            row,
+            day: row.day,
+            revision: row.revision,
+            phase: "preview",
+            scenario: byId("scenario").value,
+          };
+          render("请核对记录和差异。");
+          byId("action-title").focus();
+        };
+      }
+
+      byId("undo").onclick = () => {
+        const group = undo.pop();
+        apply(group, "before");
+        redo.push(group);
+        render("已撤销上一次草稿修改。", "redo");
+      };
+      byId("redo").onclick = () => {
+        const group = redo.pop();
+        apply(group, "after");
+        undo.push(group);
+        render("已重做草稿修改。", "undo");
+      };
+      byId("ask").onclick = () => {
+        proposal = records
+          .filter((row) => row.selected)
+          .map((row) => ({
+            row,
+            before: row.day,
+            after: row.day + 2,
+            revision: row.revision,
+            checked: true,
+          }));
+        render("已生成模拟建议。", "review-title");
+      };
+      byId("dismiss").onclick = () => {
+        proposal = [];
+        render("已放弃建议，手工草稿不变。", "ask");
+      };
+      const canAccept = (item) => item.row.revision === item.revision && item.after <= 30;
+      const chosen = () => proposal.filter((item) => item.checked && canAccept(item));
+      function updateAccept() {
+        byId("accept").textContent = `采纳 ${chosen().length} 项到草稿`;
+        byId("accept").disabled = !chosen().length;
+      }
+      byId("accept").onclick = () => {
+        // Selecting suggestions is a local undo unit; there is no submit here.
+        const accepted = chosen();
+        if (!accepted.length) return;
+        edit(accepted);
+        proposal = proposal.filter((item) => !accepted.includes(item));
+        render(`已采纳 ${accepted.length} 项，尚未提交。可以撤销或逐条预览。`, "undo");
+      };
+      function review() {
+        byId("review").hidden = !proposal.length;
+        byId("review-title").textContent = `AI 建议 · ${proposal.length} 项待审阅`;
+        byId("items").replaceChildren();
+        for (const item of proposal) {
+          const { row, before, after } = item;
+          const label = document.createElement("label");
+          label.className = "suggestion";
+          const valid = canAccept(item);
+          if (!valid) item.checked = false;
+          const hint =
+            after > 30
+              ? "超出示例月份，请手工修改"
+              : row.day === after
+                ? "当前已相同"
+                : "草稿已变，请重新生成或手工修改";
+          label.innerHTML = `<span class="buttons"><input type="checkbox">${row.title}</span>
+                  <span class="number">发起时 ${before} 日 · 当前 ${row.day} 日 · 建议 ${after} 日
+                  ${valid ? "" : `<br><small class="warning">${hint}</small>`}</span>`;
+          const box = label.querySelector("input");
+          box.checked = item.checked;
+          box.disabled = !valid;
+          box.onchange = () => {
+            item.checked = box.checked;
+            updateAccept();
+          };
+          byId("items").append(label);
+        }
+        updateAccept();
+      }
+      function finish(message) {
+        const id = action.row.id;
+        action = undefined;
+        render(message, `date${id}`);
+      }
+      function confirmSubmission() {
+        if (action.scenario === "drift") {
+          action.phase = "conflict";
+          action.latest = action.row.base === 13 ? 14 : 13;
+        } else {
+          writes++;
+          action.phase = "sent";
+        }
+        render("", "action-title");
+      }
+      function rebase(row, base) {
+        row.base = base;
+        row.revision++;
+        // Never let local undo revert the saved value. Keep other records' edits.
+        for (const stack of [undo, redo]) {
+          for (let i = stack.length - 1; i >= 0; i--) {
+            stack[i] = stack[i].filter((change) => change.row !== row);
+            if (!stack[i].length) stack.splice(i, 1);
+          }
+        }
+        if (row.day !== base) undo.push([{ row, before: base, after: row.day }]);
+      }
+      function refresh() {
+        const { row, day, revision } = action;
+        const hasNewDraft = row.revision !== revision && row.day !== day;
+        rebase(row, day);
+        finish(
+          `已保存「${row.title}」至 ${day} 日。` +
+            (hasNewDraft ? `新草稿 ${row.day} 日未提交。` : "已回查。"),
+        );
+      }
+      function receive() {
+        if (action.scenario === "ok") return refresh();
+        action.phase = action.scenario;
+        render("", "action-title");
+      }
+      function controls() {
+        byId("action").hidden = !action;
+        if (!action) return;
+        const { row, day, phase } = action;
+        byId("controls").replaceChildren();
+        const show = (title, summary, ...choices) => {
+          byId("action-title").textContent = title;
+          byId("summary").textContent =
+            `示例事项 · 演示连接 / 六月清单 · ${row.title} #${row.id} ｜ ${summary}`;
+          for (const [text, handle] of choices) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = text;
+            if (!byId("controls").children.length) button.className = "primary";
+            button.onclick = handle;
+            byId("controls").append(button);
+          }
+        };
+        if (phase === "preview")
+          show(
+            "核对 1 条变更",
+            `截止日期：${row.base} 日 → ${day} 日。仅提交此项。`,
+            ["确认提交", confirmSubmission],
+            ["取消", () => finish("已取消，草稿已保留。")],
+          );
+        if (phase === "sent")
+          show(`正在提交 ${day} 日`, "模拟回执已暂停。可以先改上方日期，再接收回执。", [
+            "接收模拟回执",
+            receive,
+          ]);
+        if (phase === "conflict")
+          show(
+            "原值已变化，未提交",
+            `查看时 ${row.base} 日，最新 ${action.latest} 日。请核对后重新预览。`,
+            [
+              "更新基线，保留草稿",
+              () => {
+                rebase(row, action.latest);
+                finish("已更新基线。请重新核对草稿。");
+              },
+            ],
+          );
+        if (phase === "refresh")
+          show("已提交，刷新失败", "只重试读取，不再写入。", ["重新读取", refresh]);
+        if (phase === "unknown")
+          show("结果待核实", "无法确认是否保存成功。此演示没有可用的核实接口，不会重发。");
+      }
+      function render(message, focus) {
+        if (action?.phase === "preview" && action.row.revision !== action.revision) {
+          action = undefined;
+          message = "预览后草稿已变，请重新预览。";
+        }
+        const count = records.filter((row) => row.selected).length;
+        byId("counts").textContent =
+          `${records.length} 条 · ${records.filter((row) => row.day !== row.base).length} 条有草稿`;
+        for (const row of records) {
+          const changed = row.day !== row.base;
+          byId(`date${row.id}`).value = row.day;
+          const base = byId(`base${row.id}`);
+          base.className = changed ? "changed" : "";
+          base.textContent = changed ? `草稿 · 原 ${row.base} 日` : "无改动";
+          byId(`preview${row.id}`).disabled = !changed || Boolean(action);
+        }
+        byId("scope").textContent = `选中 ${count} 条 · 仅分享标题和当前草稿日期`;
+        byId("ask").disabled = !count;
+        byId("ask").textContent = proposal.length ? "按当前选择重新生成" : "让 AI 建议延期两天";
+        byId("undo").disabled = !undo.length;
+        byId("redo").disabled = !redo.length;
+        byId("scenario").disabled = Boolean(action);
+        byId("writes").textContent = `模拟派发 ${writes} 次`;
+        review();
+        controls();
+        if (message !== undefined) byId("status").textContent = message;
+        if (focus) byId(focus).focus();
+      }
+      byId("reset").onclick = () => location.reload();
+      render();
+    </script>
+  </body>
+</html>
