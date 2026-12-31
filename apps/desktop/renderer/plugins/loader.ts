@@ -3,6 +3,7 @@ import type {
   RendererPluginBuilder,
   RendererPluginFacet,
   RendererPluginHost,
+  ResponseLayout,
 } from "@coco/plugin-sdk/renderer";
 import { type DefinedComponent, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import * as React from "react";
@@ -13,6 +14,7 @@ import {
   registerOpenUIComponent,
   unregisterOpenUIByOwner,
 } from "@/genui/library";
+import { useTurnPreviews } from "@/genui/turn-previews";
 import { type PluginView, preparePluginViews, unregisterAppViewsByOwner } from "@/lib/app-views";
 import {
   type BlockRendererComponent,
@@ -112,11 +114,16 @@ export function activateWebPlugin(
   const navItems: Array<Omit<SidebarNavItemDefinition, "ownerId">> = [];
   const sections: Array<Omit<SidebarSectionDefinition, "ownerId">> = [];
   const blocks: Array<{ lang: string; renderer: BlockRendererComponent }> = [];
-  const toolCards: Array<{ toolName: string; renderer: ToolCardRenderer }> = [];
+  const toolCards: Array<{
+    toolName: string;
+    renderer: ToolCardRenderer;
+    responseLayout?: ResponseLayout;
+  }> = [];
   const openuiComponents: Array<{
     component: DefinedComponent;
     slots?: string[];
     selfFramed?: boolean;
+    responseLayout?: ResponseLayout;
     group?: string;
     example?: string;
   }> = [];
@@ -143,12 +150,14 @@ export function activateWebPlugin(
       sidebarNavItem: (item) => navItems.push(item),
       sidebarSection: (section) => sections.push(section),
       blockRenderer: (lang, renderer) => blocks.push({ lang, renderer }),
-      toolCardRenderer: (toolName, renderer) => toolCards.push({ toolName, renderer }),
+      toolCardRenderer: (toolName, renderer, opts) =>
+        toolCards.push({ toolName, renderer, responseLayout: opts?.responseLayout }),
       openuiComponent: (component, opts) =>
         openuiComponents.push({
           component,
           slots: opts?.slots,
           selfFramed: opts?.selfFramed,
+          responseLayout: opts?.responseLayout,
           group: opts?.group,
           example: opts?.example,
         }),
@@ -156,7 +165,7 @@ export function activateWebPlugin(
       settingsCard: (renderer) => settingsCards.push(renderer),
       appView: (spec, component) => appViews.push({ spec, component }),
     },
-    resolvedHost,
+    { ...resolvedHost, useTurnPreviews: useTurnPreviews.bind(null, owner) },
   );
 
   // Collect first: syntax and declaration failures must leave the live UI mounted.
@@ -175,13 +184,17 @@ export function activateWebPlugin(
       registerBlockRenderer(block.lang, block.renderer, { ownerId: owner });
     }
     for (const card of toolCards) {
-      registerToolCardRenderer(card.toolName, card.renderer, { ownerId: owner });
+      registerToolCardRenderer(card.toolName, card.renderer, {
+        ownerId: owner,
+        responseLayout: card.responseLayout,
+      });
     }
     for (const comp of openuiComponents) {
       registerOpenUIComponent(comp.component, {
         ownerId: owner,
         slots: comp.slots,
         selfFramed: comp.selfFramed,
+        responseLayout: comp.responseLayout,
         group: comp.group,
         example: comp.example,
       });

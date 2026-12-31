@@ -5,6 +5,7 @@ import {
   OPENUI_CORE_COMPONENT_GROUPS,
   OPENUI_CORE_ROOT,
 } from "@coco/openui-catalog";
+import type { ResponseLayout } from "@coco/plugin-sdk/renderer";
 import {
   createLibrary,
   type DefinedAction,
@@ -35,7 +36,7 @@ import {
 } from "./form-components";
 
 const extraComponents = new Map<string, ExtensionEntry>();
-const Card = createCard((name) => extraComponents.get(name)?.selfFramed === true);
+const Card = createCard((name) => extraComponents.get(name));
 
 const cocoRpcAction = defineAction({
   name: OPENUI_CORE_ACTIONS[0],
@@ -96,6 +97,7 @@ type ExtensionEntry = {
   slots?: string[];
   ownerId?: string;
   selfFramed?: boolean;
+  responseLayout?: ResponseLayout;
   group?: string;
   example?: string;
 };
@@ -149,6 +151,7 @@ export function registerOpenUIComponent(
     ownerId?: string;
     slots?: string[];
     selfFramed?: boolean;
+    responseLayout?: ResponseLayout;
     group?: string;
     example?: string;
   },
@@ -161,6 +164,7 @@ export function registerOpenUIComponent(
     slots: options?.slots,
     ownerId: options?.ownerId,
     selfFramed: options?.selfFramed,
+    responseLayout: options?.responseLayout,
     group: options?.group,
     example: options?.example,
   });
