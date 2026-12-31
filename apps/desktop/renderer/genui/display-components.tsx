@@ -43,6 +43,10 @@ export function createCard(isSelfFramed: (name: string) => boolean) {
     component: ({ props, bindSource }) => {
       const renderNode = useRenderNode();
       const childNames = extractChildTypeNames(props.children);
+      // A lone navigation link doesn't need a second title, border, or card padding.
+      if (!props.subtitle && props.children?.length === 1 && childNames[0] === "OpenView") {
+        return <span {...(bindSource?.() ?? {})}>{renderNode(props.children)}</span>;
+      }
       const hasSelfFramed = childNames.some(isSelfFramed);
       const allSelfFramed = childNames.length > 0 && childNames.every(isSelfFramed);
 

@@ -1,3 +1,4 @@
+import { APP_LINK_PREFIX } from "@coco/app-protocol";
 import { Check, Copy } from "lucide-react";
 import {
   Component,
@@ -10,8 +11,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import Markdown from "react-markdown";
+import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { AppViewButton } from "@/components/AppViewButton";
 import { COPY_FEEDBACK_MS } from "@/lib/constants";
 import type { UiActionStateDto } from "@/lib/orpc";
 import { createOwnerMapRegistry } from "@/lib/owner-registry";
@@ -39,6 +41,7 @@ export interface BlockRendererProps {
 }
 
 export type CocoUIAction =
+  | { layer: "local"; type: "open_view"; uri: string }
   | { layer: "local"; type: "copy"; text: string }
   | { layer: "local"; type: "open_url"; url: string }
   | { layer: "local"; type: "prefill_input"; text: string }
@@ -221,20 +224,32 @@ export function MessageSegmentsView({
             <div key={`${messageId}-${segment.id}`} className="coco-prose">
               <Markdown
                 remarkPlugins={REMARK_PLUGINS}
+                urlTransform={(url, key, node) =>
+                  key === "href" && node.tagName === "a" && url.startsWith(APP_LINK_PREFIX)
+                    ? url
+                    : defaultUrlTransform(url)
+                }
                 components={{
-                  a: ({ href, children }) => (
-                    <a
-                      href={href}
-                      onClick={(e) => {
-                        if (href) {
-                          e.preventDefault();
-                          onAction({ layer: "local", type: "open_url", url: href });
-                        }
-                      }}
-                    >
-                      {children}
-                    </a>
-                  ),
+                  a: ({ href, children }) =>
+                    href?.startsWith(APP_LINK_PREFIX) ? (
+                      <AppViewButton
+                        uri={href}
+                        pending={Boolean(isTurnStreaming)}
+                        onAction={onAction}
+                      />
+                    ) : (
+                      <a
+                        href={href}
+                        onClick={(e) => {
+                          if (href) {
+                            e.preventDefault();
+                            onAction({ layer: "local", type: "open_url", url: href });
+                          }
+                        }}
+                      >
+                        {children}
+                      </a>
+                    ),
                 }}
               >
                 {segment.text}

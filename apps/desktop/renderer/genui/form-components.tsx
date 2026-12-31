@@ -7,6 +7,7 @@ import {
 import { Loader2 } from "lucide-react";
 import { useContext, useEffect } from "react";
 import { z } from "zod/v4";
+import { AppViewButton } from "@/components/AppViewButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NON_REENTRANT_STATUSES } from "@/lib/actions";
@@ -138,6 +139,22 @@ export const SelectField = defineComponent({
           ))}
         </select>
       </label>
+    );
+  },
+});
+
+export const OpenView = defineComponent({
+  name: "OpenView",
+  description: "Offer a registered app view. Only opens when clicked. Never submits form data.",
+  props: z.object({ uri: z.string() }),
+  component: ({ props }) => {
+    const card = useOpenUICardContext();
+    return (
+      <AppViewButton
+        uri={props.uri}
+        pending={card.isStreaming || !card.closed}
+        onAction={card.dispatchAction}
+      />
     );
   },
 });

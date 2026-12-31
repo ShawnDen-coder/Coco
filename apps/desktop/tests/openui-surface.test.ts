@@ -51,7 +51,7 @@ describe("SurfaceStateStore", () => {
 });
 
 describe("cocoOpenUILibrary", () => {
-  it("parses all 13 built-in components cleanly using strict positional OpenUI Lang", () => {
+  it("parses built-in components cleanly using strict positional OpenUI Lang", () => {
     expect(COCO_OPENUI_SYSTEM_PROMPT).toContain("Card");
     expect(COCO_OPENUI_SYSTEM_PROMPT).toContain("expectedPreimageHash");
 

@@ -23,7 +23,14 @@ import {
   RecoveryCard,
   SummaryChart,
 } from "./display-components";
-import { ActionButton, Form, SchemaForm, SelectField, TextField } from "./form-components";
+import {
+  ActionButton,
+  Form,
+  OpenView,
+  SchemaForm,
+  SelectField,
+  TextField,
+} from "./form-components";
 
 const extraComponents = new Map<string, ExtensionEntry>();
 const Card = createCard((name) => extraComponents.get(name)?.selfFramed === true);
@@ -71,6 +78,7 @@ export const cocoOpenUILibrary = createLibrary({
     SelectField,
     ActionBar,
     ActionButton,
+    OpenView,
     Callout,
   ],
   componentGroups: [...OPENUI_CORE_COMPONENT_GROUPS],

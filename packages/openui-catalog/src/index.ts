@@ -42,6 +42,7 @@ export const OPENUI_CORE_COMPONENTS: Readonly<Record<string, readonly string[]>>
   TextField: ["name", "label", "placeholder", "defaultValue"],
   SelectField: ["name", "label", "options", "defaultValue"],
   ActionBar: ["children"],
+  OpenView: ["uri"],
   ActionButton: [
     "label",
     "actionType",
@@ -91,8 +92,9 @@ export const OPENUI_CORE_COMPONENT_GROUPS: readonly OpenUIComponentGroup[] = [
   },
   {
     name: "交互表单",
-    components: ["SchemaForm", "Form", "TextField", "SelectField", "ActionButton"],
+    components: ["SchemaForm", "Form", "TextField", "SelectField", "ActionButton", "OpenView"],
     notes: [
+      "Use `OpenView(uri)` only within a content card for registered app links, never to submit data. Prefer inline Markdown for navigation alone.",
       "Prefer `SchemaForm` for two-step preview+commit writes driven by operation schemas; use `Form` with `TextField`/`SelectField` + `ActionButton` for custom layouts.",
     ],
   },
@@ -116,6 +118,7 @@ export const OPENUI_CORE_SIGNATURES: Readonly<Record<string, string>> = {
   SelectField:
     "SelectField(name*: string, label*: string, options*: array<{label,value}>, defaultValue: string)",
   ActionBar: "ActionBar(children: array)",
+  OpenView: "OpenView(uri*: string)",
   ActionButton:
     'ActionButton(label*: string, actionType*: string, actionId: string, operationId: string, targetScope: string, layer: "rpc"|"agent"|"local", variant: "default"|"primary"|"danger", isWrite: boolean, entityUris: array<string>, expectedPreimageHash: string, params: object)',
   Callout: 'Callout(tone: "info"|"warning"|"error"|"success", title: string, body*: string)',
@@ -146,6 +149,8 @@ export const CORE_EXAMPLES_BY_NAME: Readonly<Record<string, string>> = {
     'root = Card("变更预览", null, [], null, null, [diff])\ndiff = DiffCard("阈值调整", "city/上海", "a1b2c3d4", [{ field: "maxTempC", before: 35, after: 32 }], null)',
   RecoveryCard:
     'root = Card("待核实", null, [], null, null, [rec])\nrec = RecoveryCard("写入结果未知", "请先执行只读核实，禁止自动重试。", ["weather", "alerts", "--json"], "studio.weather.alerts", "city/上海")',
+  OpenView:
+    'root = Card("外观", null, [], null, null, [entry])\nentry = OpenView("coco://ui/settings/preferences")',
   Callout:
     'root = Card("通知", null, [], null, null, [note])\nnote = Callout("info", "说明", "这是一条简洁的状态提示。")',
 };

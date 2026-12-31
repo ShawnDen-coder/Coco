@@ -1,3 +1,4 @@
+import { type ResolvedAppView, resolveAppView } from "@/lib/app-views";
 import type { UiActionStateDto } from "@/lib/orpc";
 import type { CocoUIAction } from "@/renderers/BlockRegistry";
 import { isExternalHttpUrl } from "../../shared/external-url";
@@ -8,6 +9,7 @@ export type RpcActionHandler = (
 ) => Promise<UiActionStateDto | undefined> | Promise<void> | UiActionStateDto | undefined;
 
 export interface ActionDispatcherDeps {
+  onOpenView?: (target: ResolvedAppView) => void;
   onPrefillInput: (text: string) => void;
   onAgentAction: (action: Extract<CocoUIAction, { layer: "agent" }>) => Promise<void> | void;
   onBlockedAction?: (reason: string, action: Extract<CocoUIAction, { layer: "rpc" }>) => void;
@@ -19,7 +21,7 @@ export const NON_REENTRANT_STATUSES = new Set(["pending", "in_flight", "applied"
 
 /**
  * Three-layer action dispatcher shared by regular UI and OpenUI blocks:
- *   - local: instant renderer actions (copy, safe open_url, prefill_input)
+ *   - local: instant renderer actions (copy, safe open_url, prefill_input, open_view)
  *   - rpc:   deterministic runtime mutations (zero LLM cost), guarded against
  *            streaming/stale/expired cards and duplicate/unknown re-entry
  *   - agent: reasoning actions routed back to Coco via action.submit
@@ -30,6 +32,12 @@ export function createActionDispatcher(deps: ActionDispatcherDeps) {
       switch (action.type) {
         case "copy": {
           await navigator.clipboard?.writeText(action.text);
+          return undefined;
+        }
+        case "open_view": {
+          const target = resolveAppView(action.uri);
+          if (!target || !deps.onOpenView) throw new Error("此入口不可用");
+          deps.onOpenView(target);
           return undefined;
         }
         case "open_url": {

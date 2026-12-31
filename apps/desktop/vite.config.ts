@@ -10,7 +10,12 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./renderer", import.meta.url)),
     },
   },
-  server: { host: "127.0.0.1" },
+  server: {
+    host: "127.0.0.1",
+    // Local Vite bootstrap + verified plugin assets only. Remote devtools intercept
+    // Escape before the renderer can dismiss settings and native app dialogs.
+    headers: { "Content-Security-Policy": "script-src 'self' coco://app 'unsafe-inline'" },
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,

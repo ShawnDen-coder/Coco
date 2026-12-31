@@ -575,11 +575,33 @@ textarea,
   background: transparent;
   padding: 0;
 }
-.coco-prose a {
+.coco-app-link {
+  display: inline;
+  vertical-align: baseline;
+  font: inherit;
+  text-align: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  max-width: 100%;
+}
+.coco-prose a,
+.coco-app-link {
   color: var(--indicator);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--indicator) 45%, transparent);
   text-underline-offset: 2px;
+}
+.coco-app-link:focus-visible {
+  outline: 2px solid var(--indicator);
+  outline-offset: 2px;
+}
+.coco-app-link:disabled {
+  cursor: not-allowed;
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+.coco-app-link:enabled:hover {
+  text-decoration-color: currentColor;
 }
 .coco-prose blockquote {
   border-left: 3px solid var(--indicator);
