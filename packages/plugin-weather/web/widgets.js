@@ -125,7 +125,7 @@ export function renderMetricTile(h, key, title, mainVal, subText, visual = null)
 export function renderHeroSection(h, widget, isCompact = false) {
   return h(
     "div",
-    { className: "flex items-center justify-between gap-4 px-1 pt-1 pb-1" },
+    { className: "flex flex-wrap items-center justify-between gap-2 px-1 pt-1 pb-1" },
     h(
       "div",
       { className: "min-w-0 space-y-0.5" },
@@ -146,7 +146,7 @@ export function renderHeroSection(h, widget, isCompact = false) {
         {
           className: `${isCompact ? "text-[44px]" : "text-[52px]"} leading-none font-light tracking-display tabular-nums`,
         },
-        formatTemp(widget.tempC),
+        Number.isFinite(widget.tempC) ? `${widget.tempC}°` : formatTemp(widget.tempC),
       ),
     ),
     h(

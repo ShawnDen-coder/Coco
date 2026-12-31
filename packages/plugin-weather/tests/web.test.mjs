@@ -175,7 +175,15 @@ describe("studio.weather webFacet registration", () => {
   });
 
   it("registers all composable OpenUI widgets with group and example when host.openui is provided", () => {
+    const preview = {
+      type: "CityWeather",
+      id: "Shenzhen",
+      城市: "深圳 (中国)",
+      温度: "19.1℃",
+      天气: "晴",
+    };
     const openuiRegistered = [];
+    const pinned = new Map();
     const openuiOpts = [];
     const fakeReact = {
       createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
@@ -190,6 +198,7 @@ describe("studio.weather webFacet registration", () => {
     webFacet.declare(
       {
         blockRenderer: () => {},
+        toolCardRenderer: (id, render, options) => pinned.set(id, { render, options }),
         openuiComponent: (comp, opts) => {
           openuiRegistered.push(comp);
           openuiOpts.push(opts);
@@ -197,7 +206,15 @@ describe("studio.weather webFacet registration", () => {
       },
       {
         React: fakeReact,
-        invokeOperation: async () => ({ outcome: "confirmed", data: {} }),
+        invokeOperation: () => assert.fail("do not refetch a matching observation"),
+        useTurnPreviews: (operationId) => {
+          assert.equal(operationId, OP_CURRENT);
+          return [
+            { ...preview, id: "Beijing", 城市: "北京", 温度: "25℃" },
+            { ...preview, 温度: "—" },
+            preview,
+          ];
+        },
         openui: {
           defineComponent: (def) => def,
           z: fakeZ,
@@ -210,6 +227,21 @@ describe("studio.weather webFacet registration", () => {
       WEATHER_OPENUI_COMPONENTS.map((c) => c.name),
     );
     assert.equal(openuiRegistered.length, 9);
+    const index = openuiRegistered.findIndex((c) => c.name === "WeatherHero");
+    const hero = (city) => openuiRegistered[index].component({ props: { city } });
+    assert.equal(openuiOpts[index].responseLayout, "summary");
+    for (const city of ["深圳", "shenzhen"]) {
+      assert.match(JSON.stringify(hero(city)), /19\.1°/);
+    }
+    assert.equal(hero("苏州").props.city, "苏州");
+    const card = pinned.get(OP_CURRENT);
+    assert.equal(card.options.responseLayout, "summary");
+    const render = (output) =>
+      card.render({ tool: { output, uiHint: { retryReadParams: { city: "深圳" } } } });
+    assert.match(JSON.stringify(render(JSON.stringify({ ok: true, preview }))), /19\.1°/);
+    for (const output of ['{"ok":', JSON.stringify({ ok: false, preview })]) {
+      assert.equal(render(output).props.city, "深圳");
+    }
     assert.equal(
       openuiOpts.every(
         (opt) => opt?.selfFramed === true && Boolean(opt?.group) && Boolean(opt?.example),
