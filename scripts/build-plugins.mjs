@@ -85,7 +85,7 @@ export function buildPlugin(directory) {
   const program = ts.createProgram(config.fileNames, config.options);
   const files = new Map();
   const result = program.emit(undefined, (path, code) => {
-    if (!isInsideRoot(config.options.outDir, path) || !path.endsWith(".js"))
+    if (!isInsideRoot(config.options.outDir, path) || !/\.m?js$/.test(path))
       throw Error(`Unexpected output: ${path}`);
     files.set(relative(config.options.outDir, path).split(sep).join("/"), code);
   });
@@ -102,7 +102,7 @@ export function buildPlugin(directory) {
   const stage = mkdtempSync(join(tmpdir(), "coco-plugin-build-"));
   try {
     for (const [file, code] of files) ts.sys.writeFile(join(stage, file), code);
-    for (const asset of ["plugin.json", "skills", "web/assets"]) {
+    for (const asset of ["plugin.json", "mcp.json", "hooks.json", "skills", "web/assets"]) {
       if (existsSync(join(src, asset)))
         cpSync(join(src, asset), join(stage, asset), { recursive: true });
     }

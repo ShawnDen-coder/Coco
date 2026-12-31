@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.plugin.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.mts"]
+}

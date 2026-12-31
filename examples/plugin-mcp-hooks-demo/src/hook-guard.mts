@@ -3,9 +3,9 @@ for await (const chunk of process.stdin) {
   raw += chunk;
 }
 
-let event = {};
+let event: { hook_event_name?: string; tool_input?: unknown };
 try {
-  event = JSON.parse(raw || "{}");
+  event = JSON.parse(raw || "{}") ?? {};
 } catch {
   process.exit(0);
 }

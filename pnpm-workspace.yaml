@@ -4,5 +4,6 @@ packages:
   - "packages/plugin-sdk"
   - "packages/plugin-shotgrid"
   - "examples/plugin-hello-ts"
+  - "examples/plugin-mcp-hooks-demo"
   - "packages/app-protocol"
   - "packages/openui-catalog"
