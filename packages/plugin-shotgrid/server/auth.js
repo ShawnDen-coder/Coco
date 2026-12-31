@@ -5,17 +5,29 @@ import {
   OP_AUTH_LOGOUT,
   OP_AUTH_STATUS,
   OP_AUTH_USE,
+  OP_CLI_STATUS,
   PLUGIN_NAME,
   PROFILE_NAME_RE,
 } from "../contract.js";
-import { classifyError, parseEnvelope, redactDeep, redactSecrets } from "./cli.js";
+import { classifyError, isReadOnly, parseEnvelope, redactDeep, redactSecrets } from "./cli.js";
 import { objectSchema } from "./input.js";
 
 function mergeShotGridEnv(baseEnv = process.env, overrideEnv = null) {
   const merged = { ...baseEnv };
+  for (const key of Object.keys(merged)) {
+    if (/^SHOTGRID_/i.test(key) && key !== key.toUpperCase()) {
+      merged[key.toUpperCase()] = merged[key];
+      delete merged[key];
+    }
+  }
   if (overrideEnv) {
     for (const key of Object.keys(merged)) {
-      if (key.startsWith("SHOTGRID_") && key !== "SHOTGRID_BIN") {
+      // Replace credentials, never the administrator's read-only or timeout policy.
+      if (
+        /^SHOTGRID_(BASE_URL|USERNAME|PASSWORD|SCRIPT_NAME|SCRIPT_KEY|AUTH_TOKEN|SESSION_TOKEN)$/i.test(
+          key,
+        )
+      ) {
         delete merged[key];
       }
     }
@@ -31,10 +43,10 @@ function validateBaseUrl(raw) {
   if (!text) return { ok: false, message: "请输入 ShotGrid 站点地址" };
   try {
     const parsed = new URL(text);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return { ok: false, message: "站点地址必须以 https:// 或 http:// 开头" };
+    if (!/^https:\/\/[^\s\\/@?#]+\/?$/i.test(text)) {
+      return { ok: false, message: "请输入 HTTPS 站点根地址，不含账号、路径或查询参数" };
     }
-    return { ok: true, value: text };
+    return { ok: true, value: parsed.origin };
   } catch {
     return { ok: false, message: "站点地址格式不正确" };
   }
@@ -63,15 +75,86 @@ export function createShotGridClient(rawRunCli, baseEnv) {
   const resolveActorKey = (ctx) =>
     ctx?.principal?.authMode === "team" ? `team:${ctx.principal.actorId ?? ""}` : "local";
 
-  const getActiveEnv = (ctx) =>
-    mergeShotGridEnv(baseEnv, authEnvByActor.get(resolveActorKey(ctx)) ?? null);
+  let connectionRevision = 0;
+  const connectionByEnv = new WeakMap();
+  const getActiveEnv = (ctx) => {
+    const connection = authEnvByActor.get(resolveActorKey(ctx));
+    const env = mergeShotGridEnv(baseEnv, connection?.credentials);
+    if (connection) connectionByEnv.set(env, connection.revision);
+    return env;
+  };
 
   const runCli = (args, runOpts = {}, ctx = undefined) => {
     const env = runOpts.env ?? getActiveEnv(ctx);
     return rawRunCli(args, { ...runOpts, env, signal: runOpts.signal ?? ctx?.signal });
   };
 
+  // Resolve the effective target without refreshing credentials during a dry run.
+  // Only return public identity fields; never persist tokens or profile contents.
+  async function writeTarget(env, ctx) {
+    if (env.SHOTGRID_BASE_URL) {
+      const url = validateBaseUrl(env.SHOTGRID_BASE_URL);
+      if (!url.ok) throw Error(url.message);
+      return { site: url.value, source: "environment", revision: connectionByEnv.get(env) };
+    }
+    const list = await runCli(["auth", "list", "--json"], { env }, ctx);
+    const envelope = parseEnvelope(list.stdout);
+    const profiles = envelope?.data;
+    const profile = profiles?.profiles?.find((p) => p.name === profiles.current);
+    const url = validateBaseUrl(profile?.site);
+    if (list.exitCode !== 0 || envelope?.ok !== true || !url.ok || !profile?.name)
+      throw Error("请先连接 ShotGrid 或选择本机登录档案");
+    return { site: url.value, source: "profile", profile: profile.name };
+  }
+
   function declareAuth(builder) {
+    builder.operation({
+      operationId: OP_CLI_STATUS,
+      description: "离线检测本机 ShotGrid CLI 版本、契约兼容性与只读模式，不访问站点。",
+      system: PLUGIN_NAME,
+      declaredRiskLevel: "read",
+      hasWrites: false,
+      parameterSchema: { type: "object", properties: {}, additionalProperties: false },
+      inputSchema: objectSchema(() => ({ ok: true, data: {} })),
+      preview: async () => ({
+        targetUris: ["coco:plugin:studio.shotgrid:cli"],
+        preimageHash: "read",
+        diffs: [],
+        affectedRows: 0,
+      }),
+      execute: async (_input, ctx) => {
+        const activeEnv = getActiveEnv(ctx);
+        const result = await runCli(
+          ["--version", "--json"],
+          { env: activeEnv, timeoutMs: 8000 },
+          ctx,
+        );
+        const envelope = parseEnvelope(result.stdout);
+        const info = envelope?.ok === true ? envelope.data : null;
+        const readOnly = isReadOnly(activeEnv);
+        const ready =
+          result.exitCode === 0 &&
+          info?.name === "shotgrid-cli" &&
+          info.contractVersion === 1 &&
+          typeof info.version === "string";
+        if (ready)
+          return {
+            outcome: "confirmed",
+            data: { ready, readOnly, version: info.version, contractVersion: info.contractVersion },
+          };
+        const unavailable = Boolean(result.spawnError || result.timedOut || result.aborted);
+        return {
+          outcome: "confirmed",
+          data: {
+            ready: false,
+            code: unavailable ? "CLI_UNAVAILABLE" : "CLI_INCOMPATIBLE",
+            message: unavailable
+              ? "无法启动 ShotGrid CLI。请安装 shotgrid-cli 并检查 PATH 或 SHOTGRID_BIN。"
+              : "ShotGrid CLI 版本不兼容。请使用支持 JSON 契约 v1 的版本。",
+          },
+        };
+      },
+    });
     builder.operation({
       operationId: OP_AUTH_STATUS,
       description: "检查当前 ShotGrid CLI 登录状态",
@@ -101,7 +184,13 @@ export function createShotGridClient(rawRunCli, baseEnv) {
             data: { authenticated: true, info },
           };
         }
-        const code = env?.error?.code ?? "AUTH_REQUIRED";
+        const code =
+          env?.error?.code ??
+          (result.spawnError
+            ? "CLI_UNAVAILABLE"
+            : result.exitCode === 3
+              ? "AUTH_REQUIRED"
+              : "CLI_ERROR");
         const message = redactSecrets(
           env?.error?.message || result.spawnError || result.stderr || "未登录 ShotGrid",
           activeEnv,
@@ -115,7 +204,7 @@ export function createShotGridClient(rawRunCli, baseEnv) {
 
     builder.operation({
       operationId: OP_AUTH_CONNECT,
-      description: "使用环境变量凭据校验并连接到 ShotGrid（凭据仅驻留当前进程内存，不落盘）",
+      description: "仅限用户在 ShotGrid 工作台直接登录，禁止在对话中索取或传递凭据。",
       system: PLUGIN_NAME,
       declaredRiskLevel: "draft_write",
       hasWrites: false,
@@ -164,15 +253,11 @@ export function createShotGridClient(rawRunCli, baseEnv) {
         }
         return { ok: false, message: "不支持的认证方式" };
       }),
-      preview: async (input) => ({
-        targetUris: [`coco:plugin:studio.shotgrid:auth:${input.method}`],
-        preimageHash: "memory",
-        diffs: [
-          { path: "baseUrl", before: null, after: input.baseUrl },
-          { path: "method", before: null, after: input.method },
-        ],
-        affectedRows: 0,
-      }),
+      // The agent writes prepared arguments to a change set. Credentials must
+      // only enter via the settings card's direct in-memory invocation.
+      preview: async () => {
+        throw Error("请在 ShotGrid 工作台登录，不要在对话中输入凭据");
+      },
       execute: async (input, ctx) => {
         const actorKey = resolveActorKey(ctx);
         const candidateCreds = buildCredentialEnv(input);
@@ -183,7 +268,10 @@ export function createShotGridClient(rawRunCli, baseEnv) {
         });
         const env = parseEnvelope(result.stdout) ?? parseEnvelope(result.stderr);
         if (result.exitCode === 0 && env?.ok === true) {
-          authEnvByActor.set(actorKey, candidateCreds);
+          authEnvByActor.set(actorKey, {
+            credentials: candidateCreds,
+            revision: ++connectionRevision,
+          });
           const info = env.data
             ? { ...redactDeep(env.data, candidateEnv), source: "memory" }
             : { source: "memory" };
@@ -308,5 +396,5 @@ export function createShotGridClient(rawRunCli, baseEnv) {
       },
     });
   }
-  return { getActiveEnv, runCli, resolveActorKey, declareAuth };
+  return { getActiveEnv, runCli, resolveActorKey, declareAuth, writeTarget };
 }

@@ -1,6 +1,7 @@
 export const PLUGIN_NAME = "studio.shotgrid";
 export const PLUGIN_VERSION = "0.1.0";
 
+export const OP_CLI_STATUS = "studio.shotgrid.cliStatus";
 export const OP_AUTH_STATUS = "studio.shotgrid.authStatus";
 export const OP_AUTH_CONNECT = "studio.shotgrid.authConnect";
 export const OP_AUTH_DISCONNECT = "studio.shotgrid.authDisconnect";
