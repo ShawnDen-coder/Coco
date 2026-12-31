@@ -13,9 +13,9 @@
 
 ## 摘要与核心主张
 
-**核心主张**：Coco 无需推翻现有的 Pi-First 双应用架构。只要在现有底座上增加一个支持启动期不可变 Port 组合的 SQLite 领域内核（L2）和声明式扩展协议（L3），就可以在不写死具体业务的前提下，安全承载 ShotGrid/TAPD 协同、定时任务、固定操作与数据看板。反过来说，如果不先把 `EntityRef`、持久化审批与意图哈希、`unknown` 写熔断和原子快照发布固化在内核层，上层用户扩展越丰富，平台越容易陷入脏数据、越权审批和静默断更。
+**核心主张**：Coco 无需推翻现有的 Pi-First 双应用架构。只要在现有底座上增加一个支持启动期不可变 Port 组合的 SQLite 领域内核（L2）和声明式扩展协议（L3），就可以在不写死具体业务的前提下，安全承载多平台协同、定时任务、固定操作与数据看板。反过来说，如果不先把 `EntityRef`、持久化审批与意图哈希、`unknown` 写熔断和原子快照发布固化在内核层，上层用户扩展越丰富，平台越容易陷入脏数据、越权审批和静默断更。
 
-本 RFC 定义 P0 阶段要冻结的模块边界、核心契约、SQLite（WAL）表结构、故障恢复状态机和验收切片。具体的业务口径（如皮肤管线阶段、某项目的自定义字段映射、门禁会签人名单）不写进内核，而是留给后续用户通过 L3 声明式扩展包定义。
+本 RFC 定义 P0 阶段要冻结的模块边界、核心契约、SQLite（WAL）表结构、故障恢复状态机和验收切片。具体的业务口径（如管线阶段、某项目的自定义字段映射、门禁会签人名单）不写进内核，而是留给后续用户通过 L3 声明式扩展包定义。
 
 ---
 
@@ -52,7 +52,7 @@
 - 不引入 Postgres、Redis、BullMQ 或分布式集群；单实例阶段使用 SQLite（WAL）加进程内调度器与租约锁。
 - 不构建拖拽式低代码流程编排器或自由 BI 画布；用户扩展统一采用声明式 Manifest + Agent 起草 + Diff 发布。
 - 不引入 Loro CRDT、E2EE P-384 设备配对或 ACP 多 Coding Agent 抽象。
-- 不在 P0 实现 OpenUI 渲染画布、多级会签流、冻结期日历和企微/飞书回调渠道（只预留对应字段和状态位）。
+- 不在 P0 实现 OpenUI 渲染画布、多级会签流、冻结期日历和外部消息回调渠道（只预留对应字段和状态位）。
 
 ---
 
@@ -71,8 +71,8 @@ flowchart TD
   end
 
   subgraph L1["L1 平台连接器（apps/server/src/connectors/*）"]
-    SG["ShotGrid Connector"]
-    TAPD["TAPD Connector"]
+    SYS_A["System A Connector"]
+    SYS_B["System B Connector"]
     More["后续平台 Connector"]
   end
 
@@ -88,8 +88,8 @@ flowchart TD
   Http --> Core
   Ext -->|"受控声明与校验加载"| Core
   Core -->|"工具注册 + ctx.ui 审批桥"| Pi
-  Core -->|"舱壁限流 + CredentialPort"| SG
-  Core -->|"舱壁限流 + CredentialPort"| TAPD
+  Core -->|"舱壁限流 + CredentialPort"| SYS_A
+  Core -->|"舱壁限流 + CredentialPort"| SYS_B
   Core -->|"舱壁限流 + CredentialPort"| More
   Core --> DB
 ```
@@ -98,7 +98,7 @@ flowchart TD
 
 | 层级   | 目录/载体                                                                                  | 负责内容                                                                                               | 禁止依赖/出现的内容                                                  |
 | :----- | :----------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------- |
-| **L0** | 现有 `apps/server/src/{index,config,server,event-stream,providers}.ts` 与 `apps/web/src/*` | Agent 会话循环、HTTP/RPC 传输、事件流、前端外壳与侧栏注册表                                            | 禁止硬编码 `shotgrid`、`tapd`、`skin` 或具体项目自定义字段           |
+| **L0** | 现有 `apps/server/src/{index,config,server,event-stream,providers}.ts` 与 `apps/web/src/*` | Agent 会话循环、HTTP/RPC 传输、事件流、前端外壳与侧栏注册表                                            | 禁止硬编码特定业务系统或项目自定义字段                               |
 | **L1** | `apps/server/src/connectors/<system>/`                                                     | 外部平台原子读写原语、Schema 自发现、限流/熔断舱壁、Token 刷新                                         | 禁止直接操作 SQLite 业务表或绕过 `CredentialPort` 读取 `process.env` |
 | **L2** | `apps/server/src/domain/`                                                                  | `Principal`、`EntityRef`、`Operation`、`ChangeSet`、`Approval`、`Scheduler`、`Dataset`、扩展加载与沙箱 | 禁止写死任何单一平台或垂类业务实体名；只能通过接口注册 L1/L3         |
 | **L3** | 数据目录下的受控扩展包（如 `<dataDir>/extensions/` + SQLite `extension_revisions`）        | 用户或 Agent 起草的口径、映射、规则、组合操作、调度、看板声明                                          | 禁止向主进程加载任意 JS；禁止绕过风险合成降低审批等级                |
@@ -120,15 +120,15 @@ flowchart TD
 
 ### 借鉴与舍弃 Lody 的边界
 
-| 决策     | 内容                                                                    | 理由                                                                          |
-| :------- | :---------------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **借鉴** | 启动期不可变 Port + 公共边界检查                                        | 与 Local / Team C/S 双模式目标一致，阻止隐式耦合                              |
-| **借鉴** | Durable / Ephemeral 分离 + Durable Outbox                               | `datasets`/`approvals`/`audit_logs` 持久落库，SSE 增量与工具进度保持瞬时      |
-| **借鉴** | 审批响应绑定意图哈希                                                    | 防止审批后参数被篡改或重放                                                    |
-| **借鉴** | `ScheduleTriggerSchema`（`manual`/`once`/`interval`/`cron`）+ 变更 Diff | 统一固定操作与定时任务引擎；防止修改 cron 或白名单变成后门                    |
-| **舍弃** | Loro CRDT                                                               | 外部权威平台（ShotGrid/TAPD）与变更账本需要单一真相源，不能用 CRDT 合并写操作 |
-| **舍弃** | E2EE 与 P-384 多机配对                                                  | 内网 Team C/S 与本机回环场景使用 HTTPS + SSO/Token 即可                       |
-| **舍弃** | ACP 多 Coding Agent 抽象                                                | Coco 坚持 Pi-First，需要抽象的是业务连接器与 `Operation`                      |
+| 决策     | 内容                                                                    | 理由                                                                     |
+| :------- | :---------------------------------------------------------------------- | :----------------------------------------------------------------------- |
+| **借鉴** | 启动期不可变 Port + 公共边界检查                                        | 与 Local / Team C/S 双模式目标一致，阻止隐式耦合                         |
+| **借鉴** | Durable / Ephemeral 分离 + Durable Outbox                               | `datasets`/`approvals`/`audit_logs` 持久落库，SSE 增量与工具进度保持瞬时 |
+| **借鉴** | 审批响应绑定意图哈希                                                    | 防止审批后参数被篡改或重放                                               |
+| **借鉴** | `ScheduleTriggerSchema`（`manual`/`once`/`interval`/`cron`）+ 变更 Diff | 统一固定操作与定时任务引擎；防止修改 cron 或白名单变成后门               |
+| **舍弃** | Loro CRDT                                                               | 外部权威平台与变更账本需要单一真相源，不能用 CRDT 合并写操作             |
+| **舍弃** | E2EE 与 P-384 多机配对                                                  | 内网 Team C/S 与本机回环场景使用 HTTPS + SSO/Token 即可                  |
+| **舍弃** | ACP 多 Coding Agent 抽象                                                | Coco 坚持 Pi-First，需要抽象的是业务连接器与 `Operation`                 |
 
 ---
 
@@ -147,7 +147,7 @@ export type Principal =
       actorId: string;
       displayName: string;
       roles: Role[];
-      scopes: string[]; // 例如 ["sg:91", "tapd:12345"] 或 ["*"]
+      scopes: string[]; // 例如 ["sysa:101", "sysb:12345"] 或 ["*"]
       authMode: "local" | "team";
     }
   | {
@@ -177,7 +177,7 @@ export interface StandingGrant {
 ```ts
 /**
  * 物理锚点格式：<system>:<scope>:<Type>/<ID>
- *   示例：sg:91:Task/123, tapd:12345:Story/8891
+ *   示例：sysa:101:Task/123, sysb:12345:Story/8891
  * 业务聚合锚点格式：entity:<namespace>:<Type>/<ID>
  *   示例：entity:game-a:Skin/8801
  */
@@ -508,19 +508,19 @@ stateDiagram-v2
 
 按“先内核与数据链路、后 Agent 接入”拆成 4 个可独立验收的切片：
 
-| 切片                                  | 范围                                                                                                                                                                                                                                        | 出口验收标准                                                                                                                        |
-| :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------- |
-| **Slice 1：健壮内核地基**             | SQLite（WAL）迁移与备份、单实例锁、`server_epoch`、`Principal` + `RBAC` + `audit_logs`、替换 `session-meta.ts`、修复 `submitAction` 跨 slot 搜索、分级 Drain、`check-boundaries.mjs` 扩展规则                                               | 重启后 `seq`/会话状态一致；双开进程启动即拒绝；`pnpm check`/`typecheck`/`test`/`build`/`smoke` 全绿                                 |
-| **Slice 2：零 LLM 数据与调度链路**    | `Connector` 舱壁与 `CredentialPort`（先接 ShotGrid + TAPD 只读）、`Dataset` 原子发布、`entity_links`、`Scheduler`（`manual`/`cron` + 租约/`fencing_token`/`misfire`）、一级侧栏视图接入 1 张只读看板 + 数据新鲜度提示                       | 模拟断网/空数组/401 时看板不丢历史数据；强杀后只读任务按策略恢复；零 LLM 调用跑通双平台同步与看板刷新                               |
-| **Slice 3：可信写操作与用户扩展骨架** | `Operation`/`ChangeSet` 写状态机（`preimageHash`、`canonicalArgsHash`、`unknown` 熔断）、持久化 `Approval` + `StandingGrant`、最小 `Extension Manifest`（`draft -> validated -> active` + 回滚）并把首个 ShotGrid/TAPD 场景迁移为标准扩展包 | 故障注入下验证 `unknown` 熔断、CAS 拒写和扩展风险“只升不降”；单扩展报错不拖死其他扩展；补齐 3 个 TLA+/Lean 模型并接入 `pnpm formal` |
-| **Slice 4：接回 Pi Agent**            | 挂载同一批 `Operation` 作为 Agent 工具、打通 `ctx.ui.confirm` → 持久化审批桥、支持定时任务越权写挂起待审并通知、打通 Agent 起草扩展包 Diff → 人审发布、`findings` 队列接入看板与对话                                                        | 自然语言调用写操作必经服务端真实 Diff 审批；定时任务高风险动作挂起且不阻塞调度器；人 + Agent 能完成一次扩展草稿校验到发布回滚       |
+| 切片                                  | 范围                                                                                                                                                                                                                               | 出口验收标准                                                                                                                        |
+| :------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| **Slice 1：健壮内核地基**             | SQLite（WAL）迁移与备份、单实例锁、`server_epoch`、`Principal` + `RBAC` + `audit_logs`、替换 `session-meta.ts`、修复 `submitAction` 跨 slot 搜索、分级 Drain、`check-boundaries.mjs` 扩展规则                                      | 重启后 `seq`/会话状态一致；双开进程启动即拒绝；`pnpm check`/`typecheck`/`test`/`build`/`smoke` 全绿                                 |
+| **Slice 2：零 LLM 数据与调度链路**    | `Connector` 舱壁与 `CredentialPort`（先接两个只读示例系统）、`Dataset` 原子发布、`entity_links`、`Scheduler`（`manual`/`cron` + 租约/`fencing_token`/`misfire`）、一级侧栏视图接入 1 张只读看板 + 数据新鲜度提示                   | 模拟断网/空数组/401 时看板不丢历史数据；强杀后只读任务按策略恢复；零 LLM 调用跑通双平台同步与看板刷新                               |
+| **Slice 3：可信写操作与用户扩展骨架** | `Operation`/`ChangeSet` 写状态机（`preimageHash`、`canonicalArgsHash`、`unknown` 熔断）、持久化 `Approval` + `StandingGrant`、最小 `Extension Manifest`（`draft -> validated -> active` + 回滚）并把首个连接器场景迁移为标准扩展包 | 故障注入下验证 `unknown` 熔断、CAS 拒写和扩展风险“只升不降”；单扩展报错不拖死其他扩展；补齐 3 个 TLA+/Lean 模型并接入 `pnpm formal` |
+| **Slice 4：接回 Pi Agent**            | 挂载同一批 `Operation` 作为 Agent 工具、打通 `ctx.ui.confirm` → 持久化审批桥、支持定时任务越权写挂起待审并通知、打通 Agent 起草扩展包 Diff → 人审发布、`findings` 队列接入看板与对话                                               | 自然语言调用写操作必经服务端真实 Diff 审批；定时任务高风险动作挂起且不阻塞调度器；人 + Agent 能完成一次扩展草稿校验到发布回滚       |
 
 ---
 
 ## 十、未决决策（评审时需拍板）
 
 1. **主部署形态**：是否确认将“定时同步 + 公共看板”定为 **Team C/S 内网常驻服务**，只把依赖本机 DPAPI/个人登录态的个别动作标为 `local_only`？
-2. **ShotGrid 与 TAPD 服务端凭据**：两个平台目前分别能否申请到服务端机器账号 / API Token？是否需要支持 `sudo_as_login` 透传操作人？
+2. **外部平台服务端凭据**：目标平台目前分别能否申请到服务端机器账号 / API Token？是否需要支持代理操作人身份透传？
 3. **Team C/S 认证来源**：优先对接企业 SSO / 反向代理可信头，还是早期先用极简用户表过渡？
 4. **首版 `Extension` 晋升范围**：P0 是否只做 **`draft -> active` + 版本回滚**，等多人协同上线后再补 `personal -> project -> team` 晋升审批流？
 5. **规则/对账查询表达式选型**：`checks[].queryRef` 首期采用受限 JSON 条件 AST（实现简单、最安全）还是只读受控 SQL 视图（表达力更强、需严格 AST 白名单与 `SQLITE_AUTHORIZER` 限制）？
