@@ -14,7 +14,8 @@ export function viewCard(uri) {
 /** Offline assistant response, persisted by Pi exactly like a completed turn. */
 export async function seedAppViewSession(dataDir, additionalLinks = [], intro = "") {
   const cwd = join(dataDir, "brain");
-  const sessions = join(cwd, ".pi", "sessions");
+  const sessions = join(dataDir, "agent", "sessions");
+  await mkdir(cwd, { recursive: true });
   await mkdir(sessions, { recursive: true });
   const manager = SessionManager.create(cwd, sessions);
   manager.appendMessage({ role: "user", content: "在哪里调整字号？", timestamp: Date.now() });

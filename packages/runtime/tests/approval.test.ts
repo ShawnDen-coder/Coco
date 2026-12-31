@@ -70,7 +70,12 @@ describe("createApprovalController", () => {
     expect(await pending).toBeUndefined();
   });
 
-  it("auto-blocks when approval times out", async () => {
+  it.each([
+    "/data/brain/.pi/models.json",
+    "/data/agent/settings.json",
+    "~/.coco/AGENTS.md",
+    String.raw`..\agent\skills\example\SKILL.md`,
+  ])("auto-blocks agent configuration writes to %s when approval times out", async (path) => {
     vi.useFakeTimers();
     try {
       const { trigger, onResolved } = setup(50);
@@ -78,7 +83,7 @@ describe("createApprovalController", () => {
         type: "tool_call",
         toolCallId: "tc-4",
         toolName: "write",
-        input: { path: "/data/brain/.pi/models.json", content: "{}" },
+        input: { path, content: "{}" },
       } as ToolCallEvent);
 
       vi.advanceTimersByTime(60);

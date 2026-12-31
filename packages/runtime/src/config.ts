@@ -82,7 +82,10 @@ const STRIP_SECRET_ENV_NAMES = [
 
 export function stripSecrets(env: NodeJS.ProcessEnv) {
   delete env.COCO_ACCESS_TOKEN;
-  delete env.PI_OAUTH_CALLBACK_HOST;
+  // A terminal launching Coco may itself be a Pi session. Do not pass its CLI
+  // configuration, identifiers or extension-specific environment to the utility process.
+  for (const key of Object.keys(env))
+    if (/^PI_/i.test(key) && key !== "PI_OFFLINE") delete env[key];
   for (const name of STRIP_SECRET_ENV_NAMES) delete env[name];
 }
 export const DEFAULT_LOCAL_PLUGIN_ALLOWED_URLS = [

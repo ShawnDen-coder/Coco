@@ -70,6 +70,19 @@ it("runs a portable package through Pi: rejection, context, tools, one aggregate
   const source = join(dir, "package");
   const data = join(dir, "data");
   createPackage(source);
+  writeFileSync(join(dir, "AGENTS.md"), "external-ancestor-instructions");
+  for (const [folder, name] of [
+    [join(data, "agent"), "personal"],
+    [join(dir, ".agents"), "shared"],
+    [join(data, "brain", ".agents"), "project"],
+  ]) {
+    const path = join(folder, "skills", name);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(
+      join(path, "SKILL.md"),
+      `---\nname: ${name}\ndescription: isolated-${name}-skill\n---\nExample`,
+    );
+  }
   const config = () =>
     loadAndStripEnv(
       { DATA_DIR: data, COCO_PLUGIN_ALLOWED_COMMANDS: "node", DEEPSEEK_API_KEY: "fixture-only" },
@@ -158,7 +171,14 @@ it("runs a portable package through Pi: rejection, context, tools, one aggregate
     expect(JSON.stringify(requests)).not.toContain("reject-this");
     expect(JSON.stringify(requests[0])).toContain("fixture-session-context");
     expect(JSON.stringify(requests[0])).toContain("fixture-user-context");
-    expect(JSON.stringify(requests[0])).toContain("marker-ok");
+    const request = JSON.stringify(requests[0]);
+    expect(request).toContain("You are Coco");
+    expect(request).not.toContain("设置 → 扩展 → MCP 服务");
+    expect(request).toContain("isolated-personal-skill");
+    expect(request).not.toMatch(
+      /external-ancestor-instructions|isolated-(shared|project)-skill|coding assistant running inside pi|Pi documentation/,
+    );
+    expect(request).toContain("marker-ok");
     expect(JSON.stringify(requests[0])).not.toMatch(/marker-bad|marker-deep/);
     expect(JSON.stringify(requests[1])).toContain("fixture-result-context");
     expect(JSON.stringify(requests[2])).toContain("continue-a");

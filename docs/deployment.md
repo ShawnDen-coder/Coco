@@ -13,7 +13,13 @@ GitHub Releases 提供 Windows（`.exe`）、macOS（`.dmg`）与 Linux（`.AppI
 3. Coco 在临时副本上检查数据库并执行必要的升级，确认通过后才启用该目录。它拒绝带运行锁、符号链接、团队归属或混合身份的数据，不会合并或覆盖现有目录。
 4. 重新配置密钥并核对会话、插件与定时任务。导入不复制 `secrets/`，不迁移旧浏览器偏好，也不会重写历史消息中的绝对路径。保留备份以便回退。
 
-默认位置是 Electron 用户数据目录下的 `data/`（Windows 为 `%APPDATA%\Coco\data`，macOS 为 `~/Library/Application Support/Coco/data`，Linux 为 `~/.config/Coco/data`）。开发者可用 `DATA_DIR` 指定单独的测试目录。不要让多个版本共享可写目录。
+新安装默认使用 `~/.coco/`（Windows 为 `%USERPROFILE%\.coco`）。已有安装继续使用 Electron 用户数据目录中的 `data/`，例如 Windows 的 `%APPDATA%\Coco\data`，避免破坏历史绝对路径和凭据。可用 `DATA_DIR` 显式指定独立目录。如果两个位置都有 Coco 数据，请明确选择，不会自动合并。不要让多个版本共享可写目录。
+
+升级前请关闭 Coco 并备份整个数据目录。首次启动时，Coco 在持有目录锁的情况下将本应用旧的 `brain/.pi/` 移至同一数据目录下的 `agent/`。如果新旧 Agent 目录同时存在，启动将停止，不覆盖任一目录。请先核对备份再处理冲突。不会迁移独立 Pi CLI 的配置。若需回退，请恢复升级前的完整备份。
+
+- `AGENTS.md` 是 Coco 的个人指令。旧版 `brain/AGENTS.md` 仍有效；工作目录及记忆保留在 `brain/`。
+- `agent/sessions/` 存放会话，`agent/skills/` 存放个人技能。Coco 还会加载已启用插件的技能，但不自动载入用户主目录或父目录中的共享技能、指令、CLI 扩展和提示模板。通过「设置 → 扩展」管理插件及 MCP 服务。
+- `secrets/` 与指令、会话分开，密钥仍由桌面端的系统安全存储保护。目录隔离不是文件系统沙箱。
 
 ## 从源码构建
 

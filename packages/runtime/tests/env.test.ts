@@ -9,6 +9,8 @@ describe("loadAndStripEnv", () => {
       ANTHROPIC_API_KEY: "sk-ant-123",
       GEMINI_API_KEY: "gem-456",
       PATH: "/usr/bin",
+      PI_CODING_AGENT_DIR: "/unrelated/pi",
+      PI_PACKAGE_DIR: "/unrelated/cli",
     };
 
     const config = loadAndStripEnv(
@@ -27,5 +29,7 @@ describe("loadAndStripEnv", () => {
     expect(processEnv.ANTHROPIC_API_KEY).toBeUndefined();
     expect(processEnv.GEMINI_API_KEY).toBeUndefined();
     expect(processEnv.PATH).toBe("/usr/bin");
+    expect(processEnv.PI_CODING_AGENT_DIR).toBeUndefined();
+    expect(processEnv.PI_PACKAGE_DIR).toBeUndefined();
   });
 });

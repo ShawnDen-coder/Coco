@@ -24,7 +24,7 @@ export function AboutPane() {
   const copyDiagnostics = async () => {
     const info = [
       "App: Coco (ADE Desktop)",
-      "Runtime: pi-coding-agent (embedded utility process)",
+      "Runtime: Coco Runtime (embedded utility process)",
       "Storage: SQLite (WAL) + JSONL sessions",
       `Platform: ${platform}`,
       `UserAgent: ${userAgent}`,
@@ -67,7 +67,7 @@ export function AboutPane() {
             label="引擎"
             control={
               <span data-text-selectable className="font-mono text-footnote text-muted-foreground">
-                pi-coding-agent
+                Coco Runtime
               </span>
             }
           />

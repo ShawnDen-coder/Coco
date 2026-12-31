@@ -1,6 +1,6 @@
 import { existsSync, lstatSync } from "node:fs";
 import { cp, lstat, mkdir, mkdtemp, realpath, rename, rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isInsideRoot } from "@coco/plugin-sdk/node";
 import { resolveDesktopOwner } from "./domain/desktop-owner.js";
@@ -12,6 +12,8 @@ const entries = [
   "coco.sqlite",
   "coco.sqlite-wal",
   "brain",
+  "AGENTS.md",
+  "agent",
   "workspaces",
   "plugins",
   "plugins.lock.json",
@@ -71,6 +73,8 @@ export async function importPersonalProfile(sourceDir: string, dataDir: string) 
         force: false,
         errorOnExist: true,
         async filter(path) {
+          const entryPath = relative(source, path).split(sep).join("/").toLowerCase();
+          if (entryPath === "agent/auth.json" || entryPath === "brain/.pi/auth.json") return false;
           const stat = await lstat(path);
           if (!stat.isFile() && !stat.isDirectory())
             throw new Error("备份中包含链接或特殊文件，无法安全导入。");

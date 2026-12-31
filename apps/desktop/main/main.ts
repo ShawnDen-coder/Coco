@@ -13,6 +13,7 @@ import {
   shell,
 } from "electron";
 import { isExternalHttpUrl } from "../shared/external-url.js";
+import { resolveCocoDataDir } from "./profile-path.js";
 import { registerDesktopProtocol } from "./protocol.js";
 import { createRendererHangWatchdog } from "./renderer-hang-watchdog.js";
 import { type DesktopRuntime, startRuntime } from "./runtime-manager.js";
@@ -398,9 +399,12 @@ if (!hasSingleInstanceLock) {
       windowStateFilePath = join(app.getPath("userData"), "window-state.json");
       persistedState = loadWindowState(windowStateFilePath);
 
-      const dataDir = resolve(
-        process.env.DATA_DIR?.trim() || join(app.getPath("userData"), "data"),
-      );
+      const dataDir = resolveCocoDataDir({
+        home: app.getPath("home"),
+        userData: app.getPath("userData"),
+        dataDir: process.env.DATA_DIR,
+        testProfile: !app.isPackaged && Boolean(process.env.COCO_TEST_PROFILE),
+      });
       let importFrom: string | undefined;
       if (process.argv.includes("--import-data")) {
         if (existsSync(dataDir)) throw new Error("目标数据目录已存在，不能覆盖或合并。");
@@ -415,7 +419,7 @@ if (!hasSingleInstanceLock) {
           return;
         }
       } else {
-        mkdirSync(dataDir, { recursive: true });
+        mkdirSync(dataDir, { recursive: true, mode: 0o700 });
       }
       const catalogDir = app.isPackaged
         ? join(process.resourcesPath, "plugins")
