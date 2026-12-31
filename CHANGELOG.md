@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.3.0](https://github.com/ShawnDen-coder/Coco/compare/45fda2e714adc827953f50de5cf1b7ff4fd29984..v0.3.0) - 2026-12-31
+#### Features
+- (**desktop**) clamp and persist window zoom factor - ([45fda2e](https://github.com/ShawnDen-coder/Coco/commit/45fda2e714adc827953f50de5cf1b7ff4fd29984)) - ShawnDen-coder
+- (**planner**) add unified calendar and today kanban plugin frontend - ([2eb0afe](https://github.com/ShawnDen-coder/Coco/commit/2eb0afe862cfcbe67948530741086c0911b6c3c3)) - ShawnDen-coder
+#### Bug Fixes
+- (**planner**) use shared typography scale classes - ([332b1b3](https://github.com/ShawnDen-coder/Coco/commit/332b1b3b5831e4f35acda64be3e71e6646eb78ce)) - ShawnDen-coder
+
+- - -
+
 ## [v0.2.0](https://github.com/ShawnDen-coder/Coco/compare/7b5062f13e12d7291e63899503d73b5003f009ec..v0.2.0) - 2026-12-31
 #### Features
 - (**desktop**) unify typography and apply five font sizes across the app - ([e4a21d4](https://github.com/ShawnDen-coder/Coco/commit/e4a21d41fef13cb41d70ea942dfeacc6529044ab)) - ShawnDen-coder
