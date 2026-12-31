@@ -62,6 +62,7 @@ jobs:
       - run: pnpm build
       - run: pnpm plugin:check:all && pnpm plugin:test
       - run: xvfb-run -a pnpm smoke
+      - run: xvfb-run -a pnpm test:plugin-dev
 
   windows-desktop:
     runs-on: windows-latest
