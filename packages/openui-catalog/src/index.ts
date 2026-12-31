@@ -124,6 +124,12 @@ export const OPENUI_CORE_SIGNATURES: Readonly<Record<string, string>> = {
   Callout: 'Callout(tone: "info"|"warning"|"error"|"success", title: string, body*: string)',
 };
 
+export const OPENUI_TOOL_RESULT_GUIDANCE = [
+  "Generic query tables (even with `uiHint.pinned=true`) are collapsed under individual tool calls. Never refer to an automatic table above or below.",
+  'Summarize the findings. Only when a list or table is part of the requested answer, include a `DataTable` for the relevant final `dataRef`, e.g. tbl = DataTable([{ key: "name", label: "名称" }], null, "ref_123", 15). Use actual column keys and snapshot references. Omit exploratory queries and do not copy raw rows.',
+  "When `availableWidgets` are present, compose only relevant plugin widgets. Do not duplicate other pinned cards that already render automatically.",
+].join(" ");
+
 export const OPENUI_CORE_PROMPT_EXAMPLES = [
   [
     'root = Card("标题", "副标题", [], "ref_123", null, [chart])',

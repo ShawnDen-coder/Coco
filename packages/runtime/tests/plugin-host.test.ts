@@ -232,8 +232,11 @@ describe("PluginHost server facet lifecycle", () => {
       expect(prompt).toContain('AcmeBadge("123", true)');
       expect(prompt).toContain("availableWidgets");
       expect(prompt).toContain("ONLY the minimal part(s)");
-      // When no plugin widgets exist, fallback policy avoids redundant generic wrappers.
-      expect(formatCoreOpenUIPrompt("", [])).toContain("already render automatically");
+      for (const policy of [prompt, formatCoreOpenUIPrompt("", [])]) {
+        expect(policy).toContain("collapsed under individual tool calls");
+        expect(policy).toContain("relevant final `dataRef`");
+        expect(policy).toContain("already render automatically");
+      }
 
       // Plugins cannot override built-in OpenUI components.
       expect(() =>

@@ -6,6 +6,7 @@ import {
   OPENUI_CORE_PROMPT_EXAMPLES,
   OPENUI_CORE_ROOT,
   OPENUI_CORE_SIGNATURES,
+  OPENUI_TOOL_RESULT_GUIDANCE,
   type OpenUIComponentCatalogEntry,
 } from "@coco/openui-catalog";
 
@@ -97,14 +98,11 @@ export function formatCoreOpenUIPrompt(
     const note = group.notes?.join(" ") ?? "";
     return `${group.name}: ${sigs.join("; ")}.${note ? ` (${note})` : ""}`;
   });
-  const hasPluginWidgets = extensionComponents.length > 0;
   const pluginLines = formatPluginComponentGroups(extensionComponents);
-  const pinnedPolicyNote = hasPluginWidgets
-    ? "Tool outputs with `availableWidgets` expect you to compose ONLY the relevant plugin OpenUI component(s) inside ```openui (the host suppresses the fallback widget once you do). For `uiHint.pinned=true` outputs with NO matching plugin OpenUI components, do NOT wrap the same `dataRef` in a redundant generic `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a cross-tool synthesis or write form."
-    : "Note: tool outputs with `uiHint.pinned=true` already render automatically in the conversation — do NOT wrap the same `dataRef` in a redundant `openui` `Card` / `KvList` / `DataTable` or re-type raw rows unless adding a new cross-tool synthesis or presenting a write form.";
   return [
     "[Client Capability] This client renders OpenUI Lang inside ```openui fenced blocks.",
-    `Use Markdown for prose and \`\`\`openui when structured cards, tables, charts, diffs, schemas, forms, recovery cards, or plugin composable widgets add clear value. ${pinnedPolicyNote}`,
+    `Use Markdown for prose and \`\`\`openui when structured cards, tables, charts, diffs, schemas, forms, recovery cards, or plugin composable widgets add clear value.`,
+    OPENUI_TOOL_RESULT_GUIDANCE,
     "CRITICAL SYNTAX: Put ```openui alone on its own line, then write ONE OpenUI statement per line, then put the closing ``` alone on its own line (never inline after ```openui). Arguments are STRICTLY POSITIONAL (never use `name=value` named arguments and never wrap args in `{...}`). Use `null` to skip optional slots; `*` marks required fields that cannot be `null`; array fields like `entityUris` and `children` must be `[...]` or `null` (never a string).",
     `Core Component Groups:\n${coreGroupLines.join("\n")}`,
     `Available custom actions: ${OPENUI_CORE_ACTIONS.join(", ")}.`,

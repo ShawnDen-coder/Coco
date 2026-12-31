@@ -33,7 +33,7 @@ Structured CLI `--json` results never require the LLM to re-type large row array
 
 1. **Snapshot persistence**: Structured outputs (`result.data`) are stored in `DataSnapshotStore` returning a bounded `dataRef`.
 2. **Compact LLM receipt**: The tool returns `{ ok, summary, dataRef, hasMore, uiHint, preview, meta }`.
-3. **Deterministic inline cards (`ToolUiHint`)**: Results with `uiHint.pinned = true` (`table`, `record`, `chart`, `diff`, `recovery`, `auth`) render directly outside the folded `TurnProcessSummary` row using `PinnedToolOutputCard` backed by `orpc.dataRef.getPage`.
+3. **Tool result placement (`ToolUiHint`)**: Coco shows successful generic `table` results inside their tool calls, even with `pinned: true`. Expanding a call loads its snapshot via `orpc.dataRef.getPage`. To show a requested list in the answer, use `DataTable` with the final `dataRef`. Other pinned cards, including plugin widgets and recovery controls, retain their inline behavior.
 4. **OpenUI composition**: For custom multi-part workflows, LLMs emit compact ` ```openui ` blocks referencing `dataRef` / `operationId` using:
    - `DataTable`, `KvList`, `SummaryChart`, `DiffCard`, `RecoveryCard`, `SchemaForm`.
 
