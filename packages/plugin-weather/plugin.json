@@ -6,6 +6,12 @@
   "description": "基于 Open-Meteo 的实时天气插件（无需 API Key）：支持全球任意城市搜索、实时天气、未来 48 小时逐时预报、7 日预报分页、多城市对比图与持久化预警阈值检测。",
   "extensions": {
     "com.coco.desktop": {
+      "discovery": {
+        "summary": "城市天气、降雨时段和气象预报",
+        "useWhen": ["出门要带伞吗", "下班会不会下雨", "几点下雨", "hourly weather"],
+        "covers": ["实时天气", "未来 48 小时逐时预报", "未来 7 日预报", "多城市对比"],
+        "limitations": ["不提供历史气象档案"]
+      },
       "capabilities": {
         "contract": "./contract.js",
         "server": "./server.js",
