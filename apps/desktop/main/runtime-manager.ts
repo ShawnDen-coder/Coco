@@ -1,23 +1,41 @@
 import { dirname, join } from "node:path";
+import { type Diagnostic, diagnosticErrorCode } from "@coco/runtime/diagnostics";
 import { MessageChannelMain, shell, utilityProcess, type WebContents } from "electron";
 import type { RuntimeCommand, RuntimeEvent } from "../shared/runtime-messages.js";
 import { createCredentialStore } from "./credentials.js";
 import { isChatGPTAuthorization, isOpenRouterAuthorization } from "./provider-authorization.js";
+import { createRuntimeDiagnostics, type DiagnosticOptions } from "./runtime-diagnostics.js";
 
 export async function startRuntime(options: {
   dataDir: string;
   catalogDir: string;
   importFrom?: string;
   apiKey?: string;
+  diagnosticOptions: DiagnosticOptions;
   onCrash: () => void;
   onPluginsChanged?: () => void;
 }) {
+  const record = createRuntimeDiagnostics(options.diagnosticOptions);
+  let stage: NonNullable<Diagnostic["stage"]> = "credentials";
+  const log = (event: Diagnostic["event"], fields: Omit<Diagnostic, "event"> = {}) =>
+    record("main", { event, stage, ...fields });
+  log("runtime.starting");
   const credentials = createCredentialStore(options.dataDir);
-  const saved = await credentials.load();
-  const child = utilityProcess.fork(join(import.meta.dirname, "../runtime/index.js"), [], {
-    serviceName: "Coco Runtime",
-    cwd: options.importFrom ? dirname(options.dataDir) : options.dataDir,
-  });
+  let saved: Awaited<ReturnType<typeof credentials.load>>;
+  let child: Electron.UtilityProcess;
+  try {
+    saved = await credentials.load();
+    stage = "fork";
+    child = utilityProcess.fork(join(import.meta.dirname, "../runtime/index.js"), [], {
+      serviceName: "Coco Runtime",
+      stdio: "ignore",
+      cwd: options.importFrom ? dirname(options.dataDir) : options.dataDir,
+    });
+  } catch (err) {
+    log("runtime.start_failed", { errorCode: diagnosticErrorCode(err) });
+    throw err;
+  }
+  stage = "startup";
   const ready = Promise.withResolvers<void>();
   const exited = Promise.withResolvers<void>();
   const assets = new Map<number, (file: string | null) => void>();
@@ -30,6 +48,7 @@ export async function startRuntime(options: {
   }
   child.once("exit", (code) => {
     dead = true;
+    log("runtime.exited", { expected: stage === "shutdown" && code === 0, exitCode: code });
     for (const settle of assets.values()) settle(null);
     exited.resolve();
     ready.reject(new Error(`本地运行时意外退出（${code}）`));
@@ -37,21 +56,33 @@ export async function startRuntime(options: {
   });
   child.on("message", (message: RuntimeEvent) => {
     switch (message.type) {
+      case "diagnostic":
+        record("runtime", message.record);
+        break;
       case "authorize":
         if (
           !stopping &&
           (isOpenRouterAuthorization(message.url) || isChatGPTAuthorization(message.url))
         )
-          void shell.openExternal(message.url).catch(() => console.warn("[coco] 无法打开授权页面"));
+          void shell.openExternal(message.url).catch(() => log("authorization.open_failed"));
+        break;
+      case "initializing":
+        if (!stopping && !running) {
+          stage = message.stage;
+          log("runtime.initializing");
+        }
         break;
       case "ready":
         ready.resolve();
         break;
       case "failed":
+        log("runtime.start_failed", {
+          errorCode: diagnosticErrorCode({ code: message.errorCode }),
+        });
         ready.reject(new Error(message.message));
         break;
       case "plugins-changed":
-        if (message.error) console.warn("[coco] Plugin reload failed:", message.error);
+        if (message.error) log("plugin.reload_failed");
         else if (!stopping) options.onPluginsChanged?.();
         break;
       case "asset":
@@ -68,8 +99,16 @@ export async function startRuntime(options: {
     }
   });
   async function shutdown() {
-    send({ type: "stop" });
-    const timer = setTimeout(() => child.kill(), 30000);
+    if (!dead) {
+      stage = "shutdown";
+      log("runtime.stop_requested");
+      send({ type: "stop" });
+    }
+    const timer = setTimeout(() => {
+      if (dead) return;
+      log("runtime.stop_timeout", { errorCode: "ETIMEDOUT" });
+      child.kill();
+    }, 30000);
     try {
       await exited.promise;
       await credentials.flush();
@@ -82,7 +121,10 @@ export async function startRuntime(options: {
     return stopping;
   }
   const timeout = setTimeout(
-    () => ready.reject(new Error("本地运行时启动超时")),
+    () => {
+      log("runtime.start_timeout", { errorCode: "ETIMEDOUT" });
+      ready.reject(new Error("本地运行时启动超时"));
+    },
     options.importFrom ? 600000 : 30000,
   );
   try {
@@ -97,7 +139,10 @@ export async function startRuntime(options: {
     });
     await ready.promise;
     running = true;
+    stage = "running";
+    log("runtime.ready");
   } catch (err) {
+    clearTimeout(timeout);
     await stop();
     throw err;
   } finally {
@@ -113,6 +158,7 @@ export async function startRuntime(options: {
       const { port1, port2 } = new MessageChannelMain();
       send({ type: "connect" }, [port1]);
       contents.postMessage("coco:runtime-port", null, [port2]);
+      log("runtime.connected");
     },
     asset(name: string, checksum: string, path: string) {
       if (dead || stopping) return Promise.resolve(null);

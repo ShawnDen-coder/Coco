@@ -15,9 +15,11 @@ export type RuntimeCommand =
   | { type: "saved"; id: number; ok: boolean }
   | { type: "stop" };
 export type RuntimeEvent =
+  | { type: "diagnostic"; record: unknown }
   | { type: "ready" }
   | { type: "authorize"; url: string }
   | { type: "plugins-changed"; error?: string }
-  | { type: "failed"; message: string }
+  | { type: "initializing"; stage: "import" | "configure" | "create" }
+  | { type: "failed"; message: string; errorCode?: string }
   | { type: "asset"; id: number; file: string | null }
   | { type: "save"; id: number; providerId: string; connectionId: string; key: string | null };
