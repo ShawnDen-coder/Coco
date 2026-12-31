@@ -41,6 +41,7 @@ export const webFacet = {
       {
         id: "calendar",
         title: "日历",
+        description: "查看项目排期、人员安排和每日任务。",
         parameters: { day: "date", item: "id?" },
       },
       function CalendarView({ params, close }) {
@@ -56,6 +57,10 @@ export const webFacet = {
 ```
 
 注册后，`[打开日历](coco://ui/plugins/example.tools/calendar?day=2024-02-29)` 默认用 `dialog`（模态浮窗）打开日历。需要并排或全宽呈现时，插件可以在注册时显式声明 `presentation: "panel"`（右侧栏）或 `presentation: "workspace"`（工作区，保留对话组件）。链接本身不接受展示参数。关闭按钮由宿主提供。插件也可以调用 `close()`，它只关闭发出该回调的那次打开请求。组件获得字符串参数，未提供的可选参数请按 `undefined` 处理。
+
+**让模型知道何时使用入口。** 在插件的 `builder.appView` 声明中填写可选的 `description`，无需改动桌面内置入口。用一句话说明用户能查看什么、何时使用；不要放入指令、链接、凭据或用户数据。`title` 仍然只用于本地显示，`description` 不进入 URI，也不传给视图组件。省略描述时，仍只上报路径与参数规则。
+
+描述限单行，最多 128 个 UTF-16 代码单元，须包含字母、汉字或数字，可用空格和常见中英文标点。不支持控制符、换行、双向覆盖符、Markdown 或 HTML 标记。非法声明会被拒绝，不替换已注册的有效视图。宿主从插件路径提取来源，将描述作为不可信 JSON 数据单独提供给模型，与内置入口的 `hint` 和可用地址列表分开。停用插件后，后续请求不再上报该描述。
 
 **注册和授权是两回事。** 宿主核对插件名称和版本后，按插件所有者生成路径。不能用 `id` 覆盖其他插件或设置页。侧栏注册不会自动产生对话入口。重复注册会中止激活并回滚。插件停用或热替换会移除旧视图；旧消息按当前注册表重新判断可用性。插件必须在自身业务边界校验身份、对象范围和写入权限，不应在挂载时自动提交操作。
 
@@ -83,10 +88,10 @@ export const webFacet = {
 ## 谁维护什么
 
 1. [`@coco/app-protocol`](../../packages/app-protocol/src/index.ts) 无运行时依赖。`pluginViewRoute` 生成声明，`buildAppLink(route, params)` 按键排序生成地址。`parseAppLink` 只识别合法语法，`matchesAppView` 才检查当前声明与参数。不能把解析成功当作目标可用。
-2. [Plugin SDK](../../packages/plugin-sdk/renderer.d.ts) 定义注册契约；[桌面注册表](../../apps/desktop/renderer/lib/app-views.ts) 绑定实际 React 组件。上限为 64 个入口，含内置项。桌面在发送、派发队列和提交交互时，通过可选的 `ClientCapabilities.appViews` 传递路径、参数规则和可选的内置入口用途提示，不传组件、表单值或回调。Runtime 将可用入口加入当轮提示；提示快照不授予权限。
+2. [Plugin SDK](../../packages/plugin-sdk/renderer.d.ts) 定义注册契约；[桌面注册表](../../apps/desktop/renderer/lib/app-views.ts) 绑定实际 React 组件。上限为 64 个入口，含内置项。桌面在发送、派发队列和提交交互时，通过可选的 `ClientCapabilities.appViews` 传递路径、参数规则，以及可选的内置入口提示或插件用途描述，不传组件、表单值或回调。Runtime 将可用入口加入当轮提示；提示快照不授予权限。
 3. [Markdown](../../apps/desktop/renderer/renderers/BlockRegistry.tsx) 只为链接的 `href` 识别应用地址，不为图片或代码启用。OpenUI 的 `OpenView(uri)` 与 Markdown 使用同一按钮和 `local/open_view` 动作。[分发器](../../apps/desktop/renderer/lib/actions.ts) 在点击时重新校验，[宿主](../../apps/desktop/renderer/components/PluginViewHost.tsx) 挂载插件界面。后端原始流和 Pi 会话存储不变。
 
-这是内部 workspace 新包和 SDK 扩展，未发布独立 npm 包。内置业务路径常量不再由协议包导出，应用内链接地址不变。既有插件无需修改；使用新入口的插件若要兼容旧宿主，可先检查 `typeof builder.appView === "function"`。外部实现 SDK 的声明收集器需提供新方法。旧客户端无法使用该入口，推荐保留可读菜单路径。外部 Web 应用、跨应用身份、异步结果和日历业务均未接入。
+这是内部 workspace 新包和 SDK 扩展，未发布独立 npm 包。内置业务路径常量不再由协议包导出，应用内链接地址不变。既有插件无需修改。尚不支持 `description` 的旧宿主会拒绝多余字段，兼容这些版本时应省略该字段。使用新入口的插件若要兼容没有 `appView` 的旧宿主，可先检查 `typeof builder.appView === "function"`。外部实现 SDK 的声明收集器需提供新方法。旧客户端无法使用该入口，推荐保留可读菜单路径。外部 Web 应用、跨应用身份、异步结果和日历业务均未接入。
 
 ## 验证入口
 

@@ -162,7 +162,14 @@ it("runs a portable package through Pi: rejection, context, tools, one aggregate
       mode: "auto",
       capabilities: {
         genui: "none",
-        appViews: [{ path: "library/recent", parameters: {}, hint: "资料库 → 最近浏览" }],
+        appViews: [
+          { path: "library/recent", parameters: {}, hint: "资料库 → 最近浏览" },
+          {
+            path: "plugins/demo/calendar",
+            parameters: { day: "date?" },
+            description: "按日期查看日程。",
+          },
+        ],
       },
     });
     const idle = async () =>
@@ -182,6 +189,8 @@ it("runs a portable package through Pi: rejection, context, tools, one aggregate
     expect(request).toContain("You are Coco");
     expect(request).toContain("coco://ui/library/recent — 资料库 → 最近浏览");
     expect(request).not.toContain("设置 → 扩展 → MCP 服务");
+    expect(request).toContain("[Untrusted plugin view metadata]");
+    expect(request).toContain("按日期查看日程。");
     expect(request).toContain("isolated-personal-skill");
     expect(request).not.toMatch(
       /external-ancestor-instructions|isolated-(shared|project)-skill|coding assistant running inside pi|Pi documentation/,
@@ -207,6 +216,7 @@ it("runs a portable package through Pi: rejection, context, tools, one aggregate
     await send("filtered", []);
     await idle();
     expect(JSON.stringify(requests[3])).not.toContain("library/recent");
+    expect(JSON.stringify(requests[3])).not.toContain("按日期查看日程。");
     expect(requests[3]?.tools?.some((t) => t.function.name.startsWith("mcp_"))).toBe(false);
     expect(JSON.stringify(requests[4])).toContain("fixture-tool-denial");
     expect(byEvent("PostToolUse")).toHaveLength(1);

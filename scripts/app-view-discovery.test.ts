@@ -32,6 +32,35 @@ describe("desktop declarations through runtime discovery", () => {
     expect(createAppViewRegistry([]).resolveAppView(uri)).toBeNull();
   });
 
+  it("discovers active plugin descriptions, preserves a good registration on error and drops stale metadata", () => {
+    const registry = createAppViewRegistry([recent]);
+    const owner = "studio.calendar";
+    const uri = "coco://ui/plugins/studio.calendar/calendar?day=2024-02-29";
+    const register = (description: string) =>
+      registry.preparePluginViews(owner, [
+        {
+          spec: { id: "calendar", title: "日历看板", description, parameters: { day: "date?" } },
+          component: () => null,
+        },
+      ]);
+    const first = "查看项目排期、人员安排和每日任务";
+    register(first)();
+    expect(discover(registry.listAppViewRoutes())).toContain(first);
+    const view = registry.resolveAppView(uri)?.view;
+    expect(view?.title).toBe("日历看板");
+    expect(() => register("bad\nmetadata")).toThrow("Invalid app view");
+    expect(registry.resolveAppView(uri)?.view).toBe(view);
+    const replace = register("查看团队排期");
+    registry.unregisterAppViewsByOwner(owner);
+    replace();
+    const prompt = discover(registry.listAppViewRoutes());
+    expect(prompt).toContain("查看团队排期");
+    expect(prompt).not.toContain(first);
+    registry.unregisterAppViewsByOwner(owner);
+    expect(discover(registry.listAppViewRoutes())).not.toContain(owner);
+    expect(registry.resolveAppView(uri)).toBeNull();
+  });
+
   it("rejects duplicate declarations and the reserved plugin namespace", () => {
     expect(() => createAppViewRegistry([recent, recent])).toThrow("Duplicate");
     expect(() => createAppViewRegistry([{ ...recent, path: "plugins/demo/recent" }])).toThrow(
