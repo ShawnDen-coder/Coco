@@ -74,6 +74,11 @@ try {
     assert.equal(await page.evaluate(() => typeof window.require), "undefined");
   };
   await ready();
+  if (process.argv.includes("--settings")) {
+    const { checkTypography } = await import("./smoke-typography.mjs");
+    await checkTypography(page);
+    await ready();
+  }
   // Bundle the real client separately so the installed UI needs no test-only bridge.
   const { build } = require("vite");
   const bundle = await build({

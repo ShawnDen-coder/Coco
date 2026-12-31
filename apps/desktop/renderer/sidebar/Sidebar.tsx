@@ -170,7 +170,7 @@ export function Sidebar({
     >
       {/* Lody-style single-row sidebar header: compact 40px top datum */}
       <div className="coco-sidebar-topbar coco-drag-region flex h-10 shrink-0 items-center justify-between px-3">
-        <span className="coco-sidebar-brand text-[13px] font-semibold tracking-[-0.02em] text-sidebar-foreground">
+        <span className="coco-sidebar-brand text-subheadline font-semibold text-sidebar-foreground">
           Coco
         </span>
         <button
@@ -202,7 +202,7 @@ export function Sidebar({
                 type="button"
                 onClick={() => item.onSelect(ctx)}
                 className={cn(
-                  "flex w-full items-center gap-2 rounded-lg px-2.5 py-[5px] text-[13px] leading-[18px] transition-colors cursor-pointer",
+                  "flex w-full items-center gap-2 rounded-lg px-2.5 py-[5px] text-subheadline leading-row transition-colors cursor-pointer",
                   active
                     ? "coco-glass-active-pill text-sidebar-foreground"
                     : "text-sidebar-foreground/85 hover:bg-sidebar-hover hover:text-sidebar-foreground",
@@ -233,7 +233,7 @@ export function Sidebar({
                   <button
                     type="button"
                     onClick={() => toggleSectionCollapsed(section.id)}
-                    className="flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-sidebar-muted hover:text-sidebar-foreground cursor-pointer"
+                    className="flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-footnote text-sidebar-muted hover:text-sidebar-foreground cursor-pointer"
                   >
                     <span>{section.label}</span>
                     {count !== undefined && (
@@ -263,7 +263,7 @@ export function Sidebar({
                 <button
                   type="button"
                   onClick={() => toggleSectionCollapsed(section.id)}
-                  className="mb-1 flex w-full items-center justify-between px-2.5 py-0.5 text-[11px] font-medium text-sidebar-muted hover:text-sidebar-foreground cursor-pointer"
+                  className="mb-1 flex w-full items-center justify-between px-2.5 py-0.5 text-caption font-medium text-sidebar-muted hover:text-sidebar-foreground cursor-pointer"
                 >
                   <span className="flex items-center gap-1.5">
                     {section.label}
@@ -299,7 +299,9 @@ export function Sidebar({
               <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-sidebar" />
             )}
           </div>
-          <span className="truncate text-[13px] font-medium text-sidebar-foreground">Coco</span>
+          <span className="truncate text-subheadline font-medium text-sidebar-foreground">
+            Coco
+          </span>
         </button>
 
         <div className="flex shrink-0 items-center gap-0.5">

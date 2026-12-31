@@ -30,8 +30,8 @@ export function PanelEmptyState({
           <Icon className="h-[18px] w-[18px]" />
         </div>
       )}
-      {title && <div className="text-[13px] font-medium text-foreground">{title}</div>}
-      <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">{description}</p>
+      {title && <div className="text-subheadline font-medium text-foreground">{title}</div>}
+      <p className="max-w-sm text-footnote leading-relaxed text-muted-foreground">{description}</p>
       {action && <div className="mt-2">{action}</div>}
     </div>
   );
@@ -58,9 +58,9 @@ export function PanelShell({
     <div className={embedded ? "w-full space-y-5" : "mx-auto max-w-4xl space-y-5"}>
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-foreground">{title}</h1>
+          <h1 className="text-title font-semibold text-foreground">{title}</h1>
           {description && (
-            <p className="text-[12px] leading-relaxed text-muted-foreground">{description}</p>
+            <p className="text-footnote leading-relaxed text-muted-foreground">{description}</p>
           )}
         </div>
         <button

@@ -66,14 +66,16 @@ export function ModelPicker({
         disabled={disabled}
         aria-label="选择模型"
         title={disabled ? "请先结束运行并处理队列" : (current?.unavailableReason ?? current?.label)}
-        className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-full border border-border px-2.5 text-xs hover:bg-accent disabled:opacity-45"
+        className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-full border border-border px-2.5 text-footnote hover:bg-accent disabled:opacity-45"
       >
         {current && <ProviderIcon provider={current.provider} size={14} />}
         <span className="max-w-44 truncate">
           {current?.label ?? (active ? "重新选择模型" : "选择模型")}
           {level && ` · ${level}`}
         </span>
-        {current?.unavailableReason && <span className="text-xs text-destructive">不可用</span>}
+        {current?.unavailableReason && (
+          <span className="text-footnote text-destructive">不可用</span>
+        )}
         <ChevronDown size={13} className="shrink-0" />
       </Popover.Trigger>
       <Popover.Portal>
@@ -81,7 +83,7 @@ export function ModelPicker({
           <Popover.Popup className="coco-glass-popover max-h-[min(520px,var(--available-height))] w-[540px] max-w-[90vw] overflow-y-auto rounded-xl shadow-lg">
             <Popover.Title className="sr-only">选择模型</Popover.Title>
             {pending ? (
-              <div className="space-y-3 p-4 text-[13px]">
+              <div className="space-y-3 p-4 text-subheadline">
                 <p className="font-medium">
                   改用 {pending.model.providerName ?? pending.model.provider} ·{" "}
                   {pending.model.label}？

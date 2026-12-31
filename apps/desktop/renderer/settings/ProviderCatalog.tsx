@@ -54,7 +54,9 @@ export function ProviderCatalog({
         />
       )}
       {!!providers.length && providers.every((p) => p.configured) && (
-        <p className="text-xs text-muted-foreground">已连接全部 Provider，选择一个进行管理。</p>
+        <p className="text-footnote text-muted-foreground">
+          已连接全部 Provider，选择一个进行管理。
+        </p>
       )}
       {rows.length ? (
         <div className="coco-surface-card divide-y divide-border overflow-hidden rounded-xl">
@@ -67,19 +69,23 @@ export function ProviderCatalog({
                 type="button"
                 aria-label={brand}
                 data-provider={first.providerId}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-accent focus-visible:outline-offset-[-3px]"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left text-subheadline hover:bg-accent focus-visible:outline-offset-[-3px]"
                 onClick={() => onSelect(first.providerId)}
               >
                 <ProviderIcon provider={first.providerId} />
                 <span className="flex-1 font-medium">{brand}</span>
-                {first.configured && <span className="text-xs text-muted-foreground">已连接</span>}
+                {first.configured && (
+                  <span className="text-footnote text-muted-foreground">已连接</span>
+                )}
                 <ChevronRight size={15} className="text-muted-foreground" />
               </button>
             );
           })}
         </div>
       ) : (
-        <p className="py-6 text-center text-sm text-muted-foreground">没有匹配的 Provider</p>
+        <p className="py-6 text-center text-subheadline text-muted-foreground">
+          没有匹配的 Provider
+        </p>
       )}
     </div>
   );

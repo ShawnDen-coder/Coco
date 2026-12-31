@@ -73,7 +73,7 @@ class PreviewErrorBoundary extends Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex h-full items-center justify-center rounded-lg bg-muted/40 px-3 text-center text-[11px] text-muted-foreground">
+        <div className="flex h-full items-center justify-center rounded-lg bg-muted/40 px-3 text-center text-caption text-muted-foreground">
           {this.props.fallbackLabel} 预览暂不可用
         </div>
       );
@@ -98,7 +98,7 @@ function WidgetLivePreview({
 
   if (!entry.example) {
     return (
-      <div className="flex h-full min-h-[88px] items-center justify-center rounded-lg border border-dashed border-border/70 bg-muted/25 px-3 text-center font-mono text-[11px] text-muted-foreground">
+      <div className="flex h-full min-h-[88px] items-center justify-center rounded-lg border border-dashed border-border/70 bg-muted/25 px-3 text-center font-mono text-caption text-muted-foreground">
         {entry.name}(...)
       </div>
     );
@@ -154,26 +154,24 @@ function WidgetDetails({
     <section className="space-y-4" aria-label={`${entry.name} 部件详情`}>
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-mono text-[18px] font-semibold leading-6 tracking-[-0.02em] text-foreground">
-            {entry.name}
-          </h2>
-          <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+          <h2 className="font-mono text-title font-semibold text-foreground">{entry.name}</h2>
+          <span className="rounded-md bg-muted px-2 py-0.5 text-caption text-muted-foreground">
             {entry.ownerId}
           </span>
-          <span className="rounded-md border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground">
+          <span className="rounded-md border border-border/70 px-2 py-0.5 text-caption text-muted-foreground">
             {entry.group}
           </span>
         </div>
-        <p className="text-[12px] text-muted-foreground">{entry.description}</p>
+        <p className="text-footnote text-muted-foreground">{entry.description}</p>
       </div>
 
       <WidgetLivePreview entry={entry} library={library} compact={false} />
 
       <div className="space-y-1.5">
-        <h3 className="text-[11px] font-medium text-muted-foreground">调用签名</h3>
+        <h3 className="text-caption font-medium text-muted-foreground">调用签名</h3>
         <pre
           data-text-selectable
-          className="overflow-x-auto rounded-lg border border-border/60 bg-muted/35 px-3 py-2 font-mono text-[11.5px] text-foreground"
+          className="overflow-x-auto rounded-lg border border-border/60 bg-muted/35 px-3 py-2 font-mono text-footnote text-foreground"
         >
           {formatSignature(entry)}
         </pre>
@@ -181,7 +179,7 @@ function WidgetDetails({
 
       {entry.args.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-border/60">
-          <table className="w-full text-left text-[11.5px]">
+          <table className="w-full text-left text-footnote">
             <thead className="bg-muted/40 text-muted-foreground">
               <tr>
                 <th className="px-3 py-1.5 font-medium">参数</th>
@@ -208,13 +206,13 @@ function WidgetDetails({
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-[11px] font-medium text-muted-foreground">调用示例</h3>
+          <h3 className="text-caption font-medium text-muted-foreground">调用示例</h3>
           <Button
             type="button"
             size="sm"
             variant="outline"
             onClick={copyExample}
-            className="h-7 gap-1 px-2.5 text-[11px]"
+            className="h-7 gap-1 px-2.5 text-caption"
           >
             {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
             {copied ? "已复制" : "复制示例"}
@@ -222,7 +220,7 @@ function WidgetDetails({
         </div>
         <pre
           data-text-selectable
-          className="overflow-x-auto rounded-lg bg-muted/35 px-3 py-2 text-[11.5px]"
+          className="overflow-x-auto rounded-lg bg-muted/35 px-3 py-2 text-footnote"
         >
           {snippet}
         </pre>
@@ -343,7 +341,7 @@ export function GenUIGalleryPane() {
 
   return (
     <div ref={paneRef} className="w-full space-y-5">
-      <h2 className="pr-10 text-[18px] font-semibold leading-6 tracking-[-0.02em]">生成式 UI</h2>
+      <h2 className="pr-10 text-title font-semibold">生成式 UI</h2>
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[180px] flex-1">
@@ -357,20 +355,20 @@ export function GenUIGalleryPane() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜索部件名、插件或功能组..."
-            className="h-8 pl-8 text-[12px]"
+            className="h-8 pl-8 text-footnote"
           />
         </div>
 
         <fieldset
           aria-label="分组方式"
-          className="inline-flex items-center rounded-lg border border-border/70 bg-muted/30 p-0.5 text-[11.5px]"
+          className="inline-flex items-center rounded-lg border border-border/70 bg-muted/30 p-0.5 text-footnote"
         >
           <button
             type="button"
             aria-pressed={groupMode === "plugin"}
             onClick={() => setGroupMode("plugin")}
             className={cn(
-              "rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer",
+              "rounded-md px-2.5 py-1 transition-colors cursor-pointer",
               groupMode === "plugin"
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground",
@@ -383,7 +381,7 @@ export function GenUIGalleryPane() {
             aria-pressed={groupMode === "group"}
             onClick={() => setGroupMode("group")}
             className={cn(
-              "rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer",
+              "rounded-md px-2.5 py-1 transition-colors cursor-pointer",
               groupMode === "group"
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground",
@@ -398,9 +396,9 @@ export function GenUIGalleryPane() {
           onClick={() => setShowBuiltins((prev) => !prev)}
           aria-pressed={showBuiltins}
           className={cn(
-            "h-8 rounded-lg border px-2.5 text-[11.5px] transition-colors cursor-pointer",
+            "h-8 rounded-lg border px-2.5 text-footnote transition-colors cursor-pointer",
             showBuiltins
-              ? "border-primary/40 bg-primary/10 font-medium text-foreground"
+              ? "border-primary/40 bg-primary/10 text-foreground"
               : "border-border/70 bg-background/60 text-muted-foreground hover:text-foreground",
           )}
         >
@@ -409,7 +407,7 @@ export function GenUIGalleryPane() {
       </div>
 
       {groupedSections.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border/70 bg-muted/15 px-4 py-10 text-center text-[12.5px] text-muted-foreground">
+        <div className="rounded-2xl border border-dashed border-border/70 bg-muted/15 px-4 py-10 text-center text-balance text-subheadline text-muted-foreground">
           {!showBuiltins && allEntries.every((entry) => entry.isBuiltin)
             ? "当前没有已启用的插件声明 OpenUI 部件，可点击「基础组件」查看内置组件。"
             : "没有匹配的生成式 UI 部件。"}
@@ -435,11 +433,11 @@ export function GenUIGalleryPane() {
                     ) : (
                       <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                     )}
-                    <span className="truncate text-[12.5px] font-semibold text-foreground">
+                    <span className="truncate text-subheadline font-semibold text-foreground">
                       {section.title}
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  <span className="font-mono text-caption text-muted-foreground tabular-nums">
                     {section.entries.length}
                   </span>
                 </button>
@@ -469,14 +467,14 @@ export function GenUIGalleryPane() {
                         </div>
                         <div className="space-y-1 px-0.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="truncate font-mono text-[12px] font-semibold text-foreground">
+                            <span className="truncate font-mono text-footnote font-semibold text-foreground">
                               {entry.name}
                             </span>
-                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">
                               {groupMode === "group" ? entry.ownerId : entry.group}
                             </span>
                           </div>
-                          <p className="line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                          <p className="line-clamp-2 text-caption leading-relaxed text-muted-foreground">
                             {entry.description}
                           </p>
                         </div>

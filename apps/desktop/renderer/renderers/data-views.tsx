@@ -103,11 +103,11 @@ export function KvListView({
   emptyLabel?: string;
 }) {
   if (items.length === 0) {
-    return <div className="text-[12px] text-muted-foreground">{emptyLabel}</div>;
+    return <div className="text-footnote text-muted-foreground">{emptyLabel}</div>;
   }
   const seen = new Map<string, number>();
   return (
-    <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-muted/35 p-3 text-[12px]">
+    <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-muted/35 p-3 text-footnote">
       {items.map((item) => {
         const base = `${item.label}:${item.value}`;
         const count = (seen.get(base) ?? 0) + 1;
@@ -136,13 +136,13 @@ export function SnapshotStatusNotice({
   return (
     <div className="space-y-1.5">
       {loading && (
-        <div className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <div className="inline-flex items-center gap-1.5 text-caption text-muted-foreground">
           <Loader2 className="h-3 w-3 animate-spin" />
           正在读取快照...
         </div>
       )}
       {error && (
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-caption text-amber-700 dark:text-amber-300">
           {error}
         </div>
       )}
@@ -181,7 +181,7 @@ export function DataTableView({
     <div className="space-y-2">
       <SnapshotStatusNotice loading={loading} error={error} />
       <div className="overflow-x-auto rounded-lg border border-border/70">
-        <table className="w-full border-collapse text-left text-[12px]">
+        <table className="w-full border-collapse text-left text-footnote">
           <thead className="bg-muted/45 text-muted-foreground">
             <tr>
               {columns.map((col) => (
@@ -223,7 +223,7 @@ export function DataTableView({
         </table>
       </div>
       {page && page.totalRows !== null && page.totalRows > limit && (
-        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+        <div className="flex items-center justify-between text-caption text-muted-foreground">
           <span className="tabular-nums">
             {page.offset + 1}–{Math.min(page.offset + limit, page.totalRows)} / {page.totalRows}
           </span>
@@ -273,7 +273,7 @@ export function BarChartView({
   const zeroPct = ((0 - minVal) / span) * 100;
 
   return (
-    <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-[12px]">
+    <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-footnote">
       {(title || headerAction) && (
         <div className="flex items-center justify-between gap-2">
           {title && (
@@ -296,7 +296,7 @@ export function BarChartView({
               <>
                 <div className="mb-0.5 flex items-center justify-between gap-2">
                   <span className="truncate text-foreground">{item.label}</span>
-                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  <span className="font-mono text-caption text-muted-foreground tabular-nums">
                     {item.value}
                     {unit ? ` ${unit}` : ""}
                   </span>
@@ -351,11 +351,11 @@ export function DiffListView({
   rows: Array<Record<string, unknown>>;
 }) {
   return (
-    <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-[12px]">
+    <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-footnote">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium text-foreground">{title}</span>
         {hash && (
-          <span className="font-mono text-[10px] text-muted-foreground">
+          <span className="font-mono text-caption text-muted-foreground">
             hash: {hash.slice(0, 12)}
           </span>
         )}
@@ -363,7 +363,7 @@ export function DiffListView({
       {rows.length === 0 ? (
         <div className="text-muted-foreground">无字段变更</div>
       ) : (
-        <div className="space-y-1 rounded-md bg-background/75 p-2 font-mono text-[11px]">
+        <div className="space-y-1 rounded-md bg-background/75 p-2 font-mono text-caption">
           {rows.map((entry, idx) => {
             const field = formatCell(entry.field ?? entry.path ?? `#${idx + 1}`);
             const op = typeof entry.operation === "string" ? `[${entry.operation}] ` : "";
@@ -403,7 +403,7 @@ export function RecoveryCardView({
 }) {
   const cmdText = recoveryCommand?.join(" ") ?? "";
   return (
-    <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-[12px] text-amber-800 dark:text-amber-200">
+    <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-footnote text-amber-800 dark:text-amber-200">
       <div className="flex items-center gap-1.5 font-medium">
         <AlertTriangle className="h-4 w-4 shrink-0" />
         <span>{title}</span>
@@ -412,7 +412,7 @@ export function RecoveryCardView({
       {cmdText && (
         <pre
           data-text-selectable
-          className="overflow-x-auto rounded border border-amber-500/25 bg-background/80 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
+          className="overflow-x-auto rounded border border-amber-500/25 bg-background/80 px-2.5 py-1.5 font-mono text-caption text-foreground"
         >
           {cmdText}
         </pre>
@@ -421,7 +421,7 @@ export function RecoveryCardView({
         <button
           type="button"
           onClick={onVerify}
-          className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-background px-2.5 py-1 text-caption font-medium text-foreground hover:bg-muted cursor-pointer"
         >
           <RefreshCw className="h-3 w-3" />
           只读核实
@@ -430,7 +430,7 @@ export function RecoveryCardView({
           <button
             type="button"
             onClick={() => onCopy(cmdText)}
-            className="rounded-lg px-2 py-1 text-[11px] text-foreground/80 hover:bg-muted cursor-pointer"
+            className="rounded-lg px-2 py-1 text-caption text-foreground/80 hover:bg-muted cursor-pointer"
           >
             复制命令
           </button>

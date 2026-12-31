@@ -4,6 +4,34 @@
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* Document-relative sizes work in nested controls and portals without scaling layout rems. */
+@theme {
+  --text-caption: calc(var(--ui-font-size) * 11 / 14);
+  --text-footnote: calc(var(--ui-font-size) * 12 / 14);
+  --text-subheadline: calc(var(--ui-font-size) * 13 / 14);
+  --text-body: var(--ui-font-size);
+  --text-headline: calc(var(--ui-font-size) * 16 / 14);
+  --text-title: calc(var(--ui-font-size) * 18 / 14);
+
+  --text-caption--line-height: var(--leading-normal);
+  --text-footnote--line-height: var(--leading-normal);
+  --text-subheadline--line-height: var(--leading-normal);
+  --text-body--line-height: var(--leading-normal);
+  --text-headline--line-height: var(--leading-normal);
+  --text-title--line-height: calc(24 / 18);
+  --leading-row: calc(18 / 13);
+  --leading-composer: 1.55;
+  --leading-reading: 1.62;
+
+  --tracking-ui: -0.008em;
+  --tracking-code: -0.01em;
+  --tracking-reading: -0.005em;
+  --tracking-heading: -0.02em;
+  --tracking-display: -0.04em;
+  --text-headline--letter-spacing: var(--tracking-heading);
+  --text-title--letter-spacing: var(--tracking-heading);
+}
+
 @theme inline {
   --font-sans:
     "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text",
@@ -57,11 +85,38 @@
   --duration-slow: 320ms;
 }
 
+/* Installed plugin copies can outlive their source. Map their old class names
+   to the same roles even after Tailwind stops scanning those literals. */
+@layer components {
+  .text-\[9px\],
+  .text-\[9\.5px\],
+  .text-\[10px\],
+  .text-\[10\.5px\],
+  .text-\[11px\] {
+    @apply text-caption;
+  }
+  .text-\[11\.5px\],
+  .text-\[12px\],
+  .text-xs {
+    @apply text-footnote;
+  }
+  .text-\[13px\] {
+    @apply text-subheadline;
+  }
+  .text-\[13\.5px\] {
+    @apply text-body;
+  }
+  .text-\[18px\],
+  .text-\[19px\],
+  .text-\[20px\] {
+    @apply text-title;
+  }
+}
+
 /* Light theme — Lody zero-saturation neutral frame + lifted contact-shadow ladder */
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --ui-font-size: 14px;
   --focus-ring-width: 2px;
   --background: hsl(0 0% 100%);
   --foreground: hsl(0 0% 11%);
@@ -145,7 +200,6 @@
 /* Dark theme — Lody zero-saturation graphite luminance ladder */
 [data-theme="dark"] {
   color-scheme: dark;
-  --ui-font-size: 14px;
   --focus-ring-width: 2px;
   --background: hsl(0 0% 8.6%);
   --foreground: hsl(0 0% 96%);
@@ -226,11 +280,24 @@
   );
 }
 
-[data-font-size="compact"] {
-  --ui-font-size: 13px;
+:root {
+  --ui-font-size: 0.875rem;
 }
-[data-font-size="large"] {
-  --ui-font-size: 15px;
+:root[data-font-size="smaller"] {
+  --ui-font-size: 0.75rem;
+}
+:root[data-font-size="compact"] {
+  --ui-font-size: 0.8125rem;
+}
+:root[data-font-size="large"] {
+  --ui-font-size: 0.9375rem;
+}
+:root[data-font-size="larger"] {
+  --ui-font-size: 1rem;
+}
+
+body {
+  @apply text-body font-normal tracking-ui;
 }
 
 html,
@@ -240,7 +307,6 @@ body,
   font-family: var(--font-sans);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   text-rendering: optimizeLegibility;
-  letter-spacing: -0.008em;
   background: var(--background);
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
@@ -254,7 +320,7 @@ pre,
 kbd {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-code);
 }
 
 /* Keep the native scrollbar gutter stable, even when the thumb is hidden. */
@@ -442,20 +508,15 @@ textarea,
   }
 }
 
-/* Basic prose styling for Markdown segments (matched to Lody 14px desktop rhythm) */
+/* The welcome screen is a display surface, not another regular text role. */
+.coco-welcome-title {
+  font-size: calc(var(--ui-font-size) * 22 / 14);
+  @apply font-semibold leading-tight tracking-heading;
+}
+
 .coco-prose {
-  font-size: 0.875rem;
-  line-height: 1.62;
-  letter-spacing: -0.005em;
-  word-break: break-word;
-}
-[data-font-size="compact"] .coco-prose {
-  font-size: 0.8125rem;
-  line-height: 1.54;
-}
-[data-font-size="large"] .coco-prose {
-  font-size: 0.9375rem;
-  line-height: 1.68;
+  @apply text-body leading-reading tracking-reading;
+  overflow-wrap: anywhere;
 }
 .coco-prose p + p {
   margin-top: 0.72em;
@@ -475,19 +536,18 @@ textarea,
 .coco-prose h2,
 .coco-prose h3,
 .coco-prose h4 {
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.02em;
+  @apply font-semibold tracking-heading;
   margin: 1.25em 0 0.4em;
 }
 .coco-prose h1 {
-  font-size: 1.35em;
+  @apply text-title;
 }
 .coco-prose h2 {
-  font-size: 1.18em;
+  @apply text-headline;
 }
-.coco-prose h3 {
-  font-size: 1.05em;
+.coco-prose h3,
+.coco-prose h4 {
+  @apply text-body;
 }
 .coco-prose h1:first-child,
 .coco-prose h2:first-child,
@@ -496,13 +556,13 @@ textarea,
   margin-top: 0;
 }
 .coco-prose code {
-  font-family: var(--font-mono);
-  font-size: 0.85em;
+  @apply font-mono text-subheadline;
   background: var(--muted);
   border-radius: 0.32rem;
   padding: 0.1rem 0.35rem;
 }
 .coco-prose pre {
+  @apply text-subheadline;
   background: var(--card);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-highlight);
@@ -531,7 +591,7 @@ textarea,
   width: 100%;
   border-collapse: collapse;
   margin: 0.65rem 0;
-  font-size: 0.875rem;
+  @apply text-subheadline;
 }
 .coco-prose th,
 .coco-prose td {
@@ -541,7 +601,7 @@ textarea,
 }
 .coco-prose th {
   background: var(--muted);
-  font-weight: 600;
+  @apply font-medium;
 }
 
 /* Electron desktop shell: window drag regions & native titlebar clearance */

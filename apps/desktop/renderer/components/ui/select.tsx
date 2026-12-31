@@ -33,9 +33,9 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "coco-field-well flex w-fit items-center justify-between gap-2 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-foreground outline-none cursor-pointer",
+        "coco-field-well flex w-fit items-center justify-between gap-2 rounded-lg px-2.5 text-subheadline whitespace-nowrap text-foreground outline-none cursor-pointer",
         "hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-45",
-        "data-[size=default]:h-9 data-[size=sm]:h-8",
+        "data-[size=default]:min-h-9 data-[size=sm]:min-h-8",
         "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
         className,
       )}
@@ -94,7 +94,7 @@ function SelectLabel({ className, ...props }: SelectPrimitive.GroupLabel.Props) 
   return (
     <SelectPrimitive.GroupLabel
       data-slot="select-label"
-      className={cn("px-2 py-1 text-[11px] font-medium text-muted-foreground", className)}
+      className={cn("px-2 py-1 text-caption font-medium text-muted-foreground", className)}
       {...props}
     />
   );
@@ -105,7 +105,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-pointer items-center gap-2 rounded-lg py-1.5 pr-8 pl-2.5 text-[13px] outline-hidden select-none",
+        "relative flex w-full cursor-pointer items-center gap-2 rounded-lg py-1.5 pr-8 pl-2.5 text-subheadline outline-hidden select-none",
         "data-highlighted:bg-accent data-highlighted:text-accent-foreground",
         "data-disabled:pointer-events-none data-disabled:opacity-45",
         className,

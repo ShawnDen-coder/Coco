@@ -59,7 +59,7 @@ export function SchedulesPanel() {
       ) : (
         <>
           <section className="space-y-2">
-            <h2 className="text-xs font-medium text-muted-foreground">已注册任务</h2>
+            <h2 className="text-footnote font-medium text-muted-foreground">已注册任务</h2>
             {jobs.length === 0 ? (
               <PanelEmptyState
                 icon={Clock}
@@ -75,11 +75,11 @@ export function SchedulesPanel() {
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-foreground">{job.jobId}</span>
+                        <span className="text-body font-medium text-foreground">{job.jobId}</span>
                         {job.isStale && <Badge tone="warning">超期未成功</Badge>}
                         {!job.enabled && <Badge tone="neutral">已暂停</Badge>}
                       </div>
-                      <div className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                      <div className="mt-0.5 text-footnote text-muted-foreground tabular-nums">
                         {formatTrigger(job.trigger)} · 漏跑策略：{job.misfirePolicy} · 连续失败：
                         {job.consecutiveFailures}
                       </div>
@@ -111,14 +111,14 @@ export function SchedulesPanel() {
           </section>
 
           <section className="space-y-2">
-            <h2 className="text-xs font-medium text-muted-foreground">最近运行记录</h2>
+            <h2 className="text-footnote font-medium text-muted-foreground">最近运行记录</h2>
             {runs.length === 0 ? (
-              <div className="coco-surface-card rounded-2xl px-4 py-6 text-xs text-muted-foreground">
+              <div className="coco-surface-card rounded-2xl px-4 py-6 text-footnote text-muted-foreground">
                 暂无运行记录。
               </div>
             ) : (
               <div className="coco-surface-card overflow-x-auto rounded-2xl" data-text-selectable>
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-left text-footnote">
                   <thead className="border-b border-border/60 text-muted-foreground">
                     <tr>
                       <th className="px-3 py-2 font-medium">任务</th>

@@ -59,7 +59,7 @@ function PurposeRow({
   const label = labels[purpose];
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-      <span className="text-[13px] font-medium">{label}</span>
+      <span className="text-subheadline">{label}</span>
       <div className="ml-auto flex min-w-0 max-w-full items-center gap-2">
         <Select
           value={modelKey(value)}
@@ -85,7 +85,7 @@ function PurposeRow({
               {value ? (current?.label ?? value.modelId) : localOptions[purpose]}
             </SelectValue>
             {value && (!current || current.unavailableReason) && (
-              <span className="text-xs text-destructive">不可用</span>
+              <span className="text-footnote text-destructive">不可用</span>
             )}
           </SelectTrigger>
           <SelectContent align="end" className="max-h-72 max-w-sm">
@@ -203,14 +203,12 @@ export function ModelDefaultsPane({
       }}
     >
       {embedded ? (
-        <h3 className="px-1 text-[11px] font-medium text-muted-foreground">模型用途</h3>
+        <h3 className="px-1 text-caption font-medium text-muted-foreground">模型用途</h3>
       ) : (
-        <h2 className="mb-5 flex min-h-8 items-center text-[18px] font-semibold tracking-tight">
-          模型用途
-        </h2>
+        <h2 className="mb-5 flex min-h-8 items-center text-title font-semibold">模型用途</h2>
       )}
       {error && (
-        <p role="alert" className="mb-3 text-[13px] text-destructive">
+        <p role="alert" className="mb-3 text-subheadline text-destructive">
           {error}
         </p>
       )}
@@ -226,7 +224,7 @@ export function ModelDefaultsPane({
             />
             {draft?.purpose === purpose && (
               <div className="flex flex-wrap items-center justify-end gap-3 px-4 pb-3">
-                <p className="min-w-48 flex-1 text-xs leading-5 text-muted-foreground">
+                <p className="min-w-48 flex-1 text-footnote leading-relaxed text-muted-foreground">
                   {confirmationText(purpose, draftModel)}
                 </p>
                 <Button

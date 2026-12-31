@@ -241,7 +241,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                 placeholder: "输入城市名（上海 / Tokyo / London）",
                 onChange: (e) => setQueryCity(e.target.value),
                 className:
-                  "min-w-0 flex-1 rounded-full px-3 py-1 text-[12px] outline-none placeholder:text-white/60",
+                  "min-w-0 flex-1 rounded-full px-3 py-1 text-footnote outline-none placeholder:text-white/60",
                 style: GLASS_INPUT_STYLE,
               }),
               h(
@@ -250,7 +250,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                   type: "submit",
                   disabled: busy,
                   className:
-                    "rounded-full px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer disabled:opacity-50",
+                    "rounded-full px-2.5 py-1 text-caption font-medium text-white cursor-pointer disabled:opacity-50",
                   style: { background: "rgba(255,255,255,0.24)" },
                 },
                 busy ? "..." : "查询",
@@ -261,7 +261,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                   type: "button",
                   onClick: () => setSearchOpen(false),
                   className:
-                    "rounded-full px-2 py-1 text-[11px] text-white/75 hover:text-white cursor-pointer",
+                    "rounded-full px-2 py-1 text-caption text-white/75 hover:text-white cursor-pointer",
                 },
                 "取消",
               ),
@@ -272,7 +272,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                 type: "button",
                 onClick: () => setSearchOpen(true),
                 className:
-                  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-white/90 hover:text-white cursor-pointer",
+                  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption font-medium text-white/90 hover:text-white cursor-pointer",
                 style: GLASS_MODULE_STYLE,
                 title: "切换城市",
               },
@@ -312,10 +312,10 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                   setTab(item.id);
                   setErrorMsg("");
                 },
-                className: "rounded-full px-2.5 py-1 text-[11px] transition-colors cursor-pointer",
+                className: "rounded-full px-2.5 py-1 text-caption transition-colors cursor-pointer",
                 style:
                   tab === item.id
-                    ? { background: "rgba(255,255,255,0.24)", color: "#FFFFFF", fontWeight: 500 }
+                    ? { background: "rgba(255,255,255,0.24)", color: "#FFFFFF" }
                     : { color: "rgba(255,255,255,0.74)" },
               },
               item.label,
@@ -328,7 +328,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
         ? h(
             "div",
             {
-              className: "mb-3 rounded-xl px-3 py-2 text-[11.5px]",
+              className: "mb-3 rounded-xl px-3 py-2 text-footnote",
               style: {
                 background: "rgba(239,68,68,0.24)",
                 border: "1px solid rgba(254,202,202,0.35)",
@@ -350,7 +350,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
               h(
                 "div",
                 {
-                  className: "flex items-center justify-between px-1 text-[10px]",
+                  className: "flex items-center justify-between px-1 text-caption",
                   style: { color: "rgba(255,255,255,0.62)" },
                 },
                 h("span", null, `数据来源：${widget.source || "Open-Meteo (live)"}`),
@@ -363,7 +363,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
             )
           : h(
               "div",
-              { className: "py-10 text-center text-[12px] text-white/80" },
+              { className: "py-10 text-center text-footnote text-white/80" },
               busy ? "正在加载实时天气..." : "点击左上角城市名搜索全球天气",
             )
         : null,
@@ -387,7 +387,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                 placeholder: "留空看默认 5 城 5 日，或输入城市查 7 日",
                 onChange: (e) => setForecastCity(e.target.value),
                 className:
-                  "min-w-0 flex-1 rounded-full px-3 py-1.5 text-[12px] outline-none placeholder:text-white/60",
+                  "min-w-0 flex-1 rounded-full px-3 py-1.5 text-footnote outline-none placeholder:text-white/60",
                 style: GLASS_INPUT_STYLE,
               }),
               h(
@@ -396,7 +396,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                   type: "submit",
                   disabled: busy,
                   className:
-                    "rounded-full px-3 py-1.5 text-[11.5px] font-medium text-white cursor-pointer disabled:opacity-50",
+                    "rounded-full px-3 py-1.5 text-footnote font-medium text-white cursor-pointer disabled:opacity-50",
                   style: { background: "rgba(255,255,255,0.22)" },
                 },
                 busy ? "..." : "刷新",
@@ -412,7 +412,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                 ? [
                     h(
                       "div",
-                      { key: "empty", className: "py-6 text-center text-[12px] text-white/75" },
+                      { key: "empty", className: "py-6 text-center text-footnote text-white/75" },
                       busy ? "正在拉取预报..." : "暂无预报数据",
                     ),
                   ]
@@ -421,12 +421,12 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                       "div",
                       {
                         key: `${row.cityRef}:${row.date}`,
-                        className: "flex items-center gap-2.5 py-2 text-[11.5px]",
+                        className: "flex items-center gap-2.5 py-2 text-footnote",
                       },
                       h("span", { className: "w-12 shrink-0 truncate font-medium" }, row.city),
                       h(
                         "span",
-                        { className: "w-12 shrink-0 font-mono text-[10.5px] text-white/70" },
+                        { className: "w-12 shrink-0 font-mono text-caption text-white/70" },
                         String(row.date).slice(5),
                       ),
                       h(
@@ -435,7 +435,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                         renderWeatherIcon(h, inferCodeFromLabel(row.condition), true, 16),
                         h(
                           "span",
-                          { className: "truncate text-[10.5px] text-white/80" },
+                          { className: "truncate text-caption text-white/80" },
                           row.condition,
                         ),
                       ),
@@ -479,13 +479,12 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                       setMetric(m.id);
                       void loadCompare(m.id);
                     },
-                    className: "rounded-full px-2.5 py-1 text-[11px] cursor-pointer",
+                    className: "rounded-full px-2.5 py-1 text-caption cursor-pointer",
                     style:
                       metric === m.id
                         ? {
                             background: "rgba(255,255,255,0.28)",
                             color: "#FFFFFF",
-                            fontWeight: 500,
                           }
                         : { background: "rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.78)" },
                   },
@@ -500,7 +499,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                 ? [
                     h(
                       "div",
-                      { key: "empty", className: "py-6 text-center text-[12px] text-white/75" },
+                      { key: "empty", className: "py-6 text-center text-footnote text-white/75" },
                       busy ? "正在对比多城市数据..." : "暂无对比数据",
                     ),
                   ]
@@ -513,7 +512,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                       { key: row.city, className: "space-y-1" },
                       h(
                         "div",
-                        { className: "flex items-center justify-between text-[12px]" },
+                        { className: "flex items-center justify-between text-footnote" },
                         h(
                           "span",
                           { className: "flex items-center gap-1.5 font-medium" },
@@ -522,7 +521,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                         ),
                         h(
                           "span",
-                          { className: "font-mono text-[11px] tabular-nums text-white/85" },
+                          { className: "font-mono text-caption tabular-nums text-white/85" },
                           `${num} ${METRIC_UNIT_MAP[metric] ?? ""}`.trim(),
                         ),
                       ),
@@ -579,12 +578,12 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                         { className: "min-w-0 space-y-0.5" },
                         h(
                           "div",
-                          { className: "flex items-center gap-2 text-[12px]" },
+                          { className: "flex items-center gap-2 text-footnote" },
                           h("span", { className: "font-medium" }, rule.label || rule.city),
                           h(
                             "span",
                             {
-                              className: "rounded-full px-1.5 py-0.5 text-[10px]",
+                              className: "rounded-full px-1.5 py-0.5 text-caption",
                               style: rule.triggered
                                 ? { background: "rgba(248,113,113,0.3)", color: "#fee2e2" }
                                 : { background: "rgba(52,211,153,0.28)", color: "#d1fae5" },
@@ -594,7 +593,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                         ),
                         h(
                           "div",
-                          { className: "text-[10.5px] text-white/75" },
+                          { className: "text-caption text-white/75" },
                           `${rule.minTempC}–${rule.maxTempC}℃ · 降水≥${rule.rainThresholdPct}% · ${rule.summary}`,
                         ),
                       ),
@@ -605,7 +604,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                           disabled: busy,
                           onClick: () => void handleDeleteAlert(rule.city),
                           className:
-                            "rounded-full px-2.5 py-1 text-[10.5px] text-white/75 hover:bg-white/15 hover:text-white cursor-pointer",
+                            "rounded-full px-2.5 py-1 text-caption text-white/75 hover:bg-white/15 hover:text-white cursor-pointer",
                         },
                         "删除",
                       ),
@@ -615,7 +614,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
               : h(
                   "div",
                   {
-                    className: "rounded-2xl px-3.5 py-3 text-[12px] text-white/75",
+                    className: "rounded-2xl px-3.5 py-3 text-footnote text-white/75",
                     style: GLASS_MODULE_STYLE,
                   },
                   "暂无已保存预警规则，可在下方创建。",
@@ -629,7 +628,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                 h(
                   "label",
                   { className: "space-y-1" },
-                  h("span", { className: "text-[10.5px] text-white/75" }, "城市"),
+                  h("span", { className: "text-caption text-white/75" }, "城市"),
                   h("input", {
                     type: "text",
                     value: alertCity,
@@ -637,14 +636,14 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                       setAlertCity(e.target.value);
                       setPreview(null);
                     },
-                    className: "w-full rounded-xl px-2.5 py-1 text-[12px] outline-none",
+                    className: "w-full rounded-xl px-2.5 py-1 text-footnote outline-none",
                     style: GLASS_INPUT_STYLE,
                   }),
                 ),
                 h(
                   "label",
                   { className: "space-y-1" },
-                  h("span", { className: "text-[10.5px] text-white/75" }, "降水阈值 %"),
+                  h("span", { className: "text-caption text-white/75" }, "降水阈值 %"),
                   h("input", {
                     type: "number",
                     value: rainThresholdPct,
@@ -652,14 +651,14 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                       setRainThresholdPct(e.target.value);
                       setPreview(null);
                     },
-                    className: "w-full rounded-xl px-2.5 py-1 text-[12px] outline-none",
+                    className: "w-full rounded-xl px-2.5 py-1 text-footnote outline-none",
                     style: GLASS_INPUT_STYLE,
                   }),
                 ),
                 h(
                   "label",
                   { className: "space-y-1" },
-                  h("span", { className: "text-[10.5px] text-white/75" }, "低温 ℃"),
+                  h("span", { className: "text-caption text-white/75" }, "低温 ℃"),
                   h("input", {
                     type: "number",
                     value: minTempC,
@@ -667,14 +666,14 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                       setMinTempC(e.target.value);
                       setPreview(null);
                     },
-                    className: "w-full rounded-xl px-2.5 py-1 text-[12px] outline-none",
+                    className: "w-full rounded-xl px-2.5 py-1 text-footnote outline-none",
                     style: GLASS_INPUT_STYLE,
                   }),
                 ),
                 h(
                   "label",
                   { className: "space-y-1" },
-                  h("span", { className: "text-[10.5px] text-white/75" }, "高温 ℃"),
+                  h("span", { className: "text-caption text-white/75" }, "高温 ℃"),
                   h("input", {
                     type: "number",
                     value: maxTempC,
@@ -682,7 +681,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                       setMaxTempC(e.target.value);
                       setPreview(null);
                     },
-                    className: "w-full rounded-xl px-2.5 py-1 text-[12px] outline-none",
+                    className: "w-full rounded-xl px-2.5 py-1 text-footnote outline-none",
                     style: GLASS_INPUT_STYLE,
                   }),
                 ),
@@ -697,7 +696,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                     disabled: busy,
                     onClick: () => void handlePreview(),
                     className:
-                      "rounded-full px-3 py-1.5 text-[11.5px] font-medium text-white cursor-pointer disabled:opacity-50",
+                      "rounded-full px-3 py-1.5 text-footnote font-medium text-white cursor-pointer disabled:opacity-50",
                     style: { background: "rgba(255,255,255,0.2)" },
                   },
                   "预览 Diff",
@@ -710,7 +709,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                         disabled: busy,
                         onClick: () => void handleApply(),
                         className:
-                          "rounded-full bg-white px-3 py-1.5 text-[11.5px] font-medium text-slate-900 cursor-pointer disabled:opacity-50",
+                          "rounded-full bg-white px-3 py-1.5 text-footnote font-medium text-slate-900 cursor-pointer disabled:opacity-50",
                       },
                       "确认保存",
                     )
@@ -720,7 +719,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                 ? h(
                     "div",
                     {
-                      className: "space-y-1 rounded-xl p-2.5 font-mono text-[11px]",
+                      className: "space-y-1 rounded-xl p-2.5 font-mono text-caption",
                       style: {
                         background: "rgba(251,191,36,0.18)",
                         border: "1px solid rgba(253,230,138,0.35)",
@@ -739,7 +738,7 @@ export function createWeatherWorkbench(React, invokeOperation, loadWidgetShared)
                 ? h(
                     "div",
                     {
-                      className: "rounded-xl px-2.5 py-1.5 text-[11px]",
+                      className: "rounded-xl px-2.5 py-1.5 text-caption",
                       style: { background: "rgba(255,255,255,0.16)" },
                     },
                     statusMsg,

@@ -124,7 +124,7 @@ const STARTER_PROMPTS = [
 function ThinkingBlock({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="coco-surface-card mb-2 overflow-hidden rounded-xl text-[12px]">
+    <div className="coco-surface-card mb-2 overflow-hidden rounded-xl text-footnote">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -136,7 +136,7 @@ function ThinkingBlock({ text }: { text: string }) {
       {open && (
         <pre
           data-text-selectable
-          className="max-h-48 overflow-auto whitespace-pre-wrap border-t border-border/70 px-3 py-2.5 font-mono text-[11px] leading-relaxed text-muted-foreground"
+          className="max-h-48 overflow-auto whitespace-pre-wrap border-t border-border/70 px-3 py-2.5 font-mono text-caption leading-relaxed text-muted-foreground"
         >
           {text}
         </pre>
@@ -174,7 +174,7 @@ function TurnProcessSummary({
         type="button"
         onClick={() => setExpanded((v) => !v)}
         className={cn(
-          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] transition-colors cursor-pointer",
+          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption transition-colors cursor-pointer",
           hasError
             ? "bg-red-500/10 text-red-600 dark:text-red-300 hover:bg-red-500/15"
             : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -240,10 +240,10 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
       <div className="flex justify-end">
         <div
           data-text-selectable
-          className="coco-user-bubble max-w-[78%] rounded-xl px-3.5 py-2 text-[13.5px] leading-[1.58]"
+          className="coco-user-bubble max-w-[78%] rounded-xl px-3.5 py-2 text-body leading-reading tracking-reading"
         >
           {msg.uiAction && (
-            <div className="mb-1 text-[11px] text-muted-foreground">
+            <div className="mb-1 text-caption text-muted-foreground">
               动作回执：{msg.uiAction.label ?? msg.uiAction.actionType}
             </div>
           )}
@@ -349,16 +349,14 @@ export function MessageTranscript({
         {state.messages.length === 0 && !isRunning && state.pendingApprovals.length === 0 && (
           <div className="flex flex-col items-center justify-center py-28 text-center">
             <CocoLogo size={84} interactive className="mb-4" />
-            <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-foreground">
-              有什么可以帮你？
-            </h1>
+            <h1 className="coco-welcome-title text-foreground">有什么可以帮你？</h1>
             <div className="mt-6 flex flex-wrap justify-center gap-2">
               {STARTER_PROMPTS.map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
                   onClick={() => onAction({ layer: "local", type: "prefill_input", text: prompt })}
-                  className="coco-surface-card rounded-full px-3.5 py-2 text-[13px] text-foreground/85 transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98] md:py-1.5 md:text-[12px] cursor-pointer"
+                  className="coco-surface-card rounded-full px-3.5 py-2 text-subheadline text-foreground/85 transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98] md:py-1.5 md:text-footnote cursor-pointer"
                 >
                   {prompt}
                 </button>
@@ -416,7 +414,7 @@ export function MessageTranscript({
               />
             ))}
             {state.status === "running" && !state.activeTurnText && (
-              <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+              <div className="inline-flex items-center gap-2 text-footnote text-muted-foreground">
                 <span className="h-1.5 w-1.5 rounded-full bg-indicator animate-pulse" />
                 {state.startingSince ? "正在启动..." : "正在思考..."}
               </div>
@@ -425,7 +423,7 @@ export function MessageTranscript({
         )}
 
         {state.lastTurnFailure && !isRunning && (
-          <div className="coco-surface-card flex items-center justify-between gap-3 rounded-xl border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
+          <div className="coco-surface-card flex items-center justify-between gap-3 rounded-xl border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-footnote text-amber-700 dark:text-amber-300">
             <span data-text-selectable className="min-w-0 flex-1 break-words">
               {state.lastTurnFailure.message}
             </span>
@@ -433,7 +431,7 @@ export function MessageTranscript({
               <button
                 type="button"
                 onClick={onContinueAfterRestart}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-800 transition-colors hover:bg-amber-500/30 dark:text-amber-200 cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-1 text-caption font-medium text-amber-800 transition-colors hover:bg-amber-500/30 dark:text-amber-200 cursor-pointer"
               >
                 <RotateCcw className="h-3 w-3" />
                 继续

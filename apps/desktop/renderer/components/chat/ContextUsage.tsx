@@ -73,7 +73,7 @@ export function ContextUsage({ sessionId, running }: { sessionId: string; runnin
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="top" align="end" sideOffset={8} className="z-50">
-          <Popover.Popup className="coco-glass-popover w-60 rounded-xl p-3 text-xs shadow-lg tabular-nums">
+          <Popover.Popup className="coco-glass-popover w-60 rounded-xl p-3 text-footnote shadow-lg tabular-nums">
             <Popover.Title className="flex justify-between font-medium">
               上下文占用<span>{label}</span>
             </Popover.Title>

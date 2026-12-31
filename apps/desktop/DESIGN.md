@@ -18,15 +18,23 @@ Synthesized from Lody's `@lody/ui` component rules (see [lody-design-rules.md](.
 
 ## 3. Typography & Reading Measure
 
-- System font stack: SF Pro / PingFang SC / SF Mono.
-- Fine-grained Agent UI scale (beyond Tailwind's 12/14/16 default):
-  - `11px` — section labels, metadata hints, keycaps
-  - `12px` — timestamps, filenames, badges
-  - `13px` — sidebar rows, tool calls, compact controls
-  - `14px` — panel headers, setting rows, user bubble
-  - `15px` — assistant prose (`line-height: 1.72`, tight headings `-0.02em`)
-- **CJK reading measure**: `max-width: min(40ic, 100%)` (wide mode `min(56ic, 100%)`) so each line stays around ~40 Chinese characters as font size changes.
-- Use `tabular-nums` for timestamps, durations, and counts.
+Use the six Tailwind roles in [renderer/index.css](./renderer/index.css) for desktop and plugin UI. Values below are CSS pixels at the default preference and a 16px root.
+
+| Role               | Size / line | Use                                           |
+| ------------------ | ----------- | --------------------------------------------- |
+| `text-caption`     | 11 / 16.5   | Group labels, timestamps, badges              |
+| `text-footnote`    | 12 / 18     | Supporting text, tooltips, dense tables       |
+| `text-subheadline` | 13 / 19.5   | Settings rows, controls, menus, sidebar, code |
+| `text-body`        | 14 / 21     | Body text, messages                           |
+| `text-headline`    | 16 / 24     | Dialog titles, secondary headings             |
+| `text-title`       | 18 / 24     | Page titles, primary Markdown headings        |
+
+- `App` sets `data-font-size` before paint. The five preferences set the document's `--ui-font-size` to the equivalent of 12–16px. Preserve the stored keys `compact`, `default`, and `large` for 13–15px. Never scale the root, layout, or a portal separately.
+- Use the default Inter stack with system CJK fallbacks. Use `font-mono` (JetBrains Mono) for code and `tabular-nums` for changing numbers. Heading tracking comes from the role.
+- Keep ordinary labels and menu options at 400, including selected options. Indicate selection with a background or check mark. Use `font-medium` (500) for groups and `font-semibold` (600) for titles.
+- Use `leading-row` for compact sidebar rows, `leading-composer` for the draft, and `leading-reading tracking-reading` for conversation text. Keep the existing normal and wide reading columns.
+- Use static role classes in plugin source. The welcome heading scales separately; weather instruments keep fixed display sizes. Do not introduce arbitrary sizes for normal text.
+- Run `pnpm test` for role and preference checks. Run `pnpm build` then `pnpm test:e2e` to verify actual Electron metrics and persistence.
 
 ## 4. Layout & Copy Restraint
 

@@ -74,16 +74,13 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
         ? h(
             "div",
             { className: "flex flex-wrap items-center justify-between gap-3" },
-            h(
-              "h1",
-              { className: "text-[18px] font-semibold tracking-[-0.02em] text-foreground" },
-              "ShotGrid",
-            ),
+            h("h1", { className: "text-title font-semibold text-foreground" }, "ShotGrid"),
             auth
               ? h(
                   "span",
                   {
-                    className: "inline-flex items-center gap-1.5 text-[12px] text-muted-foreground",
+                    className:
+                      "inline-flex items-center gap-1.5 text-footnote text-muted-foreground",
                   },
                   h("span", {
                     className: `h-1.5 w-1.5 rounded-full ${auth.authenticated ? "bg-emerald-500" : "bg-amber-400"}`,
@@ -114,9 +111,9 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                     key: item.id,
                     type: "button",
                     onClick: () => setTab(item.id),
-                    className: `relative px-3 pb-2 pt-1 text-[12px] transition-colors cursor-pointer ${
+                    className: `relative px-3 pb-2 pt-1 text-footnote transition-colors cursor-pointer ${
                       tab === item.id
-                        ? "font-medium text-foreground"
+                        ? "text-foreground"
                         : "text-muted-foreground hover:text-foreground"
                     }`,
                   },
@@ -137,7 +134,7 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                   entities.length > 0
                     ? h(
                         "div",
-                        { className: "text-[11px] text-muted-foreground" },
+                        { className: "text-caption text-muted-foreground" },
                         `站点共可用 ${entities.length} 种实体，可直接输入任意实体 API 名。`,
                       )
                     : null,
@@ -146,7 +143,7 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                         "div",
                         {
                           className:
-                            "rounded-xl bg-[var(--well-bg)] px-6 py-10 text-center text-xs text-muted-foreground",
+                            "rounded-xl bg-[var(--well-bg)] px-6 py-10 text-center text-footnote text-muted-foreground",
                         },
                         "请先在上方连接 ShotGrid 后再查询或创建记录。",
                       )
@@ -175,7 +172,8 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                         value: queryEntity,
                         onChange: (e) => setQueryEntity(e.target.value),
                         placeholder: "输入实体名，如 Project / Shot / Asset / Task / Ticket",
-                        className: "w-full bg-transparent text-[13px] text-foreground outline-none",
+                        className:
+                          "w-full bg-transparent text-subheadline text-foreground outline-none",
                       }),
                     ),
                     h(
@@ -184,7 +182,7 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                         type: "button",
                         onClick: () => void runFind(),
                         className:
-                          "rounded-lg bg-secondary px-3 py-1.5 text-[12px] font-medium text-foreground cursor-pointer",
+                          "rounded-lg bg-secondary px-3 py-1.5 text-footnote font-medium text-foreground cursor-pointer",
                       },
                       "查询",
                     ),
@@ -192,7 +190,10 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                   error
                     ? h(
                         "div",
-                        { className: "rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-400" },
+                        {
+                          className:
+                            "rounded-xl bg-red-500/10 px-3 py-2 text-footnote text-red-400",
+                        },
                         error,
                       )
                     : null,
@@ -201,7 +202,7 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                         "div",
                         {
                           className:
-                            "rounded-2xl bg-[var(--well-bg)] px-6 py-10 text-center text-xs text-muted-foreground",
+                            "rounded-2xl bg-[var(--well-bg)] px-6 py-10 text-center text-footnote text-muted-foreground",
                         },
                         "点击「查询」拉取记录。",
                       )
@@ -220,7 +221,7 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                               "div",
                               {
                                 className:
-                                  "flex items-center justify-between gap-3 px-4 py-2.5 text-[12px]",
+                                  "flex items-center justify-between gap-3 px-4 py-2.5 text-footnote",
                               },
                               h(
                                 "span",
@@ -244,7 +245,7 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                     "div",
                     {
                       className:
-                        "rounded-2xl bg-[var(--well-bg)] px-6 py-10 text-center text-xs text-muted-foreground",
+                        "rounded-2xl bg-[var(--well-bg)] px-6 py-10 text-center text-footnote text-muted-foreground",
                     },
                     "本次会话还没有创建记录。",
                   )
@@ -264,7 +265,7 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                           "div",
                           {
                             className:
-                              "flex items-center justify-between gap-3 px-4 py-3 text-[12px]",
+                              "flex items-center justify-between gap-3 px-4 py-3 text-footnote",
                           },
                           h(
                             "div",
@@ -288,7 +289,7 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                             item.errorMessage
                               ? h(
                                   "div",
-                                  { className: "text-[11px] text-muted-foreground" },
+                                  { className: "text-caption text-muted-foreground" },
                                   item.errorMessage,
                                 )
                               : null,
@@ -297,7 +298,7 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                             "span",
                             {
                               className:
-                                "inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground",
+                                "inline-flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground",
                             },
                             h("span", { className: `h-1.5 w-1.5 rounded-full ${meta.dot}` }),
                             meta.label,

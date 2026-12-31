@@ -37,9 +37,9 @@ export function InspectorPanel({
   const totalTools = completedToolCount + state.activeTools.length;
 
   return (
-    <aside className="coco-glass-inspector hidden h-full w-[272px] shrink-0 flex-col overflow-hidden border-l border-border text-[13px] lg:flex">
+    <aside className="coco-glass-inspector hidden h-full w-[272px] shrink-0 flex-col overflow-hidden border-l border-border text-subheadline lg:flex">
       <div className="coco-drag-region flex h-10 shrink-0 items-center justify-between gap-1 pl-3.5 pr-3">
-        <span className="truncate text-[13px] font-medium text-foreground">会话详情</span>
+        <span className="truncate text-subheadline font-medium text-foreground">会话详情</span>
         <div className="coco-no-drag flex h-full shrink-0 items-center gap-0.5">
           <button
             type="button"
@@ -57,8 +57,8 @@ export function InspectorPanel({
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3.5 pb-4 pt-1">
         {/* Session facts in one quiet lifted card with inset hairlines */}
         <section className="space-y-1.5">
-          <div className="px-1 text-[11px] font-medium text-muted-foreground">概览</div>
-          <div className="coco-surface-card rounded-xl text-[12px]">
+          <div className="px-1 text-caption font-medium text-muted-foreground">概览</div>
+          <div className="coco-surface-card rounded-xl text-footnote">
             <div className="flex items-center justify-between gap-2 px-3 py-2.5">
               <span className="text-muted-foreground">状态</span>
               <Badge
@@ -120,7 +120,7 @@ export function InspectorPanel({
         {/* Pending approvals */}
         {state.pendingApprovals.length > 0 && (
           <section className="space-y-1.5">
-            <div className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-amber-500">
+            <div className="flex items-center gap-1.5 px-1 text-caption font-medium text-amber-500">
               <ShieldAlert className="h-3.5 w-3.5" />
               待审批 ({state.pendingApprovals.length})
             </div>
@@ -129,12 +129,12 @@ export function InspectorPanel({
                 <div key={ap.approvalId}>
                   {idx > 0 && <div className="mx-3 border-t border-amber-500/20" />}
                   <div className="p-3">
-                    <div className="font-mono text-[12px] font-medium text-foreground">
+                    <div className="font-mono text-footnote font-medium text-foreground">
                       {ap.toolName}
                     </div>
                     <div
                       data-text-selectable
-                      className="mt-1 line-clamp-2 font-mono text-[11px] text-muted-foreground"
+                      className="mt-1 line-clamp-2 font-mono text-caption text-muted-foreground"
                     >
                       {ap.preview}
                     </div>
@@ -148,12 +148,12 @@ export function InspectorPanel({
         {/* Quick actions */}
         {activeSession && (
           <section className="space-y-1.5">
-            <div className="px-1 text-[11px] font-medium text-muted-foreground">操作</div>
+            <div className="px-1 text-caption font-medium text-muted-foreground">操作</div>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 onClick={() => void onPinSession(activeSession.sessionId, !activeSession.pinned)}
-                className="coco-surface-card flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[12px] text-foreground/90 transition-colors hover:bg-muted cursor-pointer"
+                className="coco-surface-card flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-footnote text-foreground/90 transition-colors hover:bg-muted cursor-pointer"
               >
                 {activeSession.pinned ? (
                   <PinOff className="h-3.5 w-3.5 text-muted-foreground" />
@@ -167,7 +167,7 @@ export function InspectorPanel({
                 onClick={() =>
                   void onArchiveSession(activeSession.sessionId, !activeSession.archived)
                 }
-                className="coco-surface-card flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[12px] text-foreground/90 transition-colors hover:bg-muted cursor-pointer"
+                className="coco-surface-card flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-footnote text-foreground/90 transition-colors hover:bg-muted cursor-pointer"
               >
                 {activeSession.archived ? (
                   <ArchiveRestore className="h-3.5 w-3.5 text-muted-foreground" />

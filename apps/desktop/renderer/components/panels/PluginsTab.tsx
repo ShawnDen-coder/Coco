@@ -77,7 +77,7 @@ function PluginWarning({ title, messages }: { title: string; messages: string[] 
         <Tooltip.Positioner sideOffset={4} className="z-[60]">
           <Tooltip.Popup
             role="tooltip"
-            className="max-w-xs whitespace-pre-line rounded-lg bg-foreground px-3 py-2 text-xs leading-relaxed text-background shadow-md [overflow-wrap:anywhere]"
+            className="max-w-xs whitespace-pre-line rounded-lg bg-foreground px-3 py-2 text-footnote leading-relaxed text-background shadow-md [overflow-wrap:anywhere]"
           >
             {messages.join("\n")}
           </Tooltip.Popup>
@@ -229,7 +229,7 @@ function ExtensionRevisionsSection() {
         type="button"
         aria-expanded={open}
         onClick={handleToggleOpen}
-        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-footnote font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
       >
         <span className="flex items-center gap-1.5">
           {open ? (
@@ -240,20 +240,20 @@ function ExtensionRevisionsSection() {
           扩展修订与回滚
         </span>
         {loadedOnce && (
-          <span className="font-mono text-[11px] tabular-nums">{revisions.length}</span>
+          <span className="font-mono text-caption tabular-nums">{revisions.length}</span>
         )}
       </button>
       {open && (
         <div className="divide-y divide-border/50 border-t border-border/50 px-3.5 py-1.5">
           {loadError && (
-            <p role="alert" data-text-selectable className="py-2 text-[12px] text-destructive">
+            <p role="alert" data-text-selectable className="py-2 text-footnote text-destructive">
               {loadError}
             </p>
           )}
           {!loadedOnce && !loadError ? (
-            <p className="py-3 text-[12px] text-muted-foreground">正在加载修订历史…</p>
+            <p className="py-3 text-footnote text-muted-foreground">正在加载修订历史…</p>
           ) : revisions.length === 0 ? (
-            <p className="py-3 text-[12px] text-muted-foreground">暂无声明式扩展修订记录。</p>
+            <p className="py-3 text-footnote text-muted-foreground">暂无声明式扩展修订记录。</p>
           ) : (
             revisions.map((rev) => {
               const key = `${rev.extensionId}:${rev.version}`;
@@ -263,7 +263,7 @@ function ExtensionRevisionsSection() {
                     <div className="flex items-center gap-2">
                       <span
                         data-text-selectable
-                        className="truncate font-mono text-[12px] font-medium text-foreground"
+                        className="truncate font-mono text-footnote font-medium text-foreground"
                       >
                         {rev.extensionId}@v{rev.version}
                       </span>
@@ -340,7 +340,7 @@ export function PluginsTab({
       {plugins.restartRequired && (
         <Alert variant="warning" className="py-2">
           <AlertTriangle className="h-3.5 w-3.5" />
-          <AlertDescription className="text-[12px]">技能目录待重启同步</AlertDescription>
+          <AlertDescription className="text-footnote">技能目录待重启同步</AlertDescription>
           <AlertAction>
             <Button variant="secondary" size="sm" onClick={() => window.cocoDesktop.relaunchApp()}>
               <RotateCcw className="h-3 w-3" />
@@ -381,12 +381,12 @@ export function PluginsTab({
                       )}
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-[12px] font-semibold text-foreground">
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-footnote font-semibold text-foreground">
                           {plugin.title.slice(0, 1).toUpperCase()}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="truncate text-[13px] font-medium text-foreground">
+                            <span className="truncate text-subheadline font-medium text-foreground">
                               {plugin.title}
                             </span>
                             {warnings ? (
@@ -419,7 +419,7 @@ export function PluginsTab({
                           </div>
                           <div
                             data-text-selectable
-                            className="truncate font-mono text-[11px] text-muted-foreground tabular-nums"
+                            className="truncate font-mono text-caption text-muted-foreground tabular-nums"
                           >
                             {plugin.name}@{plugin.version}
                           </div>
@@ -434,7 +434,7 @@ export function PluginsTab({
                             aria-label={expanded ? "收起配置" : "展开配置"}
                             aria-expanded={expanded}
                             onClick={() => togglePluginExpanded(plugin.name, expanded)}
-                            className="h-7 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                            className="h-7 gap-1 px-2 text-caption text-muted-foreground hover:text-foreground"
                           >
                             {expanded ? (
                               <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -474,7 +474,7 @@ export function PluginsTab({
                       </div>
                     </div>
                     {!fromCatalog && confirmRemoveName === plugin.name && (
-                      <div className="mx-1 mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-[12px]">
+                      <div className="mx-1 mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-footnote">
                         <span>确定移除 {plugin.title}？相关界面和工具将停用。</span>
                         <div className="flex items-center gap-1.5">
                           <Button

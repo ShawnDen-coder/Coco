@@ -1,5 +1,6 @@
 import {
   Archive,
+  Check,
   Clock,
   CornerDownLeft,
   type LucideIcon,
@@ -168,20 +169,20 @@ export function CommandSearchDialog({
             onKeyDown={handleKeyDown}
             placeholder="搜索对话或跳转..."
             aria-label="搜索对话或跳转"
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/75"
+            className="min-w-0 flex-1 bg-transparent text-subheadline text-foreground outline-none placeholder:text-muted-foreground/75"
           />
-          <kbd className="hidden rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
+          <kbd className="hidden rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-caption text-muted-foreground sm:inline-block">
             ESC
           </kbd>
         </div>
 
         <div ref={listRef} className="max-h-[340px] overflow-y-auto p-1.5">
           {items.length === 0 ? (
-            <div className="py-10 text-center text-[12px] text-muted-foreground">无匹配结果</div>
+            <div className="py-10 text-center text-footnote text-muted-foreground">无匹配结果</div>
           ) : (
             <>
               {hasActions && (
-                <div className="px-2.5 pb-1 pt-1.5 text-[11px] font-medium text-muted-foreground">
+                <div className="px-2.5 pb-1 pt-1.5 text-caption font-medium text-muted-foreground">
                   操作
                 </div>
               )}
@@ -195,7 +196,7 @@ export function CommandSearchDialog({
                     {showSessionsHeader && (
                       <div
                         className={cn(
-                          "px-2.5 pb-1 text-[11px] font-medium text-muted-foreground",
+                          "px-2.5 pb-1 text-caption font-medium text-muted-foreground",
                           hasActions ? "pt-3" : "pt-1.5",
                         )}
                       >
@@ -205,10 +206,11 @@ export function CommandSearchDialog({
                     <button
                       type="button"
                       data-selected={selected}
+                      aria-current={isCurrent || undefined}
                       onMouseEnter={() => setSelectedIndex(idx)}
                       onClick={() => runItem(item)}
                       className={cn(
-                        "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors cursor-pointer",
+                        "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-subheadline transition-colors cursor-pointer",
                         selected
                           ? "bg-accent text-accent-foreground"
                           : "text-foreground/85 hover:bg-muted/70",
@@ -220,11 +222,10 @@ export function CommandSearchDialog({
                           selected ? "text-foreground" : "text-muted-foreground",
                         )}
                       />
-                      <span className={cn("min-w-0 flex-1 truncate", isCurrent && "font-medium")}>
-                        {item.label}
-                      </span>
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {isCurrent && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
                       {item.meta && (
-                        <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                        <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
                           {item.meta}
                         </span>
                       )}

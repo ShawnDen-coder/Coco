@@ -28,7 +28,7 @@ export function ExtensionsPanel({ embedded = false }: { embedded?: boolean } = {
     return (
       <div className="w-full space-y-5">
         <div className="flex items-center gap-1 pr-10">
-          <h2 className="mr-auto text-[18px] font-semibold leading-6 tracking-[-0.02em]">扩展</h2>
+          <h2 className="mr-auto text-title font-semibold">扩展</h2>
           {pluginTab.addButton}
           <button
             type="button"

@@ -128,7 +128,7 @@ export function ChatHeader({
           )}
 
           {viewTitle && (
-            <span className="min-w-0 truncate px-1.5 py-0.5 text-[13px] font-medium text-foreground/90">
+            <span className="min-w-0 truncate px-1.5 py-0.5 text-subheadline font-medium text-foreground/90">
               {viewTitle}
             </span>
           )}
@@ -145,7 +145,7 @@ export function ChatHeader({
                   onKeyDown={(e) => {
                     if (e.key === "Escape") setEditingTitle(false);
                   }}
-                  className="h-7 w-56 max-w-full rounded-md border border-border bg-muted/60 px-2 text-[13px] font-medium outline-none focus:ring-2 focus:ring-ring"
+                  className="h-7 w-56 max-w-full rounded-md border border-border bg-muted/60 px-2 text-subheadline font-medium outline-none focus:ring-2 focus:ring-ring"
                 />
               </form>
             ) : (
@@ -153,7 +153,7 @@ export function ChatHeader({
                 type="button"
                 onDoubleClick={() => setEditingTitle(true)}
                 title="双击重命名对话"
-                className="min-w-0 truncate rounded-md px-1.5 py-0.5 text-[13px] font-medium text-foreground/90 transition-colors hover:bg-muted/60 cursor-text"
+                className="min-w-0 truncate rounded-md px-1.5 py-0.5 text-subheadline font-medium text-foreground/90 transition-colors hover:bg-muted/60 cursor-text"
               >
                 {sessionTitle || "新对话"}
               </button>

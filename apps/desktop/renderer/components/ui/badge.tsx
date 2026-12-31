@@ -26,10 +26,10 @@ const badgeVariants = cva(
         "info-light": "border-border bg-muted text-foreground/85",
       },
       size: {
-        xs: "h-4 min-w-4 gap-1 px-1.5 text-[10px] leading-none",
-        sm: "h-4.5 min-w-4.5 gap-1 px-1.5 text-[10px] leading-none",
-        default: "h-5 min-w-5 gap-1 px-2 py-0.5 text-[11px]",
-        lg: "h-5.5 min-w-5.5 gap-1.5 px-2.5 py-0.5 text-xs",
+        xs: "min-h-4 min-w-4 gap-1 px-1.5 text-caption leading-tight",
+        sm: "min-h-4.5 min-w-4.5 gap-1 px-1.5 text-caption leading-tight",
+        default: "min-h-5 min-w-5 gap-1 px-2 text-caption",
+        lg: "min-h-5.5 min-w-5.5 gap-1.5 px-2.5 text-footnote",
       },
       radius: {
         default: "rounded-md",

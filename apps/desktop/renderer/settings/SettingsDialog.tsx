@@ -95,9 +95,9 @@ export function SettingsDialog({
 
   const navButtonClass = (active: boolean) =>
     cn(
-      "flex h-8 shrink-0 items-center gap-2 rounded-lg px-2.5 text-left transition-colors sm:w-full sm:gap-2.5 cursor-pointer",
+      "flex min-h-8 shrink-0 text-subheadline items-center gap-2 rounded-lg px-2.5 text-left transition-colors sm:w-full sm:gap-2.5 cursor-pointer",
       active
-        ? "coco-glass-active-pill font-medium text-sidebar-foreground"
+        ? "coco-glass-active-pill text-sidebar-foreground"
         : "text-sidebar-foreground/80 hover:bg-sidebar-hover hover:text-sidebar-foreground",
     );
 
@@ -123,15 +123,13 @@ export function SettingsDialog({
           className="flex shrink-0 flex-row items-center gap-2 overflow-x-auto border-b border-sidebar-border bg-sidebar/55 p-2.5 sm:w-[216px] sm:flex-col sm:items-stretch sm:border-b-0 sm:border-r sm:p-3"
         >
           <div className="hidden items-center gap-2 px-2 py-1 sm:mb-3 sm:flex">
-            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
+            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-caption font-semibold text-primary-foreground">
               C
             </div>
-            <span className="text-[13px] font-semibold tracking-[-0.01em] text-sidebar-foreground">
-              Coco
-            </span>
+            <span className="text-subheadline font-semibold text-sidebar-foreground">Coco</span>
           </div>
 
-          <div className="flex flex-row items-center gap-1 text-[13px] sm:flex-col sm:items-stretch sm:gap-0 sm:space-y-4">
+          <div className="flex flex-row items-center gap-1 text-subheadline sm:flex-col sm:items-stretch sm:gap-0 sm:space-y-4">
             <button
               type="button"
               aria-current={activeTab === "preferences" ? "page" : undefined}
@@ -143,7 +141,7 @@ export function SettingsDialog({
             </button>
 
             <div className="flex flex-row items-center gap-1 sm:flex-col sm:items-stretch sm:space-y-1">
-              <div className="hidden px-2.5 text-[11px] font-medium text-sidebar-muted sm:block">
+              <div className="hidden px-2.5 text-caption font-medium text-sidebar-muted sm:block">
                 Agent
               </div>
               <button
@@ -176,7 +174,7 @@ export function SettingsDialog({
             </div>
 
             <div className="flex flex-row items-center gap-1 sm:flex-col sm:items-stretch sm:space-y-1">
-              <div className="hidden px-2.5 text-[11px] font-medium text-sidebar-muted sm:block">
+              <div className="hidden px-2.5 text-caption font-medium text-sidebar-muted sm:block">
                 其他
               </div>
               <button

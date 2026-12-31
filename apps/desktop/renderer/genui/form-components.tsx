@@ -78,7 +78,7 @@ export const TextField = defineComponent({
 
     const inputId = `tf-${ctx.cardId}-${fieldKey}`;
     return (
-      <div className="block space-y-1 text-[12px]">
+      <div className="block space-y-1 text-footnote">
         <label htmlFor={inputId} className="block font-medium text-foreground/90">
           {props.label}
         </label>
@@ -89,7 +89,7 @@ export const TextField = defineComponent({
           placeholder={props.placeholder}
           disabled={isStreaming || !ctx.closed}
           onChange={(e) => ctx.setField(fieldKey, e.target.value)}
-          className="h-8 text-[12px]"
+          className="h-8 text-footnote"
         />
       </div>
     );
@@ -123,13 +123,13 @@ export const SelectField = defineComponent({
     const value = typeof raw === "string" ? raw : fallback;
 
     return (
-      <label className="block space-y-1 text-[12px]">
+      <label className="block space-y-1 text-footnote">
         <span className="font-medium text-foreground/90">{props.label}</span>
         <select
           value={value}
           disabled={isStreaming || !ctx.closed}
           onChange={(e) => ctx.setField(fieldKey, e.target.value)}
-          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12px] text-foreground outline-none focus:border-ring disabled:opacity-50"
+          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-footnote text-foreground outline-none focus:border-ring disabled:opacity-50"
         >
           {props.options.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -208,14 +208,14 @@ export const ActionButton = defineComponent({
         }
         disabled={disabled}
         onClick={handleClick}
-        className="text-[12px]"
+        className="text-footnote"
       >
         {(currentState?.status === "pending" || currentState?.status === "in_flight") && (
           <Loader2 className="h-3 w-3 animate-spin" />
         )}
         <span>{props.label}</span>
         {badge && (
-          <span className={cn("rounded px-1.5 py-0.5 text-[10px]", badge.className)}>
+          <span className={cn("rounded px-1.5 py-0.5 text-caption", badge.className)}>
             {badge.label}
           </span>
         )}
@@ -280,7 +280,7 @@ export const SchemaForm = defineComponent({
     };
 
     return (
-      <div className="space-y-2.5 rounded-lg border border-border/60 bg-muted/20 p-3 text-[12px]">
+      <div className="space-y-2.5 rounded-lg border border-border/60 bg-muted/20 p-3 text-footnote">
         {props.fields.map((field) => {
           const val = ctx.getField(field.name);
           const modeKey = `__mode:${field.name}`;
@@ -301,7 +301,7 @@ export const SchemaForm = defineComponent({
                     value={modeVal}
                     disabled={locked}
                     onChange={(e) => ctx.setField(modeKey, e.target.value)}
-                    className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground"
+                    className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-caption text-foreground"
                   >
                     <option value="set">set</option>
                     <option value="add">add</option>
@@ -325,7 +325,7 @@ export const SchemaForm = defineComponent({
                   value={typeof val === "string" ? val : (field.defaultValue ?? "")}
                   disabled={locked}
                   onChange={(e) => ctx.setField(field.name, e.target.value)}
-                  className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12px] text-foreground outline-none focus:border-ring disabled:opacity-50"
+                  className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-footnote text-foreground outline-none focus:border-ring disabled:opacity-50"
                 >
                   <option value="">请选择...</option>
                   {(field.options ?? []).map((opt) => (
@@ -351,7 +351,7 @@ export const SchemaForm = defineComponent({
                       field.type === "number" ? Number(e.target.value) : e.target.value,
                     )
                   }
-                  className="h-8 text-[12px]"
+                  className="h-8 text-footnote"
                 />
               )}
             </div>
@@ -364,7 +364,7 @@ export const SchemaForm = defineComponent({
             variant="outline"
             disabled={isStreaming || !ctx.closed}
             onClick={handlePreview}
-            className="text-[12px]"
+            className="text-footnote"
           >
             {props.previewLabel ?? "预览 Diff"}
           </Button>
@@ -374,7 +374,7 @@ export const SchemaForm = defineComponent({
             variant="primary"
             disabled={locked}
             onClick={handleSubmit}
-            className="text-[12px]"
+            className="text-footnote"
           >
             {props.submitLabel ?? "提交变更"}
           </Button>
