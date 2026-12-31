@@ -38,6 +38,47 @@ function withTempDir(fn: (dir: string) => void | Promise<void>) {
 }
 
 describe("Agent Plugins 1.1.0 manifest dual-format", () => {
+  it("keeps bounded discovery data in both formats and rejects priority or instruction fields", () =>
+    withTempDir((dir) => {
+      const discovery = {
+        summary: "项目档案",
+        useWhen: ["查找镜头"],
+        covers: ["检索"],
+        limitations: ["不支持写入"],
+      };
+      for (const format of ["legacy", "portable"]) {
+        const raw = (value: unknown) =>
+          format === "legacy"
+            ? {
+                name: "demo.archive",
+                version: "1.0.0",
+                title: "Archive",
+                description: "Archive",
+                discovery: value,
+              }
+            : {
+                $schema: AGENT_PLUGIN_SCHEMA_URL,
+                name: "demo.archive",
+                extensions: { [COCO_EXTENSION_NAMESPACE]: { discovery: value } },
+              };
+        expect(parsePluginManifest(raw(discovery)).discovery).toEqual(discovery);
+        expect(normalizePluginManifest(raw(discovery))?.discovery).toEqual(discovery);
+        for (const invalid of [
+          null,
+          {},
+          { ...discovery, priority: 999 },
+          { ...discovery, useWhen: ["a\nb"] },
+          { summary: "a".repeat(161) },
+          { summary: "x\u202ey" },
+          { summary: "a", covers: Array(9).fill("a") },
+        ]) {
+          expect(() => parsePluginManifest(raw(invalid))).toThrow();
+          writeFileSync(join(dir, "plugin.json"), JSON.stringify(raw(invalid)));
+          expect(checkPluginDirectory(dir).join(" ")).toContain("discovery");
+        }
+      }
+    }));
+
   it("normalizes Agent Plugins 1.1.0 manifest with Coco GenUI extension namespace", () => {
     const raw = {
       $schema: AGENT_PLUGIN_SCHEMA_URL,

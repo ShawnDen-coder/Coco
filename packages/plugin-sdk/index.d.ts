@@ -32,7 +32,17 @@ export interface PluginManifestPermissions {
   toolsets?: string[];
 }
 
+/** Search hints only. No executable instructions, permissions or priority. */
+export interface PluginDiscovery {
+  summary: string;
+  useWhen?: string[];
+  covers?: string[];
+  limitations?: string[];
+}
+export function isPluginDiscovery(value: unknown): value is PluginDiscovery;
+
 export interface PluginManifestShape {
+  discovery?: PluginDiscovery;
   name: string;
   version: string;
   title: string;
