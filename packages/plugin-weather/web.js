@@ -22,6 +22,7 @@ import {
   renderHeroSection,
   renderHourlyStrip,
   renderMetricsGrid,
+  renderSkyShell,
   renderSunCard,
   renderUvCard,
   renderWindCard,
@@ -44,10 +45,34 @@ function getSpecDescription(name) {
   return getSpec(name)?.description ?? name;
 }
 
+const summaryWidgets = new Set([
+  "WeatherHero",
+  "WeatherWind",
+  "WeatherUv",
+  "WeatherSun",
+  "WeatherAtmosphere",
+]);
+
+function previewHero(h, preview, city, compact) {
+  if (preview?.type !== "CityWeather" || !city?.trim()) return null;
+  const widget = parseWidgetFromResult({ data: preview });
+  if (!widget || !Number.isFinite(widget.tempC)) return null;
+  const requested = city.trim().toLowerCase();
+  if (![widget.city, widget.label].some((name) => name.trim().toLowerCase() === requested))
+    return null;
+  const time = widget.observedAt?.split("T")[1]?.slice(0, 5);
+  if (time && widget.sunrise && widget.sunset)
+    widget.isDay = time >= widget.sunrise && time < widget.sunset;
+  const country = preview.城市?.match?.(/\(([^()]*)\)$/)?.[1];
+  if (country) widget.country = country;
+  return renderSkyShell(h, widget, renderHeroSection(h, widget, compact));
+}
+
 function getSpecRegistrationOpts(name) {
   const spec = getSpec(name);
   return {
     selfFramed: true,
+    ...(summaryWidgets.has(name) ? { responseLayout: "summary" } : {}),
     ...(spec?.group ? { group: spec.group } : {}),
     ...(spec?.example ? { example: spec.example } : {}),
   };
@@ -67,14 +92,28 @@ export const webFacet = {
     );
 
     // Lightweight fallback card when the Agent calls `studio_weather_current` without composing OpenUI parts.
-    builder.toolCardRenderer?.(OP_CURRENT, ({ tool }) => {
-      const city = extractCityFromTool(tool) || "上海";
-      return h(FallbackHeroPart, {
-        key: city,
-        city,
-        options: { compact: true },
-      });
-    });
+    builder.toolCardRenderer?.(
+      OP_CURRENT,
+      ({ tool }) => {
+        const city = extractCityFromTool(tool);
+        if (tool.output) {
+          try {
+            const receipt = JSON.parse(tool.output);
+            const hero = receipt.ok === true && previewHero(h, receipt.preview, city, true);
+            if (hero) return hero;
+          } catch {
+            // Legacy tool output may not contain a complete receipt.
+          }
+        }
+        if (!city) return null;
+        return h(FallbackHeroPart, {
+          key: city,
+          city,
+          options: { compact: true },
+        });
+      },
+      { responseLayout: "summary" },
+    );
 
     const useDataSnapshot = host.openui?.useDataSnapshot;
     if (useDataSnapshot) {
@@ -124,6 +163,7 @@ export const webFacet = {
     // Composable OpenUI Lang widgets (schema shared with server prompt via `WEATHER_OPENUI_COMPONENTS`).
     if (host.openui?.defineComponent && host.openui?.z && builder.openuiComponent) {
       const { defineComponent, z, useIsStreaming } = host.openui;
+      const useTurnPreviews = host.useTurnPreviews ?? (() => []);
       const HeroPart = createStandalonePart(
         host.React,
         loadWidgetShared,
@@ -181,8 +221,14 @@ export const webFacet = {
             city: z.string(),
             compact: z.boolean().optional(),
           }),
-          component: ({ props }) =>
-            h(HeroPart, { city: props.city, options: { compact: props.compact } }),
+          component: function WeatherHero({ props }) {
+            const previews = useTurnPreviews(OP_CURRENT);
+            for (const preview of previews) {
+              const hero = previewHero(h, preview, props.city, props.compact);
+              if (hero) return hero;
+            }
+            return h(HeroPart, { city: props.city, options: { compact: props.compact } });
+          },
         }),
         getSpecRegistrationOpts("WeatherHero"),
       );
