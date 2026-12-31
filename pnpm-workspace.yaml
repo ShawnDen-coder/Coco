@@ -4,6 +4,7 @@ packages:
   - "packages/plugin-sdk"
   - "packages/plugin-shotgrid"
   - "packages/plugin-planner"
+  - "packages/plugin-weather"
   - "examples/plugin-hello-ts"
   - "examples/plugin-hello"
   - "examples/plugin-mcp-hooks-demo"

@@ -1,3 +1,5 @@
+import type { Hour, WeatherWidget } from "../contract.js";
+import type { Tool } from "./types.js";
 export const GLASS_MODULE_STYLE = {
   background: "rgba(255, 255, 255, 0.13)",
   border: "1px solid rgba(255, 255, 255, 0.16)",
@@ -14,7 +16,7 @@ export const GLASS_INPUT_STYLE = {
 /**
  * Resolve weather condition + day/night into an iOS Weather inspired sky palette.
  */
-export function getWeatherTheme(weatherCode, isDay = true) {
+export function getWeatherTheme(weatherCode: unknown, isDay = true) {
   const code = typeof weatherCode === "number" ? weatherCode : 2;
   if (code >= 95) {
     return {
@@ -96,7 +98,7 @@ export function getWeatherTheme(weatherCode, isDay = true) {
       };
 }
 
-export function inferCodeFromLabel(label) {
+export function inferCodeFromLabel(label: unknown) {
   const text = typeof label === "string" ? label : "";
   if (text.includes("雷")) return 95;
   if (text.includes("雪")) return 73;
@@ -108,18 +110,18 @@ export function inferCodeFromLabel(label) {
   return 2;
 }
 
-export function formatTemp(value) {
+export function formatTemp(value: unknown) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
   return `${Math.round(value)}°`;
 }
 
-export function formatCompassLabel(deg) {
+export function formatCompassLabel(deg: unknown) {
   if (typeof deg !== "number" || !Number.isFinite(deg)) return "";
   const dirs = ["北", "东北", "东", "东南", "南", "西南", "西", "西北"];
   return `${dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8]}风`;
 }
 
-export function formatUvLabel(uv) {
+export function formatUvLabel(uv: unknown) {
   if (typeof uv !== "number" || !Number.isFinite(uv)) return "—";
   if (uv <= 2) return "低";
   if (uv <= 5) return "中等";
@@ -128,7 +130,7 @@ export function formatUvLabel(uv) {
   return "极强";
 }
 
-function parseNumberFromText(value) {
+function parseNumberFromText(value: unknown) {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value !== "string") return null;
   const match = value.match(/-?\d+(?:\.\d+)?/);
@@ -138,14 +140,22 @@ function parseNumberFromText(value) {
 /**
  * Compute normalized CSS bar offsets (0–100%) for an iOS-style daily temperature range bar.
  */
-export function computeTempRangeBar(lowC, highC, weekMin, weekMax, currentTempC = null) {
+export function computeTempRangeBar(
+  lowC: number | null,
+  highC: number | null,
+  weekMin: number,
+  weekMax: number,
+  currentTempC: number | null = null,
+) {
   const safeMin = Number.isFinite(weekMin) ? weekMin : 0;
   const safeMax = Number.isFinite(weekMax) ? weekMax : safeMin + 1;
   const span = Math.max(1, safeMax - safeMin);
-  const clampedLow = Number.isFinite(lowC) ? Math.max(safeMin, Math.min(safeMax, lowC)) : safeMin;
-  const clampedHigh = Number.isFinite(highC)
-    ? Math.max(clampedLow, Math.min(safeMax, highC))
-    : safeMax;
+  const clampedLow =
+    lowC !== null && Number.isFinite(lowC) ? Math.max(safeMin, Math.min(safeMax, lowC)) : safeMin;
+  const clampedHigh =
+    highC !== null && Number.isFinite(highC)
+      ? Math.max(clampedLow, Math.min(safeMax, highC))
+      : safeMax;
   const leftPct = ((clampedLow - safeMin) / span) * 100;
   const widthPct = Math.max(8, ((clampedHigh - clampedLow) / span) * 100);
   const adjustedLeftPct = Math.min(leftPct, 100 - widthPct);
@@ -157,7 +167,9 @@ export function computeTempRangeBar(lowC, highC, weekMin, weekMax, currentTempC 
 }
 
 // The model receipt carries aligned columns rather than the renderer-only widget payload.
-function previewHours(columns) {
+function previewHours(raw: unknown): Hour[] {
+  if (!raw || typeof raw !== "object") return [];
+  const columns = raw as Record<string, unknown>;
   const times = columns?.time;
   if (
     !Array.isArray(times) ||
@@ -165,6 +177,7 @@ function previewHours(columns) {
     !times.every((t) => typeof t === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(t))
   )
     return [];
+  const metrics: Record<string, (number | null)[]> = {};
   for (const key of ["tempC", "rainPct", "weatherCode", "isDay"]) {
     const values = columns[key];
     if (
@@ -173,6 +186,7 @@ function previewHours(columns) {
       !values.every((v) => v === null || Number.isFinite(v))
     )
       return [];
+    metrics[key] = values;
   }
   return times.map((time, i) => ({
     time,
@@ -183,10 +197,10 @@ function previewHours(columns) {
           ? time.slice(5, 10)
           : `${time.slice(11, 13)}时`,
     isNow: i === 0,
-    tempC: columns.tempC[i],
-    rainPct: columns.rainPct[i],
-    weatherCode: columns.weatherCode[i],
-    isDay: columns.isDay[i] !== 0,
+    tempC: metrics.tempC?.[i] ?? null,
+    rainPct: metrics.rainPct?.[i] ?? null,
+    weatherCode: metrics.weatherCode?.[i] ?? null,
+    isDay: metrics.isDay?.[i] !== 0,
   }));
 }
 
@@ -194,10 +208,13 @@ function previewHours(columns) {
  * Normalize an OP_CURRENT result into the widget data model, falling back gracefully
  * if a server mock returns only `data` without `details.weatherWidget`.
  */
-export function parseWidgetFromResult(res) {
+export function parseWidgetFromResult(res: {
+  details?: Record<string, unknown>;
+  data?: Record<string, unknown>;
+}): WeatherWidget | null {
   const structured = res?.details?.weatherWidget;
   if (structured && typeof structured === "object") {
-    return structured;
+    return structured as WeatherWidget;
   }
   const d = res?.data;
   if (!d || typeof d !== "object") return null;
@@ -222,8 +239,8 @@ export function parseWidgetFromResult(res) {
     condition: typeof d.天气 === "string" ? d.天气 : "多云",
     isDay: true,
     observedAt: typeof d.观测时间 === "string" ? d.观测时间 : "",
-    lowC: rangeParts.length >= 1 ? rangeParts[0] : null,
-    highC: rangeParts.length >= 2 ? rangeParts[1] : null,
+    lowC: rangeParts[0] ?? null,
+    highC: rangeParts[1] ?? null,
     uvMax: null,
     sunrise: sunParts[0] ?? "",
     sunset: sunParts[1] ?? "",
@@ -236,7 +253,7 @@ export function parseWidgetFromResult(res) {
 /**
  * Extract the queried city from a direct `studio_weather_current` or `cli_call` tool result.
  */
-export function extractCityFromTool(tool) {
+export function extractCityFromTool(tool: Tool) {
   const retryCity = tool?.uiHint?.retryReadParams?.city;
   if (typeof retryCity === "string" && retryCity.trim()) return retryCity.trim();
   if (typeof tool?.argsSummary === "string" && tool.argsSummary.trim()) {

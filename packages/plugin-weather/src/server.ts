@@ -1,3 +1,4 @@
+import type { RuntimePluginFacet } from "@coco/plugin-sdk/runtime";
 import {
   OPEN_METEO_FORECAST_URL,
   OPEN_METEO_GEOCODING_URL,
@@ -7,6 +8,7 @@ import {
 } from "./contract.js";
 import { declareAlerts } from "./server/alerts.js";
 import { declareForecasts } from "./server/forecast.js";
+import type { ClientOptions } from "./server/open-meteo.js";
 import { createWeatherClient } from "./server/open-meteo.js";
 /**
  * Live Open-Meteo weather plugin (zero API key required) with:
@@ -15,7 +17,9 @@ import { createWeatherClient } from "./server/open-meteo.js";
  * - Persistent threshold alerts stored in host-provided `stateDir` (outside plugin checksum dir)
  * - Live threshold evaluation, mandatory previewToken + diff, and optional exit-7 test flag
  */
-export function createWeatherServerFacet(options = {}) {
+export function createWeatherServerFacet(
+  options: Partial<ClientOptions> & { stateDir?: string } = {},
+): RuntimePluginFacet {
   const fetchImpl = "fetchImpl" in options ? options.fetchImpl : globalThis.fetch;
   const now = options.now ?? (() => Date.now());
 

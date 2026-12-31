@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { serverFacet } from "../../plugin-weather/server.js";
+import { serverFacet } from "../../plugin-weather/dist/server.js";
 import {
   capabilityCatalog,
   capabilitySearchTool,
@@ -24,9 +24,12 @@ if (live && (!key || !provider || !modelId))
   throw Error("Live evaluation requires COCO_EVAL_PROVIDER, COCO_EVAL_MODEL and COCO_EVAL_API_KEY");
 const operations = createOperationRegistry();
 const pluginHost = createPluginHost({ operations });
-const manifest = pluginHost.loadManifestFromDir(join(import.meta.dirname, "../../plugin-weather"), {
-  allowReserved: true,
-});
+const manifest = pluginHost.loadManifestFromDir(
+  join(import.meta.dirname, "../../plugin-weather/dist"),
+  {
+    allowReserved: true,
+  },
+);
 pluginHost.activate(manifest, serverFacet, { allowReserved: true });
 const fetchName = "mcp_user_web_fetch";
 const shots = "mcp_user_production_shots";

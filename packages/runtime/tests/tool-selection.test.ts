@@ -86,7 +86,7 @@ it("refreshes domain tools alongside MCP in an existing session and returns the 
     };
     expect(await send()).toContain(generic);
     expect(requests[0]?.messages.find((m) => m.role === "system")?.content).toContain("robots.txt");
-    const root = join(import.meta.dirname, "../../plugin-weather");
+    const root = join(import.meta.dirname, "../../plugin-weather/dist");
     const { createWeatherServerFacet } = await import(pathToFileURL(join(root, "server.js")).href);
     const series = Array.from({ length: 48 }, (_, i) =>
       new Date(Date.UTC(2026, 1, 18, 8 + i)).toISOString().slice(0, 16),

@@ -157,3 +157,132 @@ export const PRESET_CITIES = [
   { city: "New York", label: "纽约", lat: 40.7128, lon: -74.006, country: "美国" },
   { city: "San Francisco", label: "旧金山", lat: 37.7749, lon: -122.4194, country: "美国" },
 ];
+
+export type City = (typeof PRESET_CITIES)[number];
+export interface Hour {
+  time: string;
+  hour: string;
+  isNow: boolean;
+  isDay: boolean;
+  tempC: number | null;
+  rainPct: number | null;
+  weatherCode: number | null;
+  condition?: string;
+  precipitationMm?: number | null;
+  windKmh?: number | null;
+}
+export interface Day {
+  date: string;
+  weekday: string;
+  lowC: number | null;
+  highC: number | null;
+  weatherCode: number | null;
+  rainPct: number | null;
+  sunrise: string;
+  sunset: string;
+  condition: string;
+  uvMax: number | null;
+  windMaxKmh: number | null;
+}
+export interface WeatherWidget {
+  city: string;
+  label: string;
+  country: string;
+  lat?: number;
+  lon?: number;
+  tempC: number | null;
+  apparentTempC: number | null;
+  humidity: number | null;
+  precipitationMm: number;
+  rainPct: number | null;
+  pressureHpa: number | null;
+  windKmh: number | null;
+  windDirectionDeg: number | null;
+  weatherCode: number | null;
+  condition: string;
+  isDay: boolean;
+  observedAt: string;
+  lowC: number | null;
+  highC: number | null;
+  uvMax: number | null;
+  sunrise: string;
+  sunset: string;
+  hourly: Hour[];
+  daily: Day[];
+  source: string;
+}
+export type ForecastRow = Omit<Day, "weekday" | "weatherCode"> & {
+  cityRef: string;
+  city: string;
+  id: number;
+  type: "WeatherDay";
+};
+export type Metric = "tempC" | "apparentTempC" | "rainPct" | "humidity" | "windKmh";
+export type Comparison = { city: string; value: number; condition: string };
+export type Thresholds = {
+  city: string;
+  minTempC: number;
+  maxTempC: number;
+  rainThresholdPct: number;
+};
+export type AlertRule = Thresholds & {
+  type: "WeatherAlert";
+  id: number;
+  label: string;
+  updatedAt: string;
+};
+export type EvaluatedAlert = AlertRule & {
+  triggered: boolean;
+  status: string;
+  summary: string;
+  latestTempC: number | null;
+  latestRainPct: number | null;
+};
+export type AlertPreview = {
+  previewToken: string;
+  preimageHash: string;
+  records: { field: string; before: number | null; after: number; targetUri: string }[];
+};
+export type CityWeather = {
+  type: "CityWeather";
+  id: string;
+  城市: string;
+  温度: string;
+  体感温度: string;
+  天气: string;
+  湿度: string;
+  风速: string;
+  降水量: string;
+  气压: string;
+  今日温差: string;
+  降水概率: string;
+  日出日落: string;
+  观测时间: string;
+  坐标: string;
+  数据源: string;
+  hourly?: {
+    timezone: string;
+    requestedHours: number;
+    time: string[];
+    isDay: number[];
+  } & Record<
+    "tempC" | "rainPct" | "weatherCode" | "precipitationMm" | "windKmh",
+    (number | null)[]
+  >;
+};
+
+export interface WeatherCalls {
+  [OP_CURRENT]: { input: { city: string; hours?: number }; output: CityWeather };
+  [OP_FORECAST]: { input: { city?: string; days?: number }; output: { records: ForecastRow[] } };
+  [OP_COMPARE]: {
+    input: { metric?: Metric; cities?: string[] };
+    output: { records: Comparison[] };
+  };
+  [OP_ALERTS]: { input: { city?: string }; output: { records: EvaluatedAlert[] } };
+  [OP_PREVIEW_ALERT]: { input: Thresholds; output: AlertPreview };
+  [OP_SET_ALERT]: {
+    input: Thresholds & { previewToken: string; simulateUnknown?: boolean };
+    output: AlertRule;
+  };
+  [OP_DELETE_ALERT]: { input: { city: string }; output: { deleted: string } };
+}
