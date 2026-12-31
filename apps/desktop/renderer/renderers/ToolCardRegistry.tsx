@@ -1,3 +1,4 @@
+import type { ResponseLayout } from "@coco/plugin-sdk/renderer";
 import {
   ChevronDown,
   ChevronRight,
@@ -58,14 +59,21 @@ export type ToolCardRenderer = (props: {
   refreshButton?: ReactNode;
 }) => ReactNode;
 
-const toolCardRegistry = createOwnerMapRegistry<ToolCardRenderer>();
+const toolCardRegistry = createOwnerMapRegistry<{
+  renderer: ToolCardRenderer;
+  responseLayout?: ResponseLayout;
+}>();
 
 export function registerToolCardRenderer(
   toolName: string,
   renderer: ToolCardRenderer,
-  options?: { ownerId?: string },
+  options?: { ownerId?: string; responseLayout?: ResponseLayout },
 ): void {
-  toolCardRegistry.set(toolName, renderer, options?.ownerId);
+  toolCardRegistry.set(
+    toolName,
+    { renderer, responseLayout: options?.responseLayout },
+    options?.ownerId,
+  );
 }
 
 export function unregisterToolCardsByOwner(ownerId: string): number {
@@ -73,7 +81,7 @@ export function unregisterToolCardsByOwner(ownerId: string): number {
 }
 
 export function getToolCardRenderer(toolName: string): ToolCardRenderer | undefined {
-  return toolCardRegistry.get(toolName);
+  return toolCardRegistry.get(toolName)?.renderer;
 }
 
 export function subscribeToolCardRegistry(listener: () => void): () => void {
@@ -259,15 +267,16 @@ export function PinnedToolOutputCard({
   );
   const hint = tool.uiHint;
   const limit = 15;
-  const PinnedCustomRenderer =
+  const registration =
     hint?.operationId &&
     tool.status !== "error" &&
     tool.outcome !== "rejected" &&
     tool.outcome !== "unknown" &&
     hint.view !== "recovery" &&
     hint.view !== "auth"
-      ? getToolCardRenderer(hint.operationId)
+      ? toolCardRegistry.get(hint.operationId)
       : undefined;
+  const PinnedCustomRenderer = registration?.renderer;
   const needsSnapshot =
     !PinnedCustomRenderer &&
     Boolean(tool.dataRef) &&
@@ -313,10 +322,17 @@ export function PinnedToolOutputCard({
     ) : null;
 
   if (PinnedCustomRenderer) {
-    return (
+    const card = (
       <PinnedCardErrorBoundary title={title}>
         <PinnedCustomRenderer tool={tool} refreshButton={refreshButton} />
       </PinnedCardErrorBoundary>
+    );
+    return registration.responseLayout === "summary" ? (
+      <div className="my-2.5" data-response-layout="summary">
+        {card}
+      </div>
+    ) : (
+      card
     );
   }
 

@@ -1,3 +1,4 @@
+import type { ResponseLayout } from "@coco/plugin-sdk/renderer";
 import { defineComponent, useRenderNode } from "@openuidev/react-lang";
 import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
 import { z } from "zod/v4";
@@ -27,7 +28,12 @@ function extractChildTypeNames(children: unknown): string[] {
   return names;
 }
 
-export function createCard(isSelfFramed: (name: string) => boolean) {
+export function createCard(
+  getPresentation: (
+    name: string,
+  ) => { selfFramed?: boolean; responseLayout?: ResponseLayout } | undefined,
+) {
+  const isSelfFramed = (name: string) => getPresentation(name)?.selfFramed === true;
   return defineComponent({
     name: "Card",
     description:
@@ -47,12 +53,22 @@ export function createCard(isSelfFramed: (name: string) => boolean) {
       if (!props.subtitle && props.children?.length === 1 && childNames[0] === "OpenView") {
         return <span {...(bindSource?.() ?? {})}>{renderNode(props.children)}</span>;
       }
+      const summariesOnly =
+        childNames.length > 0 &&
+        childNames.length === props.children?.length &&
+        childNames.every((name) => getPresentation(name)?.responseLayout === "summary");
+      const layout = summariesOnly ? (childNames.length === 1 ? "summary" : "metrics") : undefined;
       const hasSelfFramed = childNames.some(isSelfFramed);
       const allSelfFramed = childNames.length > 0 && childNames.every(isSelfFramed);
 
       if (hasSelfFramed) {
         return (
-          <section {...(bindSource?.() ?? {})} data-frameless="true" className="my-2.5 space-y-2.5">
+          <section
+            {...(bindSource?.() ?? {})}
+            data-frameless="true"
+            data-response-layout={layout}
+            className={layout === "metrics" ? "coco-metrics" : "my-2.5 space-y-2.5"}
+          >
             {!allSelfFramed && props.subtitle && (
               <p className="px-1 text-footnote text-muted-foreground">{props.subtitle}</p>
             )}
@@ -64,6 +80,7 @@ export function createCard(isSelfFramed: (name: string) => boolean) {
       return (
         <section
           {...(bindSource?.() ?? {})}
+          data-response-layout={layout}
           className="coco-surface-card my-2.5 overflow-hidden rounded-xl border border-border/80 bg-card/90 p-4"
         >
           <div className="mb-3">
@@ -72,7 +89,9 @@ export function createCard(isSelfFramed: (name: string) => boolean) {
               <p className="mt-0.5 text-footnote text-muted-foreground">{props.subtitle}</p>
             )}
           </div>
-          <div className="space-y-3">{renderNode(props.children)}</div>
+          <div className={layout === "metrics" ? "coco-metrics" : "space-y-3"}>
+            {renderNode(props.children)}
+          </div>
         </section>
       );
     },

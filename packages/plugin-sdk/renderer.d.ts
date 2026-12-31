@@ -11,8 +11,13 @@ export interface RendererPluginHost<ReactApi = unknown, OpenUI = unknown> {
   invokeOperation(operationId: string, input?: unknown): Promise<unknown>;
   readSnapshotPage?(dataRef: string, opts?: { offset?: number; limit?: number }): Promise<unknown>;
   copyText?(text: string): Promise<void>;
+  /** Read only this plugin's completed operation previews in the surrounding answer, latest first. */
+  useTurnPreviews?(operationId: string): readonly unknown[];
   readonly openui?: OpenUI;
 }
+/** Summaries can share a row with prose or other summaries. Omit for full width. */
+export type ResponseLayout = "summary" | "full";
+
 export interface RendererPluginBuilder<
   Nav = unknown,
   Section = unknown,
@@ -28,10 +33,20 @@ export interface RendererPluginBuilder<
   sidebarNavItem(item: Nav): void;
   sidebarSection(section: Section): void;
   blockRenderer(lang: string, renderer: Block): void;
-  toolCardRenderer(toolName: string, renderer: Tool): void;
+  toolCardRenderer(
+    toolName: string,
+    renderer: Tool,
+    options?: { responseLayout?: ResponseLayout },
+  ): void;
   openuiComponent(
     component: Component,
-    options?: { slots?: string[]; selfFramed?: boolean; group?: string; example?: string },
+    options?: {
+      slots?: string[];
+      selfFramed?: boolean;
+      responseLayout?: ResponseLayout;
+      group?: string;
+      example?: string;
+    },
   ): void;
   openuiAction(action: Action): void;
   settingsCard(renderer: Settings): void;

@@ -198,6 +198,7 @@ function DefaultCodeBlock({ lang, code, closed }: { lang: string; code: string; 
 }
 
 export function MessageSegmentsView({
+  pinned,
   messageId,
   segments,
   sessionId,
@@ -208,6 +209,7 @@ export function MessageSegmentsView({
 }: {
   messageId: string;
   segments: MessageSegment[];
+  pinned?: ReactNode;
   sessionId?: string;
   isTurnStreaming?: boolean;
   actionStates?: Record<string, UiActionStateDto>;
@@ -218,87 +220,91 @@ export function MessageSegmentsView({
 
   return (
     <div className="@container min-w-0">
-      {segments.map((segment, index) => {
-        if (segment.type === "markdown") {
-          return (
-            <div key={`${messageId}-${segment.id}`} className="coco-prose">
-              <Markdown
-                remarkPlugins={REMARK_PLUGINS}
-                urlTransform={(url, key, node) =>
-                  key === "href" && node.tagName === "a" && url.startsWith(APP_LINK_PREFIX)
-                    ? url
-                    : defaultUrlTransform(url)
-                }
-                components={{
-                  a: ({ href, children }) =>
-                    href?.startsWith(APP_LINK_PREFIX) ? (
-                      <AppViewButton
-                        uri={href}
-                        pending={Boolean(isTurnStreaming)}
-                        onAction={onAction}
-                      />
-                    ) : (
-                      <a
-                        href={href}
-                        onClick={(e) => {
-                          if (href) {
-                            e.preventDefault();
-                            onAction({ layer: "local", type: "open_url", url: href });
-                          }
-                        }}
-                      >
-                        {children}
-                      </a>
-                    ),
-                }}
-              >
-                {segment.text}
-              </Markdown>
-            </div>
-          );
-        }
+      <div className="coco-response-parts">
+        {segments.map((segment, index) => {
+          if (segment.type === "markdown") {
+            if (!segment.text.trim()) return null;
+            return (
+              <div key={`${messageId}-${segment.id}`} className="coco-prose">
+                <Markdown
+                  remarkPlugins={REMARK_PLUGINS}
+                  urlTransform={(url, key, node) =>
+                    key === "href" && node.tagName === "a" && url.startsWith(APP_LINK_PREFIX)
+                      ? url
+                      : defaultUrlTransform(url)
+                  }
+                  components={{
+                    a: ({ href, children }) =>
+                      href?.startsWith(APP_LINK_PREFIX) ? (
+                        <AppViewButton
+                          uri={href}
+                          pending={Boolean(isTurnStreaming)}
+                          onAction={onAction}
+                        />
+                      ) : (
+                        <a
+                          href={href}
+                          onClick={(e) => {
+                            if (href) {
+                              e.preventDefault();
+                              onAction({ layer: "local", type: "open_url", url: href });
+                            }
+                          }}
+                        >
+                          {children}
+                        </a>
+                      ),
+                  }}
+                >
+                  {segment.text}
+                </Markdown>
+              </div>
+            );
+          }
 
-        const CustomRenderer = getBlockRenderer(segment.lang);
-        if (!CustomRenderer) {
-          return (
-            <DefaultCodeBlock
-              key={`${messageId}-${segment.id}`}
-              lang={segment.lang}
-              code={segment.code}
-              closed={segment.closed}
-            />
-          );
-        }
-
-        return (
-          <BlockErrorBoundary
-            key={`${messageId}-${segment.id}`}
-            lang={segment.lang}
-            fallbackCode={segment.code}
-          >
-            <Suspense
-              fallback={
-                <div className="my-2 rounded-lg border border-border bg-muted/40 p-3 text-footnote text-muted-foreground">
-                  正在加载 `{segment.lang}` 组件...
-                </div>
-              }
-            >
-              <CustomRenderer
+          const CustomRenderer = getBlockRenderer(segment.lang);
+          if (!CustomRenderer) {
+            return (
+              <DefaultCodeBlock
+                key={`${messageId}-${segment.id}`}
                 lang={segment.lang}
                 code={segment.code}
                 closed={segment.closed}
-                messageId={messageId}
-                blockIndex={index}
-                sessionId={sessionId}
-                isTurnStreaming={isTurnStreaming}
-                actionStates={actionStates}
-                invalidatedEntities={invalidatedEntities}
-                onAction={onAction}
               />
-            </Suspense>
-          </BlockErrorBoundary>
-        );
-      })}
+            );
+          }
+
+          return (
+            <BlockErrorBoundary
+              key={`${messageId}-${segment.id}`}
+              lang={segment.lang}
+              fallbackCode={segment.code}
+            >
+              <Suspense
+                fallback={
+                  <div className="my-2 rounded-lg border border-border bg-muted/40 p-3 text-footnote text-muted-foreground">
+                    正在加载 `{segment.lang}` 组件...
+                  </div>
+                }
+              >
+                <CustomRenderer
+                  lang={segment.lang}
+                  code={segment.code}
+                  closed={segment.closed}
+                  messageId={messageId}
+                  blockIndex={index}
+                  sessionId={sessionId}
+                  isTurnStreaming={isTurnStreaming}
+                  actionStates={actionStates}
+                  invalidatedEntities={invalidatedEntities}
+                  onAction={onAction}
+                />
+              </Suspense>
+            </BlockErrorBoundary>
+          );
+        })}
+        {pinned}
+      </div>
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   listOpenUIComponentNamesByOwner,
   subscribeOpenUILibrary,
 } from "@/genui/library";
+import { TurnTools } from "@/genui/turn-previews";
 import type { CocoState } from "@/hooks/useCoco";
 import type { ChatMessage, ToolCallView, UiActionStateDto } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
@@ -200,6 +201,33 @@ function TurnProcessSummary({
   );
 }
 
+function Answer({
+  tools,
+  pinnedTools,
+  ...props
+}: React.ComponentProps<typeof MessageSegmentsView> & {
+  tools?: ToolCallView[];
+  pinnedTools: ToolCallView[];
+}) {
+  if (!props.segments.length && !pinnedTools.length) return null;
+  return (
+    <TurnTools.Provider value={tools}>
+      <div data-text-selectable>
+        <MessageSegmentsView
+          {...props}
+          pinned={pinnedTools.map((tool) => (
+            <PinnedToolOutputCard
+              key={`pin-${tool.toolCallId}`}
+              tool={tool}
+              onAction={props.onAction}
+            />
+          ))}
+        />
+      </div>
+    </TurnTools.Provider>
+  );
+}
+
 const CompletedMessageRow = memo(function CompletedMessageRow({
   msg,
   sessionId,
@@ -266,22 +294,16 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
             ))}
           </div>
         ))}
-      {msg.text && (
-        <div data-text-selectable>
-          <MessageSegmentsView
-            messageId={msg.id}
-            segments={segments}
-            sessionId={sessionId}
-            isTurnStreaming={false}
-            actionStates={actionStates}
-            invalidatedEntities={invalidatedEntities}
-            onAction={onAction}
-          />
-        </div>
-      )}
-      {pinnedTools.map((tool) => (
-        <PinnedToolOutputCard key={`pin-${tool.toolCallId}`} tool={tool} onAction={onAction} />
-      ))}
+      <Answer
+        tools={msg.toolCalls}
+        pinnedTools={pinnedTools}
+        messageId={msg.id}
+        segments={segments}
+        sessionId={sessionId}
+        actionStates={actionStates}
+        invalidatedEntities={invalidatedEntities}
+        onAction={onAction}
+      />
     </div>
   );
 });
@@ -393,26 +415,17 @@ export function MessageTranscript({
                 onDecision={onResolveApproval}
               />
             ))}
-            {state.activeTurnText && (
-              <div data-text-selectable>
-                <MessageSegmentsView
-                  messageId={state.activeTurnId || "active-turn"}
-                  segments={activeSegments}
-                  sessionId={state.sessionId}
-                  isTurnStreaming={isRunning}
-                  actionStates={state.uiActionStates}
-                  invalidatedEntities={state.invalidatedEntities}
-                  onAction={onAction}
-                />
-              </div>
-            )}
-            {activePinnedTools.map((tool) => (
-              <PinnedToolOutputCard
-                key={`pin-${tool.toolCallId}`}
-                tool={tool}
-                onAction={onAction}
-              />
-            ))}
+            <Answer
+              tools={state.activeTools}
+              pinnedTools={activePinnedTools}
+              messageId={state.activeTurnId || "active-turn"}
+              segments={activeSegments}
+              sessionId={state.sessionId}
+              isTurnStreaming={isRunning}
+              actionStates={state.uiActionStates}
+              invalidatedEntities={state.invalidatedEntities}
+              onAction={onAction}
+            />
             {state.status === "running" && !state.activeTurnText && (
               <div className="inline-flex items-center gap-2 text-footnote text-muted-foreground">
                 <span className="h-1.5 w-1.5 rounded-full bg-indicator animate-pulse" />
