@@ -75,6 +75,7 @@ describe("studio.shotgrid serverFacet", () => {
     const calls = [];
     const ops = collectOps(
       createShotGridServerFacet({
+        env: { SHOTGRID_BASE_URL: "https://fixture.example" },
         runCli: async (args, opts) => {
           calls.push({ args, stdin: opts?.stdin });
           if (args.includes("-n")) {
@@ -143,9 +144,16 @@ describe("studio.shotgrid serverFacet", () => {
   it("limits recent creates to the requesting actor without exposing actor keys", async () => {
     const ops = collectOps(
       createShotGridServerFacet({
-        runCli: async () => ({
+        env: { SHOTGRID_BASE_URL: "https://fixture.example" },
+        runCli: async (args) => ({
           exitCode: 0,
-          stdout: JSON.stringify({ ok: true, data: { type: "Ticket", id: 42 } }),
+          stdout: JSON.stringify({
+            ok: true,
+            meta: { outcome: args.includes("-n") ? "not_attempted" : "confirmed" },
+            data: args.includes("-n")
+              ? { dryRun: true, action: "create", target: { type: "Ticket" } }
+              : { type: "Ticket", id: 42 },
+          }),
           stderr: "",
         }),
       }),
@@ -398,6 +406,7 @@ describe("studio.shotgrid serverFacet", () => {
   it("emits pinned uiHint metadata for find/get/preview and recovery commands on exit 7", async () => {
     const ops = collectOps(
       createShotGridServerFacet({
+        env: { SHOTGRID_BASE_URL: "https://fixture.example" },
         runCli: async (args) => {
           if (args[0] === "find") {
             return {
@@ -419,7 +428,10 @@ describe("studio.shotgrid serverFacet", () => {
           if (args[0] === "create" && args.includes("-n")) {
             return {
               exitCode: 0,
-              stdout: JSON.stringify({ ok: true, data: { dryRun: true } }),
+              stdout: JSON.stringify({
+                ok: true,
+                data: { dryRun: true, action: "create", target: { type: "Task" } },
+              }),
               stderr: "",
             };
           }

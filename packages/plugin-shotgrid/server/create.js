@@ -6,23 +6,23 @@ import {
   OP_RECENT_CREATES,
   PLUGIN_NAME,
 } from "../contract.js";
-import { classifyError, parseEnvelope, redactDeep } from "./cli.js";
+import { classifyError, isReadOnly, parseEnvelope, redactDeep } from "./cli.js";
 import { normalizeFieldData, objectSchema, parseFieldPathList } from "./input.js";
 
 const MAX_RECENT_CREATES = 50;
 const PREVIEW_TTL_MS = 10 * 60_000;
 const MAX_ISSUED_PREVIEWS = 100;
-function canonicalizeCreatePayload(entity, data) {
+function canonicalizeCreatePayload(entity, data, returnFields, target) {
   const sorted = {};
   for (const key of Object.keys(data).sort()) {
     sorted[key] = data[key];
   }
   return createHash("sha256")
-    .update(JSON.stringify({ entity, data: sorted }), "utf8")
+    .update(JSON.stringify({ entity, data: sorted, returnFields, target }), "utf8")
     .digest("hex");
 }
 
-export function createWriteOperations({ getActiveEnv, runCli, resolveActorKey }) {
+export function createWriteOperations({ getActiveEnv, runCli, resolveActorKey, writeTarget }) {
   const recentCreates = [];
   let recentSeq = 0;
   const issuedPreviews = new Map();
@@ -33,7 +33,7 @@ export function createWriteOperations({ getActiveEnv, runCli, resolveActorKey })
     }
   };
 
-  const recordPreviewToken = (actorKey, entity, data) => {
+  const recordPreviewToken = (actorKey, entity, data, returnFields, target) => {
     const now = Date.now();
     for (const [token, entry] of issuedPreviews.entries()) {
       if (entry.expiresAt <= now) issuedPreviews.delete(token);
@@ -45,13 +45,13 @@ export function createWriteOperations({ getActiveEnv, runCli, resolveActorKey })
     const previewToken = randomUUID();
     issuedPreviews.set(previewToken, {
       actorKey,
-      hash: canonicalizeCreatePayload(entity, data),
+      hash: canonicalizeCreatePayload(entity, data, returnFields, target),
       expiresAt: now + PREVIEW_TTL_MS,
     });
     return previewToken;
   };
 
-  const consumePreviewToken = (actorKey, previewToken, entity, data) => {
+  const consumePreviewToken = (actorKey, previewToken, entity, data, returnFields, target) => {
     if (typeof previewToken !== "string" || !previewToken.trim()) {
       return { ok: false, message: "请先执行预览变更再确认创建" };
     }
@@ -63,9 +63,9 @@ export function createWriteOperations({ getActiveEnv, runCli, resolveActorKey })
     if (record.actorKey !== actorKey) {
       return { ok: false, message: "预览令牌与当前用户不匹配，请重新预览变更" };
     }
-    const expectedHash = canonicalizeCreatePayload(entity, data);
+    const expectedHash = canonicalizeCreatePayload(entity, data, returnFields, target);
     if (record.hash !== expectedHash) {
-      return { ok: false, message: "字段内容已变更，请重新执行预览变更" };
+      return { ok: false, message: "站点、档案或字段内容已变更，请重新执行预览变更" };
     }
     issuedPreviews.delete(previewToken);
     return { ok: true };
@@ -127,10 +127,36 @@ export function createWriteOperations({ getActiveEnv, runCli, resolveActorKey })
         );
         const env = parseEnvelope(result.stdout);
         if (result.exitCode === 0 && env?.ok === true) {
-          const previewToken = recordPreviewToken(resolveActorKey(ctx), input.entity, input.data);
+          if (
+            env.data?.dryRun !== true ||
+            env.data.action !== "create" ||
+            env.data.target?.type !== input.entity
+          )
+            return { outcome: "rejected", errorMessage: "CLI 未返回匹配的创建预览" };
+          const target = await writeTarget(activeEnv, ctx);
+          const previewToken = recordPreviewToken(
+            resolveActorKey(ctx),
+            input.entity,
+            input.data,
+            input.returnFields,
+            target,
+          );
           return {
             outcome: "confirmed",
-            data: { ...redactDeep(env.data, activeEnv), previewToken },
+            data: {
+              ...redactDeep(env.data, activeEnv),
+              changes: redactDeep(
+                Object.entries(input.data).map(([field, proposed]) => ({
+                  field,
+                  proposed,
+                  operation: proposed === null ? "clear" : "set",
+                })),
+                activeEnv,
+              ),
+              previewToken,
+              site: target.site,
+              profile: target.profile,
+            },
             details: {
               diffs: Object.entries(input.data).map(([field, after]) => ({
                 field,
@@ -157,6 +183,18 @@ export function createWriteOperations({ getActiveEnv, runCli, resolveActorKey })
       system: PLUGIN_NAME,
       declaredRiskLevel: "prod_write",
       hasWrites: true,
+      parameterSchema: {
+        type: "object",
+        required: ["entity", "data", "confirmed", "previewToken"],
+        additionalProperties: false,
+        properties: {
+          entity: { type: "string" },
+          data: { type: "object", additionalProperties: true },
+          returnFields: { type: "array", items: { type: "string" } },
+          confirmed: { const: true },
+          previewToken: { type: "string" },
+        },
+      },
       inputSchema: objectSchema((raw) => {
         if (raw.confirmed !== true) {
           return { ok: false, message: "创建记录前必须显式确认 (confirmed: true)" };
@@ -178,24 +216,53 @@ export function createWriteOperations({ getActiveEnv, runCli, resolveActorKey })
           data: { entity, data: dataCheck.data, returnFields: fieldsCheck.data, previewToken },
         };
       }),
-      preview: async (input) => ({
-        targetUris: [`shotgrid:create:${input.entity}`],
-        preimageHash: "create",
-        diffs: Object.entries(input.data).map(([field, after]) => ({
-          targetUri: `shotgrid:create:${input.entity}`,
+      preview: async (input, ctx) => {
+        if (ctx?.principal?.kind === "scheduler") throw Error("ShotGrid 变更需要交互审批");
+        const target = await writeTarget(getActiveEnv(ctx), ctx);
+        const targetUri = `shotgrid:${new URL(target.site).host}:${input.entity}/new`;
+        const diffs = Object.entries(input.data).map(([field, after]) => ({
+          targetUri,
           field,
           before: null,
           after,
-        })),
-        affectedRows: 1,
-      }),
+        }));
+        if (target.profile)
+          diffs.unshift({
+            targetUri,
+            field: "登录档案",
+            before: target.profile,
+            after: target.profile,
+          });
+        if (diffs.length > 20 || JSON.stringify(diffs).length > 1150)
+          throw Error("变更过长，请在工作台核对并创建");
+        return {
+          targetUris: [targetUri],
+          preimageHash: canonicalizeCreatePayload(
+            input.entity,
+            input.data,
+            input.returnFields,
+            target,
+          ),
+          diffs,
+          affectedRows: 1,
+        };
+      },
       execute: async (input, ctx) => {
         const actorKey = resolveActorKey(ctx);
+        const activeEnv = getActiveEnv(ctx);
+        let target;
+        try {
+          target = await writeTarget(activeEnv, ctx);
+        } catch {
+          return { outcome: "rejected", errorMessage: "无法确认登录站点，请重新连接并预览" };
+        }
         const tokenCheck = consumePreviewToken(
           actorKey,
           input.previewToken,
           input.entity,
           input.data,
+          input.returnFields,
+          target,
         );
         if (!tokenCheck.ok) {
           return {
@@ -204,7 +271,8 @@ export function createWriteOperations({ getActiveEnv, runCli, resolveActorKey })
             details: { code: "PREVIEW_REQUIRED" },
           };
         }
-        const activeEnv = getActiveEnv(ctx);
+        if (ctx?.signal?.aborted || isReadOnly(activeEnv))
+          return { outcome: "rejected", errorMessage: "已取消或当前连接为只读" };
         const payload = JSON.stringify({
           entity: input.entity,
           data: input.data,
@@ -217,7 +285,14 @@ export function createWriteOperations({ getActiveEnv, runCli, resolveActorKey })
         );
         const env = parseEnvelope(result.stdout);
         const at = new Date().toISOString();
-        if (result.exitCode === 0 && env?.ok === true) {
+        if (
+          result.exitCode === 0 &&
+          env?.ok === true &&
+          env.meta?.outcome === "confirmed" &&
+          env.data?.type === input.entity &&
+          Number.isSafeInteger(env.data.id) &&
+          env.data.id > 0
+        ) {
           const created = redactDeep(env.data, activeEnv);
           pushRecent(actorKey, {
             entity: created?.type ?? input.entity,

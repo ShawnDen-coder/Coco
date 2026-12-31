@@ -115,3 +115,39 @@ it("scopes nested filters with an outer AND, preserves unknown pagination and us
   await run("get", { entity: "Task", id: 7, retiredOnly: true });
   assert.deepEqual(calls.at(-1)[0], ["get", "Task/7", "--retired", "--json"]);
 });
+
+it("rejects changed preview targets, read-only writes and repeated create tokens", async () => {
+  const env = { SHOTGRID_BASE_URL: "https://fixture.example" };
+  let writes = 0;
+  const { run, ops } = setup(async (args) => {
+    if (args.includes("-n"))
+      return ok({ action: "create", dryRun: true, target: { type: "Task" } });
+    if (args[0] === "auth") return ok({ site: env.SHOTGRID_BASE_URL });
+    writes++;
+    return { exitCode: 0, stdout: "broken" };
+  }, env);
+  const create = { entity: "Task", data: { content: "Layout" } };
+  const request = async () => ({
+    ...create,
+    confirmed: true,
+    previewToken: (await run("previewCreate", create)).data.previewToken,
+  });
+  const first = await request();
+  assert.equal((await run("create", { ...first, returnFields: ["code"] })).outcome, "rejected");
+  env.SHOTGRID_BASE_URL = "https://other.example";
+  assert.equal((await run("create", first)).outcome, "rejected");
+  env.SHOTGRID_READ_ONLY = "on";
+  assert.equal((await run("create", await request())).outcome, "rejected");
+  delete env.SHOTGRID_READ_ONLY;
+  const login = { method: "session", baseUrl: env.SHOTGRID_BASE_URL, sessionToken: "test-only" };
+  await assert.rejects(ops.get("authConnect").preview(login), /工作台/);
+  await run("authConnect", login);
+  const old = await request();
+  await run("authConnect", { ...login, sessionToken: "test-changed" });
+  assert.equal((await run("create", old)).outcome, "rejected");
+  assert.equal(writes, 0);
+  const last = await request();
+  assert.equal((await run("create", last)).outcome, "unknown");
+  assert.equal((await run("create", last)).outcome, "rejected");
+  assert.equal(writes, 1);
+});
