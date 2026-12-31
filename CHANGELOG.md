@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.4.0](https://github.com/ShawnDen-coder/Coco/compare/a7502a4289e10b5473993a77ec2a712cacc12fc6..v0.4.0) - 2026-12-31
+#### Features
+- (**plugins**) adopt Agent Plugins 1.1.0 with MCP host, Hooks, approval policy, and session picker - ([a7502a4](https://github.com/ShawnDen-coder/Coco/commit/a7502a4289e10b5473993a77ec2a712cacc12fc6)) - ShawnDen-coder
+#### Bug Fixes
+- (**plugins**) enforce portable component contracts and clear stale load errors - ([2ee642e](https://github.com/ShawnDen-coder/Coco/commit/2ee642e065f51af93d193bc2f8adcc3cb3498d65)) - ShawnDen-coder
+
+- - -
+
 ## [v0.3.0](https://github.com/ShawnDen-coder/Coco/compare/45fda2e714adc827953f50de5cf1b7ff4fd29984..v0.3.0) - 2026-12-31
 #### Features
 - (**desktop**) clamp and persist window zoom factor - ([45fda2e](https://github.com/ShawnDen-coder/Coco/commit/45fda2e714adc827953f50de5cf1b7ff4fd29984)) - ShawnDen-coder
