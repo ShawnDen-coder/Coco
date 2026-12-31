@@ -16,6 +16,17 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
     const [auth, setAuth] = React.useState(null);
     const [entities, setEntities] = React.useState([]);
     const [queryEntity, setQueryEntity] = React.useState("Project");
+    const [projectId, setProjectId] = React.useState("");
+    const [pagination, setPagination] = React.useState(null);
+    const [loading, setLoading] = React.useState(false);
+    const queryRevision = React.useRef(0);
+    const resetResults = () => {
+      queryRevision.current++;
+      setPagination(null);
+      setLoading(false);
+      setRecords([]);
+      setError("");
+    };
     const [records, setRecords] = React.useState([]);
     const [recent, setRecent] = React.useState([]);
     const [error, setError] = React.useState("");
@@ -29,9 +40,12 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
         : "out";
       if (authKey === lastAuthKeyRef.current) return;
       lastAuthKeyRef.current = authKey;
+      resetResults();
+      setEntities([]);
       if (nextAuth?.authenticated) {
         setSchemaRefreshKey((k) => k + 1);
         const ent = await invokeOperation(OP_ENTITIES, {}).catch(() => null);
+        if (lastAuthKeyRef.current !== authKey) return;
         if (ent?.outcome === "confirmed" && Array.isArray(ent.data?.entities)) {
           setEntities(ent.data.entities);
         }
@@ -47,15 +61,30 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
       }
     }, []);
 
-    const runFind = React.useCallback(async () => {
+    const runFind = async (page = 1) => {
+      const revision = ++queryRevision.current;
       setError("");
-      const res = await invokeOperation(OP_FIND, { entity: queryEntity.trim(), limit: 25 });
-      if (res?.outcome === "confirmed") {
-        setRecords(Array.isArray(res.data?.records) ? res.data.records : []);
-      } else {
-        setError(res?.errorMessage || "查询失败");
+      setLoading(true);
+      try {
+        const value = projectId.trim();
+        if (value && !/^[1-9]\d*$/.test(value)) throw Error("项目 ID 必须是正整数");
+        const res = await invokeOperation(OP_FIND, {
+          entity: queryEntity.trim(),
+          ...(value ? { projectId: Number(value) } : {}),
+          limit: 25,
+          page,
+        });
+        if (revision !== queryRevision.current) return;
+        if (res?.outcome !== "confirmed") throw Error(res?.errorMessage || "查询失败");
+        setRecords(res.data.records);
+        setPagination(res.data.pagination);
+      } catch (err) {
+        if (revision === queryRevision.current)
+          setError(err instanceof Error ? err.message : "查询失败");
+      } finally {
+        if (revision === queryRevision.current) setLoading(false);
       }
-    }, [queryEntity]);
+    };
 
     React.useEffect(() => {
       void loadRecent();
@@ -97,7 +126,7 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
           void handleAuthStatusChange(next);
         },
       }),
-      !embedded || auth?.authenticated
+      auth?.authenticated
         ? h(
             React.Fragment,
             null,
@@ -135,7 +164,7 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                     ? h(
                         "div",
                         { className: "text-caption text-muted-foreground" },
-                        `站点共可用 ${entities.length} 种实体，可直接输入任意实体 API 名。`,
+                        `已加载 ${entities.length} 种实体，可直接输入任意实体 API 名。`,
                       )
                     : null,
                   auth && !auth.authenticated
@@ -170,16 +199,32 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                       },
                       h("input", {
                         value: queryEntity,
-                        onChange: (e) => setQueryEntity(e.target.value),
+                        "aria-label": "实体 API 名称",
+                        onChange: (e) => {
+                          setQueryEntity(e.target.value);
+                          resetResults();
+                        },
                         placeholder: "输入实体名，如 Project / Shot / Asset / Task / Ticket",
                         className:
                           "w-full bg-transparent text-subheadline text-foreground outline-none",
                       }),
                     ),
+                    h("input", {
+                      className: "coco-field-well w-28 rounded-lg px-2 py-1.5 text-footnote",
+                      value: projectId,
+                      inputMode: "numeric",
+                      "aria-label": "项目 ID（可选）",
+                      placeholder: "项目 ID（可选）",
+                      onChange: (e) => {
+                        setProjectId(e.target.value);
+                        resetResults();
+                      },
+                    }),
                     h(
                       "button",
                       {
                         type: "button",
+                        disabled: loading || !queryEntity.trim(),
                         onClick: () => void runFind(),
                         className:
                           "rounded-lg bg-secondary px-3 py-1.5 text-footnote font-medium text-foreground cursor-pointer",
@@ -197,6 +242,37 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                         error,
                       )
                     : null,
+                  pagination
+                    ? h(
+                        "div",
+                        { className: "flex flex-wrap items-center gap-3 text-caption" },
+                        h(
+                          "span",
+                          { role: "status" },
+                          `第 ${pagination.page} 页 · 本页 ${pagination.count} 条`,
+                        ),
+                        h(
+                          "button",
+                          {
+                            type: "button",
+                            disabled: loading || pagination.page <= 1,
+                            onClick: () => void runFind(pagination.page - 1),
+                            className: "disabled:opacity-40",
+                          },
+                          "上一页",
+                        ),
+                        h(
+                          "button",
+                          {
+                            type: "button",
+                            disabled: loading || pagination.hasMore === false,
+                            onClick: () => void runFind(pagination.page + 1),
+                            className: "disabled:opacity-40",
+                          },
+                          pagination.hasMore === null ? "检查下一页" : "下一页",
+                        ),
+                      )
+                    : null,
                   records.length === 0
                     ? h(
                         "div",
@@ -204,7 +280,11 @@ export function createWorkbenchView(React, invokeOperation, ShotGridSchemaForm, 
                           className:
                             "rounded-2xl bg-[var(--well-bg)] px-6 py-10 text-center text-footnote text-muted-foreground",
                         },
-                        "点击「查询」拉取记录。",
+                        loading
+                          ? "查询中…"
+                          : pagination
+                            ? "本页没有记录。"
+                            : "点击「查询」拉取记录。",
                       )
                     : h(
                         "div",

@@ -20,6 +20,14 @@ export const webFacet = {
       ShotGridAuthCard,
     );
 
+    builder.appView?.(
+      {
+        id: "workbench",
+        title: "ShotGrid 工作台",
+        description: "检查 ShotGrid CLI 安装与登录，查询项目记录或预览建单。",
+      },
+      Workbench,
+    );
     // Mounted inside Settings → 扩展 → ShotGrid instead of cluttering the primary sidebar.
     builder.settingsCard?.(() => host.React.createElement(Workbench, { embedded: true }));
 
