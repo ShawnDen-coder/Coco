@@ -1,3 +1,4 @@
+import type { PluginDiscovery } from "@coco/plugin-sdk";
 import type { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { ApprovalController } from "../approval.js";
 import type { PersistentApprovalStore, StandingGrantStore } from "../domain/approvals.js";
@@ -98,6 +99,8 @@ export interface CocoBridgeOptions {
   extensions?: ExtensionRegistry;
   operations?: OperationRegistry;
   pluginHost?: PluginHost;
+  pluginHints?: ReadonlyMap<string, PluginDiscovery>;
+  skillOwner?: (filePath: string) => string | undefined;
   mcpHost?: McpHost;
   mcpPolicy?: McpPolicyStore;
   pluginHooks?: PluginHooksRegistry;

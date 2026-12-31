@@ -42,6 +42,7 @@ describe("buildReadOnlyPluginTools", () => {
       version: "0.1.0",
       title: "Mock Studio",
       description: "Test plugin",
+      discovery: { summary: "影视制作", useWhen: ["查询镜头"] },
       capabilities: { server: "./server.js" },
       permissions: { commands: [], toolsets: [] },
     };
@@ -134,6 +135,37 @@ describe("buildReadOnlyPluginTools", () => {
       count: 1,
       operations: [{ operationId: "studio.mock.entities" }],
     });
+    const matching = await catalog.execute(
+      "q",
+      { effect: "read", search: "镜头" },
+      undefined,
+      undefined,
+      {} as never,
+    );
+    expect(matching.details).toMatchObject({ count: 1 });
+    const invalid = await tool.execute(
+      "invalid",
+      { filter: 42 },
+      undefined,
+      undefined,
+      {} as never,
+    );
+    expect(invalid.details).toMatchObject({
+      code: "INVALID_INPUT",
+      recoveryHint: expect.stringContaining("cli_inspect"),
+    });
+    const call = buildCliMetaTools(operations, host).find((t) => t.name === "cli_call");
+    const missing = await call?.execute(
+      "unknown",
+      { operationId: "absent" },
+      undefined,
+      undefined,
+      {} as never,
+    );
+    expect(missing?.details).toMatchObject({
+      code: "OPERATION_UNAVAILABLE",
+      recoveryHint: expect.stringContaining("cli_catalog"),
+    });
     // Hot-disable prevents stale tool invocations inside already-open sessions.
     host.setEnabled("studio.mock", false);
     const disabledRes = await tool.execute("call-2", {}, undefined, undefined, {} as never);
@@ -169,6 +201,7 @@ describe("buildReadOnlyPluginTools", () => {
         for (const operationId of [
           "bash",
           "mcp.user.web.fetch",
+          "capability.search",
           "cli.call",
           base,
           `${base}.other`,
@@ -195,6 +228,13 @@ describe("buildReadOnlyPluginTools", () => {
       reservedToolNames: new Set(["bash"]),
     });
     expect(tools.map((t) => t.name)).toEqual([base, `${base.slice(0, 62)}_2`]);
+    const ranked = buildReadOnlyPluginTools(operations, host, {
+      reservedToolNames: new Set(["bash"]),
+      maxDirectReadTools: 1,
+      operationScores: new Map([[`${base}.other`, 10]]),
+    });
+    expect(ranked[0]?.label).toBe(`${base}.other`);
+    expect(ranked[0]?.name).toBe(`${base.slice(0, 62)}_2`);
   });
 
   it("wraps read outputs in compact dataRef receipts with uiHint and exposes progressive meta-tools", async () => {
