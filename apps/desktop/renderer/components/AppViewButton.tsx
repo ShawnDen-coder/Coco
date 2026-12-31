@@ -31,7 +31,10 @@ export function AppViewButton({
     >
       {target ? target.view.title : "此入口不可用"}
       {target && (
-        <ArrowUpRight aria-hidden="true" className="inline size-[0.85em] align-baseline" />
+        <ArrowUpRight
+          aria-hidden="true"
+          className="ml-[0.1em] inline size-[0.86em] align-[-0.06em]"
+        />
       )}
     </button>
   );

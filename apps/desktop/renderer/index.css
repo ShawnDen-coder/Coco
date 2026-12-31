@@ -150,6 +150,9 @@
   --border: hsl(0 0% 91.6%);
   --ring: hsl(0 0% 11% / 0.52);
   --indicator: hsl(0 0% 34%);
+  --app-link-bg: hsl(214 100% 93%);
+  --app-link-hover: hsl(214 100% 88%);
+  --app-link-fg: hsl(216 89% 35%);
 
   --well-bg: hsl(0 0% 11% / 0.05);
   --shadow-inset:
@@ -233,6 +236,9 @@
   --border: hsl(0 0% 15.7%);
   --ring: hsl(0 0% 100% / 0.45);
   --indicator: hsl(0 0% 80%);
+  --app-link-bg: hsl(214 58% 24%);
+  --app-link-hover: hsl(214 60% 30%);
+  --app-link-fg: hsl(210 100% 83%);
 
   --well-bg: hsl(0 0% 0% / 0.28);
   --shadow-inset:
@@ -575,33 +581,38 @@ textarea,
   background: transparent;
   padding: 0;
 }
-.coco-app-link {
-  display: inline;
-  vertical-align: baseline;
-  font: inherit;
-  text-align: inherit;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-  max-width: 100%;
-}
-.coco-prose a,
-.coco-app-link {
+.coco-prose a {
   color: var(--indicator);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--indicator) 45%, transparent);
   text-underline-offset: 2px;
 }
+.coco-app-link {
+  display: inline;
+  vertical-align: baseline;
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-row);
+  text-align: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  max-width: 100%;
+  padding-inline: 0.35em;
+  border-radius: 0.35em;
+  background-color: var(--app-link-bg);
+  color: var(--app-link-fg);
+}
 .coco-app-link:focus-visible {
-  outline: 2px solid var(--indicator);
+  outline: 2px solid var(--app-link-fg);
   outline-offset: 2px;
 }
 .coco-app-link:disabled {
   cursor: not-allowed;
+  background-color: var(--muted);
   color: var(--muted-foreground);
-  text-decoration: none;
 }
 .coco-app-link:enabled:hover {
-  text-decoration-color: currentColor;
+  background-color: var(--app-link-hover);
 }
 .coco-prose blockquote {
   border-left: 3px solid var(--indicator);
