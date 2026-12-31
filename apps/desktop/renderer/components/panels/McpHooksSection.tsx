@@ -8,7 +8,7 @@ import {
   Trash2,
   Webhook,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { McpLogo } from "@/components/McpLogo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -150,7 +150,22 @@ function shortHookLabel(command: string, args: string[]): string {
  * Calm interactive MCP & Hooks management sections inside `Settings -> Extensions`.
  * Follows the same 2-line left identity + collapsible config drawer pattern as `PluginsTab`.
  */
-export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number }) {
+export function McpHooksSection({
+  refreshToken = 0,
+  focusOnMount = false,
+}: {
+  refreshToken?: number;
+  focusOnMount?: boolean;
+}) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // The plugin list above this section is asynchronous. Navigate only once it has mounted.
+  useLayoutEffect(() => {
+    const heading = headingRef.current;
+    if (!focusOnMount || !heading) return;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [focusOnMount]);
+
   const [policy, setPolicy] = useState<McpApprovalPolicyState>({ defaultMode: "always_ask" });
   const [servers, setServers] = useState<McpServerStatusItem[]>([]);
   const [userServers, setUserServers] = useState<UserMcpServerItem[]>([]);
@@ -458,7 +473,13 @@ export function McpHooksSection({ refreshToken = 0 }: { refreshToken?: number })
 
       <section className="space-y-1.5">
         <div className="flex items-center justify-between px-1">
-          <h3 className="text-caption font-medium text-muted-foreground">MCP 服务</h3>
+          <h3
+            ref={headingRef}
+            tabIndex={-1}
+            className="-mx-1 scroll-mt-6 rounded px-1 text-caption font-medium text-muted-foreground focus:bg-[var(--app-link-bg)] focus:text-[var(--app-link-fg)]"
+          >
+            MCP 服务
+          </h3>
           <Button
             variant="ghost"
             size="sm"

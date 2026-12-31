@@ -18,6 +18,8 @@ const ExtensionsPanel = lazy(() =>
 export type SettingsTabId =
   "preferences" | "providers" | "extensions" | "genui" | "audit" | "about";
 
+export type SettingsDestination = SettingsTabId | "mcp";
+
 export function SettingsDialog({
   open,
   initialTab = "preferences",
@@ -31,7 +33,7 @@ export function SettingsDialog({
   onProvidersChanged,
 }: {
   open: boolean;
-  initialTab?: SettingsTabId;
+  initialTab?: SettingsDestination;
   onClose: () => void;
   theme: ThemePreference;
   onChangeTheme: (next: ThemePreference) => void;
@@ -41,12 +43,13 @@ export function SettingsDialog({
   onChangeSidebarPrefs: (next: SidebarPreferences) => void;
   onProvidersChanged: () => Promise<void>;
 }) {
-  const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
+  const [destination, setDestination] = useState<SettingsDestination>(initialTab);
+  const activeTab = destination === "mcp" ? "extensions" : destination;
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (open) setActiveTab(initialTab);
+    if (open) setDestination(initialTab);
   }, [open, initialTab]);
 
   useEffect(() => {
@@ -133,7 +136,7 @@ export function SettingsDialog({
             <button
               type="button"
               aria-current={activeTab === "preferences" ? "page" : undefined}
-              onClick={() => setActiveTab("preferences")}
+              onClick={() => setDestination("preferences")}
               className={navButtonClass(activeTab === "preferences")}
             >
               <SlidersHorizontal className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
@@ -147,7 +150,7 @@ export function SettingsDialog({
               <button
                 type="button"
                 aria-current={activeTab === "providers" ? "page" : undefined}
-                onClick={() => setActiveTab("providers")}
+                onClick={() => setDestination("providers")}
                 className={navButtonClass(activeTab === "providers")}
               >
                 <Cpu className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
@@ -156,7 +159,7 @@ export function SettingsDialog({
               <button
                 type="button"
                 aria-current={activeTab === "extensions" ? "page" : undefined}
-                onClick={() => setActiveTab("extensions")}
+                onClick={() => setDestination("extensions")}
                 className={navButtonClass(activeTab === "extensions")}
               >
                 <Blocks className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
@@ -165,7 +168,7 @@ export function SettingsDialog({
               <button
                 type="button"
                 aria-current={activeTab === "genui" ? "page" : undefined}
-                onClick={() => setActiveTab("genui")}
+                onClick={() => setDestination("genui")}
                 className={navButtonClass(activeTab === "genui")}
               >
                 <LayoutGrid className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
@@ -180,7 +183,7 @@ export function SettingsDialog({
               <button
                 type="button"
                 aria-current={activeTab === "audit" ? "page" : undefined}
-                onClick={() => setActiveTab("audit")}
+                onClick={() => setDestination("audit")}
                 className={navButtonClass(activeTab === "audit")}
               >
                 <FileText className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
@@ -189,7 +192,7 @@ export function SettingsDialog({
               <button
                 type="button"
                 aria-current={activeTab === "about" ? "page" : undefined}
-                onClick={() => setActiveTab("about")}
+                onClick={() => setDestination("about")}
                 className={navButtonClass(activeTab === "about")}
               >
                 <Info className="h-4 w-4 text-sidebar-muted" aria-hidden="true" />
@@ -223,7 +226,7 @@ export function SettingsDialog({
             {activeTab === "providers" && <ProvidersSettingsPane onChanged={onProvidersChanged} />}
             {activeTab === "extensions" && (
               <Suspense fallback={<PanelListSkeleton rows={3} />}>
-                <ExtensionsPanel embedded />
+                <ExtensionsPanel embedded focusMcp={destination === "mcp"} />
               </Suspense>
             )}
             {activeTab === "genui" && <GenUIGalleryPane />}

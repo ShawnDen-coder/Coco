@@ -37,7 +37,7 @@ import { createRpcActionHandlers } from "@/lib/rpc-action-handlers";
 import { readSessionMcpSelection, writeSessionMcpSelection } from "@/lib/session-mcp";
 import { applyThemePreference, readThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
-import type { SettingsTabId } from "@/settings/SettingsDialog";
+import type { SettingsDestination } from "@/settings/SettingsDialog";
 import {
   getSidebarNavItem,
   getSidebarRegistryVersion,
@@ -113,7 +113,8 @@ export function ChatView({
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsTabId>("preferences");
+  const [settingsDestination, setSettingsDestination] =
+    useState<SettingsDestination>("preferences");
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -176,8 +177,8 @@ export function ChatView({
 
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
-  const openSettings = useCallback((tab: SettingsTabId = "preferences") => {
-    setSettingsTab(tab);
+  const openSettings = useCallback((destination: SettingsDestination = "preferences") => {
+    setSettingsDestination(destination);
     setSettingsOpen(true);
   }, []);
 
@@ -659,7 +660,7 @@ export function ChatView({
         <Suspense fallback={null}>
           <SettingsDialog
             open={settingsOpen}
-            initialTab={settingsTab}
+            initialTab={settingsDestination}
             onClose={closeSettings}
             theme={theme}
             onChangeTheme={handleChangeTheme}
