@@ -2,6 +2,7 @@
 @source "../../../packages/plugin-*/web.js";
 @source "../../../packages/plugin-*/src/web.tsx";
 @source "../../../packages/plugin-*/src/web/**/*.tsx";
+@source "../../../examples/plugin-*/src/**/*.tsx";
 @source "../../../packages/plugin-*/web/**/*.js";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));

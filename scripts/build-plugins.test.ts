@@ -1,6 +1,7 @@
 import {
   cpSync,
   existsSync,
+  globSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -9,11 +10,31 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { resolvePluginPackageDir } from "@coco/plugin-sdk/node";
 import { expect, it, vi } from "vitest";
 import { createOperationRegistry } from "../packages/runtime/src/domain/operations.js";
 import { createPluginHost } from "../packages/runtime/src/domain/plugin-loader.js";
 import { createPluginManager } from "../packages/runtime/src/domain/plugin-manager.js";
-import { buildPlugin, watchPlugins } from "./build-plugins.mjs";
+import { buildPlugin, pluginProjects, watchPlugins } from "./build-plugins.mjs";
+
+it("ships native ESM without TypeScript sources or a bundled React runtime", () => {
+  const projects = pluginProjects();
+  expect(projects.length).toBeGreaterThan(0);
+  for (const project of projects) {
+    const dist = join(project, "dist");
+    expect(resolvePluginPackageDir(project)).toBe(dist);
+    expect(
+      globSync(["**/*.ts", "**/*.tsx", "**/*.mts", "**/node_modules"], { cwd: dist }),
+      project,
+    ).toEqual([]);
+    const modules = globSync(["**/*.js", "**/*.mjs"], { cwd: dist });
+    expect(modules.length, project).toBeGreaterThan(0);
+    for (const file of modules) {
+      const code = readFileSync(join(dist, file), "utf8");
+      expect(code, file).not.toMatch(/(?:from\s*|import\s*\(?\s*)["']react(?:\/|["'])/);
+    }
+  }
+});
 
 it("publishes only complete compiled revisions and preserves the live server on TSX edits", async () => {
   const root = mkdtempSync(join(tmpdir(), "coco-typed-"));
