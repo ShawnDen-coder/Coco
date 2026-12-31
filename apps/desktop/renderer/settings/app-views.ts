@@ -4,7 +4,7 @@ import type { SettingsDestination } from "./SettingsDialog";
 type SettingsHost = { openSettings: (destination: SettingsDestination) => void };
 
 function settingsView(
-  destination: SettingsDestination,
+  destination: Extract<SettingsDestination, string>,
   title: string,
   usage: string,
   { path = destination, menu = "设置" }: { path?: string; menu?: string } = {},

@@ -18,7 +18,7 @@ const ExtensionsPanel = lazy(() =>
 export type SettingsTabId =
   "preferences" | "providers" | "extensions" | "genui" | "audit" | "about";
 
-export type SettingsDestination = SettingsTabId | "mcp";
+export type SettingsDestination = SettingsTabId | "mcp" | { pluginName: string };
 
 export function SettingsDialog({
   open,
@@ -44,7 +44,8 @@ export function SettingsDialog({
   onProvidersChanged: () => Promise<void>;
 }) {
   const [destination, setDestination] = useState<SettingsDestination>(initialTab);
-  const activeTab = destination === "mcp" ? "extensions" : destination;
+  const activeTab =
+    destination === "mcp" || typeof destination === "object" ? "extensions" : destination;
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -226,7 +227,11 @@ export function SettingsDialog({
             {activeTab === "providers" && <ProvidersSettingsPane onChanged={onProvidersChanged} />}
             {activeTab === "extensions" && (
               <Suspense fallback={<PanelListSkeleton rows={3} />}>
-                <ExtensionsPanel embedded focusMcp={destination === "mcp"} />
+                <ExtensionsPanel
+                  embedded
+                  focusMcp={destination === "mcp"}
+                  focusPlugin={typeof destination === "object" ? destination.pluginName : undefined}
+                />
               </Suspense>
             )}
             {activeTab === "genui" && <GenUIGalleryPane />}

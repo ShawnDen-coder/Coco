@@ -329,9 +329,11 @@ try {
   const { checkResponseLayout } = await import("./smoke-response-layout.mjs");
   await checkResponseLayout(page);
   if (process.platform === "win32") {
-    await page.locator('button[aria-label="设置"]').first().click();
-    await settingsDialog.getByRole("button", { name: "扩展", exact: true }).click();
-    await settingsDialog.getByRole("button", { name: "展开配置", exact: true }).click();
+    await composer.fill("保留连接前的草稿");
+    const connect = page.getByRole("button", { name: "前往设置连接" });
+    await connect.click();
+    assert.equal(await composer.inputValue(), "保留连接前的草稿");
+    await settingsDialog.getByRole("button", { name: "收起配置" }).waitFor();
     await settingsDialog.getByText("CLI 0.3.2").waitFor();
     await settingsDialog.getByRole("button", { name: "退出登录", exact: true }).waitFor();
     assert.equal(
@@ -340,6 +342,9 @@ try {
     );
     await page.keyboard.press("Escape");
     await settingsDialog.waitFor({ state: "hidden" });
+    assert(await connect.evaluate((button) => document.activeElement === button));
+    assert.equal(await composer.inputValue(), "保留连接前的草稿");
+    await composer.fill("");
     await page.getByRole("button", { name: "打开ShotGrid 工作台" }).click();
     const workbench = page.getByRole("dialog", { name: "ShotGrid 工作台" });
     await workbench.getByText("CLI 0.3.2").waitFor();

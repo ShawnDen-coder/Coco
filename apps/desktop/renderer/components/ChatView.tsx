@@ -267,6 +267,8 @@ export function ChatView({
     () =>
       createActionDispatcher({
         onOpenView: openView,
+        onOpenPluginSettings: (pluginName) =>
+          openSettings(pluginName ? { pluginName } : "extensions"),
         onPrefillInput: (text) => {
           setDraftForSession(state.sessionId, text);
           textareaRef.current?.focus();
@@ -286,7 +288,7 @@ export function ChatView({
         getActionState: (actionId) => uiActionStatesRef.current[actionId],
         rpcHandlers: createRpcActionHandlers(state.sessionId),
       }),
-    [onSubmitUiAction, setDraftForSession, state.sessionId, openView],
+    [onSubmitUiAction, setDraftForSession, state.sessionId, openView, openSettings],
   );
 
   const prevSessionIdRef = useRef(state.sessionId);

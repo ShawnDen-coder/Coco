@@ -418,8 +418,8 @@ export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
           onClick={() =>
             onAction({
               layer: "local",
-              type: "prefill_input",
-              text: `请指引我在「设置 → 扩展」中完成 ${hint.system ?? title} 的登录连接。`,
+              type: "open_plugin_settings",
+              pluginName: hint.system,
             })
           }
         >
