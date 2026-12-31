@@ -1,3 +1,4 @@
+import type { PluginViewSpec } from "@coco/app-protocol";
 import type {
   RendererPluginBuilder,
   RendererPluginFacet,
@@ -12,6 +13,7 @@ import {
   registerOpenUIComponent,
   unregisterOpenUIByOwner,
 } from "@/genui/library";
+import { type PluginView, preparePluginViews, unregisterAppViewsByOwner } from "@/lib/app-views";
 import {
   type BlockRendererComponent,
   registerBlockRenderer,
@@ -49,7 +51,8 @@ export type WebPluginDeclarationBuilder = RendererPluginBuilder<
   ToolCardRenderer,
   DefinedComponent,
   OpenUIExtensionAction,
-  PluginSettingsCardRenderer
+  PluginSettingsCardRenderer,
+  PluginView["component"]
 >;
 export type WebPluginHostApi = RendererPluginHost<
   typeof React,
@@ -74,6 +77,7 @@ export interface ActivatedWebPluginRecord {
     openuiComponents: number;
     openuiActions: number;
     settingsCards: number;
+    appViews: number;
   };
 }
 
@@ -86,6 +90,7 @@ const activeWebPlugins = new Map<
 >();
 
 function cleanupWebOwner(ownerId: string): void {
+  unregisterAppViewsByOwner(ownerId);
   unregisterSidebarByOwner(ownerId);
   unregisterBlockRenderersByOwner(ownerId);
   unregisterToolCardsByOwner(ownerId);
@@ -98,9 +103,10 @@ export function activateWebPlugin(
   host?: WebPluginHostApi,
   replace = false,
 ): ActivatedWebPluginRecord {
-  const previous = activeWebPlugins.get(facet.name);
+  const { name: owner, version } = facet;
+  const previous = activeWebPlugins.get(owner);
   if (previous && !replace) {
-    throw new Error(`Web plugin "${facet.name}" is already active`);
+    throw new Error(`Web plugin "${owner}" is already active`);
   }
 
   const navItems: Array<Omit<SidebarNavItemDefinition, "ownerId">> = [];
@@ -116,6 +122,7 @@ export function activateWebPlugin(
   }> = [];
   const openuiActions: OpenUIExtensionAction[] = [];
   const settingsCards: PluginSettingsCardRenderer[] = [];
+  const appViews: Array<{ spec: PluginViewSpec; component: PluginView["component"] }> = [];
 
   const resolvedHost: WebPluginHostApi = host ?? {
     React,
@@ -147,28 +154,32 @@ export function activateWebPlugin(
         }),
       openuiAction: (action) => openuiActions.push(action),
       settingsCard: (renderer) => settingsCards.push(renderer),
+      appView: (spec, component) => appViews.push({ spec, component }),
     },
     resolvedHost,
   );
 
   // Collect first: syntax and declaration failures must leave the live UI mounted.
-  if (previous) deactivateWebPlugin(facet.name);
+  if (facet.name !== owner || facet.version !== version)
+    throw new Error("Plugin identity changed during declaration");
+  const registerViews = preparePluginViews(owner, appViews);
+  if (previous) deactivateWebPlugin(owner);
   try {
     for (const item of navItems) {
-      registerSidebarNavItem({ ...item, ownerId: facet.name });
+      registerSidebarNavItem({ ...item, ownerId: owner });
     }
     for (const section of sections) {
-      registerSidebarSection({ ...section, ownerId: facet.name });
+      registerSidebarSection({ ...section, ownerId: owner });
     }
     for (const block of blocks) {
-      registerBlockRenderer(block.lang, block.renderer, { ownerId: facet.name });
+      registerBlockRenderer(block.lang, block.renderer, { ownerId: owner });
     }
     for (const card of toolCards) {
-      registerToolCardRenderer(card.toolName, card.renderer, { ownerId: facet.name });
+      registerToolCardRenderer(card.toolName, card.renderer, { ownerId: owner });
     }
     for (const comp of openuiComponents) {
       registerOpenUIComponent(comp.component, {
-        ownerId: facet.name,
+        ownerId: owner,
         slots: comp.slots,
         selfFramed: comp.selfFramed,
         group: comp.group,
@@ -176,20 +187,22 @@ export function activateWebPlugin(
       });
     }
     for (const action of openuiActions) {
-      registerOpenUIAction(action, { ownerId: facet.name });
+      registerOpenUIAction(action, { ownerId: owner });
     }
+
     for (const card of settingsCards) {
-      registerPluginSettingsCard(facet.name, card);
+      registerPluginSettingsCard(owner, card);
     }
+    registerViews();
   } catch (err) {
-    cleanupWebOwner(facet.name);
+    cleanupWebOwner(owner);
     previous?.restore();
     throw err;
   }
 
   const record: ActivatedWebPluginRecord = {
-    name: facet.name,
-    version: facet.version,
+    name: owner,
+    version,
     counts: {
       sidebarNavItems: navItems.length,
       sidebarSections: sections.length,
@@ -198,9 +211,10 @@ export function activateWebPlugin(
       openuiComponents: openuiComponents.length,
       openuiActions: openuiActions.length,
       settingsCards: settingsCards.length,
+      appViews: appViews.length,
     },
   };
-  activeWebPlugins.set(facet.name, {
+  activeWebPlugins.set(owner, {
     record,
     restore: () => activateWebPlugin(facet, resolvedHost),
   });
