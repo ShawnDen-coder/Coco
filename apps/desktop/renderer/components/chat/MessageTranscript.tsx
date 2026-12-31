@@ -20,6 +20,7 @@ import {
   ApprovalCard,
   getToolCardRegistryVersion,
   getToolCardRenderer,
+  isProcessTable,
   PinnedToolOutputCard,
   subscribeToolCardRegistry,
   ToolCard,
@@ -71,7 +72,7 @@ export function filterUnreferencedPinnedTools(
 
   const kept = toolCalls.filter((tool) => {
     const hint = tool.uiHint;
-    if (!hint?.pinned) return false;
+    if (!hint?.pinned || isProcessTable(tool, hasCustomRenderer)) return false;
     if (hint.view === "recovery" || hint.view === "auth") return true;
     // If the Agent explicitly composed bespoke OpenUI component(s) from this plugin, avoid duplicating the fallback card.
     if (usesPluginOpenUIComponent(hint.system)) return false;
@@ -153,9 +154,11 @@ function ThinkingBlock({ text }: { text: string }) {
 function TurnProcessSummary({
   thinking,
   toolCalls,
+  onAction,
 }: {
   thinking?: string;
   toolCalls?: ToolCallView[];
+  onAction: (action: CocoUIAction) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const tools = toolCalls ?? [];
@@ -173,6 +176,7 @@ function TurnProcessSummary({
     <div className="mb-2">
       <button
         type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((v) => !v)}
         className={cn(
           "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption transition-colors cursor-pointer",
@@ -193,7 +197,7 @@ function TurnProcessSummary({
         <div className="mt-2 space-y-1.5 border-l border-border/80 pl-3">
           {thinking && <ThinkingBlock text={thinking} />}
           {tools.map((tool) => (
-            <ToolCard key={tool.toolCallId} tool={tool} />
+            <ToolCard key={tool.toolCallId} tool={tool} onAction={onAction} />
           ))}
         </div>
       )}
@@ -285,12 +289,16 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
     <div className="min-w-0">
       {(msg.thinking || (msg.toolCalls && msg.toolCalls.length > 0)) &&
         (foldCompletedTurns ? (
-          <TurnProcessSummary thinking={msg.thinking} toolCalls={msg.toolCalls} />
+          <TurnProcessSummary
+            thinking={msg.thinking}
+            toolCalls={msg.toolCalls}
+            onAction={onAction}
+          />
         ) : (
           <div className="mb-2 space-y-1.5">
             {msg.thinking && <ThinkingBlock text={msg.thinking} />}
             {msg.toolCalls?.map((tool) => (
-              <ToolCard key={tool.toolCallId} tool={tool} />
+              <ToolCard key={tool.toolCallId} tool={tool} onAction={onAction} />
             ))}
           </div>
         ))}
@@ -406,7 +414,7 @@ export function MessageTranscript({
           <div className="min-w-0">
             {state.activeTurnThinking && <ThinkingBlock text={state.activeTurnThinking} />}
             {state.activeTools.map((tool) => (
-              <ToolCard key={tool.toolCallId} tool={tool} />
+              <ToolCard key={tool.toolCallId} tool={tool} onAction={onAction} />
             ))}
             {state.pendingApprovals.map((approval) => (
               <ApprovalCard

@@ -123,7 +123,39 @@ function parseJsonObjectSafe(raw: string): Record<string, unknown> | null {
   }
 }
 
-export function ToolCard({ tool }: { tool: ToolCallView }) {
+// Use the receipt, not a snapshot request, to distinguish similar calls in the process list.
+function sourcePageLabel(output: string): string | undefined {
+  const meta = parseJsonObjectSafe(output)?.meta;
+  if (!meta || typeof meta !== "object" || !("sourcePage" in meta)) return;
+  const source = meta.sourcePage;
+  if (!source || typeof source !== "object" || !("page" in source) || !("count" in source)) return;
+  const { page, count } = source;
+  if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 1) return;
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return;
+  return `第 ${page} 页 · ${count} 条`;
+}
+
+// A table hint describes the raw result, not the model's selection for its answer.
+export function isProcessTable(
+  tool: ToolCallView,
+  hasCustomRenderer: (operationId: string) => boolean = (id) => Boolean(getToolCardRenderer(id)),
+): boolean {
+  const hint = tool.uiHint;
+  return Boolean(
+    hint?.pinned &&
+      hint.view === "table" &&
+      tool.status === "completed" &&
+      (!tool.outcome || tool.outcome === "confirmed") &&
+      !(hint.operationId && hasCustomRenderer(hint.operationId)),
+  );
+}
+
+type ToolCardProps = {
+  tool: ToolCallView;
+  onAction: (action: CocoUIAction) => void;
+};
+
+export function ToolCard({ tool, onAction }: ToolCardProps) {
   useSyncExternalStore(
     subscribeToolCardRegistry,
     getToolCardRegistryVersion,
@@ -134,10 +166,12 @@ export function ToolCard({ tool }: { tool: ToolCallView }) {
     return <CustomRenderer tool={tool} />;
   }
 
-  return <DefaultToolCard tool={tool} />;
+  return <DefaultToolCard tool={tool} onAction={onAction} />;
 }
 
-function DefaultToolCard({ tool }: { tool: ToolCallView }) {
+function DefaultToolCard({ tool, onAction }: ToolCardProps) {
+  const showTable = isProcessTable(tool);
+  const sourcePage = showTable ? sourcePageLabel(tool.output) : undefined;
   const [expanded, setExpanded] = useState(false);
   const Icon = toolIcons[tool.toolName] ?? Wrench;
 
@@ -151,6 +185,7 @@ function DefaultToolCard({ tool }: { tool: ToolCallView }) {
     <div className="coco-surface-card my-2 overflow-hidden rounded-xl text-subheadline">
       <button
         type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((v) => !v)}
         className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/60 cursor-pointer"
       >
@@ -160,8 +195,16 @@ function DefaultToolCard({ tool }: { tool: ToolCallView }) {
           <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         )}
         <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <span className="font-mono font-medium">{tool.toolName}</span>
+        {showTable && tool.uiHint?.title ? (
+          <span className="max-w-[45%] truncate font-medium" title={tool.toolName}>
+            {tool.uiHint.title}
+          </span>
+        ) : (
+          <span className="font-mono font-medium">{tool.toolName}</span>
+        )}
         <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+          {sourcePage && <span className="mr-2 font-sans tabular-nums">{sourcePage}</span>}
+          {showTable && tool.uiHint?.title && `${tool.toolName} `}
           {tool.argsSummary}
         </span>
         {tool.dataRef && (
@@ -188,6 +231,11 @@ function DefaultToolCard({ tool }: { tool: ToolCallView }) {
           {tool.recoveryHint && (
             <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-sans text-caption text-amber-700 dark:text-amber-300">
               {tool.recoveryHint}
+            </div>
+          )}
+          {showTable && (
+            <div className="font-sans">
+              <PinnedToolOutputCard tool={tool} onAction={onAction} />
             </div>
           )}
           {tool.dataRef && (
@@ -223,9 +271,7 @@ function DefaultToolCard({ tool }: { tool: ToolCallView }) {
 }
 
 /**
- * Deterministic inline card rendered directly from authoritative CLI/plugin `dataRef`
- * and `uiHint` metadata — stays visible outside folded `TurnProcessSummary` rows so
- * tables, records, charts, diffs, and unknown-outcome recovery controls survive turn end.
+ * Shared renderer for pinned answer cards and lazily expanded process tables.
  */
 class PinnedCardErrorBoundary extends Component<
   { title: string; children: ReactNode },
@@ -253,13 +299,7 @@ class PinnedCardErrorBoundary extends Component<
   }
 }
 
-export function PinnedToolOutputCard({
-  tool,
-  onAction,
-}: {
-  tool: ToolCallView;
-  onAction: (action: CocoUIAction) => void;
-}) {
+export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
   useSyncExternalStore(
     subscribeToolCardRegistry,
     getToolCardRegistryVersion,

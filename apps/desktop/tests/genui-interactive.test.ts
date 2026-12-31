@@ -163,6 +163,94 @@ function makeBaseState(overrides?: Partial<CocoState>): CocoState {
 }
 
 describe("GenUI interactive tests (jsdom + RTL)", () => {
+  it("keeps query tables lazy through streaming, replay and expansion, except explicit answer tables", async () => {
+    const calls = Array.from({ length: 14 }, (_, index) => ({
+      toolCallId: `call-${index}`,
+      toolName: "cli_call",
+      argsSummary: `page=${index + 1}`,
+      output: JSON.stringify({ meta: { sourcePage: { page: index + 1, count: 1 } } }),
+      status: "completed" as const,
+      outcome: "confirmed" as const,
+      dataRef: `ref_${index}`,
+      uiHint: {
+        view: "table" as const,
+        pinned: true,
+        title: "记录查询",
+        operationId: "example.search",
+        retryReadParams: { page: index + 1 },
+      },
+    }));
+    const transcript = (state: CocoState, foldCompletedTurns = true) =>
+      createElement(MessageTranscript, {
+        state,
+        isRunning: state.status === "running",
+        fullWidth: false,
+        foldCompletedTurns,
+        scrollContainerRef: { current: null },
+        endRef: { current: null },
+        onScroll: vi.fn(),
+        onAction: vi.fn(),
+        onResolveApproval: async () => {},
+        onContinueAfterRestart: () => {},
+      });
+    const history = (text: string) =>
+      makeBaseState({
+        messages: [
+          {
+            id: "m",
+            role: "assistant",
+            timestamp: new Date().toISOString(),
+            text,
+            toolCalls: calls,
+          },
+        ],
+      });
+    const getPage = vi.mocked(orpc.dataRef.getPage).mockClear();
+    const view = render(transcript(makeBaseState({ status: "running", activeTools: calls })));
+    expect(getPage).not.toHaveBeenCalled();
+    const completed = history("已整理结果");
+    view.rerender(transcript(completed, false));
+    expect(screen.getByRole("button", { name: /记录查询.*第 14 页 · 1 条/ })).toBeTruthy();
+    view.rerender(transcript(completed));
+    const summary = screen.getByRole("button", { name: /14 次工具调用/ });
+    expect(summary.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(summary);
+    expect(getPage).not.toHaveBeenCalled();
+    const query = screen.getByRole("button", { name: /记录查询.*第 14 页 · 1 条/ });
+    const page = {
+      dataRef: "ref_13",
+      offset: 0,
+      limit: 15,
+      totalRows: 1,
+      hasMore: false,
+      data: [{ name: "选中的记录" }],
+    };
+    getPage.mockResolvedValueOnce(page);
+    fireEvent.click(query);
+    expect(await screen.findByText("选中的记录")).toBeTruthy();
+    expect(getPage).toHaveBeenCalledTimes(1);
+    expect(getPage).toHaveBeenCalledWith({ dataRef: "ref_13", offset: 0, limit: 15 });
+    fireEvent.click(summary);
+    expect(screen.queryByText("选中的记录")).toBeNull();
+
+    getPage.mockClear().mockResolvedValueOnce(page);
+    view.rerender(
+      transcript(
+        history(
+          [
+            "```openui",
+            'root = Card("结果", null, [], null, null, [tbl])',
+            'tbl = DataTable([{ key: "name", label: "名称" }], null, "ref_13", 15)',
+            "```",
+          ].join("\n"),
+        ),
+      ),
+    );
+    expect(await screen.findByText("选中的记录")).toBeTruthy();
+    expect(getPage).toHaveBeenCalledTimes(1);
+    expect(getPage).toHaveBeenCalledWith({ dataRef: "ref_13", offset: 0, limit: 15 });
+  });
+
   it("keeps historical OpenUI cards interactive while a new turn streams and preserves edited field state", async () => {
     const onAction = vi.fn();
     const openuiCode = [
