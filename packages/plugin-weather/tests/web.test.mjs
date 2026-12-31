@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_COMPARE_CITIES,
   OP_CURRENT,
+  OP_FORECAST,
   PLUGIN_NAME,
   PLUGIN_VERSION,
   PRESET_CITIES,
@@ -59,6 +60,46 @@ describe("studio.weather contract and manifest parity", () => {
 });
 
 describe("studio.weather webFacet registration", () => {
+  it("shows forecast snapshots as daily cards without fetching live weather", () => {
+    const tools = new Map();
+    const rows = ["深圳", "上海"].map((city) => ({
+      city,
+      date: "2026-05-08",
+      condition: "晴",
+      highC: 27,
+      lowC: 19,
+    }));
+    webFacet.declare(
+      { toolCardRenderer: (name, render) => tools.set(name, render), blockRenderer() {} },
+      {
+        React: { createElement: (type, props, ...children) => ({ type, props, children }) },
+        openui: {
+          useDataSnapshot(ref) {
+            if (!ref) return {};
+            if (ref === "expired") return { expired: true, error: "快照已过期" };
+            assert.equal(ref, "ref_days");
+            return { page: { dataRef: ref, data: rows } };
+          },
+        },
+        invokeOperation: () => assert.fail("must use the snapshot"),
+      },
+    );
+    const forecast = tools.get(OP_FORECAST);
+    assert.equal(typeof forecast, "function");
+    const card = JSON.stringify(forecast({ tool: { dataRef: "ref_days" } }));
+    for (const city of ["深圳", "上海"]) assert.match(card, new RegExp(city));
+    assert.match(card, /日预报/);
+    assert.match(card, /27°/);
+    assert.doesNotMatch(card, /"table"/);
+    const preview = JSON.stringify({ preview: rows });
+    assert.match(JSON.stringify(forecast({ tool: { output: preview } })), /深圳/);
+    const expired = forecast({
+      tool: { dataRef: "expired", output: preview },
+      refreshButton: "重新拉取",
+    });
+    assert.deepEqual(expired.children, ["快照已过期", "重新拉取"]);
+  });
+
   it("keeps weather cards in chat without registering an expandable settings panel", () => {
     assert.equal(webFacet.name, PLUGIN_NAME);
     assert.equal(webFacet.version, PLUGIN_VERSION);

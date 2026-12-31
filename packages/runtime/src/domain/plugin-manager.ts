@@ -4,6 +4,7 @@ import {
   checkPluginDirectory,
   copyPluginDirAtomically,
   isInsideRoot,
+  matchesPluginChecksum,
   PluginSymlinkError,
   SKIP_COPY_NAMES,
   savePluginLock,
@@ -158,8 +159,7 @@ export function createPluginManager(options: {
         allowReserved: options.allowReserved,
       });
       if (manifest.name !== entry.name || manifest.version !== entry.version) return null;
-      const checksum = computePluginChecksum(pluginDir, manifest);
-      if (checksum !== entry.checksum) return null;
+      if (!matchesPluginChecksum(pluginDir, manifest, entry.checksum)) return null;
       return { pluginDir, manifest };
     } catch {
       return null;

@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import {
   ALLOWED_CAPABILITY_KEYS,
   ALLOWED_MANIFEST_KEYS,
@@ -64,15 +65,19 @@ export class PluginSymlinkError extends Error {
   }
 }
 
-function hashFileInto(hash, filePath) {
+function hashFileInto(hash, filePath, legacy) {
+  // Keep base64 groups intact across short reads; only pad at the end of each file.
+  const encoder = legacy ? new StringDecoder("base64") : null;
   const fd = openSync(filePath, "r");
   const buffer = Buffer.allocUnsafe(64 * 1024);
   try {
     let bytesRead = readSync(fd, buffer, 0, buffer.length, null);
     while (bytesRead > 0) {
-      hash.update(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead));
+      const chunk = buffer.subarray(0, bytesRead);
+      hash.update(encoder ? encoder.write(chunk) : chunk);
       bytesRead = readSync(fd, buffer, 0, buffer.length, null);
     }
+    if (encoder) hash.update(encoder.end());
   } finally {
     closeSync(fd);
   }
@@ -108,6 +113,18 @@ export function collectPluginFiles(rootDir, currentDir = rootDir, out = []) {
  * exist inside `pluginDir`. Rejects symlinks and path escapes.
  */
 export function computePluginChecksum(pluginDir, manifest) {
+  return hashPluginDirectory(pluginDir, manifest, false);
+}
+
+// Both encodings shipped with v1 locks. New installations always use the current format.
+export function matchesPluginChecksum(pluginDir, manifest, expected) {
+  return (
+    computePluginChecksum(pluginDir, manifest) === expected ||
+    hashPluginDirectory(pluginDir, manifest, true) === expected
+  );
+}
+
+function hashPluginDirectory(pluginDir, manifest, legacy) {
   const rootDir = resolve(pluginDir);
   if (lstatSync(rootDir).isSymbolicLink()) {
     throw new PluginSymlinkError(rootDir);
@@ -140,8 +157,8 @@ export function computePluginChecksum(pluginDir, manifest) {
       throw new Error(`Plugin file "${relPath}" escapes plugin directory`);
     }
     if (i > 0) hash.update("\n--\n", "utf8");
-    hash.update(`${relPath}\0`, "utf8");
-    hashFileInto(hash, absPath);
+    hash.update(legacy ? `${relPath}\n` : `${relPath}\0`, "utf8");
+    hashFileInto(hash, absPath, legacy);
   }
   return hash.digest("hex");
 }

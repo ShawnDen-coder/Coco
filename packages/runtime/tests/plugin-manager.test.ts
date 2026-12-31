@@ -1,14 +1,16 @@
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createOperationRegistry } from "../src/domain/operations.js";
@@ -68,6 +70,47 @@ describe("PluginManager & skillPaths discovery", () => {
     for (const dir of tempDirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("verifies existing base64 locks for discovery and web assets without trusting later edits", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "coco-legacy-plugin-"));
+    tempDirs.push(dataDir);
+    const dir = join(dataDir, "plugins", "acme.demo");
+    writeSamplePlugin(dir);
+    writeFileSync(join(dir, "web", "large.bin"), Buffer.alloc(131_075, 0xfe));
+    const files = readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((file) => file.isFile())
+      .map((file) => relative(dir, join(file.parentPath, file.name)).replaceAll("\\", "/"))
+      .sort();
+    const legacy = files.map(
+      (name) => `${name}\n${readFileSync(join(dir, name)).toString("base64")}`,
+    );
+    const checksum = createHash("sha256").update(legacy.join("\n--\n")).digest("hex");
+    const entry = {
+      name: "acme.demo",
+      dir: "acme.demo",
+      version: "0.1.0",
+      enabled: true,
+      checksum,
+    };
+    const lockPath = join(dataDir, "plugins.lock.json");
+    const lock = JSON.stringify({ version: 1, plugins: [entry] });
+    writeFileSync(lockPath, lock);
+    const createHost = () => createPluginHost({ operations: createOperationRegistry() });
+    const host = createHost();
+    const manager = createPluginManager({ dataDir, host });
+    const discovered = await discoverAndActivatePlugins({ dataDir, host });
+    expect(discovered.issues).toEqual([]);
+    expect(host.ownsOperation(entry.name, "acme.demo.ping")).toBe(true);
+    expect(manager.listWebPlugins()[0]?.entryUrl).toContain(checksum);
+    expect(manager.resolvePluginAsset(entry.name, "web/theme.js", checksum)).not.toBeNull();
+    expect(readFileSync(lockPath, "utf8")).toBe(lock);
+
+    writeFileSync(join(dir, "web", "theme.js"), "// changed");
+    const rejected = await discoverAndActivatePlugins({ dataDir, host: createHost() });
+    expect(rejected.issues[0]?.reason).toBe("checksum_mismatch");
+    expect(manager.listWebPlugins()).toEqual([]);
+    expect(manager.resolvePluginAsset(entry.name, "web/theme.js", checksum)).toBeNull();
   });
 
   it("installs, verifies web assets, discovers skills, toggles enabled, and removes cleanly", async () => {
