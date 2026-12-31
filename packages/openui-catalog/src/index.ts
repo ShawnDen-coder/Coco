@@ -33,6 +33,7 @@ export const OPENUI_CORE_ROOT = "Card";
 export const OPENUI_CORE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {
   Card: ["title", "subtitle", "entityUris", "sourceDataRef", "expectedPreimageHash", "children"],
   KvList: ["items", "dataRef"],
+  Person: ["name", "login"],
   DataTable: ["columns", "rows", "dataRef", "pageSize"],
   SummaryChart: ["title", "items", "dataRef", "labelField", "valueField", "unit"],
   DiffCard: ["title", "targetUri", "preimageHash", "changes", "dataRef"],
@@ -76,9 +77,10 @@ export const OPENUI_CORE_COMPONENT_GROUPS: readonly OpenUIComponentGroup[] = [
   },
   {
     name: "数据展示",
-    components: ["KvList", "DataTable", "SummaryChart"],
+    components: ["KvList", "Person", "DataTable", "SummaryChart"],
     notes: [
       "Use `KvList` for single records, `DataTable` for multi-row tabular snapshots, and `SummaryChart` for numeric comparisons.",
+      "Use `Person(name, login)` for a person with a known WOA account. Never invent an account or supply an avatar URL. DataTable renders person references.",
       "Never pass `null, null` for both `items` and `dataRef` in `SummaryChart`.",
     ],
   },
@@ -103,6 +105,7 @@ export const OPENUI_CORE_COMPONENT_GROUPS: readonly OpenUIComponentGroup[] = [
 export const OPENUI_CORE_SIGNATURES: Readonly<Record<string, string>> = {
   Card: "Card(title*: string, subtitle: string, entityUris: array<string>, sourceDataRef: string, expectedPreimageHash: string, children: array)",
   KvList: "KvList(items: array<{label,value}>, dataRef: string)",
+  Person: "Person(name*: string, login: string)",
   DataTable:
     "DataTable(columns*: array<{key,label}>, rows: array<object>, dataRef: string, pageSize: number)",
   SummaryChart:
@@ -146,6 +149,7 @@ export const OPENUI_CORE_PROMPT_EXAMPLES = [
 
 export const CORE_EXAMPLES_BY_NAME: Readonly<Record<string, string>> = {
   Card: 'root = Card("示例卡片", "副标题", [], null, null, [info])\ninfo = Callout("info", "提示", "这是根容器卡片示例")',
+  Person: 'root = Card("负责人", null, [], null, null, [person])\nperson = Person("王明")',
   KvList:
     'root = Card("详情", null, [], null, null, [kv])\nkv = KvList([{ label: "状态", value: "正常" }, { label: "版本", value: "0.2.0" }], null)',
   DataTable:
