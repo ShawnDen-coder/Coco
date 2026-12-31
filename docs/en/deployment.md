@@ -30,7 +30,17 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
+### TypeScript plugins
+
+Copy `examples/plugin-hello-ts/` to `packages/plugin-<name>/` without `dist/` or `node_modules/`. Update the package name and the identities in `src/plugin.json` and `src/contract.ts`. Register the directory in `pnpm-workspace.yaml` and run `pnpm install`. The bundled ShotGrid plugin uses this build process.
+
+- Share operation IDs, inputs and result types in `src/contract.ts`. Declare operations with the SDK in `src/server.ts` and validate all inputs at runtime. Use host-provided React and `TypedRendererPluginHost` in `src/web.tsx`. Do not import a React runtime or server modules.
+- Run `pnpm typecheck` to check types, `pnpm plugin:build` to compile plugins and `pnpm plugin:test` to rebuild and test the artifacts. Put tests in `tests/*.test.mjs`. Import the emitted entry points from `dist/` and test both a successful call and invalid input.
+- For manual installation or distribution, use only the plugin's `dist/` directory. It contains native ESM entry points, metadata and assets. It needs no TypeScript runtime. Existing JavaScript plugins still load from their original directories.
+
 ### Plugin hot reload
+
+`pnpm dev` builds TypeScript plugins and watches `src/`. On compilation or static check failure, the previous `dist/` stays active. Fix the error and save again. Use `pnpm plugin:watch` for plugin-only development. Do not run both watchers at once.
 
 Run `pnpm dev` and turn on the plugin in Settings → Extensions. Coco installs it the first time you turn it on. For each installed, enabled plugin, Coco loads a temporary copy from the matching trusted workspace directory under `packages/plugin-*/`. Saving `web.js`, `web/`, `server.js`, `server/`, `contract.js` or `plugin.json` updates the running app without reloading the window. UI-only edits keep the plugin backend running. Check the development terminal for backend errors, then fix the source and save again.
 
