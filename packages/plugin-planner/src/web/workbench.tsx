@@ -877,7 +877,7 @@ export function createPlannerWorkbench(React: ReactApi, host: Partial<Host> = {}
           {selectedItem.isRecurring && (
             <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-footnote text-muted-foreground">
               <icons.Lock size={12} />
-              周期日程（只读，请在企微客户端修改）
+              周期日程（只读，请在原日历客户端修改）
             </div>
           )}
           <div className="flex flex-col gap-2 rounded-xl border border-border/50 bg-card/80 p-3 text-footnote">

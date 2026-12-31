@@ -136,7 +136,7 @@ export function itemOverlapsRange(item: PlannerItem, rangeStart: string, rangeEn
  */
 export function getBoardItemsForDate(mergedItems: PlannerItem[], dateKey: string) {
   return mergedItems.filter((item) => {
-    if (item.source === "wecom" && (item.kind === "event" || item.kind === "meeting")) {
+    if (item.source === "calendar" && (item.kind === "event" || item.kind === "meeting")) {
       return Boolean(item.pinned || dateKeyOf(item.plannedSlot?.startAt) === dateKey);
     }
     if (item.source === "local" && item.kind === "event") {
@@ -156,13 +156,13 @@ export function getBoardItemsForDate(mergedItems: PlannerItem[], dateKey: string
 
 /**
  * Returns hard time-blocking intervals occupying `dateKey`:
- * WeCom events/meetings, local focus blocks, and any item assigned a `plannedSlot` on `dateKey`.
+ * Calendar events/meetings, local focus blocks, and any item assigned a `plannedSlot` on `dateKey`.
  */
 export function getTimelineBlocksForDate(mergedItems: PlannerItem[], dateKey: string) {
   const blocks = [];
   for (const item of mergedItems) {
     if (
-      (item.source === "wecom" && (item.kind === "event" || item.kind === "meeting")) ||
+      (item.source === "calendar" && (item.kind === "event" || item.kind === "meeting")) ||
       (item.source === "local" && item.kind === "event")
     ) {
       if (dateKeyOf(item.startAt) === dateKey && dateKeyOf(item.endAt) === dateKey) {
