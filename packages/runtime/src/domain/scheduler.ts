@@ -10,7 +10,7 @@ import {
   MAX_RUN_LIST_LIMIT,
 } from "../constants.js";
 import { AppError, toErrorMessage } from "../errors.js";
-import { logWarn } from "../logger.js";
+import { diagnosticErrorCode, diagnosticSubject, logDiagnostic } from "../logger.js";
 import type { JobRunStatus, MisfirePolicy, ScheduleTrigger } from "../types/primitives.js";
 import { clampLimit, nowIso, parseJsonOrNull } from "../utils.js";
 import type { AuditLogger } from "./audit.js";
@@ -566,7 +566,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       if (timer || stopping) return;
       timer = setInterval(() => {
         void runTick().catch((err: unknown) => {
-          logWarn("scheduler tick failed:", err);
+          logDiagnostic("scheduler.tick_failed", { errorCode: diagnosticErrorCode(err) });
         });
       }, tickIntervalMs);
       timer.unref?.();
@@ -607,7 +607,10 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         try {
           trigger = JSON.parse(job.triggerJson) as ScheduleTrigger;
         } catch (err) {
-          logWarn(`scheduler skipping job "${job.jobId}" with invalid triggerJson:`, err);
+          logDiagnostic("scheduler.invalid_trigger", {
+            subjectRef: diagnosticSubject(job.jobId),
+            errorCode: diagnosticErrorCode(err),
+          });
           continue;
         }
         const maxSlots = job.misfirePolicy === "catch_up" ? maxCatchUpRuns : 1;

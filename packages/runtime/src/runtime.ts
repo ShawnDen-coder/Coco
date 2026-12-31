@@ -41,7 +41,7 @@ import { createScheduler } from "./domain/scheduler.js";
 import { openDomainDb } from "./domain/storage/db.js";
 import { acquireInstanceLock } from "./domain/storage/lock.js";
 import { createUiActionRegistry } from "./domain/ui-actions.js";
-import { logInfo } from "./logger.js";
+import { logDiagnostic } from "./logger.js";
 import { createProviderController, type SaveKey } from "./providers.js";
 
 async function ensureDataLayout(dataDir: string) {
@@ -329,9 +329,11 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       discovered.issues.length > 0 ||
       discovered.skillPaths.length > 0
     ) {
-      logInfo(
-        `plugins loaded=${discovered.loaded.length}, skills=${discovered.skillPaths.length}, issues=${discovered.issues.length}`,
-      );
+      logDiagnostic("plugins.discovered", {
+        plugins: discovered.loaded.length,
+        skills: discovered.skillPaths.length,
+        issues: discovered.issues.length,
+      });
     }
     scheduler = createScheduler({
       domainDb,
@@ -366,9 +368,15 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       swept.expiredApprovals > 0 ||
       swept.cleanedSnapshots > 0
     ) {
-      logInfo(
-        `recovered staging=${abortedStaging}, abortedReadOnly=${recoveredRuns.abortedReadOnly}, interruptedUnknown=${recoveredRuns.interruptedUnknown}, unknownSteps=${recoveredChangeSets.unknownSteps}, unknownUiActions=${recoveredUiActions}, expiredApprovals=${swept.expiredApprovals}, cleanedSnapshots=${swept.cleanedSnapshots}`,
-      );
+      logDiagnostic("runtime.recovered", {
+        abortedStaging,
+        abortedReadOnly: recoveredRuns.abortedReadOnly,
+        interruptedUnknown: recoveredRuns.interruptedUnknown,
+        unknownSteps: recoveredChangeSets.unknownSteps,
+        unknownUiActions: recoveredUiActions,
+        expiredApprovals: swept.expiredApprovals,
+        cleanedSnapshots: swept.cleanedSnapshots,
+      });
     }
 
     const chatgpt = saveKey

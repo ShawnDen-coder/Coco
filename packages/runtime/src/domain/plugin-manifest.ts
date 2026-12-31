@@ -20,7 +20,7 @@ import {
 } from "@coco/plugin-sdk";
 import { z } from "zod";
 import { AppError } from "../errors.js";
-import { logWarn } from "../logger.js";
+import { diagnosticSubject, logDiagnostic } from "../logger.js";
 
 export {
   AGENT_PLUGIN_HOOKS_SCHEMA_URL,
@@ -307,9 +307,9 @@ export function parsePluginManifest(raw: unknown): PluginManifest {
     }
     for (const key of Object.keys(raw as object)) {
       if (!Object.hasOwn(AgentPluginManifestSchema.shape, key))
-        logWarn(
-          `plugin ${parsed.data.name}: ignoring unknown plugin.json field ${JSON.stringify(key)}`,
-        );
+        logDiagnostic("manifest.unknown_field", {
+          subjectRef: diagnosticSubject(parsed.data.name),
+        });
     }
     const rawCocoExt = parsed.data.extensions?.[COCO_EXTENSION_NAMESPACE];
     let cocoExt: z.infer<typeof CocoPluginExtensionSchema> = {};

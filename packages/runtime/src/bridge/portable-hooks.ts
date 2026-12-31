@@ -6,7 +6,7 @@ import type {
   ToolCallEvent,
   ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
-import { logWarn } from "../logger.js";
+import { logDiagnostic } from "../logger.js";
 import type { CocoBridgeOptions, SessionSlot } from "./types.js";
 
 const MAX_CONTINUATIONS = 3;
@@ -185,7 +185,7 @@ export function portableHooks(
         ctx.hasPendingMessages() ||
         slot?.requestGeneration !== generation
       ) {
-        logWarn("Skipped Stop continuation due to limit or newer user control");
+        logDiagnostic("hook.continuation_skipped");
         return;
       }
       continuations++;

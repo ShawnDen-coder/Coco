@@ -8,7 +8,7 @@ import {
   DEFAULT_MAINTENANCE_INTERVAL_MS,
   HOUR_MS,
 } from "../constants.js";
-import { logWarn } from "../logger.js";
+import { diagnosticErrorCode, logDiagnostic } from "../logger.js";
 import type { PersistentApprovalStore } from "./approvals.js";
 import type { DataSnapshotStore } from "./data-snapshots.js";
 import type { DomainDb } from "./storage/db.js";
@@ -193,7 +193,7 @@ export function createMaintenanceWorker(options: {
         try {
           runOnce();
         } catch (err) {
-          logWarn("maintenance sweep failed:", err);
+          logDiagnostic("maintenance.failed", { errorCode: diagnosticErrorCode(err) });
         }
       }, intervalMs);
       timer.unref?.();

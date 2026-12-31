@@ -9,7 +9,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
-import { logWarn } from "../logger.js";
+import { diagnosticErrorCode, diagnosticSubject, logDiagnostic } from "../logger.js";
 import type { AuditLogger } from "./audit.js";
 import type { McpToolRisk } from "./mcp-policy.js";
 import {
@@ -98,7 +98,7 @@ export function loadMcpConfigFromDir(pluginDir: string): McpConfig | null {
   for (const [name, value] of Object.entries(parsed.data.mcpServers)) {
     const server = PortableMcpServerSchema.safeParse(value);
     if (server.success) mcpServers[name] = server.data;
-    else logWarn(`Skipping invalid MCP server ${name}: ${server.error.message}`);
+    else logDiagnostic("mcp.invalid_config", { subjectRef: diagnosticSubject(name) });
   }
   return { $schema: parsed.data.$schema, mcpServers };
 }
@@ -323,7 +323,7 @@ export function createMcpHost(options: {
             action: "mcp.server_blocked",
             targetUri: `coco:mcp:${key}`,
             outcome: "denied",
-            detail: { command: cfg.command, reason: check.reason },
+            detail: { type: cfg.type, reason: "command_not_allowed" },
           });
           return status;
         }
@@ -345,7 +345,7 @@ export function createMcpHost(options: {
             action: "mcp.server_blocked",
             targetUri: `coco:mcp:${key}`,
             outcome: "denied",
-            detail: { url: cfg.url, reason: check.reason },
+            detail: { type: cfg.type, reason: "url_not_allowed" },
           });
           return status;
         }
@@ -442,11 +442,13 @@ export function createMcpHost(options: {
           void refresh(server);
       }
     }
+    let failureEvent: "mcp.connect_failed" | "mcp.discovery_failed" = "mcp.connect_failed";
     try {
       const transport = transportFor(cfg, pluginDir, pluginData, bypassPolicy, options.stripEnv);
       connecting.set(key, client);
       const signal = AbortSignal.timeout(15000);
       await client.connect(transport, { timeout: 15000, signal });
+      failureEvent = "mcp.discovery_failed";
       const tools = await loadTools(signal);
       if (configs.get(key) !== config) {
         await client.close();
@@ -503,7 +505,8 @@ export function createMcpHost(options: {
       if (configs.get(key) !== config) return superseded;
       connecting.delete(key);
       const message = toErrorMessage(err);
-      logWarn(`mcp server ${key} failed to connect: ${message}`);
+      const errorCode = diagnosticErrorCode(err);
+      logDiagnostic(failureEvent, { subjectRef: diagnosticSubject(key), errorCode });
       const status: McpServerStatus = {
         pluginName,
         serverName,
@@ -519,7 +522,7 @@ export function createMcpHost(options: {
         action: "mcp.server_error",
         targetUri: `coco:mcp:${key}`,
         outcome: "error",
-        detail: { type: cfg.type, error: message },
+        detail: { type: cfg.type, event: failureEvent, errorCode },
       });
       return status;
     }

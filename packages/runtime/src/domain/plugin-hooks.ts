@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { AppError, toErrorMessage } from "../errors.js";
-import { logWarn } from "../logger.js";
+import { diagnosticErrorCode, diagnosticSubject, logDiagnostic } from "../logger.js";
 import type { AuditLogger } from "./audit.js";
 import type { UserHookRule } from "./mcp-config-store.js";
 import { buildSafeChildEnv, substitutePluginVars } from "./mcp-host.js";
@@ -79,13 +79,13 @@ export function loadHooksConfigFromDir(pluginDir: string): HooksConfig | null {
   for (const [name, handlers] of Object.entries(parsed.data.hooks)) {
     const event = HookEventNameSchema.safeParse(name);
     if (!event.success || !Array.isArray(handlers) || !handlers.length) {
-      logWarn(`Skipping invalid hook event ${name}`);
+      logDiagnostic("hook.invalid_event");
       continue;
     }
     for (const handler of handlers) {
       const entry = HookHandlerSchema.safeParse(handler);
       if (!entry.success) {
-        logWarn(`Skipping invalid ${name} handler`);
+        logDiagnostic("hook.invalid_handler");
         continue;
       }
       try {
@@ -94,7 +94,7 @@ export function loadHooksConfigFromDir(pluginDir: string): HooksConfig | null {
         entries.push(entry.data);
         hooks[event.data] = entries;
       } catch {
-        logWarn(`Skipping invalid ${name} executable`);
+        logDiagnostic("hook.invalid_executable");
       }
     }
   }
@@ -327,7 +327,10 @@ export function createPluginHooksRegistry(options: {
         if (result.failed || result.blockReason) {
           const status = result.timedOut ? "timeout" : result.failed ? "failed" : "block";
           if (result.failed)
-            logWarn(`Hook ${call.id}:${eventName} ${status} (exit ${result.exitCode})`);
+            logDiagnostic("hook.not_completed", {
+              subjectRef: diagnosticSubject(call.id),
+              exitCode: result.exitCode,
+            });
           options.audit?.record({
             actorId: "system",
             action: (call.native ? "hook.user_" : "plugin.hook_") + status,
@@ -337,7 +340,10 @@ export function createPluginHooksRegistry(options: {
           });
         }
       } catch (err) {
-        logWarn(`Hook ${call.id}:${eventName} failed: ${toErrorMessage(err)}`);
+        logDiagnostic("hook.failed", {
+          subjectRef: diagnosticSubject(call.id),
+          errorCode: diagnosticErrorCode(err),
+        });
       }
     }
     if (outcome.blockReason) return { additionalContexts: [], blockReason: outcome.blockReason };

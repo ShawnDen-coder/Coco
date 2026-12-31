@@ -17,7 +17,7 @@ import {
   SKIP_COPY_NAMES,
 } from "@coco/plugin-sdk/node";
 import { toErrorMessage } from "../errors.js";
-import { logWarn } from "../logger.js";
+import { diagnosticErrorCode, diagnosticSubject, logDiagnostic } from "../logger.js";
 import {
   computePluginChecksum,
   loadServerPluginFacet,
@@ -82,7 +82,7 @@ export function createPluginDevelopment(options: {
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch (err) {
-      logWarn("Cannot remove temporary plugin revision", err);
+      logDiagnostic("plugin.cleanup_failed", { errorCode: diagnosticErrorCode(err) });
     }
   }
 
@@ -151,7 +151,7 @@ export function createPluginDevelopment(options: {
           if (!sources.has(name)) sources.set(name, source);
           unbound.delete(source);
         } catch (err) {
-          logWarn("Cannot read workspace plugin manifest", err);
+          logDiagnostic("plugin.manifest_unreadable", { errorCode: diagnosticErrorCode(err) });
         }
       }
       for (const [name, source] of sources) {
@@ -186,11 +186,19 @@ export function createPluginDevelopment(options: {
             if (path?.split(sep).some((segment) => SKIP_COPY_NAMES.has(segment))) return;
             if (!path || /\.(?:[cm]?js|json|css)$/i.test(path)) schedule();
           });
-          watcher.on("error", (err) => logWarn(`Cannot watch ${item.name}`, err));
+          watcher.on("error", (err) =>
+            logDiagnostic("plugin.watch_failed", {
+              subjectRef: diagnosticSubject(item.name),
+              errorCode: diagnosticErrorCode(err),
+            }),
+          );
           watchers.push(watcher);
           unbound.add(source);
         } catch (err) {
-          logWarn(`Cannot watch ${item.name}`, err);
+          logDiagnostic("plugin.watch_failed", {
+            subjectRef: diagnosticSubject(item.name),
+            errorCode: diagnosticErrorCode(err),
+          });
         }
       }
     }
