@@ -1,4 +1,3 @@
-import type { AppViewProps } from "@coco/plugin-sdk/renderer";
 import type { AuthState, Page, RecentCreate, RecordSummary } from "../contract.js";
 import { OP_ENTITIES, OP_FIND, OP_RECENT_CREATES } from "../contract.js";
 import type { AuthProps, FormProps, Invoke, ReactApi } from "./types.js";
@@ -16,8 +15,7 @@ export function createWorkbenchView(
   ShotGridSchemaForm: React.ComponentType<FormProps>,
   ShotGridAuthCard: React.ComponentType<AuthProps>,
 ) {
-  return function ShotGridWorkbench(props: Partial<AppViewProps> & { embedded?: boolean }) {
-    const embedded = Boolean(props?.embedded);
+  return function ShotGridWorkbench() {
     const [tab, setTab] = React.useState("create");
     const [auth, setAuth] = React.useState<AuthState | null>(null);
     const [entities, setEntities] = React.useState<unknown[]>([]);
@@ -103,22 +101,19 @@ export function createWorkbenchView(
     ];
 
     const body = (
-      <div className={embedded ? "space-y-4" : "mx-auto max-w-4xl space-y-5"}>
-        {!embedded ? (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-title font-semibold text-foreground">ShotGrid</h1>
-            {auth ? (
-              <span className="inline-flex items-center gap-1.5 text-footnote text-muted-foreground">
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${auth.authenticated ? "bg-emerald-500" : "bg-amber-400"}`}
-                />
-                {auth.authenticated ? "已连接" : "未登录"}
-              </span>
-            ) : null}
-          </div>
-        ) : null}
+      <div className="mx-auto max-w-4xl space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-title font-semibold text-foreground">ShotGrid</h1>
+          {auth ? (
+            <span className="inline-flex items-center gap-1.5 text-footnote text-muted-foreground">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${auth.authenticated ? "bg-emerald-500" : "bg-amber-400"}`}
+              />
+              {auth.authenticated ? "已连接" : "未登录"}
+            </span>
+          ) : null}
+        </div>
         <ShotGridAuthCard
-          embedded={embedded}
           auth={auth}
           onStatusChange={(next) => {
             void handleAuthStatusChange(next);
@@ -292,10 +287,6 @@ export function createWorkbenchView(
       </div>
     );
 
-    return embedded ? (
-      body
-    ) : (
-      <main className="min-h-0 flex-1 overflow-y-auto px-5 pt-12 pb-10 sm:px-8">{body}</main>
-    );
+    return <main className="min-h-0 flex-1 overflow-y-auto px-5 pt-12 pb-10 sm:px-8">{body}</main>;
   };
 }

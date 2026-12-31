@@ -329,6 +329,17 @@ try {
   const { checkResponseLayout } = await import("./smoke-response-layout.mjs");
   await checkResponseLayout(page);
   if (process.platform === "win32") {
+    await page.locator('button[aria-label="设置"]').first().click();
+    await settingsDialog.getByRole("button", { name: "扩展", exact: true }).click();
+    await settingsDialog.getByRole("button", { name: "展开配置", exact: true }).click();
+    await settingsDialog.getByText("CLI 0.3.2").waitFor();
+    await settingsDialog.getByRole("button", { name: "退出登录", exact: true }).waitFor();
+    assert.equal(
+      await settingsDialog.getByRole("button", { name: /^(建单|查询|最近 \()/ }).count(),
+      0,
+    );
+    await page.keyboard.press("Escape");
+    await settingsDialog.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "打开ShotGrid 工作台" }).click();
     const workbench = page.getByRole("dialog", { name: "ShotGrid 工作台" });
     await workbench.getByText("CLI 0.3.2").waitFor();
