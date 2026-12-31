@@ -1,5 +1,6 @@
 import { sanitizePluginToolName } from "@coco/plugin-sdk";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { z } from "zod";
 import type { PersistentApprovalStore, StandingGrantStore } from "../domain/approvals.js";
 import type { AuditLogger } from "../domain/audit.js";
 import type { Principal } from "../domain/auth.js";
@@ -83,6 +84,17 @@ function toolParameters(schema: Record<string, unknown>): ToolDefinition["parame
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
+
+// A local snapshot may contain only one page from its upstream source.
+const SourcePageSchema = z
+  .object({
+    count: z.number().int().nonnegative(),
+    page: z.number().int().positive().optional(),
+    limit: z.number().int().positive().optional(),
+    hasMore: z.boolean().nullable().optional(),
+    nextOffset: z.number().int().nonnegative().nullable().optional(),
+  })
+  .strict();
 
 function extractSnapshotTarget(data: unknown): {
   snapshotData: unknown;
@@ -338,6 +350,9 @@ function buildSnapshotWrappedToolResult(input: {
       : `${op.operationId} 执行完成${widgetHintSuffix}`
     : (result.errorMessage ?? `${op.operationId} 执行失败`);
 
+  const sourcePage = SourcePageSchema.safeParse(
+    isPlainRecord(result.data) ? result.data.pagination : undefined,
+  );
   const llmReceipt = {
     ok,
     summary,
@@ -351,6 +366,7 @@ function buildSnapshotWrappedToolResult(input: {
     meta: {
       system: op.system,
       operationId: op.operationId,
+      ...(sourcePage.success ? { sourcePage: sourcePage.data } : {}),
       rowCount,
     },
   };

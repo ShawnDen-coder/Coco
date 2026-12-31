@@ -276,6 +276,7 @@ describe("buildReadOnlyPluginTools", () => {
               execute: async () => ({
                 outcome: "confirmed",
                 data: {
+                  pagination: { count: 12, page: 2, limit: 12, hasMore: null },
                   records: Array.from({ length: 12 }, (_, i) => ({
                     type: "Task",
                     id: i + 1,
@@ -334,6 +335,7 @@ describe("buildReadOnlyPluginTools", () => {
         statusField: "sg_status_list",
       });
       expect(receipt.meta.rowCount).toBe(12);
+      expect(receipt.meta.sourcePage).toEqual({ count: 12, page: 2, limit: 12, hasMore: null });
       expect(receipt.availableWidgets).toBeUndefined();
       const page = dataSnapshots.readPage(receipt.dataRef, { offset: 0, limit: 5 });
       expect(page.totalRows).toBe(12);
