@@ -28,7 +28,9 @@ export interface RendererPluginBuilder<
   Settings = () => unknown,
   View = (props: AppViewProps) => unknown,
 > {
-  /** Register a navigation target, never an operation. The host binds the plugin name. */
+  /** Register a navigation target, never an operation. The host binds the plugin name.
+   * Set spec.description to share its purpose with the model. The display title stays local.
+   */
   appView(spec: PluginViewSpec, component: View): void;
   sidebarNavItem(item: Nav): void;
   sidebarSection(section: Section): void;
