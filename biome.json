@@ -42,7 +42,7 @@
   },
   "overrides": [
     {
-      "includes": ["docs/index.md", "docs/en/index.md"],
+      "includes": ["CHANGELOG.md", "docs/index.md", "docs/en/index.md"],
       "formatter": {
         "enabled": false
       }
