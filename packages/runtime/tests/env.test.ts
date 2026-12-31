@@ -5,6 +5,7 @@ describe("loadAndStripEnv", () => {
   it("loads only DEEPSEEK_API_KEY and strips all sensitive env vars from process.env", () => {
     const processEnv: NodeJS.ProcessEnv = {
       COCO_ACCESS_TOKEN: "top-secret",
+      COCO_EVAL_API_KEY: "evaluation-only",
       DEEPSEEK_API_KEY: "ds-123",
       ANTHROPIC_API_KEY: "sk-ant-123",
       GEMINI_API_KEY: "gem-456",
@@ -25,6 +26,7 @@ describe("loadAndStripEnv", () => {
     expect([...config.providerApiKeys.entries()]).toEqual([["deepseek", "ds-123"]]);
 
     expect(processEnv.COCO_ACCESS_TOKEN).toBeUndefined();
+    expect(processEnv.COCO_EVAL_API_KEY).toBeUndefined();
     expect(processEnv.DEEPSEEK_API_KEY).toBeUndefined();
     expect(processEnv.ANTHROPIC_API_KEY).toBeUndefined();
     expect(processEnv.GEMINI_API_KEY).toBeUndefined();
