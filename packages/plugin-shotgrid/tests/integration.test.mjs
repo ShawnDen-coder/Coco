@@ -151,3 +151,36 @@ it("rejects changed preview targets, read-only writes and repeated create tokens
   assert.equal((await run("create", last)).outcome, "rejected");
   assert.equal(writes, 1);
 });
+
+it("checks operation, target, value and mode against CLI diff before approval", async () => {
+  const env = { SHOTGRID_BASE_URL: "https://fixture.example", SHOTGRID_READ_ONLY: "yes" };
+  const target = { type: "Task", id: 4 };
+  const change = { field: "content", operation: "set", observed: "old", proposed: "new" };
+  const plan = { dryRun: true, diff: true, target, action: "update", changes: [change] };
+  let current;
+  const { ops, parse } = setup(async (args) => {
+    assert.ok(args.includes("-n") && args.includes("--diff"));
+    return ok(current);
+  }, env);
+  const op = ops.get("update");
+  const input = parse("update", { entity: "Task", id: 4, data: { content: "new" } }).data;
+  for (const extra of [
+    { target: { ...target, id: 5 } },
+    { action: "delete" },
+    { changes: [] },
+    { changes: [{ ...change, proposed: "other" }] },
+    { changes: [{ ...change, operation: "remove" }] },
+  ]) {
+    current = { ...plan, ...extra };
+    await assert.rejects(op.preview(input));
+  }
+  current = plan;
+  await op.preview(input);
+  assert.equal((await op.execute(input)).outcome, "rejected");
+  assert.equal(parse("delete", { ...input }).success, false);
+  assert.equal(parse("update", { ...input, data: { id: 8 } }).success, false);
+  assert.equal(
+    parse("update", { ...input, multiEntityUpdateModes: { content: "remove" } }).success,
+    false,
+  );
+});

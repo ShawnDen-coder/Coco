@@ -14,6 +14,9 @@ export const OP_EXPLAIN = "studio.shotgrid.explain";
 export const OP_FIND = "studio.shotgrid.find";
 export const OP_GET = "studio.shotgrid.get";
 export const OP_PREVIEW_CREATE = "studio.shotgrid.previewCreate";
+export const OP_UPDATE = "studio.shotgrid.update";
+export const OP_DELETE = "studio.shotgrid.delete";
+export const OP_REVIVE = "studio.shotgrid.revive";
 export const OP_CREATE = "studio.shotgrid.create";
 export const OP_RECENT_CREATES = "studio.shotgrid.recentCreates";
 
