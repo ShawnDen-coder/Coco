@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "example.typed-hello",
+  "version": "0.1.0",
+  "displayName": "Typed Hello",
+  "description": "A TypeScript operation with a host-rendered TSX view.",
+  "extensions": {
+    "com.coco.desktop": {
+      "capabilities": {
+        "contract": "./contract.js",
+        "server": "./server.js",
+        "web": "./web.js"
+      },
+      "permissions": {
+        "commands": [],
+        "toolsets": []
+      }
+    }
+  }
+}

@@ -2,5 +2,6 @@ packages:
   - "apps/desktop"
   - "packages/runtime"
   - "packages/plugin-sdk"
+  - "examples/plugin-hello-ts"
   - "packages/app-protocol"
   - "packages/openui-catalog"
