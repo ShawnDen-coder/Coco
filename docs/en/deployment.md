@@ -13,7 +13,13 @@ Import before the destination `data` directory exists. Only use trusted backups:
 3. Coco validates and migrates a temporary copy before moving it into place. It refuses active locks, symbolic links, team or mixed owners, and existing destinations. It does not merge profiles.
 4. Configure credentials again and check your sessions, plugins and schedules. Import excludes `secrets/` and old browser preferences. It does not rewrite absolute paths in historical messages. Keep your backup.
 
-The default location is `data/` below Electron's user data directory (`%APPDATA%\Coco\data` on Windows, `~/Library/Application Support/Coco/data` on macOS, and `~/.config/Coco/data` on Linux). Developers can set `DATA_DIR` for isolated tests. Never share a writable directory between builds.
+New installations use `~/.coco/` (`%USERPROFILE%\.coco` on Windows). Existing installations keep their original `data/` folder under Electron's user data directory, such as `%APPDATA%\Coco\data` on Windows. This preserves absolute paths and credentials. Set `DATA_DIR` to select a separate root. If both locations contain profiles, explicitly choose one. Coco never merges them. Never share a writable directory between builds.
+
+Before upgrading, close Coco and back up the whole data directory. On first start Coco holds the profile lock and moves only its own `brain/.pi/` to `agent/` in the same profile. If both agent directories exist, startup stops without overwriting either. Check your backup before resolving the conflict. Coco does not migrate the standalone Pi CLI profile. To roll back, restore the complete pre-upgrade backup.
+
+- Use `AGENTS.md` for personal instructions. Existing `brain/AGENTS.md` files still apply. The working directory and memory stay in `brain/`.
+- Sessions live in `agent/sessions/`. Coco loads personal skills from `agent/skills/` and enabled plugin skills. It does not automatically load shared home or ancestor skills, instructions, CLI extensions or prompt templates. Manage plugins and MCP servers in Settings → Extensions.
+- The desktop app still uses OS-backed secure storage for credentials under `secrets/`, separate from instructions and sessions. Profile isolation is not a filesystem sandbox.
 
 ## Build from source
 

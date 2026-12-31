@@ -53,7 +53,7 @@ pnpm dev
 
 在 Windows 上运行安装程序，或从完整解包目录启动 `Coco.exe`，在 **设置 → 模型** 中填写 API Key（如 DeepSeek）即可使用。无需单独安装 Node.js、pnpm 或启动本地服务。
 
-数据默认存放在 Electron 用户数据目录下的 `data/`（Windows 通常为 `%APPDATA%\Coco\data`）。关闭最后一个窗口会停止运行时与调度器。如需迁移旧数据，请在首次启动前阅读[安装与数据迁移](docs/deployment.md)。
+新安装的数据默认存放在 `~/.coco/`，已有安装继续使用原数据目录。关闭最后一个窗口会停止运行时与调度器。升级或导入旧数据前请阅读[安装与数据迁移](docs/deployment.md)。
 
 ## 常用命令
 

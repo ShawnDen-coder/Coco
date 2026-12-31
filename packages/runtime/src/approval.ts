@@ -34,6 +34,8 @@ const HIGH_RISK_SHELL_PATTERNS: RegExp[] = [
 const SENSITIVE_ENV_PATH_RE = /(?:^|[\\/])\.env(?:\.(?!example$|schema$)[^\\/\s]+)?$/i;
 const SENSITIVE_ENV_COMMAND_RE =
   /(?:^|[\s'"=/\\])\.env(?:\.(?!example\b|schema\b)[a-z0-9_.-]+)?(?=$|[\s'"`;|&)])/i;
+// Cover the new sibling agent/ directory with the same approval as the old .pi path.
+const AGENT_CONFIG_RE = /(?:^|[\\/\s'"])(?:\.pi|\.coco|agent)(?=[\\/\s'"]|$)/i;
 const ENV_DUMP_COMMAND_RE = /\bprintenv\b|Get-ChildItem\s+Env:|^\s*env\s*(?:\||$)/i;
 const SENSITIVE_SECRET_PATH_RE = /(?:^|[\\/])secrets([\\/]|$)|(?:^|[\\/])auth\.json$/i;
 
@@ -89,7 +91,7 @@ function classifyToolCall(
     if (SENSITIVE_SECRET_PATH_RE.test(command) || SENSITIVE_ENV_COMMAND_RE.test(command)) {
       return { riskLevel: "high", preview: command.slice(0, 600) };
     }
-    if (/[\\/]\.pi([\\/]|$)/.test(command) || ENV_DUMP_COMMAND_RE.test(command)) {
+    if (AGENT_CONFIG_RE.test(command) || ENV_DUMP_COMMAND_RE.test(command)) {
       return { riskLevel: "medium", preview: command.slice(0, 600) };
     }
     return null;
@@ -108,7 +110,7 @@ function classifyToolCall(
     if (SENSITIVE_SECRET_PATH_RE.test(filePath)) {
       return { riskLevel: "high", preview: `${event.toolName} ${filePath}` };
     }
-    if (/[\\/]\.pi([\\/]|$)/.test(filePath) || SENSITIVE_ENV_PATH_RE.test(filePath)) {
+    if (AGENT_CONFIG_RE.test(filePath) || SENSITIVE_ENV_PATH_RE.test(filePath)) {
       return { riskLevel: "medium", preview: `${event.toolName} ${filePath}` };
     }
     return null;

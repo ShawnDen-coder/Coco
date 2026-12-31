@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { existsSync, lstatSync } from "node:fs";
+import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { CocoBridge } from "./bridge.js";
@@ -44,7 +44,27 @@ import { createProviderController, type SaveKey } from "./providers.js";
 
 async function ensureDataLayout(dataDir: string) {
   const brainDir = join(dataDir, "brain");
-  const agentDir = join(brainDir, ".pi");
+  const agentDir = join(dataDir, "agent");
+  const previousDir = join(brainDir, ".pi");
+  // The caller holds the profile lock. Only move Coco's own former agent directory.
+  for (const path of [brainDir, previousDir, agentDir, join(dataDir, "secrets")]) {
+    const entry = lstatSync(path, { throwIfNoEntry: false });
+    if (entry && !entry.isDirectory())
+      throw new Error(`Coco 配置目录不能是链接或普通文件：${path}`);
+  }
+  const migrating = existsSync(previousDir);
+  if (migrating && existsSync(agentDir)) {
+    throw new Error(
+      "新旧 Coco Agent 目录同时存在，不能自动合并。请备份后检查 agent 和 brain/.pi。",
+    );
+  }
+  for (const child of ["sessions", "skills", "extensions", "bin"]) {
+    const entry = lstatSync(join(migrating ? previousDir : agentDir, child), {
+      throwIfNoEntry: false,
+    });
+    if (entry && !entry.isDirectory()) throw new Error(`Coco Agent 子目录无效：${child}`);
+  }
+  if (migrating) await rename(previousDir, agentDir);
   const sessionsDir = join(agentDir, "sessions");
   const skillsDir = join(agentDir, "skills");
   const workspacesDir = join(dataDir, "workspaces");
@@ -60,6 +80,7 @@ async function ensureDataLayout(dataDir: string) {
   const secretsDir = join(dataDir, "secrets");
 
   await Promise.all([
+    mkdir(brainDir, { recursive: true }),
     mkdir(sessionsDir, { recursive: true }),
     mkdir(skillsDir, { recursive: true }),
     mkdir(inboxDir, { recursive: true }),
@@ -74,8 +95,8 @@ async function ensureDataLayout(dataDir: string) {
   ]);
   await chmod(secretsDir, 0o700).catch(() => {});
 
-  const agentsFile = join(brainDir, "AGENTS.md");
-  if (!existsSync(agentsFile)) {
+  const agentsFile = join(dataDir, "AGENTS.md");
+  if (!existsSync(agentsFile) && !existsSync(join(brainDir, "AGENTS.md"))) {
     await writeFile(
       agentsFile,
       [
@@ -98,6 +119,8 @@ async function ensureDataLayout(dataDir: string) {
 
   return {
     brainDir,
+    agentsFile,
+    skillsDir,
     agentDir,
     sessionsDir,
     workspacesDir,
@@ -152,6 +175,8 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
   const stop = () => (stopping ??= dispose());
   try {
     const dirs = await ensureDataLayout(config.dataDir);
+    // SDK shell/tool discovery uses getAgentDir() even with an explicit session
+    // agentDir. Pin that fallback in Coco's dedicated utility process too.
     process.env.PI_CODING_AGENT_DIR = dirs.agentDir;
     domainDb = await openDomainDb({
       dbPath: join(config.dataDir, "coco.sqlite"),
@@ -209,7 +234,9 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       policy: pluginRunPolicy,
     });
     const skillsByPlugin = new Map<string, string[]>();
-    const skillPaths: string[] = [];
+    // Pi's loader retains this array across reloads; keep the personal directory
+    // first and replace the enabled plugin paths in place.
+    const skillPaths: string[] = [dirs.skillsDir];
     let skillRevision = 0;
     // RPC contexts retain this array by reference. A package recovery must not
     // erase independent component failures, or vice versa.
@@ -236,7 +263,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
         if (paths.length) skillsByPlugin.set(name, paths);
         if (paths.length || previous) {
           skillRevision++;
-          skillPaths.splice(0, skillPaths.length, ...[...skillsByPlugin.values()].flat());
+          skillPaths.splice(1, skillPaths.length - 1, ...[...skillsByPlugin.values()].flat());
         }
         if (!plugin) {
           await closed;
@@ -373,6 +400,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
     bridge = await CocoBridge.create({
       providers,
       workspaceDir: dirs.brainDir,
+      profileInstructions: dirs.agentsFile,
       agentDir: dirs.agentDir,
       sessionsDir: dirs.sessionsDir,
       inboxDir: dirs.inboxDir,

@@ -79,6 +79,7 @@ export interface SessionSlot {
 
 export interface CocoBridgeOptions {
   workspaceDir: string;
+  profileInstructions?: string;
   agentDir: string;
   sessionsDir: string;
   inboxDir?: string;
