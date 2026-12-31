@@ -33,7 +33,7 @@
 ```text
 coco-plugin-example/
   package.json        # "type": "module", peerDependencies 声明宿主包，version 与 plugin.json 一致
-  plugin.json         # 纯静态清单：name / version / title / description / capabilities / permissions
+  plugin.json         # 纯静态清单：name / version / title / description / discovery / capabilities / permissions
   contract.ts         # 唯一公开契约：类型、Zod Schema、entityUri 命名、RPC/Action 契约
   server.ts           # ServerPluginFacet：声明 Operation / Connector / UiAction / runsOf / onDispose
   web.tsx             # WebPluginFacet：声明 Sidebar 视图 / BlockRenderer / ToolCard / OpenUI 扩展
@@ -109,6 +109,7 @@ coco-plugin-example/
 
 ### 服务端（`apps/server/src/domain/plugin-loader.ts`）
 
+- 可选的 [`discovery` 声明](0005-capability-discovery.md)描述适用场景、覆盖范围和限制。宿主只将它用于检索，不授予权限。
 - 插件导出 `ServerPluginFacet`，`declare(builder)` 只收集声明：`operation`、`connector`、`uiAction`、`runsOf`、`onDispose`。
 - `PluginHost.activate(manifest, facet)`：
   1. 校验 `manifest` 与 `facet.name === manifest.name`；
