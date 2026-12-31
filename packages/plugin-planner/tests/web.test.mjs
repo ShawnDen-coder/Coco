@@ -21,19 +21,22 @@ test("cross-day tasks with startAt <= today <= endAt appear on today's board", (
   const uris = board.map((i) => i.uri);
 
   assert.ok(uris.includes("shotgrid:studio:Task/4821"), "cross-day ShotGrid task must appear");
-  assert.ok(uris.includes("tapd:workspace:story/10938"), "cross-day TAPD story must appear");
-  assert.ok(uris.includes("wecom:default:todo/api-scope-check"), "today deadline todo must appear");
-  assert.ok(uris.includes("wecom:default:todo/overdue-report"), "overdue todo must appear");
+  assert.ok(uris.includes("tracker:workspace:story/10938"), "cross-day tracker story must appear");
   assert.ok(
-    !uris.includes("wecom:default:meeting/q1-arch-review"),
-    "unpinned WeCom meeting stays on timeline, not kanban",
+    uris.includes("calendar:default:todo/api-scope-check"),
+    "today deadline todo must appear",
+  );
+  assert.ok(uris.includes("calendar:default:todo/overdue-report"), "overdue todo must appear");
+  assert.ok(
+    !uris.includes("calendar:default:meeting/q1-arch-review"),
+    "unpinned calendar meeting stays on timeline, not kanban",
   );
   assert.ok(
-    !uris.includes("wecom:default:todo/next-day-note"),
+    !uris.includes("calendar:default:todo/next-day-note"),
     "future deadline todo should not appear on today's board",
   );
 
-  const overdueItem = board.find((i) => i.uri === "wecom:default:todo/overdue-report");
+  const overdueItem = board.find((i) => i.uri === "calendar:default:todo/overdue-report");
   assert.equal(isOverdue(overdueItem, today), true);
 });
 
@@ -56,7 +59,7 @@ test("local overlays override status and pin without mutating remote seed items"
   const raw = buildSeedItems(now);
   const merged = mergeWithOverlays(raw, {
     "shotgrid:studio:Task/4821": { localStatus: "doing" },
-    "wecom:default:todo/next-day-note": { pinned: true },
+    "calendar:default:todo/next-day-note": { pinned: true },
   });
 
   const sg = merged.find((i) => i.uri === "shotgrid:studio:Task/4821");
@@ -64,7 +67,7 @@ test("local overlays override status and pin without mutating remote seed items"
   assert.equal(sg.effectiveStatus, "doing");
 
   const board = getBoardItemsForDate(merged, today);
-  assert.ok(board.some((i) => i.uri === "wecom:default:todo/next-day-note"));
+  assert.ok(board.some((i) => i.uri === "calendar:default:todo/next-day-note"));
 });
 
 test("webFacet declares sidebarNavItem, blockRenderer, and 4 OpenUI components", () => {
@@ -125,11 +128,11 @@ test("serverFacet handles snapshot and local overlay ops without remote writes",
 
   const setRes = await ops
     .get(OP_SET_OVERLAY)
-    .execute({ uri: "wecom:default:todo/api-scope-check", patch: { localStatus: "doing" } }, {});
+    .execute({ uri: "calendar:default:todo/api-scope-check", patch: { localStatus: "doing" } }, {});
   assert.equal(setRes.outcome, "confirmed");
 
   const snapRes = await ops.get(OP_SNAPSHOT).execute({}, {});
   assert.equal(snapRes.outcome, "confirmed");
   assert.equal(snapRes.data.mode, "demo_readonly");
-  assert.equal(snapRes.data.overlays["wecom:default:todo/api-scope-check"].localStatus, "doing");
+  assert.equal(snapRes.data.overlays["calendar:default:todo/api-scope-check"].localStatus, "doing");
 });

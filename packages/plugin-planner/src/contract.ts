@@ -13,30 +13,30 @@ export const PLANNER_BLOCK_LANG = "planner-card";
  */
 export const PLANNER_LAYERS = [
   {
-    id: "wecom_event",
-    source: "wecom",
+    id: "calendar_event",
+    source: "calendar",
     kind: "event",
-    label: "企微日程",
+    label: "外部日程",
     shortLabel: "日程",
     color: "#3b82f6",
     tint: "rgba(59, 130, 246, 0.14)",
     border: "rgba(59, 130, 246, 0.36)",
   },
   {
-    id: "wecom_meeting",
-    source: "wecom",
+    id: "calendar_meeting",
+    source: "calendar",
     kind: "meeting",
-    label: "企微会议",
+    label: "在线会议",
     shortLabel: "会议",
     color: "#8b5cf6",
     tint: "rgba(139, 92, 246, 0.14)",
     border: "rgba(139, 92, 246, 0.38)",
   },
   {
-    id: "wecom_todo",
-    source: "wecom",
+    id: "calendar_todo",
+    source: "calendar",
     kind: "todo",
-    label: "企微待办",
+    label: "外部待办",
     shortLabel: "待办",
     color: "#f59e0b",
     tint: "rgba(245, 158, 11, 0.14)",
@@ -53,11 +53,11 @@ export const PLANNER_LAYERS = [
     border: "rgba(16, 185, 129, 0.38)",
   },
   {
-    id: "tapd_task",
-    source: "tapd",
+    id: "tracker_task",
+    source: "tracker",
     kind: "task",
-    label: "TAPD 需求",
-    shortLabel: "TAPD",
+    label: "Tracker 需求",
+    shortLabel: "TRK",
     color: "#06b6d4",
     tint: "rgba(6, 182, 212, 0.14)",
     border: "rgba(6, 182, 212, 0.38)",
@@ -76,11 +76,11 @@ export const PLANNER_LAYERS = [
 
 export function resolveLayerId(item: ScheduleItem) {
   if (!item) return "local_block";
-  if (item.source === "wecom" && item.kind === "meeting") return "wecom_meeting";
-  if (item.source === "wecom" && item.kind === "todo") return "wecom_todo";
-  if (item.source === "wecom") return "wecom_event";
+  if (item.source === "calendar" && item.kind === "meeting") return "calendar_meeting";
+  if (item.source === "calendar" && item.kind === "todo") return "calendar_todo";
+  if (item.source === "calendar") return "calendar_event";
   if (item.source === "shotgrid") return "shotgrid_task";
-  if (item.source === "tapd") return "tapd_task";
+  if (item.source === "tracker") return "tracker_task";
   return "local_block";
 }
 
@@ -149,7 +149,7 @@ export const PLANNER_OPENUI_COMPONENTS = [
     ],
     example: [
       'root = Card("安排专注时段", null, [], null, null, [picker])',
-      'picker = PlannerSlotPicker("选择今日时段", "wecom:default:todo/demo-1", null)',
+      'picker = PlannerSlotPicker("选择今日时段", "calendar:default:todo/demo-1", null)',
     ].join("\n"),
   },
 ];
@@ -158,7 +158,7 @@ export type PlannerUri = `${string}:${string}:${string}/${string}`;
 export type Status = "todo" | "doing" | "done";
 export interface ScheduleItem {
   uri: PlannerUri;
-  source: "wecom" | "local" | "shotgrid" | "tapd";
+  source: "calendar" | "local" | "shotgrid" | "tracker";
   kind: "meeting" | "todo" | "event" | "task";
   title: string;
   description?: string;
@@ -219,8 +219,8 @@ export function addDays(dateKey: string, delta: number) {
 
 /**
  * Seeds realistic unified ScheduleItem records anchored to real `now`,
- * covering WeCom events, deduped online meeting, recurring readonly event,
- * deadline todos (including overdue), cross-day ShotGrid task, and TAPD story.
+ * covering calendar events, deduped online meeting, recurring readonly event,
+ * deadline todos (including overdue), cross-day ShotGrid task, and tracker story.
  */
 export function buildSeedItems(now = new Date()): ScheduleItem[] {
   const today = formatDateKey(now);
@@ -229,8 +229,8 @@ export function buildSeedItems(now = new Date()): ScheduleItem[] {
 
   return [
     {
-      uri: "wecom:default:event/standup-recurring",
-      source: "wecom",
+      uri: "calendar:default:event/standup-recurring",
+      source: "calendar",
       kind: "event",
       title: "每日研发晨会",
       description: "同步昨日进展、今日阻塞项与版本风险。",
@@ -249,16 +249,16 @@ export function buildSeedItems(now = new Date()): ScheduleItem[] {
       syncedAt,
     },
     {
-      uri: "wecom:default:meeting/q1-arch-review",
-      source: "wecom",
+      uri: "calendar:default:meeting/q1-arch-review",
+      source: "calendar",
       kind: "meeting",
       title: "统一日程底座架构评审",
-      description: "对齐 plugin-planner 与 plugin-wecom 契约、OpenUI 卡片签名与本地 Overlay 状态。",
+      description: "对齐 plugin-planner 与日历契约、OpenUI 卡片签名与本地 Overlay 状态。",
       project: "在线会议",
       owner: "林泽",
       participants: ["林泽", "王澄", "宋明", "赵宁"],
-      location: "腾讯会议 · 在线",
-      sourceUrl: "https://meeting.tencent.com/",
+      location: "在线会议室",
+      sourceUrl: "https://meet.example.com/",
       timeMode: "interval",
       startAt: dt(0, "14:00"),
       endAt: dt(0, "15:30"),
@@ -271,8 +271,8 @@ export function buildSeedItems(now = new Date()): ScheduleItem[] {
       syncedAt,
     },
     {
-      uri: "wecom:default:event/lunch-1on1",
-      source: "wecom",
+      uri: "calendar:default:event/lunch-1on1",
+      source: "calendar",
       kind: "event",
       title: "设计走查 1:1",
       description: "确认周甘特图泳道密度与单日看板视觉层级。",
@@ -291,8 +291,8 @@ export function buildSeedItems(now = new Date()): ScheduleItem[] {
       syncedAt,
     },
     {
-      uri: "wecom:default:meeting/client-sync",
-      source: "wecom",
+      uri: "calendar:default:meeting/client-sync",
+      source: "calendar",
       kind: "meeting",
       title: "制作管线周例会（含远程）",
       description: "过一遍本周 ShotGrid 镜头资产交付节奏与阻塞。",
@@ -300,7 +300,7 @@ export function buildSeedItems(now = new Date()): ScheduleItem[] {
       owner: "王澄",
       participants: ["王澄", "林泽", "周岚", "陆离"],
       location: "会议室 B204 + 线上",
-      sourceUrl: "https://meeting.tencent.com/",
+      sourceUrl: "https://meet.example.com/",
       timeMode: "interval",
       startAt: dt(2, "15:00"),
       endAt: dt(2, "16:30"),
@@ -313,12 +313,12 @@ export function buildSeedItems(now = new Date()): ScheduleItem[] {
       syncedAt,
     },
     {
-      uri: "wecom:default:todo/overdue-report",
-      source: "wecom",
+      uri: "calendar:default:todo/overdue-report",
+      source: "calendar",
       kind: "todo",
       title: "补充上周版本复盘文档风险项",
       description: "整理 3 个发布回滚演练结论并 @ 测试负责人。",
-      project: "企微待办",
+      project: "外部待办",
       owner: "林泽",
       participants: ["林泽"],
       timeMode: "deadline",
@@ -330,12 +330,12 @@ export function buildSeedItems(now = new Date()): ScheduleItem[] {
       syncedAt,
     },
     {
-      uri: "wecom:default:todo/api-scope-check",
-      source: "wecom",
+      uri: "calendar:default:todo/api-scope-check",
+      source: "calendar",
       kind: "todo",
-      title: "确认企微 CLI 授权有效期与可见范围",
+      title: "确认日历 CLI 授权有效期与可见范围",
       description: "核对通讯录、日程、会议转写权限开关是否已勾选。",
-      project: "企微待办",
+      project: "外部待办",
       owner: "林泽",
       participants: ["林泽"],
       timeMode: "deadline",
@@ -347,12 +347,12 @@ export function buildSeedItems(now = new Date()): ScheduleItem[] {
       syncedAt,
     },
     {
-      uri: "wecom:default:todo/next-day-note",
-      source: "wecom",
+      uri: "calendar:default:todo/next-day-note",
+      source: "calendar",
       kind: "todo",
       title: "同步下周客户端内测名单",
       description: "发到测试群确认 Windows / macOS 双端人员。",
-      project: "企微待办",
+      project: "外部待办",
       owner: "林泽",
       participants: ["林泽", "赵宁"],
       timeMode: "deadline",
@@ -386,16 +386,16 @@ export function buildSeedItems(now = new Date()): ScheduleItem[] {
       syncedAt,
     },
     {
-      uri: "tapd:workspace:story/10938",
-      source: "tapd",
+      uri: "tracker:workspace:story/10938",
+      source: "tracker",
       kind: "task",
       title: "支持 OpenUI 日程快照历史回放",
-      description: "跨天 TAPD 需求：卡片绑定 dataRef，回看旧会话不重拉实时数据。",
+      description: "跨天需求任务：卡片绑定 dataRef，回看旧会话不重拉实时数据。",
       project: "Coco ADE",
-      code: "TAPD-10938",
+      code: "TRK-10938",
       owner: "林泽",
       participants: ["林泽", "宋明"],
-      sourceUrl: "https://www.tapd.cn/",
+      sourceUrl: "https://tracker.example.com/",
       timeMode: "interval",
       startAt: dt(0, "10:00"),
       endAt: dt(2, "18:00"),
