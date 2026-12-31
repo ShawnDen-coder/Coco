@@ -352,38 +352,102 @@ export function createMcpHost(options: {
       }
     }
 
-    const client = new Client({ name: "coco-desktop", version: "1.0.0" }, { capabilities: {} });
+    // Invalidate before I/O: a changed tool might now require approval. Never
+    // expose a partial page, a superseded revision or a disconnected client.
+    let dirty = false;
+    let refreshing = false;
+    const client = new Client(
+      { name: "coco-desktop", version: "1.0.0" },
+      {
+        capabilities: {},
+        listChanged: {
+          tools: {
+            autoRefresh: false,
+            debounceMs: 0,
+            onChanged: () => {
+              dirty = true;
+              const server = servers.get(key);
+              if (!server || server.client !== client || configs.get(key) !== config) return;
+              server.tools = [];
+              rebuildToolIndex();
+              statuses.set(key, { ...superseded, status: "connected" });
+              if (!refreshing) void refresh(server);
+            },
+          },
+        },
+      },
+    );
+    const loadTools = async (signal: AbortSignal) => {
+      // A notification during pagination invalidates every page. Retry within
+      // the same deadline, not with a new timeout per notification.
+      do {
+        dirty = false;
+        const tools: McpToolDescriptor[] = [];
+        const cursors = new Set<string>();
+        const names = new Set<string>();
+        let cursor: string | undefined;
+        if (client.getServerCapabilities()?.tools)
+          do {
+            const page = await client.listTools({ cursor }, { timeout: 15000, signal });
+            if (dirty || configs.get(key) !== config) break;
+            if (cursors.size >= 100 || tools.length + page.tools.length > 2000)
+              throw new Error("MCP tool catalog exceeds safety limits");
+            for (const t of page.tools) {
+              if (names.has(t.name)) throw new Error("Duplicate MCP tool name");
+              names.add(t.name);
+              tools.push({
+                toolName: reserveName(pluginName, serverName, t.name),
+                originalName: t.name,
+                pluginName,
+                serverName,
+                description: t.description ?? `MCP tool ${t.name} from ${pluginName}/${serverName}`,
+                inputSchema: (t.inputSchema as Record<string, unknown>) ?? {
+                  type: "object",
+                  properties: {},
+                },
+                risk: classifyMcpToolRisk(t.annotations),
+              });
+            }
+            cursor = page.nextCursor;
+            if (cursor !== undefined) {
+              if (cursors.has(cursor)) throw new Error("Repeated MCP tools cursor");
+              cursors.add(cursor);
+            }
+          } while (cursor !== undefined && configs.get(key) === config);
+
+        if (!dirty) return tools;
+      } while (configs.get(key) === config && !signal.aborted);
+      throw new Error("MCP catalog refresh superseded or timed out");
+    };
+    async function refresh(server: ConnectedMcpServer) {
+      refreshing = true;
+      try {
+        const tools = await loadTools(AbortSignal.timeout(15000));
+        if (servers.get(key) !== server || configs.get(key) !== config) return;
+        if (!dirty) {
+          server.tools = tools;
+          rebuildToolIndex();
+          statuses.set(key, { ...superseded, status: "connected", toolCount: tools.length });
+        }
+      } catch {
+        if (servers.get(key) === server && configs.get(key) === config)
+          statuses.set(key, {
+            ...superseded,
+            status: "error",
+            error: "MCP tool refresh failed; reconnect the server",
+          });
+      } finally {
+        refreshing = false;
+        if (dirty && servers.get(key) === server && configs.get(key) === config)
+          void refresh(server);
+      }
+    }
     try {
       const transport = transportFor(cfg, pluginDir, pluginData, bypassPolicy, options.stripEnv);
       connecting.set(key, client);
       const signal = AbortSignal.timeout(15000);
       await client.connect(transport, { timeout: 15000, signal });
-      const tools: McpToolDescriptor[] = [];
-      const cursors = new Set<string>();
-      let cursor: string | undefined;
-      if (client.getServerCapabilities()?.tools)
-        do {
-          const page = await client.listTools({ cursor }, { timeout: 15000, signal });
-          for (const t of page.tools) {
-            tools.push({
-              toolName: reserveName(pluginName, serverName, t.name),
-              originalName: t.name,
-              pluginName,
-              serverName,
-              description: t.description ?? `MCP tool ${t.name} from ${pluginName}/${serverName}`,
-              inputSchema: (t.inputSchema as Record<string, unknown>) ?? {
-                type: "object",
-                properties: {},
-              },
-              risk: classifyMcpToolRisk(t.annotations),
-            });
-          }
-          cursor = page.nextCursor;
-          if (cursor !== undefined) {
-            if (cursors.has(cursor)) throw new Error("Repeated MCP tools cursor");
-            cursors.add(cursor);
-          }
-        } while (cursor !== undefined && configs.get(key) === config);
+      const tools = await loadTools(signal);
       if (configs.get(key) !== config) {
         await client.close();
         return superseded;
@@ -423,6 +487,12 @@ export function createMcpHost(options: {
         outcome: "ok",
         detail: { source, type: cfg.type, toolCount: tools.length },
       });
+      const connected = servers.get(key);
+      if (dirty && connected?.client === client) {
+        connected.tools = [];
+        rebuildToolIndex();
+        void refresh(connected);
+      }
       return status;
     } catch (err) {
       try {
