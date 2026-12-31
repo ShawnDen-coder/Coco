@@ -21,6 +21,18 @@ export interface PersistedWindowState {
   theme?: ResolvedWindowTheme;
   bounds?: WindowBounds;
   isMaximized?: boolean;
+  zoomFactor?: number;
+}
+
+export const ZOOM_FACTOR_MIN = 0.8;
+export const ZOOM_FACTOR_MAX = 1.3;
+export const ZOOM_FACTOR_STEP = 0.1;
+export const ZOOM_FACTOR_DEFAULT = 1.0;
+
+export function clampZoomFactor(value: number): number {
+  if (!Number.isFinite(value)) return ZOOM_FACTOR_DEFAULT;
+  const clamped = Math.min(ZOOM_FACTOR_MAX, Math.max(ZOOM_FACTOR_MIN, value));
+  return Math.round(clamped * 100) / 100;
 }
 
 const DEFAULT_WIDTH = 1280;
@@ -43,6 +55,9 @@ export function parseWindowState(raw: unknown): PersistedWindowState {
   }
   if (typeof record.isMaximized === "boolean") {
     result.isMaximized = record.isMaximized;
+  }
+  if (isFiniteNumber(record.zoomFactor)) {
+    result.zoomFactor = clampZoomFactor(record.zoomFactor);
   }
 
   const rawBounds = record.bounds;

@@ -17,11 +17,14 @@ import { registerDesktopProtocol } from "./protocol.js";
 import { createRendererHangWatchdog } from "./renderer-hang-watchdog.js";
 import { type DesktopRuntime, startRuntime } from "./runtime-manager.js";
 import {
+  clampZoomFactor,
   loadWindowState,
   type PersistedWindowState,
   resolveInitialWindowTheme,
   saveWindowState,
   validateBoundsOnDisplays,
+  ZOOM_FACTOR_DEFAULT,
+  ZOOM_FACTOR_STEP,
 } from "./window-state.js";
 
 const DESKTOP_ROOT = resolve(import.meta.dirname, "../..");
@@ -195,6 +198,49 @@ function createMainWindow(startUrl: string, iconPath?: string): BrowserWindow {
   win.on("unresponsive", () => watchdog.unresponsive());
   win.on("responsive", () => watchdog.responsive());
   win.webContents.on("did-start-navigation", () => watchdog.navigation());
+
+  const applyZoomFactor = (nextRaw: number): void => {
+    if (win.isDestroyed()) return;
+    const next = clampZoomFactor(nextRaw);
+    win.webContents.setZoomFactor(next);
+    persistedState = { ...persistedState, zoomFactor: next };
+    scheduleSaveWindowState();
+  };
+
+  win.webContents.on("did-finish-load", () => {
+    if (win.isDestroyed()) return;
+    void win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
+    win.webContents.setZoomFactor(
+      clampZoomFactor(persistedState.zoomFactor ?? ZOOM_FACTOR_DEFAULT),
+    );
+  });
+
+  win.webContents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown") return;
+    const hasPrimaryMod = isMac ? input.meta : input.control;
+    if (!hasPrimaryMod || input.alt) return;
+    const isZoomIn =
+      input.key === "+" ||
+      input.key === "=" ||
+      input.code === "NumpadAdd" ||
+      input.code === "Equal";
+    const isZoomOut =
+      input.key === "-" ||
+      input.key === "_" ||
+      input.code === "NumpadSubtract" ||
+      input.code === "Minus";
+    const isZoomReset = input.key === "0" || input.code === "Digit0" || input.code === "Numpad0";
+    if (!isZoomIn && !isZoomOut && !isZoomReset) return;
+    event.preventDefault();
+    const current = win.webContents.getZoomFactor();
+    if (isZoomReset) {
+      applyZoomFactor(ZOOM_FACTOR_DEFAULT);
+    } else if (isZoomIn) {
+      applyZoomFactor(current + ZOOM_FACTOR_STEP);
+    } else {
+      applyZoomFactor(current - ZOOM_FACTOR_STEP);
+    }
+  });
 
   win.on("close", () => {
     captureWindowBounds(win);
