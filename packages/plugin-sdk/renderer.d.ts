@@ -1,3 +1,10 @@
+import type { AppViewIntent, PluginViewSpec } from "@coco/app-protocol";
+
+export interface AppViewProps {
+  readonly params: AppViewIntent["params"];
+  close(): void;
+}
+
 /** The host supplies React and all native capabilities; plugins need no runtime imports. */
 export interface RendererPluginHost<ReactApi = unknown, OpenUI = unknown> {
   readonly React: ReactApi;
@@ -14,7 +21,10 @@ export interface RendererPluginBuilder<
   Component = unknown,
   Action = unknown,
   Settings = () => unknown,
+  View = (props: AppViewProps) => unknown,
 > {
+  /** Register a navigation target, never an operation. The host binds the plugin name. */
+  appView(spec: PluginViewSpec, component: View): void;
   sidebarNavItem(item: Nav): void;
   sidebarSection(section: Section): void;
   blockRenderer(lang: string, renderer: Block): void;

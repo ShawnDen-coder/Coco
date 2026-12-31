@@ -108,6 +108,7 @@ describe("OpenUI catalog parity between runtime prompt and renderer library", ()
           openuiComponent: (comp: DefinedComponent) => webComponents.push(comp),
           openuiAction: () => {},
           settingsCard: () => {},
+          appView: () => {},
         },
         {
           React: {
