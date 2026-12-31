@@ -1,5 +1,20 @@
 import type { AppViewIntent, PluginViewSpec } from "@coco/app-protocol";
 
+import type { StepExecutionResult } from "./runtime.js";
+
+/** Optional local contract for calls from a plugin to its own server.
+ * The server still validates every payload; these types grant no permissions. */
+export type TypedRendererPluginHost<
+  ReactApi,
+  Calls extends Record<keyof Calls, { input: unknown; output: unknown }>,
+  OpenUI = unknown,
+> = Omit<RendererPluginHost<ReactApi, OpenUI>, "invokeOperation"> & {
+  invokeOperation<K extends keyof Calls & string>(
+    operationId: K,
+    input: Calls[K]["input"],
+  ): Promise<StepExecutionResult<Calls[K]["output"]>>;
+};
+
 export interface AppViewProps {
   readonly params: AppViewIntent["params"];
   close(): void;

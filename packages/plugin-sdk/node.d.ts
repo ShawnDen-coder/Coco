@@ -2,6 +2,7 @@ import type { PluginManifestShape } from "./index.js";
 
 export const SKIP_COPY_NAMES: ReadonlySet<string>;
 
+export function resolvePluginPackageDir(directory: string): string | null;
 export function isInsideRoot(rootDir: string, candidate: string): boolean;
 export function sha256Hex(input: string): string;
 export function renameDirWithWinRetry(from: string, to: string): void;
