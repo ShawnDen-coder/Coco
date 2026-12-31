@@ -148,6 +148,15 @@ importers:
         specifier: ^5.9.0
         version: 5.9.3
 
+  examples/plugin-mcp-hooks-demo:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+
   packages/app-protocol:
     devDependencies:
       fast-check:
