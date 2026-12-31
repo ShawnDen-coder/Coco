@@ -2,6 +2,18 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.2.0](https://github.com/ShawnDen-coder/Coco/compare/7b5062f13e12d7291e63899503d73b5003f009ec..v0.2.0) - 2026-12-31
+#### Features
+- (**desktop**) unify typography and apply five font sizes across the app - ([e4a21d4](https://github.com/ShawnDen-coder/Coco/commit/e4a21d41fef13cb41d70ea942dfeacc6529044ab)) - ShawnDen-coder
+- (**desktop**) simplify default and title model selection in settings - ([d8d4e57](https://github.com/ShawnDen-coder/Coco/commit/d8d4e57b7d4f5798b98ab98acf7b22c2600571cd)) - ShawnDen-coder
+#### Bug Fixes
+- (**packaging**) resolve the Electron distribution root on macOS - ([7ea7367](https://github.com/ShawnDen-coder/Coco/commit/7ea73672640c65ec8bb5f9f259ab617ab70a812f)) - ShawnDen-coder
+- (**plugins**) verify legacy installations and render weather forecast cards - ([75a6819](https://github.com/ShawnDen-coder/Coco/commit/75a68197435d677d661e896cd081432b2df44666)) - ShawnDen-coder
+#### Miscellaneous Chores
+- (**ci**) preserve generated changelog formatting - ([7b5062f](https://github.com/ShawnDen-coder/Coco/commit/7b5062f13e12d7291e63899503d73b5003f009ec)) - ShawnDen-coder
+
+- - -
+
 ## [v0.1.0](https://github.com/ShawnDen-coder/Coco/compare/f17e285cba45a1d794cad1406e3b3384135cf84e..v0.1.0) - 2026-12-30
 #### Features
 - (**desktop**) integrate model preferences, audit logs and extension management in settings - ([5d12fca](https://github.com/ShawnDen-coder/Coco/commit/5d12fca7919bad926a41e3188a4250df19b8487b)) - ShawnDen-coder
