@@ -86,7 +86,7 @@ export const webFacet = {
         if (error)
           return h(
             "div",
-            { className: "flex items-center gap-2 text-xs" },
+            { className: "flex items-center gap-2 text-footnote" },
             error,
             expired && refreshButton,
           );

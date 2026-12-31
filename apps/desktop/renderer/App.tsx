@@ -1,5 +1,5 @@
 import { AlertCircle } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { ChatView } from "@/components/ChatView";
 import { AppBootSkeleton } from "@/components/skeletons";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { WindowControls } from "@/components/WindowControls";
 import { useCoco } from "@/hooks/useCoco";
+import { type AppPreferences, loadAppPreferences, saveAppPreferences } from "@/lib/preferences";
 import { loadInstalledWebPlugins } from "@/plugins/runtime";
 
 function StatusScreen({
@@ -25,7 +26,7 @@ function StatusScreen({
       </div>
       <Card className="coco-glass-sheet w-full max-w-sm space-y-4 rounded-2xl p-6">
         <div className="space-y-1.5 text-center">
-          <h1 className="text-base font-semibold tracking-[-0.015em]">{title}</h1>
+          <h1 className="text-headline font-semibold">{title}</h1>
         </div>
         <Alert variant="info">
           <AlertCircle className="h-4 w-4" />
@@ -43,6 +44,16 @@ function StatusScreen({
 
 export function App() {
   const coco = useCoco();
+  const [appPrefs, setAppPrefs] = useState(loadAppPreferences);
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.fontSize = appPrefs.fontSize;
+  }, [appPrefs.fontSize]);
+
+  function handleChangeAppPrefs(next: AppPreferences) {
+    setAppPrefs(next);
+    saveAppPreferences(next);
+  }
 
   useEffect(() => {
     if (coco.state.startup !== "ready") return;
@@ -77,6 +88,8 @@ export function App() {
 
   return (
     <ChatView
+      appPrefs={appPrefs}
+      onChangeAppPrefs={handleChangeAppPrefs}
       state={coco.state}
       onSend={coco.send}
       onWithdrawQueued={coco.withdrawQueued}

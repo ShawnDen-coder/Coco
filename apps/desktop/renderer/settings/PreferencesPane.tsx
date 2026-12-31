@@ -16,7 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { AppPreferences, FontSizePreference } from "@/lib/preferences";
+import { type AppPreferences, FONT_SIZE_LABELS, isFontSizePreference } from "@/lib/preferences";
 import type { ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import {
@@ -33,12 +33,6 @@ const THEME_LABELS: Record<ThemePreference, string> = {
   dark: "深色",
   light: "浅色",
   system: "系统",
-};
-
-const FONT_SIZE_LABELS: Record<FontSizePreference, string> = {
-  compact: "紧凑",
-  default: "默认",
-  large: "宽松",
 };
 
 export function PreferencesPane({
@@ -70,7 +64,7 @@ export function PreferencesPane({
 
   return (
     <div className="w-full space-y-5">
-      <h2 className="pr-10 text-[18px] font-semibold leading-6 tracking-[-0.02em]">偏好设置</h2>
+      <h2 className="pr-10 text-title font-semibold">偏好设置</h2>
 
       <SettingSection title="外观">
         <SettingRow
@@ -101,11 +95,8 @@ export function PreferencesPane({
             <Select
               value={appPrefs.fontSize}
               onValueChange={(value) => {
-                if (value) {
-                  onChangeAppPrefs({
-                    ...appPrefs,
-                    fontSize: value as FontSizePreference,
-                  });
+                if (isFontSizePreference(value)) {
+                  onChangeAppPrefs({ ...appPrefs, fontSize: value });
                 }
               }}
             >
@@ -113,9 +104,11 @@ export function PreferencesPane({
                 <SelectValue>{FONT_SIZE_LABELS[appPrefs.fontSize]}</SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="compact">紧凑</SelectItem>
-                <SelectItem value="default">默认</SelectItem>
-                <SelectItem value="large">宽松</SelectItem>
+                {Object.entries(FONT_SIZE_LABELS).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           }
@@ -138,14 +131,14 @@ export function PreferencesPane({
           icon={Send}
           label="发送模式"
           control={
-            <div className="inline-flex items-center rounded-lg border border-border bg-muted/50 p-0.5 text-[12px]">
+            <div className="inline-flex items-center rounded-lg border border-border bg-muted/50 p-0.5 text-footnote">
               <button
                 type="button"
                 onClick={() => onChangeAppPrefs({ ...appPrefs, defaultSendMode: "follow_up" })}
                 className={cn(
                   "rounded-md px-2.5 py-0.5 transition-colors cursor-pointer",
                   appPrefs.defaultSendMode === "follow_up"
-                    ? "coco-glass-active-pill font-medium text-foreground"
+                    ? "coco-glass-active-pill text-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -157,7 +150,7 @@ export function PreferencesPane({
                 className={cn(
                   "rounded-md px-2.5 py-0.5 transition-colors cursor-pointer",
                   appPrefs.defaultSendMode === "steer"
-                    ? "coco-glass-active-pill font-medium text-foreground"
+                    ? "coco-glass-active-pill text-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -183,7 +176,7 @@ export function PreferencesPane({
           icon={Keyboard}
           label="快捷键"
           control={
-            <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-2 text-caption text-muted-foreground">
               <kbd className="rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono">
                 {modPrefix}B
               </kbd>
@@ -316,7 +309,7 @@ export function PreferencesPane({
               collapsed: sidebarPrefs.collapsed,
             })
           }
-          className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+          className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-footnote text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           恢复默认

@@ -21,7 +21,7 @@ export function QueueBar({
   const pausedCount = items.filter((m) => m.paused).length;
 
   return (
-    <div className="coco-surface-card mb-2 overflow-hidden rounded-2xl text-[12px]">
+    <div className="coco-surface-card mb-2 overflow-hidden rounded-2xl text-footnote">
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
@@ -35,7 +35,7 @@ export function QueueBar({
           )}
           队列 {items.length}
           {pausedCount > 0 && (
-            <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">
+            <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-caption font-medium text-amber-600 dark:text-amber-300">
               已暂停 {pausedCount}
             </span>
           )}
@@ -49,7 +49,7 @@ export function QueueBar({
               <div className="flex items-center gap-2 px-3 py-2">
                 <span
                   className={cn(
-                    "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                    "shrink-0 rounded-full px-1.5 py-0.5 text-caption font-medium",
                     item.paused
                       ? "bg-amber-500/15 text-amber-600 dark:text-amber-300"
                       : item.mode === "steer"

@@ -208,7 +208,7 @@ export function createAuthCardComponent(React, invokeOperation) {
         h("input", {
           ...inputProps,
           className:
-            "w-full bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/60",
+            "w-full bg-transparent text-subheadline text-foreground outline-none placeholder:text-muted-foreground/60",
         }),
       );
 
@@ -233,8 +233,8 @@ export function createAuthCardComponent(React, invokeOperation) {
         "div",
         {
           className: embedded
-            ? "flex flex-wrap items-center justify-between gap-3 py-1 text-[12px]"
-            : "coco-surface-card flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-[12px]",
+            ? "flex flex-wrap items-center justify-between gap-3 py-1 text-footnote"
+            : "coco-surface-card flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-footnote",
         },
         h(
           "div",
@@ -248,7 +248,7 @@ export function createAuthCardComponent(React, invokeOperation) {
           info?.site
             ? h(
                 "span",
-                { className: "truncate font-mono text-[11px] text-muted-foreground" },
+                { className: "truncate font-mono text-caption text-muted-foreground" },
                 info.site,
               )
             : null,
@@ -257,7 +257,7 @@ export function createAuthCardComponent(React, invokeOperation) {
                 "span",
                 {
                   className:
-                    "rounded-md bg-muted/70 px-1.5 py-0.5 text-[11px] text-muted-foreground",
+                    "rounded-md bg-muted/70 px-1.5 py-0.5 text-caption text-muted-foreground",
                 },
                 methodLabel,
               )
@@ -265,12 +265,12 @@ export function createAuthCardComponent(React, invokeOperation) {
           expiryText
             ? h(
                 "span",
-                { className: "text-[11px] text-muted-foreground tabular-nums" },
+                { className: "text-caption text-muted-foreground tabular-nums" },
                 `有效至 ${expiryText}`,
               )
             : null,
           info && info.verified === false
-            ? h("span", { className: "text-[11px] text-muted-foreground/80" }, "本地缓存令牌")
+            ? h("span", { className: "text-caption text-muted-foreground/80" }, "本地缓存令牌")
             : null,
         ),
         h(
@@ -285,7 +285,7 @@ export function createAuthCardComponent(React, invokeOperation) {
                   disabled: busy,
                   onChange: (e) => void handleUseProfile(e.target.value),
                   className:
-                    "coco-field-well rounded-lg px-2 py-1 text-[11px] text-foreground outline-none cursor-pointer",
+                    "coco-field-well rounded-lg px-2 py-1 text-caption text-foreground outline-none cursor-pointer",
                 },
                 ...profiles.map((p) =>
                   h("option", { key: p.name, value: p.name }, `${p.name} (${p.site})`),
@@ -299,7 +299,7 @@ export function createAuthCardComponent(React, invokeOperation) {
               disabled: busy,
               onClick: () => void refresh(),
               className:
-                "rounded-lg px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45 cursor-pointer",
+                "rounded-lg px-2.5 py-1 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45 cursor-pointer",
             },
             "重新检查",
           ),
@@ -312,7 +312,7 @@ export function createAuthCardComponent(React, invokeOperation) {
                 setEditing(true);
               },
               className:
-                "rounded-lg px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer",
+                "rounded-lg px-2.5 py-1 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer",
             },
             "更新凭据",
           ),
@@ -328,7 +328,7 @@ export function createAuthCardComponent(React, invokeOperation) {
                       disabled: busy,
                       onClick: () => void handleDisconnect(),
                       className:
-                        "rounded-lg bg-destructive/14 px-2 py-1 text-[11px] font-medium text-destructive hover:bg-destructive/20 disabled:opacity-45 cursor-pointer",
+                        "rounded-lg bg-destructive/14 px-2 py-1 text-caption font-medium text-destructive hover:bg-destructive/20 disabled:opacity-45 cursor-pointer",
                     },
                     "确认删除档案",
                   ),
@@ -339,7 +339,7 @@ export function createAuthCardComponent(React, invokeOperation) {
                       disabled: busy,
                       onClick: () => setConfirmingLogout(false),
                       className:
-                        "rounded-lg px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer",
+                        "rounded-lg px-2 py-1 text-caption text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer",
                     },
                     "取消",
                   ),
@@ -354,7 +354,7 @@ export function createAuthCardComponent(React, invokeOperation) {
                       else setConfirmingLogout(true);
                     },
                     className:
-                      "rounded-lg px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-destructive/12 hover:text-destructive disabled:opacity-45 cursor-pointer",
+                      "rounded-lg px-2.5 py-1 text-caption text-muted-foreground transition-colors hover:bg-destructive/12 hover:text-destructive disabled:opacity-45 cursor-pointer",
                   },
                   isMemorySource ? "断开" : "退出登录",
                 )
@@ -363,7 +363,7 @@ export function createAuthCardComponent(React, invokeOperation) {
         actionError
           ? h(
               "div",
-              { className: "w-full text-[11px] text-red-500 dark:text-red-300" },
+              { className: "w-full text-caption text-red-500 dark:text-red-300" },
               actionError,
             )
           : null,
@@ -383,8 +383,8 @@ export function createAuthCardComponent(React, invokeOperation) {
       {
         onSubmit: (e) => void handleConnect(e),
         className: embedded
-          ? "space-y-3 py-1 text-[12px]"
-          : "coco-surface-card space-y-3 rounded-xl px-4 py-3.5 text-[12px]",
+          ? "space-y-3 py-1 text-footnote"
+          : "coco-surface-card space-y-3 rounded-xl px-4 py-3.5 text-footnote",
       },
       h(
         "div",
@@ -402,7 +402,7 @@ export function createAuthCardComponent(React, invokeOperation) {
                   setMethod(opt.id);
                   setActionError("");
                 },
-                className: `rounded-md px-2.5 py-1 text-[11px] transition-colors cursor-pointer ${
+                className: `rounded-md px-2.5 py-1 text-caption transition-colors cursor-pointer ${
                   method === opt.id
                     ? "bg-background font-medium text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
@@ -415,7 +415,7 @@ export function createAuthCardComponent(React, invokeOperation) {
         h(
           "span",
           {
-            className: "text-[11px] text-muted-foreground",
+            className: "text-caption text-muted-foreground",
             title: "凭据仅驻留内存，不写入磁盘",
           },
           "内存",
@@ -498,7 +498,7 @@ export function createAuthCardComponent(React, invokeOperation) {
             "div",
             {
               className:
-                "rounded-lg bg-red-500/10 px-3 py-2 text-[11px] text-red-500 dark:text-red-300",
+                "rounded-lg bg-red-500/10 px-3 py-2 text-caption text-red-500 dark:text-red-300",
               "data-text-selectable": "true",
             },
             actionError,
@@ -511,7 +511,7 @@ export function createAuthCardComponent(React, invokeOperation) {
           ? h(
               "div",
               { className: "flex flex-wrap items-center gap-1.5" },
-              h("span", { className: "text-[11px] text-muted-foreground" }, "本机档案："),
+              h("span", { className: "text-caption text-muted-foreground" }, "本机档案："),
               ...profiles.map((p) =>
                 h(
                   "button",
@@ -521,7 +521,7 @@ export function createAuthCardComponent(React, invokeOperation) {
                     disabled: busy,
                     onClick: () => void handleUseProfile(p.name),
                     className:
-                      "rounded-md bg-muted/70 px-2 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:bg-muted disabled:opacity-45 cursor-pointer",
+                      "rounded-md bg-muted/70 px-2 py-0.5 font-mono text-caption text-foreground transition-colors hover:bg-muted disabled:opacity-45 cursor-pointer",
                   },
                   p.name,
                 ),
@@ -542,7 +542,7 @@ export function createAuthCardComponent(React, invokeOperation) {
                     setActionError("");
                   },
                   className:
-                    "h-8 rounded-lg px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer",
+                    "h-8 rounded-lg px-2.5 text-footnote text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer",
                 },
                 "取消",
               )
@@ -553,7 +553,7 @@ export function createAuthCardComponent(React, invokeOperation) {
               type: "submit",
               disabled: busy || !canSubmit,
               className:
-                "h-8 rounded-lg bg-primary px-3.5 text-[12px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed",
+                "h-8 rounded-lg bg-primary px-3.5 text-footnote font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed",
             },
             busy ? "连接中..." : "连接",
           ),

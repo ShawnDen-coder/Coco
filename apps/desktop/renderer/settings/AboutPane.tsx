@@ -39,15 +39,13 @@ export function AboutPane() {
 
   return (
     <div className="w-full space-y-5">
-      <h2 className="pr-10 text-[18px] font-semibold leading-6 tracking-[-0.02em]">关于</h2>
+      <h2 className="pr-10 text-title font-semibold">关于</h2>
       <div className="flex flex-wrap items-center justify-between gap-4 py-1">
         <div className="flex items-center gap-3.5">
           <CocoLogo size={48} />
           <div className="space-y-0.5">
-            <div className="text-[15px] font-semibold tracking-[-0.015em] text-foreground">
-              Coco
-            </div>
-            <div className="text-[12px] text-muted-foreground">
+            <div className="text-headline font-semibold text-foreground">Coco</div>
+            <div className="text-footnote text-muted-foreground">
               本地 Agentic Desktop Environment 底座
             </div>
           </div>
@@ -68,7 +66,7 @@ export function AboutPane() {
             icon={Cpu}
             label="引擎"
             control={
-              <span data-text-selectable className="font-mono text-[12px] text-muted-foreground">
+              <span data-text-selectable className="font-mono text-footnote text-muted-foreground">
                 pi-coding-agent
               </span>
             }
@@ -77,7 +75,7 @@ export function AboutPane() {
             icon={HardDrive}
             label="存储"
             control={
-              <span data-text-selectable className="font-mono text-[12px] text-muted-foreground">
+              <span data-text-selectable className="font-mono text-footnote text-muted-foreground">
                 SQLite (WAL) + JSONL
               </span>
             }
@@ -89,7 +87,7 @@ export function AboutPane() {
             icon={Monitor}
             label="运行平台"
             control={
-              <span data-text-selectable className="font-mono text-[12px] text-muted-foreground">
+              <span data-text-selectable className="font-mono text-footnote text-muted-foreground">
                 {platform}
               </span>
             }
@@ -98,7 +96,7 @@ export function AboutPane() {
             icon={Shield}
             label="渲染沙箱"
             control={
-              <span data-text-selectable className="font-mono text-[12px] text-muted-foreground">
+              <span data-text-selectable className="font-mono text-footnote text-muted-foreground">
                 Context Isolation + oRPC
               </span>
             }

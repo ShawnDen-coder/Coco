@@ -140,7 +140,7 @@ function DefaultToolCard({ tool }: { tool: ToolCallView }) {
   const outcomeInfo = tool.outcome ? outcomeBadge[tool.outcome] : undefined;
 
   return (
-    <div className="coco-surface-card my-2 overflow-hidden rounded-xl text-[13px]">
+    <div className="coco-surface-card my-2 overflow-hidden rounded-xl text-subheadline">
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
@@ -159,7 +159,7 @@ function DefaultToolCard({ tool }: { tool: ToolCallView }) {
         {tool.dataRef && (
           <span
             title={`dataRef: ${tool.dataRef}${tool.hasMore ? " (has more)" : ""}`}
-            className="inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+            className="inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-caption text-muted-foreground"
           >
             <Database className="h-2.5 w-2.5" />
             {tool.hasMore ? "快照+" : "快照"}
@@ -167,7 +167,7 @@ function DefaultToolCard({ tool }: { tool: ToolCallView }) {
         )}
         {outcomeInfo && <Badge tone={outcomeInfo.tone}>{outcomeInfo.label}</Badge>}
         {tool.durationMs !== undefined && (
-          <span className="shrink-0 text-[11px] text-muted-foreground">{tool.durationMs}ms</span>
+          <span className="shrink-0 text-caption text-muted-foreground">{tool.durationMs}ms</span>
         )}
         <Badge tone={statusTone}>{statusLabel}</Badge>
       </button>
@@ -175,22 +175,22 @@ function DefaultToolCard({ tool }: { tool: ToolCallView }) {
       {expanded && (
         <div
           data-text-selectable
-          className="space-y-2 border-t border-border/70 bg-muted/25 p-3 font-mono text-[12px]"
+          className="space-y-2 border-t border-border/70 bg-muted/25 p-3 font-mono text-footnote"
         >
           {tool.recoveryHint && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-sans text-[11px] text-amber-700 dark:text-amber-300">
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 font-sans text-caption text-amber-700 dark:text-amber-300">
               {tool.recoveryHint}
             </div>
           )}
           {tool.dataRef && (
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-caption text-muted-foreground">
               dataRef: <span className="text-foreground">{tool.dataRef}</span>
               {tool.hasMore ? "（支持分页读取）" : ""}
             </div>
           )}
           {tool.argsSummary && (
             <div>
-              <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+              <div className="mb-1 text-caption uppercase tracking-wider text-muted-foreground">
                 Input
               </div>
               <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all">
@@ -200,7 +200,7 @@ function DefaultToolCard({ tool }: { tool: ToolCallView }) {
           )}
           {tool.output && (
             <div>
-              <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+              <div className="mb-1 text-caption uppercase tracking-wider text-muted-foreground">
                 Output
               </div>
               <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all">
@@ -236,7 +236,7 @@ class PinnedCardErrorBoundary extends Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="my-2.5 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-[12px] text-red-700 dark:text-red-300">
+        <div className="my-2.5 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-footnote text-red-700 dark:text-red-300">
           渲染插件卡片 `{this.props.title}` 失败：{this.state.message}
         </div>
       );
@@ -351,7 +351,7 @@ export function PinnedToolOutputCard({
 
   if (hint.view === "auth") {
     return (
-      <Card className="my-2.5 flex flex-wrap items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 px-3.5 py-3 text-[12px]">
+      <Card className="my-2.5 flex flex-wrap items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 px-3.5 py-3 text-footnote">
         <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
           <KeyRound className="h-4 w-4 shrink-0" />
           <span>{title}</span>
@@ -388,13 +388,13 @@ export function PinnedToolOutputCard({
           : [];
 
     return (
-      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-[12px]">
+      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-footnote">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <Database className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate font-medium text-foreground">{title}</span>
             {page?.totalRows !== null && page?.totalRows !== undefined && (
-              <span className="text-[11px] text-muted-foreground tabular-nums">
+              <span className="text-caption text-muted-foreground tabular-nums">
                 {page.totalRows} 条
               </span>
             )}
@@ -462,7 +462,7 @@ export function PinnedToolOutputCard({
           .map(([label, value]) => ({ label, value: formatCell(value) }))
       : [];
     return (
-      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-[12px]">
+      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-footnote">
         <div className="mb-2 flex items-center justify-between gap-2">
           <span className="font-mono font-medium text-foreground">{title}</span>
           {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
@@ -489,7 +489,7 @@ export function PinnedToolOutputCard({
       };
     });
     return (
-      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-[12px]">
+      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-footnote">
         <div className="mb-2 empty:hidden">
           <SnapshotStatusNotice loading={loading} error={loadError} />
         </div>
@@ -514,7 +514,7 @@ export function PinnedToolOutputCard({
 
   if (hint.view === "diff") {
     return (
-      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl border-amber-500/30 p-3.5 text-[12px]">
+      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl border-amber-500/30 p-3.5 text-footnote">
         <div className="mb-2 empty:hidden">
           <SnapshotStatusNotice loading={loading} error={loadError} />
         </div>
@@ -548,19 +548,19 @@ export function ApprovalCard({
     <Card className="my-2.5 border-amber-500/35 bg-amber-500/10 p-4">
       <div className="mb-2 flex items-center gap-2">
         <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-        <span className="text-sm font-medium">需要人工审批：{approval.toolName}</span>
+        <span className="text-body font-medium">需要人工审批：{approval.toolName}</span>
         <Badge tone={approval.riskLevel === "high" ? "danger" : "warning"}>
           {approval.riskLevel === "high" ? "高风险" : "敏感操作"}
         </Badge>
       </div>
       <pre
         data-text-selectable
-        className="mb-3 max-h-40 overflow-auto rounded-lg border border-border bg-background/70 p-2.5 font-mono text-xs whitespace-pre-wrap break-all"
+        className="mb-3 max-h-40 overflow-auto rounded-lg border border-border bg-background/70 p-2.5 font-mono text-footnote whitespace-pre-wrap break-all"
       >
         {approval.preview}
       </pre>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-caption text-muted-foreground">
           超时自动拒绝：{new Date(approval.expiresAt).toLocaleTimeString()}
         </span>
         <div className="flex gap-2">

@@ -36,7 +36,7 @@ function AlertDialogContent({ className, ...props }: AlertDialogPrimitive.Popup.
       <AlertDialogPrimitive.Popup
         data-slot="alert-dialog-content"
         className={cn(
-          "coco-glass-sheet fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl p-5 text-sm text-popover-foreground outline-none sm:max-w-sm",
+          "coco-glass-sheet fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl p-5 text-subheadline text-popover-foreground outline-none sm:max-w-sm",
           className,
         )}
         {...props}
@@ -72,7 +72,7 @@ function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.Title.Pr
   return (
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"
-      className={cn("text-[15px] font-semibold leading-tight tracking-[-0.015em]", className)}
+      className={cn("text-headline font-semibold", className)}
       {...props}
     />
   );
@@ -82,7 +82,7 @@ function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.De
   return (
     <AlertDialogPrimitive.Description
       data-slot="alert-dialog-description"
-      className={cn("text-[12px] leading-relaxed text-muted-foreground", className)}
+      className={cn("text-footnote leading-relaxed text-muted-foreground", className)}
       {...props}
     />
   );

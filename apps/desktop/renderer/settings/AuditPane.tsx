@@ -71,7 +71,7 @@ export function AuditPane() {
   return (
     <div className="w-full space-y-5">
       <div className="flex items-center gap-1 pr-10">
-        <h2 className="mr-auto text-[18px] font-semibold leading-6 tracking-[-0.02em]">审计日志</h2>
+        <h2 className="mr-auto text-title font-semibold">审计日志</h2>
         <button
           type="button"
           onClick={() => void load()}
@@ -96,12 +96,12 @@ export function AuditPane() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="搜索动作、命令或目标..."
-            className="h-8 pl-8 text-[12px]"
+            className="h-8 pl-8 text-footnote"
           />
         </div>
         <fieldset
           aria-label="按结果筛选"
-          className="inline-flex items-center rounded-lg border border-border/70 bg-muted/30 p-0.5 text-[11.5px]"
+          className="inline-flex items-center rounded-lg border border-border/70 bg-muted/30 p-0.5 text-footnote"
         >
           {OUTCOME_OPTIONS.map((opt) => (
             <button
@@ -112,7 +112,7 @@ export function AuditPane() {
               className={cn(
                 "rounded-md px-2 py-1 transition-colors cursor-pointer",
                 outcome === opt.value
-                  ? "coco-glass-active-pill font-medium text-foreground"
+                  ? "coco-glass-active-pill text-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -163,12 +163,12 @@ export function AuditPane() {
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate font-mono text-[12px] font-medium text-foreground">
+                        <span className="truncate font-mono text-footnote font-medium text-foreground">
                           {entry.commandPath || entry.action}
                         </span>
                         <Badge tone={badge.tone}>{badge.label}</Badge>
                       </div>
-                      <div className="truncate font-mono text-[11px] text-muted-foreground tabular-nums">
+                      <div className="truncate font-mono text-caption text-muted-foreground tabular-nums">
                         {entry.cliName ? `${entry.cliName} · ` : ""}
                         {formatTimestamp(entry.ts)}
                         {entry.durationMs !== null ? ` · ${entry.durationMs}ms` : ""}
@@ -179,7 +179,7 @@ export function AuditPane() {
                 {expanded && (
                   <div
                     data-text-selectable
-                    className="mt-1.5 space-y-1.5 rounded-lg bg-muted/35 px-3 py-2 font-mono text-[11px] text-muted-foreground"
+                    className="mt-1.5 space-y-1.5 rounded-lg bg-muted/35 px-3 py-2 font-mono text-caption text-muted-foreground"
                   >
                     <div>action: {entry.action}</div>
                     <div>actor: {entry.actorId}</div>

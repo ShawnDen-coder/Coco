@@ -23,7 +23,7 @@ import type { CocoState } from "@/hooks/useCoco";
 import { createActionDispatcher } from "@/lib/actions";
 import { getErrorMessage } from "@/lib/errors";
 import type { AttachmentRef, QueuedMessage, SelectModelInput, UiActionPayload } from "@/lib/orpc";
-import { type AppPreferences, loadAppPreferences, saveAppPreferences } from "@/lib/preferences";
+import type { AppPreferences } from "@/lib/preferences";
 import { createRpcActionHandlers } from "@/lib/rpc-action-handlers";
 import { applyThemePreference, readThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -47,6 +47,8 @@ function ViewFallback() {
 }
 
 export function ChatView({
+  appPrefs,
+  onChangeAppPrefs,
   state,
   onSend,
   onWithdrawQueued,
@@ -65,6 +67,8 @@ export function ChatView({
   onPinSession,
   onDeleteSession,
 }: {
+  appPrefs: AppPreferences;
+  onChangeAppPrefs: (next: AppPreferences) => void;
   state: CocoState;
   onSend: (
     text: string,
@@ -89,7 +93,6 @@ export function ChatView({
   onPinSession: (sessionId: string, pinned: boolean) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
 }) {
-  const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
   const [sidebarPrefs, setSidebarPrefs] = useState<SidebarPreferences>(() =>
     loadSidebarPreferences(),
   );
@@ -148,10 +151,7 @@ export function ChatView({
     saveSidebarPreferences(next);
   };
 
-  const handleChangeAppPrefs = (next: AppPreferences) => {
-    setAppPrefs(next);
-    saveAppPreferences(next);
-  };
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   const openSettings = (tab: SettingsTabId = "preferences") => {
     setSettingsTab(tab);
@@ -162,10 +162,6 @@ export function ChatView({
     setTheme(next);
     applyThemePreference(next);
   };
-
-  useEffect(() => {
-    document.documentElement.dataset.fontSize = appPrefs.fontSize;
-  }, [appPrefs.fontSize]);
 
   useEffect(() => {
     if (theme !== "system" || !window.matchMedia) return;
@@ -556,8 +552,8 @@ export function ChatView({
           <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-background/45 backdrop-blur-md">
             <div className="coco-glass-sheet flex flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-indicator/60 px-10 py-8 text-center">
               <Upload className="h-7 w-7 text-indicator" />
-              <div className="text-sm font-medium text-foreground">释放文件以添加到对话</div>
-              <div className="text-xs text-muted-foreground">支持上传多个文件到当前会话</div>
+              <div className="text-body font-medium text-foreground">释放文件以添加到对话</div>
+              <div className="text-footnote text-muted-foreground">支持上传多个文件到当前会话</div>
             </div>
           </div>
         )}
@@ -593,11 +589,11 @@ export function ChatView({
           <SettingsDialog
             open={settingsOpen}
             initialTab={settingsTab}
-            onClose={() => setSettingsOpen(false)}
+            onClose={closeSettings}
             theme={theme}
             onChangeTheme={handleChangeTheme}
             appPrefs={appPrefs}
-            onChangeAppPrefs={handleChangeAppPrefs}
+            onChangeAppPrefs={onChangeAppPrefs}
             sidebarPrefs={sidebarPrefs}
             onChangeSidebarPrefs={handleChangeSidebarPrefs}
             onProvidersChanged={onRefresh}

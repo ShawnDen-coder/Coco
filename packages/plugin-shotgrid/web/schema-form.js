@@ -288,7 +288,8 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
         control = h(
           "label",
           {
-            className: "inline-flex items-center gap-2 text-[12px] text-foreground cursor-pointer",
+            className:
+              "inline-flex items-center gap-2 text-footnote text-foreground cursor-pointer",
           },
           h("input", {
             type: "checkbox",
@@ -303,7 +304,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
           {
             value: String(val),
             onChange: (e) => setField(field.name, e.target.value),
-            className: "w-full bg-transparent text-[13px] text-foreground outline-none",
+            className: "w-full bg-transparent text-subheadline text-foreground outline-none",
           },
           h("option", { value: "" }, "— 请选择 —"),
           ...options.map((opt) => h("option", { key: opt, value: opt }, opt)),
@@ -315,7 +316,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
           onChange: (e) => setField(field.name, e.target.value),
           placeholder: field.type,
           className:
-            "w-full resize-y bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground",
+            "w-full resize-y bg-transparent text-subheadline text-foreground outline-none placeholder:text-muted-foreground",
         });
       } else {
         control = h("input", {
@@ -334,7 +335,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
                 ? "如 HumanUser/12, HumanUser/34"
                 : field.type || "text",
           className:
-            "w-full bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground",
+            "w-full bg-transparent text-subheadline text-foreground outline-none placeholder:text-muted-foreground",
         });
       }
 
@@ -343,7 +344,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
         { key: field.name, className: "space-y-1" },
         h(
           "div",
-          { className: "flex items-center gap-1.5 text-[11px] text-muted-foreground" },
+          { className: "flex items-center gap-1.5 text-caption text-muted-foreground" },
           h("span", null, label),
           field.required ? h("span", { className: "text-amber-400" }, "*") : null,
         ),
@@ -368,7 +369,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
           { className: "flex items-center gap-2" },
           h(
             "span",
-            { className: "text-[13px] font-medium text-foreground" },
+            { className: "text-subheadline font-medium text-foreground" },
             `创建 ${entity || "记录"}`,
           ),
           parsedProjectId
@@ -376,20 +377,21 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
                 "span",
                 {
                   className:
-                    "rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground tabular-nums",
+                    "rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-caption text-muted-foreground tabular-nums",
                 },
                 `Project/${parsedProjectId}`,
               )
             : null,
         ),
         schemaLoading
-          ? h("span", { className: "text-[11px] text-muted-foreground" }, "正在读取字段...")
+          ? h("span", { className: "text-caption text-muted-foreground" }, "正在读取字段...")
           : h(
               "button",
               {
                 type: "button",
                 onClick: () => void loadSchema(),
-                className: "text-[11px] text-muted-foreground hover:text-foreground cursor-pointer",
+                className:
+                  "text-caption text-muted-foreground hover:text-foreground cursor-pointer",
               },
               "刷新字段",
             ),
@@ -401,7 +403,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
             h(
               "div",
               { className: "space-y-1" },
-              h("div", { className: "text-[11px] text-muted-foreground" }, "实体类型"),
+              h("div", { className: "text-caption text-muted-foreground" }, "实体类型"),
               h(
                 "div",
                 { className: "coco-field-well rounded-lg px-2.5 py-1.5" },
@@ -409,14 +411,14 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
                   value: entity,
                   onChange: (e) => setEntity(e.target.value),
                   placeholder: "Shot / Asset / Task / Ticket / Note ...",
-                  className: "w-full bg-transparent text-[13px] text-foreground outline-none",
+                  className: "w-full bg-transparent text-subheadline text-foreground outline-none",
                 }),
               ),
             ),
             h(
               "div",
               { className: "space-y-1" },
-              h("div", { className: "text-[11px] text-muted-foreground" }, "项目 ID（可选）"),
+              h("div", { className: "text-caption text-muted-foreground" }, "项目 ID（可选）"),
               h(
                 "div",
                 { className: "coco-field-well rounded-lg px-2.5 py-1.5" },
@@ -426,7 +428,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
                   onChange: (e) => setProjectId(e.target.value),
                   placeholder: "如 91",
                   className:
-                    "w-full bg-transparent text-[13px] text-foreground outline-none tabular-nums",
+                    "w-full bg-transparent text-subheadline text-foreground outline-none tabular-nums",
                 }),
               ),
             ),
@@ -454,7 +456,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
             {
               type: "button",
               onClick: () => setShowOptional((v) => !v),
-              className: "text-[11px] text-muted-foreground hover:text-foreground cursor-pointer",
+              className: "text-caption text-muted-foreground hover:text-foreground cursor-pointer",
             },
             showOptional
               ? "收起更多字段"
@@ -466,7 +468,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
             "div",
             {
               className:
-                "rounded-xl bg-red-500/10 px-3 py-2 text-[12px] text-red-500 dark:text-red-300",
+                "rounded-xl bg-red-500/10 px-3 py-2 text-footnote text-red-500 dark:text-red-300",
               "data-text-selectable": "true",
             },
             error,
@@ -488,7 +490,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
             "div",
             {
               className:
-                "rounded-xl bg-amber-500/15 px-3 py-2.5 text-[12px] text-amber-700 dark:text-amber-300",
+                "rounded-xl bg-amber-500/15 px-3 py-2.5 text-footnote text-amber-700 dark:text-amber-300",
               "data-text-selectable": "true",
             },
             `结果待核实：${unknownOutcome}`,
@@ -499,7 +501,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
             "div",
             {
               className:
-                "rounded-xl bg-emerald-500/15 px-3 py-2.5 text-[12px] text-emerald-700 dark:text-emerald-300",
+                "rounded-xl bg-emerald-500/15 px-3 py-2.5 text-footnote text-emerald-700 dark:text-emerald-300",
               "data-text-selectable": "true",
             },
             `已创建：${created.type}/${created.id}`,
@@ -508,11 +510,11 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
       preview
         ? h(
             "div",
-            { className: "space-y-2 rounded-xl bg-[var(--well-bg)] p-3 text-[12px]" },
+            { className: "space-y-2 rounded-xl bg-[var(--well-bg)] p-3 text-footnote" },
             h("div", { className: "font-medium text-foreground" }, "预览将写入以下字段："),
             h(
               "div",
-              { className: "space-y-1 font-mono text-[11px]" },
+              { className: "space-y-1 font-mono text-caption" },
               ...(Array.isArray(preview.changes) ? preview.changes : []).map((chg) =>
                 h(
                   "div",
@@ -538,7 +540,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
             disabled: busy || Boolean(unknownOutcome) || Boolean(created),
             onClick: () => void handlePreview(),
             className:
-              "rounded-lg bg-muted px-3 py-1.5 text-[12px] font-medium text-foreground transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer",
+              "rounded-lg bg-muted px-3 py-1.5 text-footnote font-medium text-foreground transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer",
           },
           "预览变更",
         ),
@@ -549,7 +551,7 @@ export function createSchemaFormComponent(React, invokeOperation, ShotGridAuthCa
             disabled: busy || !preview || Boolean(unknownOutcome) || Boolean(created),
             onClick: () => void handleCreate(),
             className:
-              "rounded-lg bg-primary px-3 py-1.5 text-[12px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer",
+              "rounded-lg bg-primary px-3 py-1.5 text-footnote font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer",
           },
           busy ? "处理中..." : "确认创建",
         ),

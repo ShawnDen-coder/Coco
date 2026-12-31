@@ -33,7 +33,7 @@ function SessionListBlock({
 
   if (sessions.length === 0) {
     return emptyLabel ? (
-      <div className="px-2.5 py-2 text-xs text-sidebar-muted">{emptyLabel}</div>
+      <div className="px-2.5 py-2 text-footnote text-sidebar-muted">{emptyLabel}</div>
     ) : null;
   }
 
@@ -63,7 +63,7 @@ function SessionListBlock({
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="px-2.5 py-1.5 text-xs text-sidebar-muted hover:text-sidebar-foreground cursor-pointer"
+          className="px-2.5 py-1.5 text-footnote text-sidebar-muted hover:text-sidebar-foreground cursor-pointer"
         >
           {expanded ? "收起" : `展开更多 (${sessions.length - collapsibleLimit})`}
         </button>

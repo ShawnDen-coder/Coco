@@ -80,7 +80,7 @@ export function SessionRow({
           onKeyDown={(e) => {
             if (e.key === "Escape") setEditing(false);
           }}
-          className="min-w-0 flex-1 rounded bg-background px-1.5 py-0.5 text-[13px] text-foreground outline-none ring-1 ring-border focus:ring-ring"
+          className="min-w-0 flex-1 rounded bg-background px-1.5 py-0.5 text-subheadline text-foreground outline-none ring-1 ring-border focus:ring-ring"
         />
         <button
           type="submit"
@@ -104,7 +104,7 @@ export function SessionRow({
   return (
     <div
       className={cn(
-        "group relative flex items-center gap-2 rounded-lg px-2.5 py-[5.5px] text-[13px] leading-[18px] transition-all duration-150",
+        "group relative flex items-center gap-2 rounded-lg px-2.5 py-[5.5px] text-subheadline leading-row transition-all duration-150",
         active
           ? "coco-glass-active-pill text-sidebar-foreground"
           : "text-sidebar-foreground/85 hover:bg-sidebar-hover hover:text-sidebar-foreground",
@@ -120,15 +120,13 @@ export function SessionRow({
         {session.pinned && (
           <Pin className="h-3 w-3 shrink-0 text-sidebar-muted" aria-hidden="true" />
         )}
-        <span className={cn("min-w-0 flex-1 truncate", active && "font-medium")}>
-          {session.title}
-        </span>
+        <span className="min-w-0 flex-1 truncate">{session.title}</span>
       </button>
 
       {/* Live status / relative time (fades out on hover on desktop when action trigger shows) */}
       <div
         className={cn(
-          "flex shrink-0 items-center gap-1.5 pr-6 text-[11px] tabular-nums text-sidebar-muted md:pr-0",
+          "flex shrink-0 items-center gap-1.5 pr-6 text-caption tabular-nums text-sidebar-muted md:pr-0",
           menuOpen ? "md:opacity-0" : "md:group-hover:opacity-0",
         )}
       >
@@ -168,7 +166,7 @@ export function SessionRow({
         </button>
 
         {menuOpen && (
-          <div className="coco-glass-popover absolute right-0 top-7 z-40 w-36 overflow-hidden rounded-xl p-1 text-xs">
+          <div className="coco-glass-popover absolute right-0 top-7 z-40 w-36 overflow-hidden rounded-xl p-1 text-footnote">
             <button
               type="button"
               onClick={() => {

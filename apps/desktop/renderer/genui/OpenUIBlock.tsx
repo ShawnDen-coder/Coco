@@ -411,7 +411,7 @@ export function OpenUIBlock({
         />
 
         {(stale || expired) && (
-          <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
+          <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-footnote text-amber-700 dark:text-amber-300">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span className="min-w-0 flex-1">
               {expired
@@ -427,7 +427,7 @@ export function OpenUIBlock({
           return (
             <div
               key={item.actionId}
-              className="rounded-xl border border-amber-500/35 bg-amber-500/8 p-3 text-[12px]"
+              className="rounded-xl border border-amber-500/35 bg-amber-500/8 p-3 text-footnote"
             >
               <div className="mb-2 flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-200">
                 <ShieldAlert className="h-4 w-4 shrink-0" />
@@ -448,7 +448,7 @@ export function OpenUIBlock({
                 />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[10px] text-muted-foreground">
+                <span className="font-mono text-caption text-muted-foreground">
                   argsHash: {payload.canonicalArgsHash.slice(0, 12)}
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -458,7 +458,7 @@ export function OpenUIBlock({
                     variant="outline"
                     disabled={busy}
                     onClick={() => void handleResolveApproval(item, payload, "deny")}
-                    className="h-7 px-2.5 text-[12px]"
+                    className="h-7 px-2.5 text-footnote"
                   >
                     <X className="h-3 w-3" />
                     取消
@@ -469,7 +469,7 @@ export function OpenUIBlock({
                     variant="primary"
                     disabled={busy}
                     onClick={() => void handleResolveApproval(item, payload, "approve")}
-                    className="h-7 px-2.5 text-[12px]"
+                    className="h-7 px-2.5 text-footnote"
                   >
                     <Check className="h-3 w-3" />
                     确认执行
@@ -483,7 +483,7 @@ export function OpenUIBlock({
         {conflictActions.map((item) => (
           <div
             key={item.actionId}
-            className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-200"
+            className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-footnote text-amber-800 dark:text-amber-200"
           >
             版本冲突：数据在卡片生成后已被修改，本次写入已拒绝以防覆盖。
           </div>
@@ -494,7 +494,7 @@ export function OpenUIBlock({
           return (
             <div
               key={item.actionId}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/12 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-200"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/12 px-3 py-2 text-footnote text-amber-800 dark:text-amber-200"
             >
               <span className="min-w-0 flex-1">
                 执行结果不确定，已禁止自动重试。
@@ -506,7 +506,7 @@ export function OpenUIBlock({
                 variant="outline"
                 disabled={busyActionId === item.actionId || !sessionId}
                 onClick={() => void handleVerifyUnknown(item)}
-                className="h-7 shrink-0 border-amber-500/40 px-2.5 text-[11px]"
+                className="h-7 shrink-0 border-amber-500/40 px-2.5 text-caption"
               >
                 <RefreshCw className="h-3 w-3" />
                 只读核实
@@ -516,13 +516,13 @@ export function OpenUIBlock({
         })}
 
         {panelError && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-700 dark:text-red-300">
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-caption text-red-700 dark:text-red-300">
             {panelError}
           </div>
         )}
 
         {closed && parseErrors.length > 0 && (
-          <details className="rounded-lg border border-border/70 bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+          <details className="rounded-lg border border-border/70 bg-muted/30 px-3 py-1.5 text-caption text-muted-foreground">
             <summary className="cursor-pointer">OpenUI 解析提示（{parseErrors.length}）</summary>
             <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono">
               {parseErrors.map((err) => (

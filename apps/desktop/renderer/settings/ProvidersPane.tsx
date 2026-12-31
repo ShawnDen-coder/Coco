@@ -26,7 +26,7 @@ function Balance({ provider, detail = false }: { provider: ProviderInfo; detail?
   return (
     <div
       data-text-selectable
-      className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums"
+      className="mt-1 flex flex-wrap gap-x-3 text-footnote text-muted-foreground tabular-nums"
     >
       {balance.amounts.map((b) => (
         <span key={b.currency}>
@@ -60,7 +60,7 @@ function ProviderActions({
   disconnect: () => void;
 }) {
   const item =
-    "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] outline-none data-highlighted:bg-accent";
+    "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-subheadline outline-none data-highlighted:bg-accent";
   return (
     <Menu.Root modal={false}>
       <Menu.Trigger
@@ -226,7 +226,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
             <ArrowLeft />
           </Button>
         )}
-        <h2 className="min-w-0 flex-1 truncate text-[18px] font-semibold leading-6 tracking-tight">
+        <h2 className="min-w-0 flex-1 truncate text-title font-semibold">
           {selected ? providerBrand(selected) : adding ? "添加 Provider" : "AI Provider"}
         </h2>
         {!selected && !adding && (
@@ -242,7 +242,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
         )}
       </div>
       {notice && (
-        <p role="status" className="mb-3 text-sm text-amber-700 dark:text-amber-400">
+        <p role="status" className="mb-3 text-subheadline text-amber-700 dark:text-amber-400">
           {notice}
         </p>
       )}
@@ -250,7 +250,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
         <div
           role="alert"
           data-text-selectable
-          className="mb-3 flex items-center gap-2 text-[13px] text-destructive"
+          className="mb-3 flex items-center gap-2 text-subheadline text-destructive"
         >
           {error}
           {!providers.length && (
@@ -282,7 +282,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
             );
           }}
         >
-          <div className="flex items-center gap-2 text-sm font-medium">
+          <div className="flex items-center gap-2 text-subheadline font-medium">
             <ProviderIcon provider={selected.providerId} />
             {variants.length > 1 ? (
               <select
@@ -316,7 +316,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
                 <select
                   aria-label="ChatGPT 账号"
                   disabled={!!busyId}
-                  className="mb-2 block w-full rounded-lg border border-border bg-background p-2 text-sm"
+                  className="mb-2 block w-full rounded-lg border border-border bg-background p-2 text-subheadline"
                   value={accountId ?? selected.accounts[0]?.id}
                   onChange={(e) => setAccountId(e.target.value)}
                 >
@@ -360,7 +360,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
                     ? "使用 ChatGPT 登录"
                     : "使用 OpenRouter 登录"}
               </Button>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-footnote text-muted-foreground">
                 {selected.providerId === "openai"
                   ? "在浏览器授权 Coco 使用 ChatGPT 套餐。可用模型和额度由账号及工作区决定，不会切换到 API 余额。"
                   : "在浏览器授权生成 API 密钥，使用 OpenRouter 账户余额，不是订阅。也可直接填写已有密钥。"}
@@ -368,7 +368,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
             </div>
           )}
           {selected.accountId ? (
-            <div className="mt-4 space-y-3 text-[13px]">
+            <div className="mt-4 space-y-3 text-subheadline">
               <p>{account?.label} 已连接。切换账号或改用 API 密钥前，请先断开连接。</p>
               <Button
                 data-account
@@ -387,11 +387,11 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
           ) : (
             <>
               {selected.configured && selected.providerId === "openai" && (
-                <p className="mt-3 text-xs text-muted-foreground">
+                <p className="mt-3 text-footnote text-muted-foreground">
                   要使用 ChatGPT 订阅，请先断开当前 API 密钥连接。
                 </p>
               )}
-              <label className="mt-5 block text-[13px] font-medium" htmlFor="provider-key">
+              <label className="mt-5 block text-subheadline font-medium" htmlFor="provider-key">
                 {selected.billing === "subscription" ? "套餐密钥" : "API 密钥"}
               </label>
               <Input
@@ -410,7 +410,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
                       : "输入 API 密钥"
                 }
               />
-              <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              <p className="mt-2 text-footnote leading-relaxed text-muted-foreground">
                 {selected.providerId === "openai" && "OpenAI API 单独计费，不使用 ChatGPT 套餐。"}
                 {selected.providerId === "anthropic" &&
                   "Anthropic API 单独计费，不使用 Claude 订阅。"}
@@ -459,8 +459,8 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
                         <ProviderIcon provider={id} />
                       </span>
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-medium leading-6">{p.name}</div>
-                        <div className="text-xs text-muted-foreground">
+                        <div className="truncate text-subheadline font-medium">{p.name}</div>
+                        <div className="text-footnote text-muted-foreground">
                           {p.accountId
                             ? "ChatGPT 订阅"
                             : p.billing === "subscription"
@@ -472,7 +472,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
                         {problem && (
                           <div
                             data-text-selectable
-                            className="mt-1 text-xs text-warning-foreground"
+                            className="mt-1 text-footnote text-warning-foreground"
                           >
                             {problem}
                           </div>
@@ -487,7 +487,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
                     />
                   </div>
                   {disconnectId === id && (
-                    <div className="mx-4 border-t border-border py-3 text-[13px]">
+                    <div className="mx-4 border-t border-border py-3 text-subheadline">
                       断开 {p.name}？
                       {p.accountId
                         ? "将撤销 ChatGPT 登录并移除本机令牌，保留账号注册信息。"
@@ -522,7 +522,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
       ) : (
         !error && (
           <div className="flex flex-col items-center gap-4 py-12">
-            <p className="text-[13px] text-muted-foreground">还没有连接 AI Provider</p>
+            <p className="text-subheadline text-muted-foreground">还没有连接 AI Provider</p>
             <div className="flex flex-wrap justify-center gap-2">
               {Array.from(groups)
                 .slice(0, 5)

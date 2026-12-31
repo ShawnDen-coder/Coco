@@ -105,21 +105,17 @@ export function renderMetricTile(h, key, title, mainVal, subText, visual = null)
     h(
       "div",
       {
-        className: "text-[10px] font-medium tracking-[0.04em] uppercase",
+        className: "text-caption font-medium tracking-wider uppercase",
         style: { color: "rgba(255,255,255,0.68)" },
       },
       title,
     ),
-    h(
-      "div",
-      { className: "font-sans text-[19px] font-medium leading-tight tabular-nums text-white" },
-      mainVal,
-    ),
+    h("div", { className: "font-sans text-title font-medium tabular-nums text-white" }, mainVal),
     visual,
     subText
       ? h(
           "div",
-          { className: "text-[10.5px] leading-snug", style: { color: "rgba(255,255,255,0.78)" } },
+          { className: "text-caption leading-snug", style: { color: "rgba(255,255,255,0.78)" } },
           subText,
         )
       : null,
@@ -136,11 +132,11 @@ export function renderHeroSection(h, widget, isCompact = false) {
       h(
         "div",
         { className: "flex items-center gap-1.5" },
-        h("span", { className: "truncate text-[20px] font-semibold tracking-tight" }, widget.label),
+        h("span", { className: "truncate text-title font-semibold" }, widget.label),
         widget.country
           ? h(
               "span",
-              { className: "text-[11px]", style: { color: "rgba(255,255,255,0.68)" } },
+              { className: "text-caption", style: { color: "rgba(255,255,255,0.68)" } },
               widget.country,
             )
           : null,
@@ -148,7 +144,7 @@ export function renderHeroSection(h, widget, isCompact = false) {
       h(
         "div",
         {
-          className: `${isCompact ? "text-[44px]" : "text-[52px]"} leading-none font-light tracking-[-0.04em] tabular-nums`,
+          className: `${isCompact ? "text-[44px]" : "text-[52px]"} leading-none font-light tracking-display tabular-nums`,
         },
         formatTemp(widget.tempC),
       ),
@@ -157,16 +153,16 @@ export function renderHeroSection(h, widget, isCompact = false) {
       "div",
       { className: "flex shrink-0 flex-col items-end gap-1 text-right" },
       renderWeatherIcon(h, widget.weatherCode, widget.isDay !== false, isCompact ? 40 : 48),
-      h("div", { className: "text-[13.5px] font-medium" }, widget.condition),
+      h("div", { className: "text-body font-medium" }, widget.condition),
       h(
         "div",
-        { className: "text-[12px] tabular-nums", style: { color: "rgba(255,255,255,0.86)" } },
+        { className: "text-footnote tabular-nums", style: { color: "rgba(255,255,255,0.86)" } },
         `最高 ${formatTemp(widget.highC)}  最低 ${formatTemp(widget.lowC)}`,
       ),
       widget.apparentTempC !== null && widget.apparentTempC !== undefined
         ? h(
             "div",
-            { className: "text-[11px] tabular-nums", style: { color: "rgba(255,255,255,0.72)" } },
+            { className: "text-caption tabular-nums", style: { color: "rgba(255,255,255,0.72)" } },
             `体感 ${formatTemp(widget.apparentTempC)}`,
           )
         : null,
@@ -185,7 +181,7 @@ export function renderHourlyStrip(h, widget, maxHours = 12) {
       "div",
       {
         className:
-          "mb-2 flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.04em]",
+          "mb-2 flex items-center justify-between text-caption font-medium uppercase tracking-wider",
         style: { color: "rgba(255,255,255,0.68)" },
       },
       h("span", null, `未来 ${count} 小时`),
@@ -206,10 +202,9 @@ export function renderHourlyStrip(h, widget, maxHours = 12) {
           h(
             "span",
             {
-              className: "text-[11px] tabular-nums",
+              className: `text-caption tabular-nums ${item.isNow ? "font-semibold" : "font-normal"}`,
               style: {
                 color: item.isNow ? "#FFFFFF" : "rgba(255,255,255,0.82)",
-                fontWeight: item.isNow ? 600 : 400,
               },
             },
             item.hour,
@@ -218,7 +213,7 @@ export function renderHourlyStrip(h, widget, maxHours = 12) {
           h(
             "span",
             {
-              className: "min-h-[12px] text-[9.5px] font-medium tabular-nums",
+              className: "min-h-[12px] text-caption font-medium tabular-nums",
               style: {
                 color:
                   typeof item.rainPct === "number" && item.rainPct >= 20
@@ -228,7 +223,11 @@ export function renderHourlyStrip(h, widget, maxHours = 12) {
             },
             typeof item.rainPct === "number" && item.rainPct >= 20 ? `${item.rainPct}%` : "0%",
           ),
-          h("span", { className: "text-[13px] font-medium tabular-nums" }, formatTemp(item.tempC)),
+          h(
+            "span",
+            { className: "text-subheadline font-medium tabular-nums" },
+            formatTemp(item.tempC),
+          ),
         ),
       ),
     ),
@@ -248,7 +247,7 @@ export function renderForecastCards(h, rows) {
     byCity.set(row.city, days);
   }
   if (!byCity.size)
-    return h("span", { className: "text-xs text-muted-foreground" }, "暂无天气预报");
+    return h("span", { className: "text-footnote text-muted-foreground" }, "暂无天气预报");
   return h(
     "div",
     { className: "space-y-2" },
@@ -278,7 +277,7 @@ export function renderDailyList(h, widget, maxDays = 7, city) {
     h(
       "div",
       {
-        className: "mb-1.5 text-[10px] font-medium uppercase tracking-[0.04em]",
+        className: "mb-1.5 text-caption font-medium uppercase tracking-wider",
         style: { color: "rgba(255,255,255,0.68)" },
       },
       `${city ? `${city} · ` : ""}${visible.length} 日预报`,
@@ -291,18 +290,22 @@ export function renderDailyList(h, widget, maxDays = 7, city) {
           "div",
           {
             key: day.date,
-            className: "flex items-center gap-3 py-1.5 text-[12px]",
+            className: "flex items-center gap-3 py-1.5 text-footnote",
           },
-          h("span", { className: "w-9 shrink-0 font-medium" }, day.weekday),
+          h(
+            "span",
+            { className: "w-[5ch] shrink-0 whitespace-nowrap font-medium tabular-nums" },
+            day.weekday,
+          ),
           h(
             "div",
-            { className: "flex w-12 shrink-0 items-center gap-1" },
+            { className: "flex w-[4.5em] shrink-0 items-center gap-1" },
             renderWeatherIcon(h, day.weatherCode, true, 18),
             typeof day.rainPct === "number" && day.rainPct >= 20
               ? h(
                   "span",
                   {
-                    className: "text-[9.5px] font-medium tabular-nums",
+                    className: "text-caption font-medium tabular-nums",
                     style: { color: "#bae6fd" },
                   },
                   `${day.rainPct}%`,
@@ -369,7 +372,7 @@ function renderWindTile(h, widget) {
     typeof widget.windDirectionDeg === "number"
       ? h(
           "div",
-          { className: "flex items-center gap-1 text-[10px] text-white/75" },
+          { className: "flex items-center gap-1 text-caption text-white/75" },
           h(
             "span",
             {
@@ -453,7 +456,7 @@ export function renderWindCard(h, widget) {
       h(
         "div",
         {
-          className: "text-[10px] font-medium tracking-[0.04em] uppercase",
+          className: "text-caption font-medium tracking-wider uppercase",
           style: { color: "rgba(255,255,255,0.68)" },
         },
         `${widget.label} · 风速`,
@@ -467,7 +470,7 @@ export function renderWindCard(h, widget) {
       ),
       h(
         "div",
-        { className: "text-[11.5px]", style: { color: "rgba(255,255,255,0.78)" } },
+        { className: "text-footnote", style: { color: "rgba(255,255,255,0.78)" } },
         dirLabel,
       ),
     ),
@@ -481,7 +484,7 @@ export function renderWindCard(h, widget) {
           h(
             "span",
             {
-              className: "text-[18px] leading-none text-white",
+              className: "text-title leading-none text-white",
               style: {
                 display: "inline-block",
                 transform: `rotate(${widget.windDirectionDeg}deg)`,
@@ -491,7 +494,7 @@ export function renderWindCard(h, widget) {
           ),
           h(
             "span",
-            { className: "mt-0.5 text-[9px] tabular-nums text-white/75" },
+            { className: "mt-0.5 text-caption tabular-nums text-white/75" },
             `${Math.round(widget.windDirectionDeg)}°`,
           ),
         )
@@ -512,7 +515,7 @@ export function renderUvCard(h, widget) {
         h(
           "div",
           {
-            className: "text-[10px] font-medium tracking-[0.04em] uppercase",
+            className: "text-caption font-medium tracking-wider uppercase",
             style: { color: "rgba(255,255,255,0.68)" },
           },
           `${widget.label} · 紫外线指数`,
@@ -527,7 +530,7 @@ export function renderUvCard(h, widget) {
       ),
       h(
         "div",
-        { className: "text-[12px] font-medium", style: { color: "rgba(255,255,255,0.88)" } },
+        { className: "text-footnote font-medium", style: { color: "rgba(255,255,255,0.88)" } },
         formatUvLabel(widget.uvMax),
       ),
     ),
@@ -567,7 +570,7 @@ export function renderSunCard(h, widget) {
       h(
         "div",
         {
-          className: "text-[10px] font-medium tracking-[0.04em] uppercase",
+          className: "text-caption font-medium tracking-wider uppercase",
           style: { color: "rgba(255,255,255,0.68)" },
         },
         `${widget.label} · 日出与日落`,
@@ -579,7 +582,7 @@ export function renderSunCard(h, widget) {
       ),
       h(
         "div",
-        { className: "text-[11.5px] tabular-nums", style: { color: "rgba(255,255,255,0.78)" } },
+        { className: "text-footnote tabular-nums", style: { color: "rgba(255,255,255,0.78)" } },
         widget.sunset ? `日落 ${widget.sunset}` : "—",
       ),
     ),
@@ -598,7 +601,7 @@ export function renderAtmosphereCard(h, widget) {
     h(
       "div",
       {
-        className: "px-1 text-[10px] font-medium tracking-[0.04em] uppercase",
+        className: "px-1 text-caption font-medium tracking-wider uppercase",
         style: { color: "rgba(255,255,255,0.68)" },
       },
       `${widget.label} · 湿度与气压`,
@@ -688,7 +691,7 @@ export function createStandalonePart(
         null,
         h(
           "div",
-          { className: "flex items-center justify-between gap-2 text-[12px] text-white/90" },
+          { className: "flex items-center justify-between gap-2 text-footnote text-white/90" },
           h("span", { className: "min-w-0 truncate" }, errorMsg),
           h(
             "button",
@@ -696,7 +699,7 @@ export function createStandalonePart(
               type: "button",
               onClick: () => setRetryTick((n) => n + 1),
               className:
-                "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium text-white cursor-pointer",
+                "shrink-0 rounded-full px-2.5 py-0.5 text-caption font-medium text-white cursor-pointer",
               style: { background: "rgba(255,255,255,0.2)" },
             },
             "重试",
@@ -710,7 +713,9 @@ export function createStandalonePart(
         null,
         h(
           "div",
-          { className: "flex items-center justify-between py-2.5 px-1 text-[12px] text-white/80" },
+          {
+            className: "flex items-center justify-between py-2.5 px-1 text-footnote text-white/80",
+          },
           h(
             "span",
             null,

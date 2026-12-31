@@ -28,7 +28,7 @@ function FieldLegend({
       data-slot="field-legend"
       data-variant={variant}
       className={cn(
-        "mb-1.5 font-medium text-foreground data-[variant=label]:text-[12px] data-[variant=legend]:text-[13px]",
+        "mb-1.5 font-medium text-foreground data-[variant=label]:text-footnote data-[variant=legend]:text-subheadline",
         className,
       )}
       {...props}
@@ -93,7 +93,7 @@ function FieldLabel({ className, ...props }: ComponentProps<typeof Label>) {
     <Label
       data-slot="field-label"
       className={cn(
-        "group/field-label peer/field-label flex w-fit gap-2 text-[12px] font-medium leading-snug text-foreground group-data-[disabled=true]/field:opacity-50",
+        "group/field-label peer/field-label flex w-fit gap-2 text-footnote font-medium leading-snug text-foreground group-data-[disabled=true]/field:opacity-50",
         className,
       )}
       {...props}
@@ -106,7 +106,7 @@ function FieldTitle({ className, ...props }: ComponentProps<"div">) {
     <div
       data-slot="field-title"
       className={cn(
-        "flex w-fit items-center gap-2 text-[13px] font-medium text-foreground group-data-[disabled=true]/field:opacity-50",
+        "flex w-fit items-center gap-2 text-subheadline font-medium text-foreground group-data-[disabled=true]/field:opacity-50",
         className,
       )}
       {...props}
@@ -119,7 +119,7 @@ function FieldDescription({ className, ...props }: ComponentProps<"p">) {
     <p
       data-slot="field-description"
       className={cn(
-        "text-left text-[11px] leading-relaxed font-normal text-muted-foreground",
+        "text-left text-caption leading-relaxed font-normal text-muted-foreground",
         "[&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-foreground",
         className,
       )}
@@ -137,7 +137,7 @@ function FieldSeparator({
     <div
       data-slot="field-separator"
       data-content={Boolean(children)}
-      className={cn("relative -my-1 h-4 text-xs", className)}
+      className={cn("relative -my-1 h-4 text-footnote", className)}
       {...props}
     >
       <Separator className="absolute inset-0 top-1/2" />
@@ -184,7 +184,7 @@ function FieldError({
     <div
       role="alert"
       data-slot="field-error"
-      className={cn("text-[11px] leading-relaxed font-normal text-destructive", className)}
+      className={cn("text-caption leading-relaxed font-normal text-destructive", className)}
       {...props}
     >
       {content}

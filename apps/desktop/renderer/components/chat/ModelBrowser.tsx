@@ -63,7 +63,7 @@ function Reasoning({
           }}
         />
       </div>
-      <span className="w-14 text-right text-[13px] font-medium text-blue-600 dark:text-blue-400">
+      <span className="w-14 text-right text-subheadline font-medium text-blue-600 dark:text-blue-400">
         {level}
       </span>
     </div>
@@ -94,10 +94,10 @@ export function ModelBrowser({
   const groupModel = models.find((m) => m.provider === id);
   if (!groupModel)
     return (
-      <p className="p-4 text-sm text-muted-foreground">暂无可用模型，请先连接 AI Provider。</p>
+      <p className="p-4 text-body text-muted-foreground">暂无可用模型，请先连接 AI Provider。</p>
     );
   return (
-    <div className="grid grid-cols-[32%_minmax(0,1fr)] text-[13px]">
+    <div className="grid grid-cols-[32%_minmax(0,1fr)] text-subheadline">
       <div className="max-h-80 space-y-1 overflow-y-auto border-r border-border bg-muted/40 p-2">
         {providers.map(([provider, name]) => (
           <button
@@ -108,7 +108,7 @@ export function ModelBrowser({
             onClick={() => {
               setProvider(provider);
             }}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-2.5 text-left hover:bg-accent aria-pressed:bg-foreground/10 aria-pressed:font-semibold"
+            className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-2.5 text-left hover:bg-accent aria-pressed:bg-foreground/10"
           >
             <ProviderIcon provider={provider} size={17} />
             <span className="truncate">{name}</span>
@@ -117,10 +117,10 @@ export function ModelBrowser({
       </div>
       <div className="min-w-0 p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="truncate font-semibold">
+          <span className="truncate font-medium">
             {providers.find(([provider]) => provider === id)?.[1]}
           </span>
-          <span className="shrink-0 text-xs text-muted-foreground">
+          <span className="shrink-0 text-footnote text-muted-foreground">
             {visible ? "当前连接 · " : ""}
             {billing(groupModel)}
           </span>
@@ -132,7 +132,7 @@ export function ModelBrowser({
               key={m.modelId}
               disabled={disabled || !!m.unavailableReason}
               aria-pressed={m === current}
-              className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-accent aria-pressed:bg-foreground/10 aria-pressed:font-medium disabled:opacity-45"
+              className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-accent aria-pressed:bg-foreground/10 disabled:opacity-45"
               title={m.unavailableReason ?? m.modelId}
               onClick={() =>
                 onChoose(m, level && m.thinkingLevels.includes(level) ? level : undefined)
@@ -145,7 +145,7 @@ export function ModelBrowser({
           ))}
         </div>
         {visible?.unavailableReason && (
-          <p className="p-2 text-xs text-amber-700 dark:text-amber-400">
+          <p className="p-2 text-footnote text-amber-700 dark:text-amber-400">
             {visible.unavailableReason}
           </p>
         )}

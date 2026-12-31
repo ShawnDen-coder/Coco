@@ -125,11 +125,11 @@ class BlockErrorBoundary extends Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="my-2 rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-xs">
+        <div className="my-2 rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-footnote">
           <div className="mb-1.5 font-medium text-red-600 dark:text-red-400">
             渲染块 `{this.props.lang || "code"}` 失败：{this.state.message}
           </div>
-          <pre className="overflow-x-auto rounded bg-muted/60 p-2 font-mono text-[12px]">
+          <pre className="overflow-x-auto rounded bg-muted/60 p-2 font-mono text-footnote">
             {this.props.fallbackCode}
           </pre>
         </div>
@@ -170,7 +170,7 @@ function DefaultCodeBlock({ lang, code, closed }: { lang: string; code: string; 
 
   return (
     <div className="coco-surface-card my-2.5 overflow-hidden rounded-xl">
-      <div className="flex items-center justify-between border-b border-border/70 bg-muted/35 px-3.5 py-1.5 text-[11px] text-muted-foreground">
+      <div className="flex items-center justify-between border-b border-border/70 bg-muted/35 px-3.5 py-1.5 text-caption text-muted-foreground">
         <span className="font-mono">
           {lang || "text"}
           {!closed ? " · streaming..." : ""}
@@ -186,7 +186,7 @@ function DefaultCodeBlock({ lang, code, closed }: { lang: string; code: string; 
       </div>
       <pre
         data-text-selectable
-        className="overflow-x-auto p-3.5 font-mono text-[13px] leading-relaxed"
+        className="overflow-x-auto p-3.5 font-mono text-subheadline leading-relaxed"
       >
         <code>{code}</code>
       </pre>
@@ -263,7 +263,7 @@ export function MessageSegmentsView({
           >
             <Suspense
               fallback={
-                <div className="my-2 rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+                <div className="my-2 rounded-lg border border-border bg-muted/40 p-3 text-footnote text-muted-foreground">
                   正在加载 `{segment.lang}` 组件...
                 </div>
               }

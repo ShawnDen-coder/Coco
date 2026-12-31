@@ -29,7 +29,10 @@ export const webFacet = {
       if (!props.closed) {
         return h(
           "div",
-          { className: "coco-surface-card rounded-2xl px-4 py-3 text-xs text-muted-foreground" },
+          {
+            className:
+              "coco-surface-card rounded-2xl px-4 py-3 text-footnote text-muted-foreground",
+          },
           "正在生成 ShotGrid 建单表单...",
         );
       }
@@ -39,7 +42,7 @@ export const webFacet = {
       } catch {
         return h(
           "div",
-          { className: "rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-400" },
+          { className: "rounded-xl bg-red-500/10 px-3 py-2 text-footnote text-red-400" },
           "ShotGrid 表单参数不是合法 JSON。",
         );
       }

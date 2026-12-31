@@ -47,7 +47,7 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "coco-glass-sheet fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl p-5 text-sm text-popover-foreground outline-none sm:max-w-md",
+          "coco-glass-sheet fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl p-5 text-subheadline text-popover-foreground outline-none sm:max-w-md",
           "transition-all duration-150",
           className,
         )}
@@ -107,7 +107,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-[15px] font-semibold leading-tight tracking-[-0.015em]", className)}
+      className={cn("text-headline font-semibold", className)}
       {...props}
     />
   );
@@ -117,7 +117,7 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn("text-[12px] leading-relaxed text-muted-foreground", className)}
+      className={cn("text-footnote leading-relaxed text-muted-foreground", className)}
       {...props}
     />
   );

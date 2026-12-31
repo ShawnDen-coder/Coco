@@ -50,7 +50,7 @@ export function createCard(isSelfFramed: (name: string) => boolean) {
         return (
           <section {...(bindSource?.() ?? {})} data-frameless="true" className="my-2.5 space-y-2.5">
             {!allSelfFramed && props.subtitle && (
-              <p className="px-1 text-[12px] text-muted-foreground">{props.subtitle}</p>
+              <p className="px-1 text-footnote text-muted-foreground">{props.subtitle}</p>
             )}
             {renderNode(props.children)}
           </section>
@@ -63,11 +63,9 @@ export function createCard(isSelfFramed: (name: string) => boolean) {
           className="coco-surface-card my-2.5 overflow-hidden rounded-xl border border-border/80 bg-card/90 p-4"
         >
           <div className="mb-3">
-            <h3 className="text-[14px] font-semibold leading-snug text-foreground">
-              {props.title}
-            </h3>
+            <h3 className="text-body font-semibold leading-snug text-foreground">{props.title}</h3>
             {props.subtitle && (
-              <p className="mt-0.5 text-[12px] text-muted-foreground">{props.subtitle}</p>
+              <p className="mt-0.5 text-footnote text-muted-foreground">{props.subtitle}</p>
             )}
           </div>
           <div className="space-y-3">{renderNode(props.children)}</div>
@@ -360,7 +358,7 @@ export const Callout = defineComponent({
     return (
       <div
         className={cn(
-          "flex items-start gap-2 rounded-lg border px-3 py-2 text-[12px]",
+          "flex items-start gap-2 rounded-lg border px-3 py-2 text-footnote",
           tone === "success" &&
             "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
           tone === "warning" &&

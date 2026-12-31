@@ -105,14 +105,6 @@ export function Composer({
     return () => document.removeEventListener("mousedown", onMouseDown);
   }, [templatesOpen]);
 
-  useEffect(() => {
-    void input;
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
-  }, [input, textareaRef]);
-
   const current = findCurrentModel(configuredModels, activeModel);
   const canSend = !!input.trim() && !sending && !!current && !current.unavailableReason;
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -146,7 +138,7 @@ export function Composer({
             {attachments.map((att) => (
               <span
                 key={att.attachmentId}
-                className="coco-surface-card inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px]"
+                className="coco-surface-card inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-footnote"
               >
                 {att.name}
                 <button
@@ -178,7 +170,7 @@ export function Composer({
                     : "输入以加入下一轮排队 (follow up)..."
                 : "给 Coco 发消息，或拖入文件..."
             }
-            className="max-h-40 min-h-[38px] w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-[14px] leading-[1.55] outline-none placeholder:text-muted-foreground sm:text-[13px]"
+            className="field-sizing-content max-h-40 min-h-[38px] w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-subheadline leading-composer outline-none placeholder:text-muted-foreground"
           />
 
           <div className="flex items-center justify-between gap-2 px-2 pb-2 pt-0.5">
@@ -223,7 +215,7 @@ export function Composer({
                   <LayoutTemplate className="h-3.5 w-3.5" />
                 </button>
                 {templatesOpen && (
-                  <div className="coco-glass-popover absolute bottom-10 left-0 z-40 w-44 overflow-hidden rounded-xl p-1 text-xs">
+                  <div className="coco-glass-popover absolute bottom-10 left-0 z-40 w-44 overflow-hidden rounded-xl p-1 text-footnote">
                     {PROMPT_TEMPLATES.map((tpl) => (
                       <button
                         key={tpl.label}
@@ -262,7 +254,7 @@ export function Composer({
                 />
               )}
               {isRunning && (
-                <div className="inline-flex items-center rounded-full border border-border bg-muted/60 p-0.5 text-[11px]">
+                <div className="inline-flex items-center rounded-full border border-border bg-muted/60 p-0.5 text-caption">
                   {(
                     [
                       ["steer", "纠偏"],
@@ -277,7 +269,7 @@ export function Composer({
                       className={cn(
                         "rounded-full px-1.5 py-0.5 transition-colors sm:px-2 cursor-pointer",
                         sendMode === mode
-                          ? "coco-glass-active-pill text-foreground font-medium"
+                          ? "coco-glass-active-pill text-foreground"
                           : "text-muted-foreground hover:text-foreground",
                       )}
                     >
