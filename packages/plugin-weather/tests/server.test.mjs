@@ -242,6 +242,52 @@ describe("studio.weather location resolution, geocoding, and caching", () => {
 });
 
 describe("studio.weather current, forecast, and compare operations", () => {
+  it("returns aligned local hours only on request, preserves missing values and never substitutes past hours", async () => {
+    const { fetchImpl, calls } = makeMockFetch({
+      weatherByLat: () =>
+        makeWeatherPayload({
+          current: { time: "2026-12-29T23:45" },
+          hourly: { precipitation: Array(24).fill(0), wind_speed_10m: Array(24).fill(9.2) },
+        }),
+    });
+    const op = collectFacet(createWeatherServerFacet({ fetchImpl })).ops.get(OP_CURRENT);
+    for (const hours of [0, 49, -1, 1.5, "12", null]) {
+      assert.equal(op.inputSchema.safeParse({ city: "深圳", hours }).success, false);
+    }
+    const city = "深圳";
+    const normal = await op.execute({ city });
+    assert.equal(normal.data.hourly, undefined);
+    const input = op.inputSchema.safeParse({ city, hours: 48 }).data;
+    const forecast = await op.execute(input);
+    assert.equal(calls.length, 1);
+    const query = new URL(calls[0].url).searchParams;
+    assert.equal(query.get("timezone"), "auto");
+    for (const field of [
+      "temperature_2m",
+      "precipitation_probability",
+      "precipitation",
+      "weather_code",
+      "wind_speed_10m",
+    ])
+      assert.ok(query.get("hourly").split(",").includes(field));
+    const { hourly } = forecast.data;
+    assert.equal(hourly.requestedHours, 48);
+    assert.equal(hourly.time.length, 25);
+    assert.equal(hourly.time[0], "2026-12-29T23:00");
+    assert.equal(hourly.time[1], "2026-12-30T00:00");
+    assert.equal(hourly.precipitationMm[0], 0);
+    assert.equal(hourly.windKmh[0], 9.2);
+    assert.equal(hourly.precipitationMm[1], null);
+    assert.equal(hourly.windKmh[1], null);
+    assert.deepEqual(forecast.details.uiHint.retryReadParams, input);
+    assert.equal((await op.execute({ city, hours: 1 })).data.hourly.time.length, 1);
+    const missing = makeMockFetch({
+      weatherByLat: () => makeWeatherPayload({ hourly: { time: ["2026-12-29T00:00"] } }),
+    });
+    const bad = collectFacet(createWeatherServerFacet(missing)).ops.get(OP_CURRENT);
+    assert.equal((await bad.execute(input)).outcome, "rejected");
+  });
+
   it("formats current weather fields, WMO codes, missing values, and error cases honestly", async () => {
     const { fetchImpl } = makeMockFetch({
       weatherByLat: (lat) => {

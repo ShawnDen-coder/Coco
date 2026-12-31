@@ -1,14 +1,14 @@
 ---
 
 name: weather
-description: 基于 Open-Meteo 的实时天气插件（无需 API Key），支持全球任意城市实时天气、7 日预报分页、多城市对比图与持久化预警阈值管理。
+description: 基于 Open-Meteo 的实时天气插件（无需 API Key），支持全球任意城市实时天气、未来 48 小时逐时降水和风速、7 日预报分页、多城市对比图与持久化预警阈值管理。
 ---
 
 # Weather (Open-Meteo Live)
 
 当用户询问天气、温度对比、降雨概率或天气预警时，优先调用 `studio.weather.*`：
 
-1. **单城市实时天气**：调用 `studio.weather.current`（支持中英文城市名或 `纬度,经度`）。
+1. **单城市实时与逐小时天气**：调用 `studio.weather.current`（支持中英文城市名或 `纬度,经度`）。问几点下雨、逐时温度、风速或降水时传 `hours`（1–48），例如 `{"city":"深圳","hours":48}`。在 `preview.hourly` 中按相同下标读取当地时间、气温、降水概率、降水量、风速和天气代码。只使用实际返回的时段；缺失值不表示零，降水概率不代表必然降雨。
 2. **多日预报表格（支持 `dataRef` 分页）**：调用 `studio.weather.forecast`（传入 `city` 默认 7 日，省略则查 5 个主要城市未来 5 日，返回 `uiHint.view = "table"`）。
 3. **跨城市实时对比图**：调用 `studio.weather.compare`（支持 `cities` 数组与 `metric`: `tempC | apparentTempC | rainPct | humidity | windKmh`，返回 `uiHint.view = "chart"`）。
 4. **预警规则管理（持久化 + 实时评估）**：

@@ -75,18 +75,18 @@ function resolveFallbackIsDay(timeStr, sunriseStr, sunsetStr) {
   return hhmm >= rise && hhmm < set;
 }
 
-function buildHourlySlice(wx, fallbackIsDay) {
+function buildHourlySlice(wx, fallbackIsDay, hours = 24) {
   const hourly = wx.hourly;
   if (!hourly || !Array.isArray(hourly.time) || hourly.time.length === 0) return [];
   const curTime = typeof wx.current?.time === "string" ? wx.current.time : "";
   const curPrefix = curTime.slice(0, 13);
-  let startIdx = curPrefix ? hourly.time.findIndex((t) => String(t).startsWith(curPrefix)) : 0;
-  if (startIdx < 0) startIdx = 0;
+  const startIdx = curPrefix ? hourly.time.findIndex((t) => String(t).startsWith(curPrefix)) : -1;
+  if (startIdx < 0) return [];
 
   const sunrise0 = wx.daily?.sunrise?.[0];
   const sunset0 = wx.daily?.sunset?.[0];
   const slice = [];
-  for (let i = startIdx; i < Math.min(hourly.time.length, startIdx + 24); i += 1) {
+  for (let i = startIdx; i < Math.min(hourly.time.length, startIdx + hours); i += 1) {
     const time = String(hourly.time[i]);
     const code = hourly.weather_code?.[i];
     const isNow = i === startIdx;
@@ -107,6 +107,8 @@ function buildHourlySlice(wx, fallbackIsDay) {
         typeof hourly.precipitation_probability?.[i] === "number"
           ? hourly.precipitation_probability[i]
           : null,
+      precipitationMm: Number.isFinite(hourly.precipitation?.[i]) ? hourly.precipitation[i] : null,
+      windKmh: Number.isFinite(hourly.wind_speed_10m?.[i]) ? hourly.wind_speed_10m[i] : null,
       isNow,
       isDay,
     });
@@ -144,7 +146,8 @@ function buildDailyForecastSummary(wx) {
 export function declareForecasts(builder, { resolveLocation, fetchForecast }, now) {
   builder.operation({
     operationId: OP_CURRENT,
-    description: "查询全球任意城市的实时天气（Open-Meteo 实时数据，支持中英文城市名或纬度,经度）",
+    description:
+      "实时天气与未来逐小时预报 (hourly weather forecast)。询问几点下雨或气温、降水概率、降水量、风速的逐时变化时传 hours（1–48），按城市当地时间从当前整点开始。",
     system: PLUGIN_NAME,
     declaredRiskLevel: "read",
     hasWrites: false,
@@ -156,13 +159,22 @@ export function declareForecasts(builder, { resolveLocation, fetchForecast }, no
           type: "string",
           description: "城市名，如 上海 / Beijing / Tokyo / 31.23,121.47",
         },
+        hours: {
+          type: "integer",
+          minimum: 1,
+          maximum: 48,
+          description: "逐小时预报时长，例如未来两天传 48。仅查询实况时省略。",
+        },
       },
       additionalProperties: false,
     },
     inputSchema: objectSchema((raw) => {
       const city = typeof raw.city === "string" ? raw.city.trim() : "";
       if (!city) return { ok: false, message: "请输入城市名" };
-      return { ok: true, data: { city } };
+      const hours = raw.hours;
+      if (hours !== undefined && (!Number.isInteger(hours) || hours < 1 || hours > 48))
+        return { ok: false, message: "hours 必须是 1 至 48 的整数" };
+      return { ok: true, data: { city, ...(hours === undefined ? {} : { hours }) } };
     }),
     preview: async (input) => ({
       targetUris: [`coco:${PLUGIN_NAME}:City/${input.city}`],
@@ -216,14 +228,33 @@ export function declareForecasts(builder, { resolveLocation, fetchForecast }, no
           uvMax: typeof wx.daily?.uv_index_max?.[0] === "number" ? wx.daily.uv_index_max[0] : null,
           sunrise,
           sunset,
-          hourly: buildHourlySlice(wx, isDay),
+          hourly: buildHourlySlice(wx, isDay, input.hours),
           daily: buildDailyForecastSummary(wx),
           source: "Open-Meteo (live)",
         };
+        // details.weatherWidget is renderer-only. Put requested hours in data
+        // as aligned columns so the model sees the full interval, not five sample rows.
+        const rows = weatherWidget.hourly;
+        if (input.hours && !rows.length)
+          return { outcome: "rejected", errorMessage: "没有可用的逐小时预报，请稍后重试。" };
+        const hourly = input.hours
+          ? {
+              timezone: wx.timezone ?? "local",
+              requestedHours: input.hours,
+              time: rows.map((r) => r.time),
+              tempC: rows.map((r) => r.tempC),
+              rainPct: rows.map((r) => r.rainPct),
+              precipitationMm: rows.map((r) => r.precipitationMm),
+              windKmh: rows.map((r) => r.windKmh),
+              weatherCode: rows.map((r) => r.weatherCode),
+              isDay: rows.map((r) => Number(r.isDay)),
+            }
+          : undefined;
         return {
           outcome: "confirmed",
           data: {
             type: "CityWeather",
+            ...(hourly ? { hourly } : {}),
             id: loc.city,
             城市: loc.country ? `${loc.label} (${loc.country})` : loc.label,
             温度: `${cur.temperature_2m ?? "—"}℃`,
@@ -248,7 +279,7 @@ export function declareForecasts(builder, { resolveLocation, fetchForecast }, no
               title: `${loc.label} · 实时天气`,
               system: PLUGIN_NAME,
               operationId: OP_CURRENT,
-              retryReadParams: { city: input.city },
+              retryReadParams: { city: input.city, ...(input.hours ? { hours: input.hours } : {}) },
             },
           },
         };

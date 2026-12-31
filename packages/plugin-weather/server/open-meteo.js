@@ -106,7 +106,10 @@ export function createWeatherClient({ fetchImpl, now, cacheTtlMs = DEFAULT_CACHE
       forecast_days: String(days),
     });
     if (includeHourly) {
-      params.set("hourly", "temperature_2m,weather_code,precipitation_probability,is_day");
+      params.set(
+        "hourly",
+        "temperature_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m,is_day",
+      );
     }
     const url = `${OPEN_METEO_FORECAST_URL}v1/forecast?${params.toString()}`;
     const data = await fetchJson(url, signal);
