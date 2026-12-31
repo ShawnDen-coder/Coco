@@ -1,23 +1,31 @@
+import type { RuntimePluginFacet } from "@coco/plugin-sdk/runtime";
 import {
+  buildSeedItems,
   OP_RESET_OVERLAYS,
   OP_SET_OVERLAY,
   OP_SNAPSHOT,
+  type Overlay,
+  type OverlayPatch,
   PLANNER_OPENUI_COMPONENTS,
   PLUGIN_NAME,
   PLUGIN_VERSION,
+  type PlannerUri,
 } from "./contract.js";
-import { buildSeedItems } from "./web/mock-data.js";
 
-function objectSchema(validate) {
+function objectSchema<T>(
+  validate: (
+    raw: Record<string, unknown>,
+  ) => { ok: true; data: T } | { ok: false; message: string },
+) {
   return {
-    safeParse(value) {
+    safeParse(value: unknown) {
       if (!value || typeof value !== "object" || Array.isArray(value)) {
-        return { success: false, error: { message: "Expected an object" } };
+        return { success: false as const, error: { message: "Expected an object" } };
       }
-      const res = validate(value);
+      const res = validate(value as Record<string, unknown>);
       return res.ok
-        ? { success: true, data: res.data }
-        : { success: false, error: { message: res.message } };
+        ? { success: true as const, data: res.data }
+        : { success: false as const, error: { message: res.message } };
     },
   };
 }
@@ -30,17 +38,22 @@ const SnapshotInput = objectSchema((raw) => ({
   },
 }));
 
-const SetOverlayInput = objectSchema((raw) => {
+const SetOverlayInput = objectSchema<{ uri: PlannerUri; patch: OverlayPatch }>((raw) => {
   if (typeof raw.uri !== "string" || !raw.uri.trim()) {
     return { ok: false, message: "uri is required" };
   }
+  const uri = raw.uri.trim();
+  if (!isPlannerUri(uri)) return { ok: false, message: "Invalid planner URI" };
   const patch = raw.patch && typeof raw.patch === "object" ? raw.patch : {};
-  return { ok: true, data: { uri: raw.uri.trim(), patch } };
+  return { ok: true, data: { uri, patch } };
 });
 
 const EmptyInput = objectSchema(() => ({ ok: true, data: {} }));
 
-function emptyPreview(uri) {
+function isPlannerUri(value: string): value is PlannerUri {
+  return /^[^:]+:[^:]+:[^/]+\/.+/.test(value);
+}
+function emptyPreview(uri: PlannerUri) {
   return {
     targetUris: [uri],
     preimageHash: "local-overlay",
@@ -54,9 +67,9 @@ function emptyPreview(uri) {
  * - Zero remote writeback (all sources are read-only snapshots).
  * - Maintains local overlays in-memory (ready to upgrade to SQLite in `builder.stateDir`).
  */
-export function createPlannerServerFacet(options = {}) {
+export function createPlannerServerFacet(options: { now?: () => Date } = {}): RuntimePluginFacet {
   const now = options.now ?? (() => new Date());
-  const overlays = new Map();
+  const overlays = new Map<PlannerUri, Overlay>();
 
   return {
     name: PLUGIN_NAME,
