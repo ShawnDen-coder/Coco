@@ -12,7 +12,7 @@ import {
   PRESET_CITIES,
   WEATHER_BLOCK_LANG,
   WEATHER_OPENUI_COMPONENTS,
-} from "../contract.js";
+} from "../dist/contract.js";
 import {
   createSharedWidgetLoader,
   createStandalonePart,
@@ -21,16 +21,16 @@ import {
   renderSunCard,
   renderUvCard,
   renderWindCard,
-} from "../web/widgets.js";
+} from "../dist/web/widgets.js";
 import {
   computeTempRangeBar,
   extractCityFromTool,
   getWeatherTheme,
   parseWidgetFromResult,
   webFacet,
-} from "../web.js";
+} from "../dist/web.js";
 
-const pluginDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+const pluginDir = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 
 describe("studio.weather contract and manifest parity", () => {
   it("matches plugin.json and package.json metadata and keeps valid preset coordinates", () => {

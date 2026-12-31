@@ -13,6 +13,7 @@ import {
   getWeatherTheme,
   parseWidgetFromResult,
 } from "./web/theme.js";
+import type { Builder, CreateElement, Host } from "./web/types.js";
 import {
   createSharedWidgetLoader,
   createStandalonePart,
@@ -37,11 +38,11 @@ export {
   parseWidgetFromResult,
 };
 
-function getSpec(name) {
+function getSpec(name: string) {
   return WEATHER_OPENUI_COMPONENTS.find((c) => c.name === name);
 }
 
-function getSpecDescription(name) {
+function getSpecDescription(name: string) {
   return getSpec(name)?.description ?? name;
 }
 
@@ -53,7 +54,9 @@ const summaryWidgets = new Set([
   "WeatherAtmosphere",
 ]);
 
-function previewWidget(preview, city) {
+function previewWidget(value: unknown, city?: string) {
+  if (!value || typeof value !== "object") return null;
+  const preview = value as Record<string, unknown>;
   if (preview?.type !== "CityWeather" || !city?.trim()) return null;
   const widget = parseWidgetFromResult({ data: preview });
   if (!widget) return null;
@@ -63,22 +66,22 @@ function previewWidget(preview, city) {
   const time = widget.observedAt?.split("T")[1]?.slice(0, 5);
   if (time && widget.sunrise && widget.sunset)
     widget.isDay = time >= widget.sunrise && time < widget.sunset;
-  const country = preview.城市?.match?.(/\(([^()]*)\)$/)?.[1];
+  const country = typeof preview.城市 === "string" && preview.城市.match(/\(([^()]*)\)$/)?.[1];
   if (country) widget.country = country;
   return widget;
 }
 
-function previewHero(h, preview, city, compact) {
+function previewHero(h: CreateElement, preview: unknown, city?: string, compact?: boolean) {
   const widget = previewWidget(preview, city);
-  if (!Number.isFinite(widget?.tempC)) return null;
+  if (!widget || !Number.isFinite(widget.tempC)) return null;
   return renderSkyShell(h, widget, renderHeroSection(h, widget, compact));
 }
 
-function getSpecRegistrationOpts(name) {
+function getSpecRegistrationOpts(name: string) {
   const spec = getSpec(name);
   return {
     selfFramed: true,
-    ...(summaryWidgets.has(name) ? { responseLayout: "summary" } : {}),
+    ...(summaryWidgets.has(name) ? { responseLayout: "summary" as const } : {}),
     ...(spec?.group ? { group: spec.group } : {}),
     ...(spec?.example ? { example: spec.example } : {}),
   };
@@ -87,14 +90,13 @@ function getSpecRegistrationOpts(name) {
 export const webFacet = {
   name: PLUGIN_NAME,
   version: PLUGIN_VERSION,
-  declare(builder, host) {
-    const h = host.React.createElement;
+  declare(builder: Builder, host: Host) {
+    const { React } = host;
+    const h = React.createElement;
     const loadWidgetShared = createSharedWidgetLoader(host.invokeOperation);
-    const Workbench = createWeatherWorkbench(host.React, host.invokeOperation, loadWidgetShared);
-    const FallbackHeroPart = createStandalonePart(
-      host.React,
-      loadWidgetShared,
-      (ce, widget, opts) => renderHeroSection(ce, widget, Boolean(opts.compact)),
+    const Workbench = createWeatherWorkbench(React, host.invokeOperation, loadWidgetShared);
+    const FallbackHeroPart = createStandalonePart(React, loadWidgetShared, (ce, widget, opts) =>
+      renderHeroSection(ce, widget, Boolean(opts.compact)),
     );
 
     // Lightweight fallback card when the Agent calls `studio_weather_current` without composing OpenUI parts.
@@ -112,11 +114,7 @@ export const webFacet = {
           }
         }
         if (!city) return null;
-        return h(FallbackHeroPart, {
-          key: city,
-          city,
-          options: { compact: true },
-        });
+        return <FallbackHeroPart key={city} city={city} options={{ compact: true }} />;
       },
       { responseLayout: "summary" },
     );
@@ -129,18 +127,18 @@ export const webFacet = {
           limit: DEFAULT_COMPARE_CITIES.length * 7,
         });
         if (error)
-          return h(
-            "div",
-            { className: "flex items-center gap-2 text-footnote" },
-            error,
-            expired && refreshButton,
+          return (
+            <div className="flex items-center gap-2 text-footnote">
+              {error}
+              {expired && refreshButton}
+            </div>
           );
         if (tool.dataRef && (loading || page?.dataRef !== tool.dataRef))
-          return h("span", { role: "status" }, "正在读取天气预报…");
+          return <span role="status">正在读取天气预报…</span>;
         let rows = page?.data;
         if (!tool.dataRef) {
           try {
-            rows = JSON.parse(tool.output)?.preview;
+            rows = JSON.parse(tool.output ?? "")?.preview;
           } catch {
             rows = null;
           }
@@ -151,19 +149,21 @@ export const webFacet = {
 
     // Manual ```weather-card JSON block renderer.
     builder.blockRenderer(WEATHER_BLOCK_LANG, (props) => {
-      let spec = {};
+      let spec: Record<string, unknown> = {};
       if (props.closed && props.code?.trim()) {
         try {
-          spec = JSON.parse(props.code);
+          spec = JSON.parse(props.code) ?? {};
         } catch {
           spec = {};
         }
       }
-      return h(Workbench, {
-        city: typeof spec.city === "string" ? spec.city : undefined,
-        initialTab: typeof spec.tab === "string" ? spec.tab : undefined,
-        compact: typeof spec.compact === "boolean" ? spec.compact : true,
-      });
+      return (
+        <Workbench
+          city={typeof spec.city === "string" ? spec.city : undefined}
+          initialTab={typeof spec.tab === "string" ? spec.tab : undefined}
+          compact={typeof spec.compact === "boolean" ? spec.compact : true}
+        />
+      );
     });
 
     // Composable OpenUI Lang widgets (schema shared with server prompt via `WEATHER_OPENUI_COMPONENTS`).
@@ -171,49 +171,49 @@ export const webFacet = {
       const { defineComponent, z, useIsStreaming } = host.openui;
       const useTurnPreviews = host.useTurnPreviews ?? (() => []);
       const HeroPart = createStandalonePart(
-        host.React,
+        React,
         loadWidgetShared,
         (ce, widget, opts) => renderHeroSection(ce, widget, Boolean(opts.compact)),
         useIsStreaming,
       );
       const HourlyPart = createStandalonePart(
-        host.React,
+        React,
         loadWidgetShared,
         (ce, widget, opts) => renderHourlyStrip(ce, widget, opts.hours ?? 12),
         useIsStreaming,
       );
       const DailyPart = createStandalonePart(
-        host.React,
+        React,
         loadWidgetShared,
         (ce, widget, opts) => renderDailyList(ce, widget, opts.days ?? 7),
         useIsStreaming,
       );
       const WindPart = createStandalonePart(
-        host.React,
+        React,
         loadWidgetShared,
         (ce, widget) => renderWindCard(ce, widget),
         useIsStreaming,
       );
       const UvPart = createStandalonePart(
-        host.React,
+        React,
         loadWidgetShared,
         (ce, widget) => renderUvCard(ce, widget),
         useIsStreaming,
       );
       const SunPart = createStandalonePart(
-        host.React,
+        React,
         loadWidgetShared,
         (ce, widget) => renderSunCard(ce, widget),
         useIsStreaming,
       );
       const AtmospherePart = createStandalonePart(
-        host.React,
+        React,
         loadWidgetShared,
         (ce, widget) => renderAtmosphereCard(ce, widget),
         useIsStreaming,
       );
       const MetricsPart = createStandalonePart(
-        host.React,
+        React,
         loadWidgetShared,
         (ce, widget, opts) => renderMetricsGrid(ce, widget, opts.compact !== false),
         useIsStreaming,
@@ -233,7 +233,7 @@ export const webFacet = {
               const hero = previewHero(h, preview, props.city, props.compact);
               if (hero) return hero;
             }
-            return h(HeroPart, { city: props.city, options: { compact: props.compact } });
+            return <HeroPart city={props.city} options={{ compact: props.compact }} />;
           },
         }),
         getSpecRegistrationOpts("WeatherHero"),
@@ -247,8 +247,9 @@ export const webFacet = {
             city: z.string(),
             compact: z.boolean().optional(),
           }),
-          component: ({ props }) =>
-            h(MetricsPart, { city: props.city, options: { compact: props.compact } }),
+          component: ({ props }) => (
+            <MetricsPart city={props.city} options={{ compact: props.compact }} />
+          ),
         }),
         getSpecRegistrationOpts("WeatherMetrics"),
       );
@@ -268,7 +269,7 @@ export const webFacet = {
               if (!widget?.hourly.length) continue;
               return renderSkyShell(h, widget, renderHourlyStrip(h, widget, props.hours ?? 12));
             }
-            return h(HourlyPart, { city: props.city, options: { hours: props.hours } });
+            return <HourlyPart city={props.city} options={{ hours: props.hours }} />;
           },
         }),
         getSpecRegistrationOpts("WeatherHourly"),
@@ -282,8 +283,7 @@ export const webFacet = {
             city: z.string(),
             days: z.number().optional(),
           }),
-          component: ({ props }) =>
-            h(DailyPart, { city: props.city, options: { days: props.days } }),
+          component: ({ props }) => <DailyPart city={props.city} options={{ days: props.days }} />,
         }),
         getSpecRegistrationOpts("WeatherDaily"),
       );
@@ -295,7 +295,7 @@ export const webFacet = {
           props: z.object({
             city: z.string(),
           }),
-          component: ({ props }) => h(WindPart, { city: props.city }),
+          component: ({ props }) => <WindPart city={props.city} />,
         }),
         getSpecRegistrationOpts("WeatherWind"),
       );
@@ -307,7 +307,7 @@ export const webFacet = {
           props: z.object({
             city: z.string(),
           }),
-          component: ({ props }) => h(UvPart, { city: props.city }),
+          component: ({ props }) => <UvPart city={props.city} />,
         }),
         getSpecRegistrationOpts("WeatherUv"),
       );
@@ -319,7 +319,7 @@ export const webFacet = {
           props: z.object({
             city: z.string(),
           }),
-          component: ({ props }) => h(SunPart, { city: props.city }),
+          component: ({ props }) => <SunPart city={props.city} />,
         }),
         getSpecRegistrationOpts("WeatherSun"),
       );
@@ -331,7 +331,7 @@ export const webFacet = {
           props: z.object({
             city: z.string(),
           }),
-          component: ({ props }) => h(AtmospherePart, { city: props.city }),
+          component: ({ props }) => <AtmospherePart city={props.city} />,
         }),
         getSpecRegistrationOpts("WeatherAtmosphere"),
       );
@@ -343,13 +343,9 @@ export const webFacet = {
           props: z.object({
             city: z.string().optional(),
           }),
-          component: ({ props }) =>
-            h(Workbench, {
-              city: props.city,
-              initialTab: "alerts",
-              compact: true,
-              hideOverview: true,
-            }),
+          component: ({ props }) => (
+            <Workbench city={props.city} initialTab="alerts" compact={true} hideOverview={true} />
+          ),
         }),
         getSpecRegistrationOpts("WeatherAlerts"),
       );

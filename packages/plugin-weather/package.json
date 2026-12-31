@@ -4,10 +4,24 @@
   "private": true,
   "type": "module",
   "description": "Real-time weather plugin powered by Open-Meteo (no API key required) with geocoding, 7-day forecasts, city comparisons, and persistent threshold alerts.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node ../../scripts/build-plugins.mjs .",
+    "dev": "node ../../scripts/build-plugins.mjs . --watch",
+    "test": "pnpm build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@coco/plugin-sdk": "workspace:*",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.9.0",
+    "@openuidev/react-lang": "^1.4.3",
+    "zod": "^4.6.7"
+  },
   "exports": {
-    "./contract": "./contract.js",
-    "./server": "./server.js",
-    "./web": "./web.js"
+    "./contract": "./dist/contract.js",
+    "./server": "./dist/server.js",
+    "./web": "./dist/web.js"
   },
   "peerDependencies": {
     "react": "^19.0.0"

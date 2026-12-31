@@ -283,7 +283,7 @@ describe("PluginManager & skillPaths discovery", () => {
 
   it.each([
     ["shotgrid", "authStatus", "cli.js", "auth-card.js"],
-    ["weather", "current", "open-meteo.js", undefined],
+    ["weather", "current", "open-meteo.js", "widgets.js"],
   ] as const)(
     "loads installed %s facets without exposing server modules",
     async (plugin, operation, serverModule, webModule) => {
@@ -300,7 +300,7 @@ describe("PluginManager & skillPaths discovery", () => {
       const name = `studio.${plugin}`;
       const source = manager.listAvailable().find((entry) => entry.name === name)?.sourceDir;
       if (!source) throw Error(`Missing ${name} in plugin catalog`);
-      expect(source).toBe(join(catalog, `plugin-${plugin}`, plugin === "shotgrid" ? "dist" : ""));
+      expect(source).toBe(join(catalog, `plugin-${plugin}`, "dist"));
       const installed = await manager.hotInstallFromDir(source);
       expect(installed.hotLoaded).toBe(true);
       expect(host.ownsOperation(name, `${name}.${operation}`)).toBe(true);

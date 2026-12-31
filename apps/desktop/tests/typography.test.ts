@@ -62,7 +62,7 @@ describe("interface typography", () => {
         for (const [value] of [...line.matchAll(utilities), ...line.matchAll(declarations)]) {
           // Fixed-size weather instruments, not labels or regular UI text.
           if (
-            path === "packages/plugin-weather/web/widgets.js" &&
+            path === "packages/plugin-weather/src/web/widgets.tsx" &&
             /^text-\[(24|26|44|52)px\]$/.test(value)
           )
             continue;

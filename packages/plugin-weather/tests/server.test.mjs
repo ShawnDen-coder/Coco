@@ -17,8 +17,8 @@ import {
   PLUGIN_NAME,
   PLUGIN_VERSION,
   WEATHER_OPENUI_COMPONENTS,
-} from "../contract.js";
-import { createWeatherServerFacet } from "../server.js";
+} from "../dist/contract.js";
+import { createWeatherServerFacet } from "../dist/server.js";
 
 function collectFacet(facet, stateDir) {
   const ops = new Map();

@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { OperationPreview, RuntimePluginDeclarationBuilder } from "@coco/plugin-sdk/runtime";
+import type { AlertRule, EvaluatedAlert, Thresholds, WeatherCalls } from "../contract.js";
 import {
   OP_ALERTS,
   OP_DELETE_ALERT,
@@ -8,12 +10,14 @@ import {
   OP_SET_ALERT,
   PLUGIN_NAME,
 } from "../contract.js";
+import type { RawInput, Validation } from "./input.js";
 import { objectSchema } from "./input.js";
+import type { Forecast, WeatherClient } from "./open-meteo.js";
 import { findPresetCity, normalizeCityKey } from "./open-meteo.js";
 
 const PREVIEW_TTL_MS = 5 * 60_000;
 const MAX_PREVIEWS = 100;
-function validateAlertThresholds(raw) {
+function validateAlertThresholds(raw: RawInput): Validation<Thresholds> {
   const city = typeof raw.city === "string" ? raw.city.trim() : "";
   if (!city) return { ok: false, message: "请输入城市名（如 上海 / Beijing / Tokyo）" };
   const minTempC = Number(raw.minTempC);
@@ -31,14 +35,23 @@ function validateAlertThresholds(raw) {
   return { ok: true, data: { city, minTempC, maxTempC, rainThresholdPct } };
 }
 
-function hashAlertPayload(cityKey, minTempC, maxTempC, rainThresholdPct) {
+function hashAlertPayload(
+  cityKey: string,
+  minTempC: number,
+  maxTempC: number,
+  rainThresholdPct: number,
+) {
   return createHash("sha256")
     .update(JSON.stringify({ cityKey, minTempC, maxTempC, rainThresholdPct }))
     .digest("hex")
     .slice(0, 16);
 }
 
-function buildAlertDiffs(targetUri, current, next) {
+function buildAlertDiffs(
+  targetUri: OperationPreview["targetUris"][number],
+  current: AlertRule | null,
+  next: Thresholds,
+) {
   return [
     { targetUri, field: "minTempC", before: current?.minTempC ?? null, after: next.minTempC },
     { targetUri, field: "maxTempC", before: current?.maxTempC ?? null, after: next.maxTempC },
@@ -51,12 +64,12 @@ function buildAlertDiffs(targetUri, current, next) {
   ];
 }
 
-function loadPersistedAlerts(filePath) {
+function loadPersistedAlerts(filePath: string | null): Map<string, AlertRule> {
   if (!filePath || !existsSync(filePath)) return new Map();
   try {
     const raw = JSON.parse(readFileSync(filePath, "utf8"));
     const items = Array.isArray(raw?.alerts) ? raw.alerts : [];
-    const map = new Map();
+    const map = new Map<string, AlertRule>();
     for (const item of items) {
       if (item && typeof item.city === "string" && typeof item.id === "number") {
         map.set(normalizeCityKey(item.city), item);
@@ -68,7 +81,7 @@ function loadPersistedAlerts(filePath) {
   }
 }
 
-function savePersistedAlerts(filePath, alertsMap) {
+function savePersistedAlerts(filePath: string | null, alertsMap: Map<string, AlertRule>) {
   if (!filePath) return;
   mkdirSync(dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
@@ -80,7 +93,7 @@ function savePersistedAlerts(filePath, alertsMap) {
   renameSync(tmp, filePath);
 }
 
-function evaluateAlertAgainstWeather(rule, weather) {
+function evaluateAlertAgainstWeather(rule: AlertRule, weather: Forecast) {
   const triggers = [];
   const currentTemp = weather.current?.temperature_2m;
   const currentRain = weather.daily?.precipitation_probability_max?.[0];
@@ -112,16 +125,22 @@ function evaluateAlertAgainstWeather(rule, weather) {
   };
 }
 
-export function declareAlerts(builder, { resolveLocation, fetchForecast }, now, stateDir) {
+export function declareAlerts(
+  builder: RuntimePluginDeclarationBuilder,
+  { resolveLocation, fetchForecast }: WeatherClient,
+  now: () => number,
+  stateDir?: string,
+) {
   const alertsFile = stateDir ? join(stateDir, "alerts.json") : null;
   const alertsByCity = loadPersistedAlerts(alertsFile);
   let nextAlertId =
     Math.max(0, ...[...alertsByCity.values()].map((item) => Number(item.id) || 0)) + 1;
 
-  const previews = new Map();
-  const getAlertByRawCity = (rawCity) => alertsByCity.get(normalizeCityKey(rawCity)) ?? null;
+  const previews = new Map<string, { hash: string; preimageHash: string; expiresAt: number }>();
+  const getAlertByRawCity = (rawCity: string) =>
+    alertsByCity.get(normalizeCityKey(rawCity)) ?? null;
 
-  const computePreimage = (cityKey) =>
+  const computePreimage = (cityKey: string) =>
     createHash("sha256")
       .update(JSON.stringify(alertsByCity.get(cityKey) ?? null))
       .digest("hex")
@@ -141,7 +160,10 @@ export function declareAlerts(builder, { resolveLocation, fetchForecast }, now, 
     }
   };
 
-  builder.operation({
+  builder.operation<
+    WeatherCalls[typeof OP_ALERTS]["input"],
+    WeatherCalls[typeof OP_ALERTS]["output"]
+  >({
     operationId: OP_ALERTS,
     description: "列出已保存的天气预警规则，并基于 Open-Meteo 实时评估是否触发告警",
     system: PLUGIN_NAME,
@@ -173,9 +195,9 @@ export function declareAlerts(builder, { resolveLocation, fetchForecast }, now, 
             rule.label === input.city
           : true,
       );
-      const records = [];
+      const records: EvaluatedAlert[] = [];
       for (const rule of allRules) {
-        let evaluation = {
+        let evaluation: ReturnType<typeof evaluateAlertAgainstWeather> = {
           triggered: false,
           status: "待获取",
           triggers: [],
@@ -231,7 +253,10 @@ export function declareAlerts(builder, { resolveLocation, fetchForecast }, now, 
     },
   });
 
-  builder.operation({
+  builder.operation<
+    WeatherCalls[typeof OP_PREVIEW_ALERT]["input"],
+    WeatherCalls[typeof OP_PREVIEW_ALERT]["output"]
+  >({
     operationId: OP_PREVIEW_ALERT,
     description: "预演天气预警阈值变更（生成 Diff、preimageHash 与一次性 previewToken）",
     system: PLUGIN_NAME,
@@ -252,7 +277,7 @@ export function declareAlerts(builder, { resolveLocation, fetchForecast }, now, 
     preview: async (input) => {
       const cityKey = normalizeCityKey(input.city);
       const current = getAlertByRawCity(input.city);
-      const targetUri = `coco:${PLUGIN_NAME}:alert/${cityKey}`;
+      const targetUri = `coco:${PLUGIN_NAME}:alert/${cityKey}` as const;
       return {
         targetUris: [targetUri],
         preimageHash: computePreimage(cityKey),
@@ -264,7 +289,7 @@ export function declareAlerts(builder, { resolveLocation, fetchForecast }, now, 
       const cityKey = normalizeCityKey(input.city);
       const current = getAlertByRawCity(input.city);
       const preimageHash = computePreimage(cityKey);
-      const targetUri = `coco:${PLUGIN_NAME}:alert/${cityKey}`;
+      const targetUri = `coco:${PLUGIN_NAME}:alert/${cityKey}` as const;
       prunePreviews();
       const previewToken = randomUUID();
       previews.set(previewToken, {
@@ -291,7 +316,10 @@ export function declareAlerts(builder, { resolveLocation, fetchForecast }, now, 
     },
   });
 
-  builder.operation({
+  builder.operation<
+    WeatherCalls[typeof OP_SET_ALERT]["input"],
+    WeatherCalls[typeof OP_SET_ALERT]["output"]
+  >({
     operationId: OP_SET_ALERT,
     description: "保存天气预警规则（必须携带有效 previewToken；写入插件独立状态目录）",
     system: PLUGIN_NAME,
@@ -329,7 +357,7 @@ export function declareAlerts(builder, { resolveLocation, fetchForecast }, now, 
     preview: async (input) => {
       const cityKey = normalizeCityKey(input.city);
       const current = getAlertByRawCity(input.city);
-      const targetUri = `coco:${PLUGIN_NAME}:alert/${cityKey}`;
+      const targetUri = `coco:${PLUGIN_NAME}:alert/${cityKey}` as const;
       return {
         targetUris: [targetUri],
         preimageHash: computePreimage(cityKey),
@@ -385,7 +413,7 @@ export function declareAlerts(builder, { resolveLocation, fetchForecast }, now, 
 
       const preset = findPresetCity(input.city);
       const existing = alertsByCity.get(cityKey);
-      const next = {
+      const next: AlertRule = {
         type: "WeatherAlert",
         id: existing?.id ?? nextAlertId++,
         city: preset?.city ?? input.city,
@@ -414,7 +442,10 @@ export function declareAlerts(builder, { resolveLocation, fetchForecast }, now, 
     },
   });
 
-  builder.operation({
+  builder.operation<
+    WeatherCalls[typeof OP_DELETE_ALERT]["input"],
+    WeatherCalls[typeof OP_DELETE_ALERT]["output"]
+  >({
     operationId: OP_DELETE_ALERT,
     description: "删除一条已保存的天气预警规则",
     system: PLUGIN_NAME,
@@ -434,7 +465,7 @@ export function declareAlerts(builder, { resolveLocation, fetchForecast }, now, 
     preview: async (input) => {
       const cityKey = normalizeCityKey(input.city);
       const current = getAlertByRawCity(input.city);
-      const targetUri = `coco:${PLUGIN_NAME}:alert/${cityKey}`;
+      const targetUri = `coco:${PLUGIN_NAME}:alert/${cityKey}` as const;
       return {
         targetUris: [targetUri],
         preimageHash: computePreimage(cityKey),
