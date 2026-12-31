@@ -24,6 +24,7 @@ import {
   DataTable,
   DiffCard,
   KvList,
+  Person,
   RecoveryCard,
   SummaryChart,
 } from "./display-components";
@@ -72,6 +73,7 @@ export const cocoOpenUILibrary = createLibrary({
   components: [
     Card,
     KvList,
+    Person,
     DataTable,
     SummaryChart,
     DiffCard,

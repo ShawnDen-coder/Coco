@@ -2,6 +2,7 @@ import { AlertTriangle, BarChart3, Loader2, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { getErrorMessage, hasErrorCode } from "@/lib/errors";
 import { type DataSnapshotPageDto, orpc } from "@/lib/orpc";
+import { renderPeople } from "./person";
 
 export function formatCell(value: unknown): string {
   if (value === null || value === undefined) return "—";
@@ -212,7 +213,8 @@ export function DataTableView({
                   <tr key={rowKey} className="hover:bg-muted/25">
                     {columns.map((col, colIdx) => (
                       <td key={col.key} className="px-3 py-1.5 align-top text-foreground">
-                        {renderCell ? renderCell(row, col, colIdx) : formatCell(row[col.key])}
+                        {renderPeople(row[col.key]) ??
+                          (renderCell ? renderCell(row, col, colIdx) : formatCell(row[col.key]))}
                       </td>
                     ))}
                   </tr>

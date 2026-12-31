@@ -14,6 +14,7 @@ import {
   SnapshotStatusNotice,
   useDataSnapshot,
 } from "@/renderers/data-views";
+import { PersonBadge } from "@/renderers/person";
 import { useOpenUICardContext } from "./card-context";
 
 function extractChildTypeNames(children: unknown): string[] {
@@ -146,6 +147,14 @@ export const KvList = defineComponent({
       </div>
     );
   },
+});
+
+export const Person = defineComponent({
+  name: "Person",
+  description:
+    "Show a person's display name and WOA avatar using a known account, never an image URL.",
+  props: z.object({ name: z.string(), login: z.string().optional() }),
+  component: ({ props }) => <PersonBadge name={props.name} login={props.login} />,
 });
 
 export const DataTable = defineComponent({
