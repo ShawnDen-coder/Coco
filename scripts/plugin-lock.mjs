@@ -6,6 +6,7 @@ import {
   computePluginChecksum,
   copyPluginDirAtomically,
   isInsideRoot,
+  resolvePluginPackageDir,
   savePluginLock,
 } from "@coco/plugin-sdk/node";
 
@@ -47,7 +48,7 @@ try {
       }
     }
   } else if (command === "add" && target) {
-    const sourceDir = resolve(target);
+    const sourceDir = resolvePluginPackageDir(target) ?? resolve(target);
     const findings = checkPluginDirectory(sourceDir, { allowReserved, manifestOnly: true });
     if (findings.length > 0) {
       throw new Error(`Plugin check failed:\n  - ${findings.join("\n  - ")}`);

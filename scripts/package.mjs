@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
+import { resolvePluginPackageDir } from "@coco/plugin-sdk/node";
 import { build, Platform } from "electron-builder";
 import { resolveElectronDist } from "./electron-dist.mjs";
 
@@ -43,6 +44,23 @@ await writeFile(
     author: "Coco",
   }),
 );
+function bundledPlugin(name) {
+  const from = resolvePluginPackageDir(resolve("packages", name));
+  if (!from) throw Error(`Missing plugin build: ${name}`);
+  return {
+    from,
+    to: `plugins/${name}`,
+    filter: [
+      "*.js",
+      "package.json",
+      "plugin.json",
+      "server/**/*.js",
+      "web/**/*.js",
+      "web/assets/**/*",
+      "skills/**/*",
+    ],
+  };
+}
 const platform = Platform.current();
 const installer = process.argv.includes("--installer");
 const target = { win32: "nsis", darwin: "dmg", linux: "AppImage" }[process.platform];
@@ -76,18 +94,7 @@ await build({
         to: "app/node_modules",
         filter: ["**/*", "!.*", "!.bin/**", "!.pnpm/**"],
       },
-      ...["plugin-shotgrid", "plugin-weather"].map((name) => ({
-        from: resolve("packages", name),
-        to: `plugins/${name}`,
-        filter: [
-          "*.js",
-          "package.json",
-          "plugin.json",
-          "server/**/*.js",
-          "web/**/*.js",
-          "skills/**/*",
-        ],
-      })),
+      ...["plugin-shotgrid", "plugin-weather"].map(bundledPlugin),
     ],
     win: {
       icon: join(desktop, "public/coco-icon.ico"),
