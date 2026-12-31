@@ -1,14 +1,22 @@
-import { OP_RESET_OVERLAYS, OP_SET_OVERLAY, OP_SNAPSHOT } from "../contract.js";
+import {
+  OP_RESET_OVERLAYS,
+  OP_SET_OVERLAY,
+  OP_SNAPSHOT,
+  type OverlayPatch,
+  type Overlays,
+  type PlannerUri,
+} from "../contract.js";
 import { buildSeedItems, mergeWithOverlays } from "./mock-data.js";
+import type { Host, ReactApi } from "./types.js";
 
 const STORAGE_KEY = "coco.planner.overlays.v1";
 
-const listeners = new Set();
+const listeners = new Set<() => void>();
 let memoryOverlays = loadOverlaysFromStorage();
 let memoryItems = buildSeedItems(new Date());
 let memorySyncedAt = new Date().toISOString();
 
-function loadOverlaysFromStorage() {
+function loadOverlaysFromStorage(): Overlays {
   try {
     if (typeof localStorage === "undefined") return {};
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -20,7 +28,7 @@ function loadOverlaysFromStorage() {
   }
 }
 
-function saveOverlaysToStorage(next) {
+function saveOverlaysToStorage(next: Overlays) {
   try {
     if (typeof localStorage === "undefined") return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -47,7 +55,11 @@ export function getPlannerSnapshot() {
   };
 }
 
-export function patchPlannerOverlay(uri, patch, invokeOperation) {
+export function patchPlannerOverlay(
+  uri: PlannerUri,
+  patch: OverlayPatch,
+  invokeOperation?: Host["invokeOperation"],
+) {
   const prev = memoryOverlays[uri] ?? { uri };
   const nextEntry = {
     ...prev,
@@ -67,7 +79,7 @@ export function patchPlannerOverlay(uri, patch, invokeOperation) {
   return nextEntry;
 }
 
-export function resetPlannerOverlays(invokeOperation) {
+export function resetPlannerOverlays(invokeOperation?: Host["invokeOperation"]) {
   memoryOverlays = {};
   saveOverlaysToStorage(memoryOverlays);
   emitChange();
@@ -76,7 +88,7 @@ export function resetPlannerOverlays(invokeOperation) {
   }
 }
 
-export async function refreshPlannerSnapshot(invokeOperation) {
+export async function refreshPlannerSnapshot(invokeOperation?: Host["invokeOperation"]) {
   if (typeof invokeOperation === "function") {
     try {
       const res = await invokeOperation(OP_SNAPSHOT, {});
@@ -100,7 +112,7 @@ export async function refreshPlannerSnapshot(invokeOperation) {
  * Shared reactive React hook used by BOTH the sidebar Workbench and inline OpenUI cards.
  * Updating a status or focus slot in a chat card immediately updates the Workbench!
  */
-export function usePlannerStore(React, invokeOperation) {
+export function usePlannerStore(React: ReactApi, invokeOperation?: Host["invokeOperation"]) {
   const [snap, setSnap] = React.useState(() => getPlannerSnapshot());
 
   React.useEffect(() => {
@@ -112,7 +124,7 @@ export function usePlannerStore(React, invokeOperation) {
   }, []);
 
   const updateOverlay = React.useCallback(
-    (uri, patch) => patchPlannerOverlay(uri, patch, invokeOperation),
+    (uri: PlannerUri, patch: OverlayPatch) => patchPlannerOverlay(uri, patch, invokeOperation),
     [invokeOperation],
   );
 

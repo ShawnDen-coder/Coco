@@ -3,6 +3,7 @@ packages:
   - "packages/runtime"
   - "packages/plugin-sdk"
   - "packages/plugin-shotgrid"
+  - "packages/plugin-planner"
   - "examples/plugin-hello-ts"
   - "examples/plugin-hello"
   - "examples/plugin-mcp-hooks-demo"

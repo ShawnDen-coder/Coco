@@ -1,3 +1,4 @@
+import type { RendererPluginFacet } from "@coco/plugin-sdk/renderer";
 import {
   PLANNER_BLOCK_LANG,
   PLANNER_OPENUI_COMPONENTS,
@@ -6,13 +7,14 @@ import {
 } from "./contract.js";
 import { createPlannerIcons } from "./web/icons.js";
 import { createPlannerOpenUICards } from "./web/openui-cards.js";
+import type { Builder, Host, PlannerCardProps } from "./web/types.js";
 import { createPlannerWorkbench } from "./web/workbench.js";
 
-function getSpec(name) {
+function getSpec(name: string) {
   return PLANNER_OPENUI_COMPONENTS.find((c) => c.name === name);
 }
 
-function getSpecRegistrationOpts(name) {
+function getSpecRegistrationOpts(name: string) {
   const spec = getSpec(name);
   return {
     selfFramed: true,
@@ -21,12 +23,12 @@ function getSpecRegistrationOpts(name) {
   };
 }
 
-export const webFacet = {
+export const webFacet: RendererPluginFacet<Builder, Host> = {
   name: PLUGIN_NAME,
   version: PLUGIN_VERSION,
   declare(builder, host) {
-    const h = host.React.createElement;
-    const icons = createPlannerIcons(host.React);
+    const React = host.React;
+    const icons = createPlannerIcons(React);
     const Workbench = createPlannerWorkbench(host.React, host);
     const cards = createPlannerOpenUICards(host.React, host.invokeOperation);
 
@@ -38,7 +40,7 @@ export const webFacet = {
       defaultVisible: true,
       order: 45,
       ownerId: PLUGIN_NAME,
-      renderView: () => h(Workbench),
+      renderView: () => <Workbench />,
       onSelect: (ctx) => {
         ctx.onSelectView?.("planner");
         ctx.closeMobileDrawer?.();
@@ -48,7 +50,7 @@ export const webFacet = {
 
     // Manual ```planner-card JSON block renderer.
     builder.blockRenderer(PLANNER_BLOCK_LANG, (props) => {
-      let spec = {};
+      let spec: PlannerCardProps = {};
       if (props.closed && props.code?.trim()) {
         try {
           spec = JSON.parse(props.code);
@@ -57,24 +59,20 @@ export const webFacet = {
         }
       }
       if (spec.kind === "board") {
-        return h(cards.BoardCard, {
-          title: spec.title,
-          date: spec.date,
-          filterStatus: spec.filterStatus,
-        });
+        return (
+          <cards.BoardCard title={spec.title} date={spec.date} filterStatus={spec.filterStatus} />
+        );
       }
       if (spec.kind === "gantt") {
-        return h(cards.GanttCard, {
-          title: spec.title,
-          startDate: spec.startDate,
-          days: spec.days,
-        });
+        return <cards.GanttCard title={spec.title} startDate={spec.startDate} days={spec.days} />;
       }
-      return h(cards.AgendaCard, {
-        title: spec.title,
-        date: spec.date,
-        showFreeSlots: spec.showFreeSlots !== false,
-      });
+      return (
+        <cards.AgendaCard
+          title={spec.title}
+          date={spec.date}
+          showFreeSlots={spec.showFreeSlots !== false}
+        />
+      );
     });
 
     // Composable OpenUI Lang components (shared with server prompt via `PLANNER_OPENUI_COMPONENTS`).
@@ -90,12 +88,13 @@ export const webFacet = {
             date: z.string().nullable().optional(),
             showFreeSlots: z.boolean().nullable().optional(),
           }),
-          component: ({ props }) =>
-            h(cards.AgendaCard, {
-              title: props.title,
-              date: props.date ?? undefined,
-              showFreeSlots: props.showFreeSlots !== false,
-            }),
+          component: ({ props }) => (
+            <cards.AgendaCard
+              title={props.title}
+              date={props.date ?? undefined}
+              showFreeSlots={props.showFreeSlots !== false}
+            />
+          ),
         }),
         getSpecRegistrationOpts("PlannerAgenda"),
       );
@@ -109,12 +108,13 @@ export const webFacet = {
             date: z.string().nullable().optional(),
             filterStatus: z.string().nullable().optional(),
           }),
-          component: ({ props }) =>
-            h(cards.BoardCard, {
-              title: props.title,
-              date: props.date ?? undefined,
-              filterStatus: props.filterStatus ?? undefined,
-            }),
+          component: ({ props }) => (
+            <cards.BoardCard
+              title={props.title}
+              date={props.date ?? undefined}
+              filterStatus={props.filterStatus ?? undefined}
+            />
+          ),
         }),
         getSpecRegistrationOpts("PlannerBoard"),
       );
@@ -128,12 +128,13 @@ export const webFacet = {
             startDate: z.string().nullable().optional(),
             days: z.number().nullable().optional(),
           }),
-          component: ({ props }) =>
-            h(cards.GanttCard, {
-              title: props.title,
-              startDate: props.startDate ?? undefined,
-              days: props.days ?? 7,
-            }),
+          component: ({ props }) => (
+            <cards.GanttCard
+              title={props.title}
+              startDate={props.startDate ?? undefined}
+              days={props.days ?? 7}
+            />
+          ),
         }),
         getSpecRegistrationOpts("PlannerGantt"),
       );
@@ -147,12 +148,13 @@ export const webFacet = {
             targetUri: z.string(),
             date: z.string().nullable().optional(),
           }),
-          component: ({ props }) =>
-            h(cards.SlotPickerCard, {
-              title: props.title,
-              targetUri: props.targetUri,
-              date: props.date ?? undefined,
-            }),
+          component: ({ props }) => (
+            <cards.SlotPickerCard
+              title={props.title}
+              targetUri={props.targetUri}
+              date={props.date ?? undefined}
+            />
+          ),
         }),
         getSpecRegistrationOpts("PlannerSlotPicker"),
       );

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { OP_SET_OVERLAY, OP_SNAPSHOT, PLANNER_BLOCK_LANG, PLUGIN_NAME } from "../contract.js";
-import { createPlannerServerFacet } from "../server.js";
+import { OP_SET_OVERLAY, OP_SNAPSHOT, PLANNER_BLOCK_LANG, PLUGIN_NAME } from "../dist/contract.js";
+import { createPlannerServerFacet } from "../dist/server.js";
 import {
   buildSeedItems,
   computeFreeSlots,
@@ -10,8 +10,8 @@ import {
   getTimelineBlocksForDate,
   isOverdue,
   mergeWithOverlays,
-} from "../web/mock-data.js";
-import { webFacet } from "../web.js";
+} from "../dist/web/mock-data.js";
+import { webFacet } from "../dist/web.js";
 
 test("cross-day tasks with startAt <= today <= endAt appear on today's board", () => {
   const now = new Date(2026, 11, 31, 10, 0, 0);
