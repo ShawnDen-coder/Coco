@@ -10,6 +10,7 @@ export type RpcActionHandler = (
 
 export interface ActionDispatcherDeps {
   onOpenView?: (target: ResolvedAppView) => void;
+  onOpenPluginSettings?: (pluginName?: string) => void;
   onPrefillInput: (text: string) => void;
   onAgentAction: (action: Extract<CocoUIAction, { layer: "agent" }>) => Promise<void> | void;
   onBlockedAction?: (reason: string, action: Extract<CocoUIAction, { layer: "rpc" }>) => void;
@@ -38,6 +39,11 @@ export function createActionDispatcher(deps: ActionDispatcherDeps) {
           const target = resolveAppView(action.uri);
           if (!target || !deps.onOpenView) throw new Error("此入口不可用");
           deps.onOpenView(target);
+          return undefined;
+        }
+        case "open_plugin_settings": {
+          if (!deps.onOpenPluginSettings) throw new Error("此入口不可用");
+          deps.onOpenPluginSettings(action.pluginName);
           return undefined;
         }
         case "open_url": {

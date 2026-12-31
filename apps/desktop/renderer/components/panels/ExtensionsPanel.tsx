@@ -18,9 +18,11 @@ const EMPTY_PLUGINS: PluginListDto = {
 export function ExtensionsPanel({
   embedded = false,
   focusMcp = false,
+  focusPlugin,
 }: {
   embedded?: boolean;
   focusMcp?: boolean;
+  focusPlugin?: string;
 } = {}) {
   const plugins = useTabData(EMPTY_PLUGINS, loadPlugins, "加载插件失败");
   const { error, loading, load } = plugins;
@@ -40,6 +42,7 @@ export function ExtensionsPanel({
       embedded={embedded}
       refreshToken={refreshToken}
       focusMcp={focusMcp}
+      focusPlugin={focusPlugin}
     />
   );
   if (embedded) {

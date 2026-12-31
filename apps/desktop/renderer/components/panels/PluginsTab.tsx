@@ -153,10 +153,8 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
       <FolderPlus className="h-4 w-4" />
     </Button>
   );
-  const isPluginExpanded = (name: string, hasCard: boolean) => {
-    if (!hasCard) return false;
-    return expandedPlugins[name] ?? false;
-  };
+  const isPluginExpanded = (name: string, initiallyExpanded: boolean) =>
+    Object.hasOwn(expandedPlugins, name) ? expandedPlugins[name] === true : initiallyExpanded;
 
   const togglePluginExpanded = (name: string, current: boolean) => {
     setExpandedPlugins((prev) => ({ ...prev, [name]: !current }));
@@ -175,16 +173,25 @@ export function usePluginTab(panel: TabData<PluginListDto>) {
   };
 }
 
+// The matching button mounts only after both the list and the settings card are ready.
+function focusPluginConfig(button: HTMLButtonElement | null) {
+  if (!button) return;
+  button.focus({ preventScroll: true });
+  button.scrollIntoView?.({ block: "start", behavior: "instant" });
+}
+
 export function PluginsTab({
   state,
   embedded,
   refreshToken = 0,
   focusMcp = false,
+  focusPlugin,
 }: {
   state: ReturnType<typeof usePluginTab>;
   embedded: boolean;
   refreshToken?: number;
   focusMcp?: boolean;
+  focusPlugin?: string;
 }) {
   const {
     panel,
@@ -263,7 +270,8 @@ export function PluginsTab({
                     ? { dot: "bg-muted-foreground/35", label: "未安装" }
                     : getInstalledStatus(plugin);
                   const SettingsCard = enabled ? getPluginSettingsCard(plugin.name) : undefined;
-                  const expanded = isPluginExpanded(plugin.name, Boolean(SettingsCard));
+                  const targeted = plugin.name === focusPlugin;
+                  const expanded = isPluginExpanded(plugin.name, targeted);
                   return (
                     <div key={plugin.name} className={embedded ? "py-1.5" : undefined}>
                       {!embedded && index > 0 && <InsetDivider />}
@@ -323,6 +331,7 @@ export function PluginsTab({
                             <Button
                               variant="ghost"
                               size="sm"
+                              ref={targeted ? focusPluginConfig : undefined}
                               title={expanded ? "收起配置" : "展开配置"}
                               aria-label={expanded ? "收起配置" : "展开配置"}
                               aria-expanded={expanded}

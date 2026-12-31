@@ -23,7 +23,10 @@ export async function seedAppViewSession(
   await mkdir(cwd, { recursive: true });
   await mkdir(sessions, { recursive: true });
   const manager = SessionManager.create(cwd, sessions);
-  if (includeWeather) seedWeatherAnswers(manager);
+  if (includeWeather) {
+    seedWeatherAnswers(manager);
+    seedAuthPrompt(manager);
+  }
   manager.appendMessage({ role: "user", content: "在哪里调整字号？", timestamp: Date.now() });
   const text = [
     intro,
@@ -54,6 +57,28 @@ function assistant(content) {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },
   };
+}
+
+function seedAuthPrompt(manager) {
+  const id = "login-required";
+  const name = "cli_call";
+  manager.appendMessage({ role: "user", content: "检查连接", timestamp: Date.now() });
+  manager.appendMessage({
+    ...assistant([{ type: "toolCall", id, name, arguments: {} }]),
+    stopReason: "toolUse",
+  });
+  manager.appendMessage({
+    role: "toolResult",
+    toolCallId: id,
+    toolName: name,
+    timestamp: Date.now(),
+    isError: false,
+    content: [{ type: "text", text: "AUTH_REQUIRED" }],
+    details: {
+      outcome: "rejected",
+      uiHint: { view: "auth", pinned: true, title: "ShotGrid 需要登录", system: "studio.shotgrid" },
+    },
+  });
 }
 
 function seedWeatherAnswers(manager) {
