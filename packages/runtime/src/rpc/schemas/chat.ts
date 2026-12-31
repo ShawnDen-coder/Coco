@@ -1,3 +1,4 @@
+import { type AppViewRoute, isAppViewRoute, MAX_APP_VIEWS } from "@coco/app-protocol";
 import { z } from "zod";
 import {
   ApprovalDecisionSchema,
@@ -9,6 +10,14 @@ import { UiActionStateDtoSchema } from "./domain.js";
 export const ClientCapabilitiesSchema = z.object({
   genui: z.enum(["openui", "none"]).default("none"),
   enabledMcpServers: z.array(z.string().min(1)).optional(),
+  appViews: z
+    .array(z.custom<AppViewRoute>(isAppViewRoute))
+    .max(MAX_APP_VIEWS)
+    .refine(
+      (routes) => new Set(routes.map((route) => route.path)).size === routes.length,
+      "Duplicate app view path",
+    )
+    .optional(),
 });
 export type ClientCapabilities = z.infer<typeof ClientCapabilitiesSchema>;
 

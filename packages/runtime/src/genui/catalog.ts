@@ -1,3 +1,4 @@
+import { APP_LINK_PREFIX, type AppViewRoute } from "@coco/app-protocol";
 import {
   OPENUI_CORE_ACTIONS,
   OPENUI_CORE_COMPONENT_GROUPS,
@@ -52,6 +53,23 @@ function formatPluginComponentGroups(
     lines.push(`Plugin positional examples:\n${examples.join("\n---\n")}`);
   }
   return lines;
+}
+
+export function formatAppViewPrompt(routes: readonly AppViewRoute[], openui: boolean): string {
+  const entries = routes.map(({ path, parameters }) => {
+    const fields = Object.entries(parameters).map(([key, type]) => `${key}: ${type}`);
+    return `${APP_LINK_PREFIX}${path}${fields.length ? ` (query: ${fields.join(", ")})` : ""}`;
+  });
+  return [
+    "[Client Capability] Embed Markdown [title](URI) inline in the sentence, with a readable menu path. The host displays the view title. Do not create a card just for navigation.",
+    openui
+      ? "Only inside an existing content card use OpenView(uri) instead. Never use open_url for app links."
+      : "",
+    "Only use the exact destinations below. Query fields marked ? are optional; dates use YYYY-MM-DD, IDs must be known. Never include secrets. A click opens a view, not a write or proof of completion.",
+    ...entries,
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function formatCoreOpenUIPrompt(
