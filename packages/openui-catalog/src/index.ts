@@ -149,8 +149,6 @@ export const CORE_EXAMPLES_BY_NAME: Readonly<Record<string, string>> = {
     'root = Card("变更预览", null, [], null, null, [diff])\ndiff = DiffCard("阈值调整", "city/上海", "a1b2c3d4", [{ field: "maxTempC", before: 35, after: 32 }], null)',
   RecoveryCard:
     'root = Card("待核实", null, [], null, null, [rec])\nrec = RecoveryCard("写入结果未知", "请先执行只读核实，禁止自动重试。", ["weather", "alerts", "--json"], "studio.weather.alerts", "city/上海")',
-  OpenView:
-    'root = Card("外观", null, [], null, null, [entry])\nentry = OpenView("coco://ui/settings/preferences")',
   Callout:
     'root = Card("通知", null, [], null, null, [note])\nnote = Callout("info", "说明", "这是一条简洁的状态提示。")',
 };

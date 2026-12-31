@@ -1,3 +1,4 @@
+import { buildAppLink } from "@coco/app-protocol";
 import {
   CORE_EXAMPLES_BY_NAME,
   OPENUI_CORE_ACTIONS,
@@ -12,6 +13,7 @@ import {
   type Library,
 } from "@openuidev/react-lang";
 import { z } from "zod/v4";
+import { listAppViewRoutes } from "@/lib/app-views";
 import { createVersionedNotifier } from "@/lib/owner-registry";
 import {
   ActionBar,
@@ -249,6 +251,12 @@ export function listOpenUIComponentCatalog(): OpenUICatalogEntryMeta[] {
     }));
   };
 
+  const exampleRoute = listAppViewRoutes().find(
+    (route) => Object.keys(route.parameters).length === 0,
+  );
+  const openViewExample = exampleRoute
+    ? `root = Card("应用入口", null, [], null, null, [entry])\nentry = OpenView("${buildAppLink(exampleRoute)}")`
+    : undefined;
   const builtinEntries: OpenUICatalogEntryMeta[] = Object.values(cocoOpenUILibrary.components).map(
     (comp) => ({
       name: comp.name,
@@ -257,7 +265,7 @@ export function listOpenUIComponentCatalog(): OpenUICatalogEntryMeta[] {
       isBuiltin: true,
       group: CORE_GROUP_BY_NAME.get(comp.name) ?? "基础组件",
       selfFramed: false,
-      example: CORE_EXAMPLES_BY_NAME[comp.name],
+      example: comp.name === "OpenView" ? openViewExample : CORE_EXAMPLES_BY_NAME[comp.name],
       args: toArgs(comp),
     }),
   );

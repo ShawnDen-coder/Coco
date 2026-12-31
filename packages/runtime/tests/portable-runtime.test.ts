@@ -157,7 +157,14 @@ it("runs a portable package through Pi: rejection, context, tools, one aggregate
     await expect(send("reject-this")).rejects.toThrow("fixture-denial");
     expect(bridge.getSnapshot().messages).toHaveLength(0);
     expect(requests).toHaveLength(0);
-    await send("first");
+    await bridge.send({
+      text: "first",
+      mode: "auto",
+      capabilities: {
+        genui: "none",
+        appViews: [{ path: "library/recent", parameters: {}, hint: "资料库 → 最近浏览" }],
+      },
+    });
     const idle = async () =>
       vi.waitFor(() => expect(bridge.getSnapshot().status).toBe("idle"), { timeout: 8000 });
     await idle();
@@ -173,6 +180,7 @@ it("runs a portable package through Pi: rejection, context, tools, one aggregate
     expect(JSON.stringify(requests[0])).toContain("fixture-user-context");
     const request = JSON.stringify(requests[0]);
     expect(request).toContain("You are Coco");
+    expect(request).toContain("coco://ui/library/recent — 资料库 → 最近浏览");
     expect(request).not.toContain("设置 → 扩展 → MCP 服务");
     expect(request).toContain("isolated-personal-skill");
     expect(request).not.toMatch(
@@ -198,6 +206,7 @@ it("runs a portable package through Pi: rejection, context, tools, one aggregate
     });
     await send("filtered", []);
     await idle();
+    expect(JSON.stringify(requests[3])).not.toContain("library/recent");
     expect(requests[3]?.tools?.some((t) => t.function.name.startsWith("mcp_"))).toBe(false);
     expect(JSON.stringify(requests[4])).toContain("fixture-tool-denial");
     expect(byEvent("PostToolUse")).toHaveLength(1);

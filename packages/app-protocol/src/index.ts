@@ -1,7 +1,6 @@
 /** Application-local navigation only. Never use this scheme to load resources. */
 export const APP_LINK_PREFIX = "coco://ui/";
 export const MAX_APP_VIEWS = 64;
-export const PREFERENCES_PATH = "settings/preferences";
 export const VIEW_PRESENTATIONS = Object.freeze(["dialog", "panel", "workspace"] as const);
 export type ViewPresentation = (typeof VIEW_PRESENTATIONS)[number];
 export type ViewParameters = Readonly<Record<string, "id" | "date" | "id?" | "date?">>;
@@ -10,6 +9,8 @@ export type ViewParameters = Readonly<Record<string, "id" | "date" | "id?" | "da
 export interface AppViewRoute {
   readonly path: string;
   readonly parameters: ViewParameters;
+  /** Optional single-line discovery text from the desktop, never from plugin declarations. */
+  readonly hint?: string;
 }
 
 export interface PluginViewSpec {
@@ -28,8 +29,23 @@ export interface AppViewIntent {
 const MAX_PARAMS = 8;
 const MAX_LENGTH = 2048;
 const pluginPath = /^plugins\/[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)*\/[a-z][a-z0-9-]{0,47}$/;
-const isPath = (path: string) =>
-  path === PREFERENCES_PATH || (path.length <= 192 && pluginPath.test(path));
+const builtinPath = /^[a-z][a-z0-9-]{0,47}(?:\/[a-z][a-z0-9-]{0,47})+$/;
+function pathKind(path: string): "builtin" | "plugin" | null {
+  if (path.length > 192) return null;
+  // Reserve the entire namespace, including malformed plugin addresses.
+  if (path.startsWith("plugins/")) return pluginPath.test(path) ? "plugin" : null;
+  return builtinPath.test(path) ? "builtin" : null;
+}
+
+function isHint(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 128 &&
+    value.trim().length > 0 &&
+    /^[\p{L}\p{N} →()、，,/-]+$/u.test(value)
+  );
+}
+
 const isKey = (key: string) =>
   /^[a-z][A-Za-z0-9]{0,31}$/.test(key) && !Object.hasOwn(Object.prototype, key);
 const isId = (value: string) => /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -77,20 +93,36 @@ function readFields(value: unknown, limit: number): Record<string, unknown> | nu
 }
 
 function readRoute(value: unknown): AppViewRoute | null {
-  const route = readFields(value, 2);
-  if (!route || typeof route.path !== "string" || !isPath(route.path)) return null;
-  const parameters = readFields(route.parameters, MAX_PARAMS);
-  if (!parameters || (route.path === PREFERENCES_PATH && Object.keys(parameters).length))
+  const route = readFields(value, 3);
+  if (!route || typeof route.path !== "string") return null;
+  const kind = pathKind(route.path);
+  if (
+    !kind ||
+    Object.keys(route).some((key) => key !== "path" && key !== "parameters" && key !== "hint")
+  )
     return null;
+  const parameters = readFields(route.parameters, MAX_PARAMS);
+  if (!parameters || (kind === "builtin" && Object.keys(parameters).length)) return null;
   for (const [key, rule] of Object.entries(parameters)) {
     if (!isKey(key) || (rule !== "date" && rule !== "date?" && rule !== "id" && rule !== "id?"))
       return null;
   }
-  return { path: route.path, parameters: parameters as ViewParameters };
+  const declaration = { path: route.path, parameters: parameters as ViewParameters };
+  if (!Object.hasOwn(route, "hint")) return declaration;
+  if (kind !== "builtin" || !isHint(route.hint)) return null;
+  return { ...declaration, hint: route.hint };
 }
 
 export function isAppViewRoute(value: unknown): value is AppViewRoute {
   return readRoute(value) !== null;
+}
+
+/** Host declarations are navigation-only and cannot occupy a plugin path. */
+export function builtinViewRoute(path: string, hint: string): AppViewRoute {
+  const route = readRoute({ path, parameters: {}, hint });
+  if (!route) throw new AppProtocolError("INVALID_ROUTE");
+  Object.freeze(route.parameters);
+  return Object.freeze(route);
 }
 
 /** The host supplies the owner. A declaration can't choose its own namespace. */
@@ -135,7 +167,9 @@ export function parseAppLink(uri: string): AppViewIntent | null {
   if (typeof uri !== "string" || uri.length > MAX_LENGTH || !uri.startsWith(APP_LINK_PREFIX))
     return null;
   const [path, query, extra] = uri.slice(APP_LINK_PREFIX.length).split("?");
-  if (!path || !isPath(path) || extra !== undefined) return null;
+  if (!path || extra !== undefined) return null;
+  const kind = pathKind(path);
+  if (!kind || (kind === "builtin" && query !== undefined)) return null;
   const params: Record<string, string> = {};
   if (query !== undefined) {
     const pairs = query.split("&");
@@ -154,7 +188,6 @@ export function parseAppLink(uri: string): AppViewIntent | null {
       params[key] = value;
     }
   }
-  if (path === PREFERENCES_PATH && query !== undefined) return null;
   return { path, params };
 }
 
@@ -163,7 +196,7 @@ function readParams(route: AppViewRoute, value: unknown): AppViewIntent["params"
   if (!params) return null;
   for (const [key, item] of Object.entries(params)) {
     const rule = route.parameters[key];
-    if (!rule || typeof item !== "string" || !isId(item)) return null;
+    if (typeof rule !== "string" || typeof item !== "string" || !isId(item)) return null;
     if (rule.startsWith("date") && !isDate(item)) return null;
   }
   for (const [key, rule] of Object.entries(route.parameters)) {
