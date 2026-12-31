@@ -49,6 +49,8 @@ pnpm dev
 
 开发模式下 Vite 仅在本机回环地址提供 Renderer 资源，不暴露后端 HTTP API。不要将开发构建指向你唯一一份正式数据目录。
 
+`pnpm dev` 的终端逐行显示诊断事件。按 `runtimeRunId` 串起一次启动、初始化、就绪和退出；`stage` 表示阶段，`elapsedMs` 是距本次启动的毫秒数。重启后可在 Electron 用户数据目录的 `logs/runtime.jsonl` 查看记录（不是 `DATA_DIR`）。单文件上限 1 MiB，保留上一份 `.1`；连接界面和插件清点等开发细节仅显示在终端。两种模式均不输出原始异常、凭证、对话内容或子进程 stderr。
+
 ### 运行打包版
 
 在 Windows 上运行安装程序，或从完整解包目录启动 `Coco.exe`，在 **设置 → 模型** 中填写 API Key（如 DeepSeek）即可使用。无需单独安装 Node.js、pnpm 或启动本地服务。
