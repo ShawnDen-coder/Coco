@@ -14,7 +14,7 @@ export function parseFieldPathList(raw, label) {
 }
 
 export function isPositiveInt(value) {
-  return typeof value === "number" && Number.isInteger(value) && value > 0;
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
 export function objectSchema(validate) {

@@ -54,3 +54,64 @@ it("separates installation, CLI contract and login; never drops read-only policy
   await run("authConnect", credentials);
   assert.equal((await run("authStatus")).data.info.source, "memory");
 });
+it("scopes nested filters with an outer AND, preserves unknown pagination and uses the correct schema operation", async () => {
+  const calls = [];
+  const { run, parse } = setup(async (args, opts) => {
+    calls.push([args, opts.stdin && JSON.parse(opts.stdin)]);
+    if (args[0] === "explain") return ok({ name: "code", type: "text" });
+    if (args[0] === "summarize") return ok({ summaries: { id: 12 }, groups: [] });
+    return ok([{ id: 1 }], { count: 1, hasMore: null });
+  });
+  const filters = {
+    filter_operator: "any",
+    filters: [
+      ["code", "is", "A"],
+      ["code", "is", "B"],
+    ],
+  };
+  const common = { entity: "Shot", projectId: 91, filters };
+  const order = [{ field_name: "code", direction: "asc" }];
+  const result = await run("find", { ...common, order, limit: 1, page: 2 });
+  assert.deepEqual(calls[0][1].filters, [filters, ["project", "is", { type: "Project", id: 91 }]]);
+  assert.deepEqual(calls[0][1].order, order);
+  assert.deepEqual(result.data.pagination, { count: 1, hasMore: null, page: 2, limit: 1 });
+  const totals = await run("summarize", {
+    ...common,
+    summaryFields: [{ field: "id", type: "count" }],
+    grouping: [{ field: "sg_status_list" }],
+  });
+  assert.equal(totals.data.summaries.id, 12);
+  assert.deepEqual(calls[1][1].filters, calls[0][1].filters);
+  assert.deepEqual(calls[1][0], ["summarize", "-f", "-", "--json"]);
+  const schema = await run("explain", { target: "Shot.code", projectId: 91 });
+  assert.notEqual(schema.details?.uiHint?.operationId, "studio.shotgrid.get");
+  await run("entities", { projectId: 91, search: "Task", limit: 10, offset: 20 });
+  assert.deepEqual(calls.at(-1)[0], [
+    "entities",
+    "-p",
+    "91",
+    "--search",
+    "Task",
+    "--limit",
+    "10",
+    "--offset",
+    "20",
+    "--json",
+  ]);
+  for (const invalid of [
+    { projectId: 0 },
+    { projectId: "91" },
+    { filters: {} },
+    { filters: "x" },
+    { filters: ["wrong"] },
+    { filters: { filter_operator: "any", filters: [null] } },
+    { page: -1 },
+    { order: [{}] },
+  ])
+    assert.equal(parse("find", { ...common, ...invalid }).success, false);
+  assert.equal(parse("summarize", { ...common, summaryFields: [] }).success, false);
+  await run("find", { entity: "Project", projectId: 91 });
+  assert.deepEqual(calls.at(-1)[1].filters, [["id", "is", 91]]);
+  await run("get", { entity: "Task", id: 7, retiredOnly: true });
+  assert.deepEqual(calls.at(-1)[0], ["get", "Task/7", "--retired", "--json"]);
+});
