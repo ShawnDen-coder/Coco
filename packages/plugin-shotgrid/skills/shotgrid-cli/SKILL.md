@@ -1,19 +1,29 @@
 ---
 
 name: shotgrid-cli
-description: 使用 studio.shotgrid 插件动态检查任意 ShotGrid 实体字段、查询记录，并输出可预览、可确认的生成式建单表单。
+description: 使用 studio.shotgrid 插件检查站点字段，按项目查询、分页或分组统计，预览建单并审批单条记录的更新、软删除和恢复。
 ---
 
-# ShotGrid 通用建单与查询规范
+# ShotGrid 查询、统计与单条变更
 
 不要把建单写死为某一种实体（如 `Ticket` 或 `Task`）。`shotgrid` CLI 和 `studio.shotgrid` 插件支持站点上的**任意实体**（`Shot`、`Asset`、`Task`、`Ticket`、`Note` 及自定义实体）。
 
 ## 标准工作流
 
-1. **优先使用内置的 `studio_shotgrid_*` 工具**：不要直接用 `bash` 执行 `shotgrid` 命令查站点（用户在「设置 → 扩展 → ShotGrid」填写的内存凭据不会注入 `bash`，只有插件工具能复用）。
-2. **先确认登录状态**：调用 `studio_shotgrid_authStatus`。若未连接，提示用户在「设置 → 扩展 → ShotGrid」卡片里填写站点和凭据（脚本密钥 / 账号密码 / 会话令牌，仅驻留内存不落盘），或切换到已有本地档案。
-3. **先查清真实实体和字段**：调用 `studio_shotgrid_entities`、`studio_shotgrid_explain`（传 `{ target: "Shot", projectId: 91, editable: true }` 或 `{ target: "Shot.sg_status_list", projectId: 91 }`）、`studio_shotgrid_find` 或 `studio_shotgrid_get`。
-4. **输出生成式建单表单**：收集完信息后，直接在回复中输出一个 ` ```shotgrid-form ` 代码块（保持 JSON 合法），让用户在卡片里核对、修改、预览 diff 并点确认创建：
+1. 优先使用当前可用的 ShotGrid 只读工具。找不到时用 `capability_search` 搜索操作，再用 `cli_inspect` 查看定义、`cli_call` 调用。下文的操作名都以 `studio.shotgrid.` 开头。不要通过 Bash 调用 CLI，插件的内存凭据仅在插件内可用。
+2. 用 `cliStatus` 检查安装、契约和只读模式，`authStatus` 检查登录。缓存令牌不等于已远程验证。如需连接，引导用户在「设置 → 扩展 → ShotGrid」自行登录，或在已注册时提供 [ShotGrid 工作台](coco://ui/plugins/studio.shotgrid/workbench)。不要索取、传递或输出凭据。打开工作台不代表已登录。
+3. 先用 `entities` 和 `explain` 确定实体、字段、权限与候选值。查全部字段时传 `{"target":"Shot","projectId":91,"editable":false}`，查状态候选值用 `{"target":"Shot.sg_status_list","projectId":91}`。按 `nextOffset` 翻页。
+
+## 查询与统计
+
+- 先明确项目。示例中的 91 不是默认项目。项目名有歧义时先查 Project 再请用户确认。找不到记录时不要擅自去掉项目约束。
+- `find` 示例：`{"entity":"Task","projectId":91,"fields":["content","sg_status_list"],"filters":[["sg_status_list","is","ip"]],"order":[{"field_name":"id","direction":"asc"}],"limit":25,"page":1}`。可用 `{"filter_operator":"any","filters":[...]}` 表达或条件；项目限制始终在外层取交集。读取已知单条记录用 `get`，回收站查询加 `retiredOnly:true`。
+- `meta.sourcePage` 是站点分页，`hasMore:null` 表示未知，按需增加 page 并保留条件和排序。外层 `hasMore` 和 `dataRef` 只对应本页的本地快照。不要把预览行数或一页数量当作总数。
+- 统计用 `summarize`，例如 `{"entity":"Task","projectId":91,"summaryFields":[{"field":"id","type":"count"}],"grouping":[{"field":"sg_status_list"}]}`。
+
+## 建单
+
+收集完信息后输出以下格式的表单，让用户核对、修改、预览并确认创建：
 
 ````markdown
 ```shotgrid-form
@@ -28,6 +38,10 @@ description: 使用 studio.shotgrid 插件动态检查任意 ShotGrid 实体字�
 ```
 ````
 
-5. **安全底线**：
-   - 必须先经用户点「预览变更」（`-n --json`），再由用户显式点「确认创建」（`-y`）。
-   - 如果写入遇到退出码 `7`（`WRITE_OUTCOME_UNKNOWN`），**绝不自动重试**，先用 `find` / `get` 只读核实记录是否已经存在。
+必须由用户先点「预览变更」，再点「确认创建」。不要代填确认或重复提交。
+
+## 更新、软删除与恢复
+
+1. 仅在用户明确要求修改时，先核实站点、实体名、记录 ID 和变更字段。只支持单条记录。`update` 传 `entity`、`id`、`data`；增删多实体关联要显式指定 `multiEntityUpdateModes` 的 `add` 或 `remove`。`delete` 是移入回收站，`revive` 是恢复。
+2. 仅预览时使用 `cli_preview`，不要调用写操作。执行需要宿主审批。只读、审批拒绝或目标变化时停止，不切换身份或绕过限制。
+3. 结果为 `unknown` 或退出码 7 时**绝不重试**。先用 `get` 或 `find` 只读核实，软删除用 `retiredOnly:true`。未确认前不得声称成功。

@@ -3,9 +3,21 @@
   "name": "studio.shotgrid",
   "version": "0.1.0",
   "displayName": "ShotGrid",
-  "description": "通用 ShotGrid CLI 拓展：支持任意实体动态字段检查、记录查询、生成式建单表单与安全预览写入。",
+  "description": "检查 ShotGrid CLI 与登录状态，按项目查询和统计记录，预览建单，审批单条更新、软删除与恢复。",
   "extensions": {
     "com.coco.desktop": {
+      "discovery": {
+        "summary": "ShotGrid 项目、资产、镜头与任务管理",
+        "useWhen": [
+          "查看镜头制作进度",
+          "查任务负责人",
+          "统计各状态数量",
+          "查询自定义实体和字段",
+          "创建或修改制作记录"
+        ],
+        "covers": ["实体及字段检查", "项目范围查询与分页", "服务端分组汇总", "单条变更预览和审批"],
+        "limitations": ["需要本机 ShotGrid CLI 与站点授权", "不支持批量写入"]
+      },
       "capabilities": {
         "contract": "./contract.js",
         "server": "./server.js",
