@@ -80,6 +80,49 @@ describe("JavaScript inputs at the V1 boundary", () => {
     ).toBe(false);
     expect(buildAppLink(route, Object.create(null))).toBe(uri);
   });
+  it("validates opt-in plugin descriptions without changing the URI or reading accessors", () => {
+    const described = { ...spec, description: "  查看项目排期、人员安排和每日任务。  " };
+    const snapshot = pluginViewRoute("demo.tools", described);
+    described.description = "changed";
+    expect(snapshot.description).toBe("查看项目排期、人员安排和每日任务。");
+    expect(buildAppLink(snapshot)).toBe(uri);
+    expect(matchesAppView(snapshot, { path: route.path, params: {} })).toBe(true);
+    expect(isAppViewRoute(snapshot)).toBe(true);
+    expect(route).not.toHaveProperty("description");
+    const max = "字".repeat(128);
+    expect(pluginViewRoute("demo.tools", { ...spec, description: max }).description).toBe(max);
+    for (const description of [
+      "",
+      "  ",
+      `${max}字`,
+      "abc\nwrite",
+      "a\u2066",
+      "a\u200b",
+      "x\u2028y",
+      "coco://ui/demo/view",
+      "```",
+      null,
+      7,
+      {},
+    ]) {
+      expect(() =>
+        pluginViewRoute("demo.tools", { ...spec, description } as PluginViewSpec),
+      ).toThrow(expect.objectContaining(invalidSpec));
+      expect(isAppViewRoute({ ...route, description })).toBe(false);
+    }
+    let reads = 0;
+    expect(() =>
+      pluginViewRoute("demo.tools", {
+        ...spec,
+        get description() {
+          reads++;
+          return "secret";
+        },
+      }),
+    ).toThrow(expect.objectContaining(invalidSpec));
+    expect(reads).toBe(0);
+  });
+
   it("rejects owner coercion, unexpected keys, control characters and invalid placement", () => {
     for (const owner of [undefined, null, 42, Symbol(), {}, "demo/other"]) {
       expect(() => pluginViewRoute(owner as string, spec)).toThrow(
@@ -94,6 +137,7 @@ describe("JavaScript inputs at the V1 boundary", () => {
       { title: "a\u2066" },
       { title: "a\u2028b" },
       { owner: "other" },
+      { hint: "fake host hint" },
       { parameters: null },
     ]) {
       expect(() => pluginViewRoute("demo", { ...spec, ...bad } as PluginViewSpec)).toThrow(

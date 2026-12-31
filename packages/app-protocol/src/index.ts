@@ -11,11 +11,15 @@ export interface AppViewRoute {
   readonly parameters: ViewParameters;
   /** Optional single-line discovery text from the desktop, never from plugin declarations. */
   readonly hint?: string;
+  /** Plugin-authored discovery data, never a host hint or a navigation argument. */
+  readonly description?: string;
 }
 
 export interface PluginViewSpec {
   readonly id: string;
   readonly title: string;
+  /** Optional one-line purpose for model discovery. Shared with the model, up to 128 characters. */
+  readonly description?: string;
   /** The host opens a dialog unless the plugin explicitly opts into another placement. */
   readonly presentation?: ViewPresentation;
   readonly parameters?: ViewParameters;
@@ -28,12 +32,20 @@ export interface AppViewIntent {
 
 const MAX_PARAMS = 8;
 const MAX_LENGTH = 2048;
-const pluginPath = /^plugins\/[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)*\/[a-z][a-z0-9-]{0,47}$/;
+const MAX_PATH_LENGTH = 192;
+const pluginPath = /^plugins\/([a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)*)\/[a-z][a-z0-9-]{0,47}$/;
 const builtinPath = /^[a-z][a-z0-9-]{0,47}(?:\/[a-z][a-z0-9-]{0,47})+$/;
+
+/** Derive provenance from the host-assigned namespace, not plugin-supplied metadata. */
+export function pluginViewOwner(path: string): string | null {
+  if (typeof path !== "string" || path.length > MAX_PATH_LENGTH) return null;
+  return pluginPath.exec(path)?.[1] ?? null;
+}
+
 function pathKind(path: string): "builtin" | "plugin" | null {
-  if (path.length > 192) return null;
+  if (path.length > MAX_PATH_LENGTH) return null;
   // Reserve the entire namespace, including malformed plugin addresses.
-  if (path.startsWith("plugins/")) return pluginPath.test(path) ? "plugin" : null;
+  if (path.startsWith("plugins/")) return pluginViewOwner(path) ? "plugin" : null;
   return builtinPath.test(path) ? "builtin" : null;
 }
 
@@ -43,6 +55,15 @@ function isHint(value: unknown): value is string {
     value.length <= 128 &&
     value.trim().length > 0 &&
     /^[\p{L}\p{N} →()、，,/-]+$/u.test(value)
+  );
+}
+
+function isPluginDescription(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 128 &&
+    /[\p{L}\p{N}]/u.test(value) &&
+    /^[\p{L}\p{N} ()（）、，。,.·!！?？/-]+$/u.test(value)
   );
 }
 
@@ -93,12 +114,14 @@ function readFields(value: unknown, limit: number): Record<string, unknown> | nu
 }
 
 function readRoute(value: unknown): AppViewRoute | null {
+  // A host hint and a plugin description are mutually exclusive.
   const route = readFields(value, 3);
   if (!route || typeof route.path !== "string") return null;
   const kind = pathKind(route.path);
+  if (!kind) return null;
+  const metadataKey = kind === "builtin" ? "hint" : "description";
   if (
-    !kind ||
-    Object.keys(route).some((key) => key !== "path" && key !== "parameters" && key !== "hint")
+    Object.keys(route).some((key) => key !== "path" && key !== "parameters" && key !== metadataKey)
   )
     return null;
   const parameters = readFields(route.parameters, MAX_PARAMS);
@@ -108,9 +131,10 @@ function readRoute(value: unknown): AppViewRoute | null {
       return null;
   }
   const declaration = { path: route.path, parameters: parameters as ViewParameters };
-  if (!Object.hasOwn(route, "hint")) return declaration;
-  if (kind !== "builtin" || !isHint(route.hint)) return null;
-  return { ...declaration, hint: route.hint };
+  if (!Object.hasOwn(route, metadataKey)) return declaration;
+  if (kind === "builtin") return isHint(route.hint) ? { ...declaration, hint: route.hint } : null;
+  if (!isPluginDescription(route.description)) return null;
+  return { ...declaration, description: route.description.trim() };
 }
 
 export function isAppViewRoute(value: unknown): value is AppViewRoute {
@@ -127,12 +151,14 @@ export function builtinViewRoute(path: string, hint: string): AppViewRoute {
 
 /** The host supplies the owner. A declaration can't choose its own namespace. */
 export function pluginViewDefinition(owner: string, spec: PluginViewSpec) {
-  const fields = readFields(spec, 4);
+  const fields = readFields(spec, 5);
   if (
     !fields ||
     typeof owner !== "string" ||
-    owner.length > 192 ||
-    Object.keys(fields).some((key) => !["id", "title", "presentation", "parameters"].includes(key))
+    owner.length > MAX_PATH_LENGTH ||
+    Object.keys(fields).some(
+      (key) => !["id", "title", "description", "presentation", "parameters"].includes(key),
+    )
   ) {
     throw new AppProtocolError("INVALID_VIEW");
   }
@@ -148,7 +174,11 @@ export function pluginViewDefinition(owner: string, spec: PluginViewSpec) {
   ) {
     throw new AppProtocolError("INVALID_VIEW");
   }
-  const route = readRoute({ path: `plugins/${owner}/${id}`, parameters });
+  const route = readRoute({
+    path: `plugins/${owner}/${id}`,
+    parameters,
+    ...(fields.description === undefined ? {} : { description: fields.description }),
+  });
   if (!route) throw new AppProtocolError("INVALID_VIEW");
   Object.freeze(route.parameters);
   return {

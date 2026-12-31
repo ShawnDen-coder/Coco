@@ -7,6 +7,7 @@ import {
   type PluginViewSpec,
   parseAppLink,
   pluginViewDefinition,
+  pluginViewOwner,
   type ViewPresentation,
 } from "@coco/app-protocol";
 import type { AppViewProps } from "@coco/plugin-sdk/renderer";
@@ -58,7 +59,7 @@ export function createAppViewRegistry<Host>(builtins: readonly BuiltinViewSpec<H
   ) {
     const otherViews = views
       .values()
-      .filter((view) => !view.route.path.startsWith(`plugins/${owner}/`));
+      .filter((view) => view.kind !== "plugin" || pluginViewOwner(view.route.path) !== owner);
     if (otherViews.length + declarations.length > MAX_APP_VIEWS)
       throw new Error("Too many registered app views");
     const pending = new Map<string, PluginView>();
