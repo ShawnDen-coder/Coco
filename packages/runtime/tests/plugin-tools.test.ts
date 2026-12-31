@@ -118,6 +118,22 @@ describe("buildReadOnlyPluginTools", () => {
     expect(observedPrincipal).toEqual({ authMode: "local", scopes: ["plugin:read"] });
     expect(token).toBe("in-memory-secret");
 
+    // Discovery must use the same effective read policy as the direct loadout,
+    // even if all slots are occupied and a non-writing operation has elevated risk.
+    expect(buildReadOnlyPluginTools(operations, host, { maxDirectReadTools: 0 })).toEqual([]);
+    const catalog = buildCliMetaTools(operations, host).find((tool) => tool.name === "cli_catalog");
+    if (!catalog) throw new Error("Missing catalog");
+    const reads = await catalog.execute(
+      "catalog",
+      { effect: "read" },
+      undefined,
+      undefined,
+      {} as never,
+    );
+    expect(reads.details).toMatchObject({
+      count: 1,
+      operations: [{ operationId: "studio.mock.entities" }],
+    });
     // Hot-disable prevents stale tool invocations inside already-open sessions.
     host.setEnabled("studio.mock", false);
     const disabledRes = await tool.execute("call-2", {}, undefined, undefined, {} as never);
@@ -126,6 +142,59 @@ describe("buildReadOnlyPluginTools", () => {
     );
     expect(disabledParsed.outcome).toBe("failed");
     expect(disabledParsed.details.code).toBe("PLUGIN_DISABLED");
+    host.setEnabled("studio.mock", true);
+    const stale = await tool.execute("old", {}, undefined, undefined, {} as never);
+    expect(stale.details).toMatchObject({ outcome: "failed" });
+    const fresh = buildReadOnlyPluginTools(operations, host)[0];
+    const refreshed = await fresh?.execute("new", {}, undefined, undefined, {} as never);
+    expect(refreshed?.details).toMatchObject({ outcome: "applied" });
+  });
+
+  it("does not shadow built-in, MCP or catalog tools, and suffixes long names within Pi limits", () => {
+    const operations = createOperationRegistry();
+    const host = createPluginHost({ operations });
+    const manifest = {
+      name: "studio.mock",
+      version: "0.1.0",
+      title: "Test",
+      description: "Example",
+      capabilities: { server: "./server.js" },
+      permissions: { commands: [], toolsets: [] },
+    };
+    const base = "x".repeat(64);
+    host.activate(manifest, {
+      name: manifest.name,
+      version: manifest.version,
+      declare(builder) {
+        for (const operationId of [
+          "bash",
+          "mcp.user.web.fetch",
+          "cli.call",
+          base,
+          `${base}.other`,
+        ]) {
+          builder.operation({
+            operationId,
+            description: "read",
+            system: manifest.name,
+            declaredRiskLevel: "read",
+            hasWrites: false,
+            inputSchema: z.object({}),
+            preview: async () => ({
+              targetUris: [],
+              preimageHash: "0",
+              diffs: [],
+              affectedRows: 0,
+            }),
+            execute: async () => ({ outcome: "confirmed", data: {} }),
+          });
+        }
+      },
+    });
+    const tools = buildReadOnlyPluginTools(operations, host, {
+      reservedToolNames: new Set(["bash"]),
+    });
+    expect(tools.map((t) => t.name)).toEqual([base, `${base.slice(0, 62)}_2`]);
   });
 
   it("wraps read outputs in compact dataRef receipts with uiHint and exposes progressive meta-tools", async () => {
