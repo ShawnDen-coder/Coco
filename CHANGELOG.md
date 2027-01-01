@@ -2,6 +2,32 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.10.0](https://github.com/ShawnDen-coder/Coco/compare/d0571706193d86cfcda465e1863be9a787122ee0..v0.10.0) - 2027-01-01
+#### Features
+- (**desktop**) separate answer rendering from contextual app views - ([35ef731](https://github.com/ShawnDen-coder/Coco/commit/35ef73114a2be567caa48d678cf1222651da7fa3)) - ShawnDen-coder
+- (**planner**) separate snapshot answers from live schedule edits - ([3cdbe2a](https://github.com/ShawnDen-coder/Coco/commit/3cdbe2afcb5b3251f70153084c791ca1f4be8acd)) - ShawnDen-coder
+- (**resources**) verify exclusive selection handoffs across views - ([4ccf01e](https://github.com/ShawnDen-coder/Coco/commit/4ccf01e8408c772ade98d095b786bce1c88ba444)) - ShawnDen-coder
+- (**runtime**) reserve view submissions through the change set engine - ([5b73a25](https://github.com/ShawnDen-coder/Coco/commit/5b73a258261de7bcb291b894dc9af6048ea38b41)) - ShawnDen-coder
+- (**runtime**) select installed answer widgets by operation and owner - ([d057170](https://github.com/ShawnDen-coder/Coco/commit/d0571706193d86cfcda465e1863be9a787122ee0)) - ShawnDen-coder
+- (**shotgrid**) open verified selections and creation drafts inline - ([edb5fe7](https://github.com/ShawnDen-coder/Coco/commit/edb5fe785944dcc8de7b9fd263030af4120dde44)) - ShawnDen-coder
+- (**weather**) replay answer snapshots and open live views on demand - ([ee54ade](https://github.com/ShawnDen-coder/Coco/commit/ee54ade263d2f90294f3b604e28dd07911178960)) - ShawnDen-coder
+#### Bug Fixes
+- (**chat**) reconcile settled Pi entries and preserve answer identity on reload - ([9351f05](https://github.com/ShawnDen-coder/Coco/commit/9351f055f9fa85e76270151e9ec39517f4882e70)) - ShawnDen-coder
+- (**desktop**) share action guards and preserve blank numeric inputs - ([172b64f](https://github.com/ShawnDen-coder/Coco/commit/172b64f94e3e8d346ea6651f1983716e3287cb47)) - ShawnDen-coder
+- (**protocol**) share contextual view addresses and validation - ([7e34fff](https://github.com/ShawnDen-coder/Coco/commit/7e34fff99adec39ef7b851feb2b6136892defa64)) - ShawnDen-coder
+- (**resources**) bound selection verification and isolate snapshot requests - ([c2e7ce6](https://github.com/ShawnDen-coder/Coco/commit/c2e7ce668df51e3086187a5f89e6ded8a0919a74)) - ShawnDen-coder
+- (**runtime**) allow fresh approvals only after safe submission failures - ([328b057](https://github.com/ShawnDen-coder/Coco/commit/328b0571d0ea572db6b073b5a2424b9e0acb5792)) - ShawnDen-coder
+- (**runtime**) bind tool receipts to registered operations and owners - ([449d5a2](https://github.com/ShawnDen-coder/Coco/commit/449d5a27db60a0aa3aa2b79b99b36fe6c777731a)) - ShawnDen-coder
+#### Documentation
+- (**plugins**) clarify submission recovery and retry conditions - ([282b733](https://github.com/ShawnDen-coder/Coco/commit/282b73310ecdce927d993eb9c7f3bd4e10518b13)) - ShawnDen-coder
+- (**plugins**) explain answer widgets and app view handoffs - ([a1e28f5](https://github.com/ShawnDen-coder/Coco/commit/a1e28f583f9deb38595359ae5ce435b29c795701)) - ShawnDen-coder
+#### Tests
+- (**desktop**) exercise plugin replay and contextual view interactions - ([928ce6d](https://github.com/ShawnDen-coder/Coco/commit/928ce6d9ce5c97308a12e275f7b3ae432f10de29)) - ShawnDen-coder
+#### Refactoring
+- (**genui**) select answer widgets once per agent start - ([b8b376c](https://github.com/ShawnDen-coder/Coco/commit/b8b376cedf76060dcce62ccd9c59b3cd060bf9b8)) - ShawnDen-coder
+
+- - -
+
 ## [v0.9.0](https://github.com/ShawnDen-coder/Coco/compare/482e62c0c6bf86cb1376c0b04edb7ec6e0ffb510..v0.9.0) - 2027-01-01
 #### Features
 - (**desktop**) protect plugin credentials with system storage - ([fd19c7b](https://github.com/ShawnDen-coder/Coco/commit/fd19c7b984fc3d8b04252b203306aa1933c3b433)) - ShawnDen-coder
