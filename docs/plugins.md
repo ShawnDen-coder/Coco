@@ -49,6 +49,38 @@ const result = await invokeOperation(greet, { name: "Coco" });
 
 Runtime 默认不允许插件启动命令或访问外部地址。桌面发行配置预设 ShotGrid 命令和 Open-Meteo 地址。`COCO_PLUGIN_ALLOWED_COMMANDS` 和 `COCO_PLUGIN_ALLOWED_URLS` 分别替换相应列表，用逗号分隔，空字符串表示全部禁止。插件声明不能授予权限。
 
+## 回答组件还是应用视图？
+
+看用户下一步要做什么。同一个回答下方可以同时有结果和工作入口。比如，用户查询任务后，先用 `DataTable` 展示本次筛选的快照；只有用户选择浏览最新数据时，才打开项目表格。实时表格不会继承上一次查询的筛选条件。
+
+- **展示结果**：优先使用宿主组件。需要天气趋势、日程等专业展示时，用 `builder.openuiComponent` 注册回答组件。通过 `host.useTurnPreviews` 或 `host.useTurnDataRef` 取同一回答中本插件的操作结果。缺少数据时给出加载入口，不要在挂载时自动查询或修改数据。
+- **持续工作**：用 `builder.appView` 注册视图，例如预警管理、完整排期或建单。位置由 `presentation` 决定：`inline` 在原回答下方，其他选项是 `dialog`、`panel` 和 `workspace`。普通导航用应用链接；`OpenView(uri)` 只导航，不提交。
+- **解析特殊格式或兼容旧消息**：用 `builder.blockRenderer`。宿主也通过这层解析 `openui`。不要为同一张卡片再设计一种模型输出语法。旧版天气和建单代码块现在只显示入口，用户点击后才加载。
+
+桌面端等回答结束且代码块闭合后再挂载插件回答组件。设置中的组件库只展示插件示例源码。插件仍是可信代码，这些展示规则不能替代运行时授权。
+
+### 传递工作上下文
+
+普通链接不携带草稿或记录。需要上下文时，注册无路由参数的内联视图，第三个参数指定来源。这类视图不会出现在普通应用链接目录中。
+
+```ts
+builder.appView(
+  { id: "create", title: "核对并创建", presentation: "inline" },
+  Create,
+  { requires: "draft" },
+);
+// 在本插件的回答组件中返回入口。用户点击后，Create 才收到 draft。
+return host.renderViewLink?.("create", { title: "示例" });
+```
+
+上例传递的是候选值，最多 8 KiB。不要传凭据、令牌或确认状态。打开后重新读取字段定义，校验输入并预览。需要审批的单次提交使用 `submission.submit(operationId, input)`；重新打开时先查 `submission.status(operationId)`。关闭视图会丢弃未提交的编辑，已登记的执行结果由 ChangeSet 保存。结果未知时先核实，不能自动重试。不同回答中的入口不能互相防重。
+
+核对已有记录时，注册 `{ requires: "selection" }`，在 `renderResources` 的选项中把 `selectionView` 设为该视图 ID。用户从当前页选择最多 20 条记录。宿主复核归属、权限、记录内容和草稿版本，一次性交接只读值，随即释放临时工作区。用 `renderSelection?.()` 沿用表格中的字段名称和格式。选择不授予写权限。
+
+### 让模型选对组件
+
+服务端声明组件签名和位置参数示例，桌面端注册同名组件。宿主按当前任务、插件归属和客户端已加载清单选择最多 8 个插件组件，说明合计不超过 4 KiB。用 `operations` 限定哪些操作的回执可以推荐组件；空数组表示不在工具回执中推荐。组件不可用时，保留文字或工具结果，不编造入口。
+
 ## 建立自己的插件目录
 
 1. 复制 `examples/plugin-hello-ts/` 到 `packages/plugin-<name>/`，跳过 `dist/` 和 `node_modules/`。更改包名、清单、共享标识及测试中的预期值。
