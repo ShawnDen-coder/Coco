@@ -8,7 +8,7 @@ import type {
 import { defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import * as React from "react";
 import { z } from "zod/v4";
-import { PluginAnswerLink } from "@/components/AppViewButton";
+import { AnswerStatement, PluginAnswerLink } from "@/components/AppViewButton";
 import { useOpenUICardContext } from "@/genui/card-context";
 import {
   checkOpenUINames,
@@ -236,7 +236,11 @@ export function activateWebPlugin(
             const ctx = useOpenUICardContext();
             if (ctx.isStreaming || !ctx.closed)
               return React.createElement("span", { role: "status" }, "正在生成内容…");
-            return React.createElement(Component, props);
+            return React.createElement(
+              AnswerStatement.Provider,
+              { value: props.statementId },
+              React.createElement(Component, props),
+            );
           },
         },
         {

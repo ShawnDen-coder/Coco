@@ -58,33 +58,48 @@ export function filterUnreferencedPinnedTools(
   if (!toolCalls || toolCalls.length === 0) return [];
   const openuiCode = segments
     .flatMap((seg) =>
-      seg.type === "block" && seg.lang.toLowerCase() === "openui" ? [seg.code] : [],
+      seg.type === "block" && seg.closed && seg.lang.toLowerCase() === "openui" ? [seg.code] : [],
     )
     .join("\n");
   const hasExactRef = (dataRef: string): boolean => {
     const escaped = dataRef.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`(?:^|[^A-Za-z0-9_-])${escaped}(?:$|[^A-Za-z0-9_-])`).test(openuiCode);
   };
-  const usesPluginOpenUIComponent = (ownerId: string | undefined): boolean => {
-    if (!ownerId || !openuiCode) return false;
-    const names = getOwnerOpenUIComponents(ownerId);
-    return names.some((name) => new RegExp(`\\b${name}\\s*\\(`).test(openuiCode));
-  };
+  const calls = new Set(
+    Array.from(
+      openuiCode.replace(/"(?:[^"\\]|\\.)*"/g, "").matchAll(/\b([A-Z][A-Za-z0-9]+)\s*\(/g),
+      (match) => match[1],
+    ),
+  );
+  function widgetsFor(hint: NonNullable<ToolCallView["uiHint"]>) {
+    if (!hint.ownerId || !hint.answerWidgets?.length) return [];
+    const installed = getOwnerOpenUIComponents(hint.ownerId);
+    return hint.answerWidgets.filter((name) => installed.includes(name));
+  }
 
   const kept = toolCalls.filter((tool) => {
     const hint = tool.uiHint;
     if (!hint?.pinned || isProcessTable(tool, hasCustomRenderer)) return false;
     if (hint.view === "recovery" || hint.view === "auth") return true;
-    // If the Agent explicitly composed bespoke OpenUI component(s) from this plugin, avoid duplicating the fallback card.
-    if (usesPluginOpenUIComponent(hint.ownerId)) return false;
-    // While streaming, defer fallback cards for plugins that own composable OpenUI widgets so they never flash and disappear.
+    // An unrelated entry from the same plugin (e.g. a creation form) does not
+    // render this result. Old receipts without an association keep their fallback.
+    const widgets =
+      tool.status === "completed" && tool.outcome === "confirmed" ? widgetsFor(hint) : [];
+    if (options?.deferPluginFallback && widgets.length) return false;
+    // A component can read the latest matching snapshot. It is not evidence
+    // that it also showed every other query for the same operation.
     if (
-      options?.deferPluginFallback &&
-      hint.ownerId &&
-      getOwnerOpenUIComponents(hint.ownerId).length > 0
-    ) {
+      widgets.some((name) => calls.has(name)) &&
+      !toolCalls.some(
+        (other) =>
+          other !== tool &&
+          other.dataRef !== tool.dataRef &&
+          other.status === "completed" &&
+          other.outcome === "confirmed" &&
+          other.uiHint?.operationId === hint.operationId,
+      )
+    )
       return false;
-    }
     // Otherwise keep plugin-owned custom widgets visible even if the model echoed `dataRef` in generic OpenUI.
     if (
       hint.operationId &&
@@ -245,7 +260,6 @@ function Answer({
 
 const CompletedMessageRow = memo(function CompletedMessageRow({
   msg,
-  occurrence,
   sessionId,
   foldCompletedTurns,
   actionStates,
@@ -253,7 +267,6 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
   onAction,
 }: {
   msg: ChatMessage;
-  occurrence: number;
   sessionId: string;
   foldCompletedTurns: boolean;
   actionStates: Record<string, UiActionStateDto>;
@@ -319,7 +332,6 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
         tools={msg.toolCalls}
         pinnedTools={pinnedTools}
         messageId={msg.id}
-        occurrence={occurrence}
         segments={segments}
         sessionId={sessionId}
         actionStates={actionStates}
@@ -365,17 +377,7 @@ export function MessageTranscript({
     getOpenUILibraryVersion,
     getOpenUILibraryVersion,
   );
-  // Pi reloads can replace ephemeral turn ids. Distinguish repeated identical answers
-  // without deriving identity from a mutable table row or user edits.
-  const occurrences = useMemo(() => {
-    const counts = new Map<string, number>();
-    return state.messages.map((msg) => {
-      if (msg.role !== "assistant") return 0;
-      const occurrence = counts.get(msg.text) ?? 0;
-      counts.set(msg.text, occurrence + 1);
-      return occurrence;
-    });
-  }, [state.messages]);
+
   const activeSegments = useMemo(
     () => (state.activeTurnText ? splitMessageSegments(state.activeTurnText) : []),
     [state.activeTurnText],
@@ -420,11 +422,10 @@ export function MessageTranscript({
           </div>
         )}
 
-        {state.messages.map((msg, index) => (
+        {state.messages.map((msg) => (
           <CompletedMessageRow
             key={msg.id}
             msg={msg}
-            occurrence={occurrences[index] ?? 0}
             sessionId={state.sessionId}
             foldCompletedTurns={foldCompletedTurns}
             actionStates={state.uiActionStates}
@@ -455,7 +456,7 @@ export function MessageTranscript({
               messageId={state.activeTurnId || "active-turn"}
               segments={activeSegments}
               sessionId={state.sessionId}
-              isTurnStreaming={isRunning}
+              isTurnStreaming={true}
               actionStates={state.uiActionStates}
               invalidatedEntities={state.invalidatedEntities}
               onAction={onAction}

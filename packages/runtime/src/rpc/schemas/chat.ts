@@ -257,6 +257,12 @@ export const CocoEventSchema = z.discriminatedUnion("type", [
     type: z.literal("turn_end"),
     turnId: z.string(),
     stopReason: z.enum(["completed", "aborted", "error"]),
+    transcript: z
+      .object({
+        optimisticIds: z.array(z.string()),
+        messages: z.array(ChatMessageSchema),
+      })
+      .optional(),
   }),
   z.object({
     ...EventBase,
