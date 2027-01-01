@@ -38,13 +38,30 @@ export interface AppViewIntent {
 const MAX_PARAMS = 8;
 const MAX_LENGTH = 2048;
 const MAX_PATH_LENGTH = 192;
-const pluginPath = /^plugins\/([a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)*)\/[a-z][a-z0-9-]{0,47}$/;
+const pluginOwner = /^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)*$/;
+export function isPluginViewId(id: unknown): id is string {
+  return typeof id === "string" && /^[a-z][a-z0-9-]{0,47}$/.test(id);
+}
+
+/** Contextual views never carry parameters in their address. */
+export function pluginViewLink(owner: string, id: string): string | null {
+  if (typeof owner !== "string" || !isPluginViewId(id)) return null;
+  const path = `plugins/${owner}/${id}`;
+  return pluginViewOwner(path) === owner ? APP_LINK_PREFIX + path : null;
+}
 const builtinPath = /^[a-z][a-z0-9-]{0,47}(?:\/[a-z][a-z0-9-]{0,47})+$/;
 
 /** Derive provenance from the host-assigned namespace, not plugin-supplied metadata. */
 export function pluginViewOwner(path: string): string | null {
   if (typeof path !== "string" || path.length > MAX_PATH_LENGTH) return null;
-  return pluginPath.exec(path)?.[1] ?? null;
+  const [namespace, owner, id, ...extra] = path.split("/");
+  return namespace === "plugins" &&
+    owner &&
+    pluginOwner.test(owner) &&
+    isPluginViewId(id) &&
+    !extra.length
+    ? owner
+    : null;
 }
 
 function pathKind(path: string): "builtin" | "plugin" | null {
@@ -169,8 +186,7 @@ export function pluginViewDefinition(owner: string, spec: PluginViewSpec) {
   }
   const { id, title, presentation = "dialog", parameters = {} } = fields;
   if (
-    typeof id !== "string" ||
-    id.length > 48 ||
+    !isPluginViewId(id) ||
     typeof title !== "string" ||
     title.length > 64 ||
     !title.trim() ||

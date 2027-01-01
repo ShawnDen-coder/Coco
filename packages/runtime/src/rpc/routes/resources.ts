@@ -1,3 +1,4 @@
+import { isPluginViewId } from "@coco/app-protocol";
 import { z } from "zod";
 import { resourceKey } from "../../domain/resource-contract.js";
 import { base, operator, type RpcContext, requireDep } from "./shared.js";
@@ -223,13 +224,15 @@ export const resourceRouter = {
       (await resolve(context, input)).dismiss(input.proposalId, input.proposalRevision),
     ),
   takeContext: operator
-    .input(session.extend({ contextRef: ref, owner: ref, viewId: resourceKey }))
+    .input(
+      session.extend({ contextRef: ref, owner: ref, viewId: z.custom<string>(isPluginViewId) }),
+    )
     .handler(({ context, input }) => {
       const { access, resources } = scope(context, input);
       return resources.takeContext(access, input.contextRef, input.owner, input.viewId);
     }),
   handoff: operator
-    .input(workspace.extend({ viewId: resourceKey, rowRefs: selection }))
+    .input(workspace.extend({ viewId: z.custom<string>(isPluginViewId), rowRefs: selection }))
     .handler(({ context, input }) => {
       const { resources, access } = scope(context, input);
       return resources.handoff(access, input.workspaceRef, input.rowRefs, input.viewId);
