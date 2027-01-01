@@ -2,6 +2,49 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.9.0](https://github.com/ShawnDen-coder/Coco/compare/482e62c0c6bf86cb1376c0b04edb7ec6e0ffb510..v0.9.0) - 2027-01-01
+#### Features
+- (**desktop**) protect plugin credentials with system storage - ([fd19c7b](https://github.com/ShawnDen-coder/Coco/commit/fd19c7b984fc3d8b04252b203306aa1933c3b433)) - ShawnDen-coder
+- (**desktop**) open scoped resource tables under the originating answer - ([0890e33](https://github.com/ShawnDen-coder/Coco/commit/0890e3357f2fdcbbe1e67488313be8fd4721e691)) - ShawnDen-coder
+- (**desktop**) filter answer tables and inspect rows in place - ([d9234eb](https://github.com/ShawnDen-coder/Coco/commit/d9234eb4764aa16ef2b228c99102649e13d11d94)) - ShawnDen-coder
+- (**plugins**) support a default scope for inline resource tables - ([6c5f22e](https://github.com/ShawnDen-coder/Coco/commit/6c5f22ec29608abf3e134ab60758c8f3066ae57e)) - ShawnDen-coder
+- (**protocol**) declare inline views and host-rendered resource tables - ([775a1f8](https://github.com/ShawnDen-coder/Coco/commit/775a1f8f9eac4c71f9a05122cc8ae137a47340fe)) - ShawnDen-coder
+- (**runtime**) scope encrypted plugin connections to active installations - ([fcfb14f](https://github.com/ShawnDen-coder/Coco/commit/fcfb14f1029b07f38588d07ae8dec66516f3cfdf)) - ShawnDen-coder
+- (**shotgrid**) restore verified connections and default projects across restarts - ([903c5f7](https://github.com/ShawnDen-coder/Coco/commit/903c5f745ddf1f9da47501de19f0c34b30f3dd4a)) - ShawnDen-coder
+- (**shotgrid**) replace the workbench with inline project browsing - ([b3b63f0](https://github.com/ShawnDen-coder/Coco/commit/b3b63f03052c042a4809c8f7ce2111a95131e336)) - ShawnDen-coder
+- (**shotgrid**) verify project scope and expose read-only resource queries - ([eb41b6a](https://github.com/ShawnDen-coder/Coco/commit/eb41b6a8593ce798bbdab4fc3eb3293839c80dd6)) - ShawnDen-coder
+#### Bug Fixes
+- (**execution**) require durable approval evidence and isolate write previews - ([d8625f1](https://github.com/ShawnDen-coder/Coco/commit/d8625f159d75aa9dac76de529b86dcf377814991)) - ShawnDen-coder
+- (**execution**) revalidate preview evidence and scheduler grants before writes - ([ada4bd3](https://github.com/ShawnDen-coder/Coco/commit/ada4bd3cc5c372223f6523f5c44c8906a3447b97)) - ShawnDen-coder
+- (**planner**) share persisted overlay state across tools and views - ([51f19aa](https://github.com/ShawnDen-coder/Coco/commit/51f19aa6c98225091bb5a8300967c0d3eed76baa)) - ShawnDen-coder
+- (**plugins**) invalidate stale form previews and load weather on tab selection - ([a93b169](https://github.com/ShawnDen-coder/Coco/commit/a93b169d7a10a7106dabc28abe7a02232fe5f4d3)) - ShawnDen-coder
+- (**plugins**) publish isolated revisions and roll back failed host transitions - ([05772df](https://github.com/ShawnDen-coder/Coco/commit/05772dfea0b69054834e00b834706ec890106e34)) - ShawnDen-coder
+- (**runtime**) enforce approval at dispatch and preserve settled write outcomes - ([f84f5be](https://github.com/ShawnDen-coder/Coco/commit/f84f5bec286d0f60678faa66320ffa5825d0a387)) - ShawnDen-coder
+- (**shotgrid**) restrict local profile management to desktop settings - ([7483a63](https://github.com/ShawnDen-coder/Coco/commit/7483a633e7fcaf4c175898a9dbe5ef15abf8e2c4)) - ShawnDen-coder
+#### Documentation
+- (**desktop**) explain local credentials and profile import boundaries - ([b6ce24e](https://github.com/ShawnDen-coder/Coco/commit/b6ce24ea14e9aeb1c5e28cd2047aadf4fec43b0a)) - ShawnDen-coder
+- (**research**) outline external identity and access controls - ([c560f30](https://github.com/ShawnDen-coder/Coco/commit/c560f3075ae44c84ecabef739f0b4233b4e04d54)) - ShawnDen-coder
+- (**resources**) explain inline browsing and snapshot limits - ([35d48a3](https://github.com/ShawnDen-coder/Coco/commit/35d48a3e40d4c8a853f8f384f757c942185dd4fe)) - ShawnDen-coder
+#### Tests
+- (**coverage**) measure host and shipped plugin behavior separately - ([4df4c8f](https://github.com/ShawnDen-coder/Coco/commit/4df4c8f91620bb95fc35be0936cbabc11c4b4a56)) - ShawnDen-coder
+- (**desktop**) cover session isolation and resource navigation - ([67dfe18](https://github.com/ShawnDen-coder/Coco/commit/67dfe187fdfea895242380c02210eeeb79c3a42b)) - ShawnDen-coder
+#### Refactoring
+- (**agent**) isolate tool completion and turn settlement - ([434696c](https://github.com/ShawnDen-coder/Coco/commit/434696c1d4de2a85c9a627127ef5070440497ff9)) - ShawnDen-coder
+- (**agent**) bound tool receipts and select task-relevant widget signatures - ([7a5a541](https://github.com/ShawnDen-coder/Coco/commit/7a5a5415ce4d61dcbb8412bb15c8034433cbb0f8)) - ShawnDen-coder
+- (**architecture**) decouple state contracts and reject type cycles - ([c2cb74f](https://github.com/ShawnDen-coder/Coco/commit/c2cb74fbf1c49133cf6bd6072fafd28a5548f3ac)) - ShawnDen-coder
+- (**desktop**) separate session, navigation, attachment and settings interactions - ([c2e12be](https://github.com/ShawnDen-coder/Coco/commit/c2e12be92365414a54174abfd07fe5e210020935)) - ShawnDen-coder
+- (**plugins**) isolate alert loading and connection and schema form state - ([172c5fb](https://github.com/ShawnDen-coder/Coco/commit/172c5fb6a760787d757535593ccab309bdd3e572)) - ShawnDen-coder
+- (**protocol**) declare duration and scope semantics and move trust defaults to desktop - ([6d4a819](https://github.com/ShawnDen-coder/Coco/commit/6d4a81917d7e048d0109564f8beaf78664d51eb2)) - ShawnDen-coder
+- (**runtime**) keep standalone CLI contract adapters in tests only - ([3e581f9](https://github.com/ShawnDen-coder/Coco/commit/3e581f942130e7fa15407c33f5cb9ccd116b4df5)) - ShawnDen-coder
+- (**runtime**) isolate lease management, tool names and plugin components - ([1f78117](https://github.com/ShawnDen-coder/Coco/commit/1f781178df1065c6030091f9f73c3b877120501b)) - ShawnDen-coder
+- (**sdk**) separate manifest, component and package validation - ([d7771e0](https://github.com/ShawnDen-coder/Coco/commit/d7771e0c8e36f1f112a2a9f0934d23c7f4923fb6)) - ShawnDen-coder
+- (**storage**) migrate domain schemas and legacy SQLite history to Drizzle Kit - ([4df2f68](https://github.com/ShawnDen-coder/Coco/commit/4df2f68213017028ad0600761cf438930521cace)) - ShawnDen-coder
+#### Miscellaneous Chores
+- (**db**) enforce migration checks in development and CI - ([4866d39](https://github.com/ShawnDen-coder/Coco/commit/4866d39314d2f276ebecd28b8090f615af5863aa)) - ShawnDen-coder
+- (**skills**) install Cuvii skills and define Coco interface guidelines - ([482e62c](https://github.com/ShawnDen-coder/Coco/commit/482e62c0c6bf86cb1376c0b04edb7ec6e0ffb510)) - ShawnDen-coder
+
+- - -
+
 ## [v0.8.0](https://github.com/ShawnDen-coder/Coco/compare/4ca2720d3cc5f196b39fee45eccca2aa670acb8e..v0.8.0) - 2027-01-01
 #### Features
 - (**plugin-sdk**) declare optional dynamic resource providers - ([4ca2720](https://github.com/ShawnDen-coder/Coco/commit/4ca2720d3cc5f196b39fee45eccca2aa670acb8e)) - ShawnDen-coder
