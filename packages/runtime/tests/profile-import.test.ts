@@ -39,6 +39,11 @@ async function profile(owner = "local-token-user") {
 }
 it("imports a closed personal backup once without modifying the source or copying credentials", async () => {
   const { source, target } = await profile();
+  const before = new DatabaseSync(join(source, "coco.sqlite"));
+  before.exec("INSERT INTO plugin_connections VALUES('example','{}','encrypted-fixture-marker')");
+  before.close();
+  mkdirSync(join(source, "backups"));
+  copyFileSync(join(source, "coco.sqlite"), join(source, "backups", "old.sqlite"));
   const original = readFileSync(join(source, "coco.sqlite"));
   mkdirSync(join(source, "secrets"));
   writeFileSync(join(source, "secrets", "auth.json"), "private");
@@ -51,6 +56,10 @@ it("imports a closed personal backup once without modifying the source or copyin
   await importPersonalProfile(source, target);
   expect(readFileSync(join(target, "brain", "MEMORY.md"), "utf8")).toBe("memory");
   expect(existsSync(join(target, "secrets"))).toBe(false);
+  expect(existsSync(join(target, "backups", "old.sqlite"))).toBe(false);
+  expect(readFileSync(join(target, "coco.sqlite")).includes("encrypted-fixture-marker")).toBe(
+    false,
+  );
   expect(existsSync(join(target, "agent", "auth.json"))).toBe(false);
   expect(existsSync(join(target, "brain", ".pi", "AUTH.JSON"))).toBe(false);
   expect(readFileSync(join(target, "agent", "sessions", "history.jsonl"), "utf8")).toBe("history");
@@ -103,7 +112,7 @@ it("distinguishes unrelated SQLite databases from damaged backups", async () => 
   const { source, target } = await profile();
   const db = new DatabaseSync(join(source, "coco.sqlite"));
   try {
-    db.exec("DROP TABLE schema_migrations");
+    db.exec("DROP TABLE __drizzle_migrations");
   } finally {
     db.close();
   }

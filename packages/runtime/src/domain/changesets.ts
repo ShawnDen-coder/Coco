@@ -10,7 +10,7 @@ import { hasRole, type Principal } from "./auth.js";
 import { computeCanonicalArgsHash } from "./canonical.js";
 import type { StepExecutionResult } from "./operations.js";
 import type { DomainDb } from "./storage/db.js";
-import { changesetSteps, changesets } from "./storage/schema.js";
+import { changesetSteps, changesets } from "./storage/schema/index.js";
 
 export interface ChangeSetStepInput {
   stepId: string;

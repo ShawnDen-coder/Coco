@@ -3,7 +3,7 @@ import { AppError } from "../errors.js";
 import type { CanonicalUri } from "../types/primitives.js";
 import { nowIso } from "../utils.js";
 import type { DomainDb } from "./storage/db.js";
-import { entityLinks } from "./storage/schema.js";
+import { entityLinks } from "./storage/schema/index.js";
 
 export interface EntityRef {
   uri: CanonicalUri;

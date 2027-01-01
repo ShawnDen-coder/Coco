@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { count, eq } from "drizzle-orm";
 import type { DomainDb } from "./domain/storage/db.js";
-import { sessionMeta } from "./domain/storage/schema.js";
+import { sessionMeta } from "./domain/storage/schema/index.js";
 import type { TurnFailure } from "./rpc/types.js";
 import { nowIso, parseJsonOrUndefined } from "./utils.js";
 

@@ -3,7 +3,7 @@ import { AppError } from "../errors.js";
 import type { UiActionStatus } from "../types/primitives.js";
 import { nowIso, parseJsonOrNull } from "../utils.js";
 import type { DomainDb } from "./storage/db.js";
-import { uiActionStates } from "./storage/schema.js";
+import { uiActionStates } from "./storage/schema/index.js";
 import type {
   UiActionRegistry,
   UiActionRegistryOptions,

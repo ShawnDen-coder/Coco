@@ -13,7 +13,7 @@ import {
 } from "./extension-manifest.js";
 import type { OperationRegistry } from "./operations.js";
 import type { DomainDb } from "./storage/db.js";
-import { extensionRevisions } from "./storage/schema.js";
+import { extensionRevisions } from "./storage/schema/index.js";
 
 export { type ExtensionManifest, ExtensionManifestSchema };
 

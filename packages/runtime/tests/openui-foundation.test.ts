@@ -10,7 +10,7 @@ import {
 } from "../src/domain/context-receipts.js";
 import { createOperationRegistry } from "../src/domain/operations.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
-import { uiActionStates } from "../src/domain/storage/schema.js";
+import { uiActionStates } from "../src/domain/storage/schema/index.js";
 import {
   createUiActionRegistry,
   type EntityInvalidationEvent,

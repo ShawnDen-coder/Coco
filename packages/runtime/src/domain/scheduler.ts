@@ -17,7 +17,7 @@ import type { AuditLogger } from "./audit.js";
 import { collectDueSlots, computeInitialNextRunAt, validateTrigger } from "./cron.js";
 import type { StandingGrantStore } from "./grants.js";
 import type { DomainDb } from "./storage/db.js";
-import { jobRuns, jobs } from "./storage/schema.js";
+import { jobRuns, jobs } from "./storage/schema/index.js";
 
 export interface JobSummary {
   jobId: string;

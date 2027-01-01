@@ -20,7 +20,7 @@ import {
   type StandingGrantStore,
 } from "./grants.js";
 import type { DomainDb } from "./storage/db.js";
-import { approvals } from "./storage/schema.js";
+import { approvals } from "./storage/schema/index.js";
 
 export { createStandingGrantStore, type StandingGrantRecord, type StandingGrantStore };
 

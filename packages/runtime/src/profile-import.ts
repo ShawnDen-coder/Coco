@@ -5,6 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { isInsideRoot } from "@coco/plugin-sdk/node";
 import { resolveDesktopOwner } from "./domain/desktop-owner.js";
 import { openDomainDb } from "./domain/storage/db.js";
+import { isCocoDatabase } from "./domain/storage/migrate.js";
+import { pluginConnections } from "./domain/storage/schema/index.js";
 
 // Import only from a stopped, trusted personal backup. The source is never opened
 // by SQLite: validation, WAL recovery and schema migration all run on the copy.
@@ -19,7 +21,7 @@ const entries = [
   "plugins.lock.json",
   "plugin-state",
   "snapshots",
-  "backups",
+  // Historical SQLite backups can contain device-bound plugin credentials.
   "tools",
 ];
 
@@ -34,11 +36,7 @@ function validateBackupDatabase(dbPath: string) {
   let recognized: boolean;
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
-    recognized = Boolean(
-      db
-        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'")
-        .get(),
-    );
+    recognized = isCocoDatabase(db);
     if (recognized) assertDatabaseIntegrity(db);
   } catch (cause) {
     throw new Error("备份数据库校验失败，请确认文件完整且可读。", { cause });
@@ -90,10 +88,15 @@ export async function importPersonalProfile(sourceDir: string, dataDir: string) 
       // Check the migrated copy before publishing it, not just the source snapshot.
       assertDatabaseIntegrity(db.db);
       resolveDesktopOwner(db);
+      // Import into a different profile, not an in-place upgrade.
+      db.db.exec("PRAGMA secure_delete=ON");
+      db.orm.delete(pluginConnections).run();
     } finally {
       db.close();
     }
     if (existsSync(dataDir)) throw new Error("目标数据目录已存在，不能覆盖或合并。");
+    // Never publish a pre-upgrade copy of an imported database with credentials.
+    await rm(join(stage, "backups"), { recursive: true, force: true });
     await rename(stage, dataDir);
   } finally {
     await rm(stage, { recursive: true, force: true, maxRetries: 3 });

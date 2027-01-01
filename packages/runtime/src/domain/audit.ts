@@ -3,7 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { DEFAULT_RUN_LIST_LIMIT } from "../constants.js";
 import { clampLimit, nowIso } from "../utils.js";
 import type { DomainDb } from "./storage/db.js";
-import { auditLogs } from "./storage/schema.js";
+import { auditLogs } from "./storage/schema/index.js";
 
 export type AuditOutcome = "ok" | "denied" | "error" | "unknown";
 

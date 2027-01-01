@@ -20,10 +20,14 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "drizzle/*/migration.sql"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "db:generate": "drizzle-kit generate",
+    "db:check": "drizzle-kit check && node scripts/check-schema.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -42,6 +46,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "drizzle-kit": "1.0.0-rc.6",
     "typescript": "^5.9.0"
   }
 }
