@@ -9,7 +9,7 @@ export type RpcActionHandler = (
 ) => Promise<UiActionStateDto | undefined> | Promise<void> | UiActionStateDto | undefined;
 
 export interface ActionDispatcherDeps {
-  onOpenView?: (target: ResolvedAppView) => void;
+  onOpenView?: (target: ResolvedAppView & { messageId?: string }) => void;
   onOpenPluginSettings?: (pluginName?: string) => void;
   onPrefillInput: (text: string) => void;
   onAgentAction: (action: Extract<CocoUIAction, { layer: "agent" }>) => Promise<void> | void;
@@ -38,7 +38,10 @@ export function createActionDispatcher(deps: ActionDispatcherDeps) {
         case "open_view": {
           const target = resolveAppView(action.uri);
           if (!target || !deps.onOpenView) throw new Error("此入口不可用");
-          deps.onOpenView(target);
+          if (target.view.presentation === "inline") {
+            if (!action.messageId) throw new Error("请在原回答中打开");
+            deps.onOpenView({ ...target, messageId: action.messageId });
+          } else deps.onOpenView(target);
           return undefined;
         }
         case "open_plugin_settings": {
