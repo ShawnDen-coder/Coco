@@ -1,16 +1,17 @@
+// Contract conformance fixture only. Delivered plugins own their CLI adapters.
 import { spawn } from "node:child_process";
+import type { ConnectorCallContext, ConnectorDescriptor } from "../../../src/connectors/types.js";
 import {
   DEFAULT_BASE_BACKOFF_MS,
   DEFAULT_CIRCUIT_FAILURE_THRESHOLD,
   DEFAULT_MAX_READ_RETRIES,
   MB,
   SECOND_MS,
-} from "../constants.js";
-import { type AuditLogger, scrubSecretValues } from "../domain/audit.js";
-import { evaluateRunPolicy, type RunPolicy } from "../domain/plugin-manifest.js";
-import { ConnectorError } from "../errors.js";
-import type { CredentialMode } from "../types/primitives.js";
-import type { ConnectorCallContext, ConnectorDescriptor } from "./types.js";
+} from "../../../src/constants.js";
+import { type AuditLogger, scrubSecretValues } from "../../../src/domain/audit.js";
+import { evaluateRunPolicy, type RunPolicy } from "../../../src/domain/plugin-manifest.js";
+import { ConnectorError } from "../../../src/errors.js";
+import type { CredentialMode } from "../../../src/types/primitives.js";
 
 const DEFAULT_MAX_OUTPUT_BYTES = 4 * MB;
 const DEFAULT_MAX_STDIN_BYTES = MB;

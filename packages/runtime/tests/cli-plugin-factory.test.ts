@@ -2,18 +2,18 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createCliConnector } from "../src/connectors/cli-connector.js";
-import {
-  clearCliDiscoveryCache,
-  createCliPluginFacet,
-  discoverCliDescriptors,
-} from "../src/connectors/cli-plugin-factory.js";
 import { createAuditLogger } from "../src/domain/audit.js";
 import { createConnectorRegistry } from "../src/domain/connector-registry.js";
 import { createServerSecretCredentialPort } from "../src/domain/credentials.js";
 import { createOperationRegistry } from "../src/domain/operations.js";
 import { createPluginHost } from "../src/domain/plugin-loader.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
+import { createCliConnector } from "./fixtures/cli/cli-connector.js";
+import {
+  clearCliDiscoveryCache,
+  createCliPluginFacet,
+  discoverCliDescriptors,
+} from "./fixtures/cli/cli-plugin-factory.js";
 
 function makeContractCli() {
   const dir = mkdtempSync(join(tmpdir(), "coco-cli-factory-"));
