@@ -44,36 +44,21 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
     environment: "环境变量连接",
   };
 
-  return function ShotGridAuthCard(props: AuthProps) {
-    const compact = Boolean(props.compact);
-    const embedded = Boolean(props.embedded);
+  function useConnectionStatus(props: AuthProps) {
+    const [method, setMethod] = React.useState("script");
+    const [defaultProject, setDefaultProject] = React.useState("");
+    const [baseUrl, setBaseUrl] = React.useState("");
+    const [scriptName, setScriptName] = React.useState("");
+    const [username, setUsername] = React.useState("");
     const [cli, setCli] = React.useState<CliStatus | null>(null);
     const [auth, setAuth] = React.useState(props.auth ?? null);
     const [profiles, setProfiles] = React.useState<Profile[]>([]);
     const [currentProfile, setCurrentProfile] = React.useState<string | null>(null);
     const [initialLoading, setInitialLoading] = React.useState(!props.auth);
     const [busy, setBusy] = React.useState(false);
-    const [confirmingLogout, setConfirmingLogout] = React.useState(false);
-    const [editing, setEditing] = React.useState(false);
-    const [method, setMethod] = React.useState("script");
-    const [defaultProject, setDefaultProject] = React.useState("");
-    const [baseUrl, setBaseUrl] = React.useState("");
-    const [scriptName, setScriptName] = React.useState("");
-    const [scriptKey, setScriptKey] = React.useState("");
-    const [username, setUsername] = React.useState("");
-    const [password, setPassword] = React.useState("");
-    const [authToken, setAuthToken] = React.useState("");
-    const [sessionToken, setSessionToken] = React.useState("");
     const [actionError, setActionError] = React.useState("");
     const onStatusChangeRef = React.useRef(props.onStatusChange);
     onStatusChangeRef.current = props.onStatusChange;
-
-    const clearSecrets = () => {
-      setScriptKey("");
-      setPassword("");
-      setAuthToken("");
-      setSessionToken("");
-    };
 
     const refresh = React.useCallback(async () => {
       setBusy(true);
@@ -143,6 +128,67 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
     React.useEffect(() => {
       void refresh();
     }, [refresh]);
+    return {
+      method,
+      setMethod,
+      defaultProject,
+      setDefaultProject,
+      baseUrl,
+      setBaseUrl,
+      scriptName,
+      setScriptName,
+      username,
+      setUsername,
+      cli,
+      auth,
+      profiles,
+      currentProfile,
+      initialLoading,
+      busy,
+      setBusy,
+      actionError,
+      setActionError,
+      refresh,
+    };
+  }
+  return function ShotGridAuthCard(props: AuthProps) {
+    const compact = Boolean(props.compact);
+    const embedded = Boolean(props.embedded);
+    const {
+      method,
+      setMethod,
+      defaultProject,
+      setDefaultProject,
+      baseUrl,
+      setBaseUrl,
+      scriptName,
+      setScriptName,
+      username,
+      setUsername,
+      cli,
+      auth,
+      profiles,
+      currentProfile,
+      initialLoading,
+      busy,
+      setBusy,
+      actionError,
+      setActionError,
+      refresh,
+    } = useConnectionStatus(props);
+    const [confirmingLogout, setConfirmingLogout] = React.useState(false);
+    const [editing, setEditing] = React.useState(false);
+    const [scriptKey, setScriptKey] = React.useState("");
+
+    const [password, setPassword] = React.useState("");
+    const [authToken, setAuthToken] = React.useState("");
+    const [sessionToken, setSessionToken] = React.useState("");
+    const clearSecrets = () => {
+      setScriptKey("");
+      setPassword("");
+      setAuthToken("");
+      setSessionToken("");
+    };
 
     const handleConnect = async (e: React.FormEvent) => {
       e.preventDefault();

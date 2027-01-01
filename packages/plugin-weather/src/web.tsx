@@ -7,6 +7,7 @@ import {
   WEATHER_BLOCK_LANG,
   WEATHER_OPENUI_COMPONENTS,
 } from "./contract.js";
+import { createWeatherAlerts } from "./web/alerts.js";
 import {
   computeTempRangeBar,
   extractCityFromTool,
@@ -94,6 +95,7 @@ export const webFacet = {
     const { React } = host;
     const h = React.createElement;
     const loadWidgetShared = createSharedWidgetLoader(host.invokeOperation);
+    const Alerts = createWeatherAlerts(React, host.invokeOperation);
     const Workbench = createWeatherWorkbench(React, host.invokeOperation, loadWidgetShared);
     const FallbackHeroPart = createStandalonePart(React, loadWidgetShared, (ce, widget, opts) =>
       renderHeroSection(ce, widget, Boolean(opts.compact)),
@@ -343,9 +345,7 @@ export const webFacet = {
           props: z.object({
             city: z.string().optional(),
           }),
-          component: ({ props }) => (
-            <Workbench city={props.city} initialTab="alerts" compact={true} hideOverview={true} />
-          ),
+          component: ({ props }) => <Alerts city={props.city} inline />,
         }),
         getSpecRegistrationOpts("WeatherAlerts"),
       );

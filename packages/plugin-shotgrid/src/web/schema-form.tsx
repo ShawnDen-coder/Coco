@@ -53,7 +53,7 @@ function formatPreviewValue(val: unknown) {
 }
 
 export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invoke) {
-  return function ShotGridSchemaForm(props: FormProps) {
+  function useSchemaForm(props: FormProps) {
     const initialEntity = props.entity || "Ticket";
     const initialProjectId =
       typeof props.projectId === "number" && props.projectId > 0 ? props.projectId : undefined;
@@ -309,6 +309,58 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
       }
       return { primary, optional };
     }, [fields, values]);
+    return {
+      compact,
+      entity,
+      setEntity,
+      projectId,
+      setProjectId,
+      fields,
+      validValuesByField,
+      values,
+      schemaLoading,
+      authRequired,
+      busy,
+      error,
+      preview,
+      created,
+      unknownOutcome,
+      showOptional,
+      setShowOptional,
+      parsedProjectId,
+      loadSchema,
+      handlePreview,
+      handleCreate,
+      setField,
+      prioritizedFields,
+    };
+  }
+  return function ShotGridSchemaForm(props: FormProps) {
+    const {
+      compact,
+      entity,
+      setEntity,
+      projectId,
+      setProjectId,
+      fields,
+      validValuesByField,
+      values,
+      schemaLoading,
+      authRequired,
+      busy,
+      error,
+      preview,
+      created,
+      unknownOutcome,
+      showOptional,
+      setShowOptional,
+      parsedProjectId,
+      loadSchema,
+      handlePreview,
+      handleCreate,
+      setField,
+      prioritizedFields,
+    } = useSchemaForm(props);
 
     const renderField = (field: Field) => {
       const val = values[field.name] ?? "";
