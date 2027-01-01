@@ -3,6 +3,17 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    coverage: {
+      provider: "v8",
+      extension: [".js", ".ts", ".tsx", ".cts"],
+      include: [
+        "packages/{runtime,app-protocol,openui-catalog}/src/**/*.ts",
+        "packages/plugin-sdk/*.js",
+        "apps/desktop/{main,preload,renderer,runtime,shared}/**/*.{ts,tsx,cts}",
+      ],
+      exclude: ["**/*.d.ts"],
+      reporter: ["text-summary", "json-summary"],
+    },
     projects: [
       {
         test: {
@@ -26,6 +37,7 @@ export default defineConfig({
             "@": resolve(import.meta.dirname, "apps/desktop/renderer"),
           },
         },
+        esbuild: { include: /\.[cm]?tsx?$/, exclude: /node_modules/ },
         test: {
           name: "desktop",
           root: resolve(import.meta.dirname, "apps/desktop"),
