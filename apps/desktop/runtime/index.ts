@@ -14,6 +14,7 @@ const parent = process.parentPort;
 const send = (event: RuntimeEvent) => parent.postMessage(event);
 setDiagnosticSink((record) => send({ type: "diagnostic", record }));
 const pendingSaves = new Map<number, (ok: boolean) => void>();
+const pendingCredentials = new Map<number, (value?: string) => void>();
 let nextId = 0;
 let runtime: CocoRuntime | undefined;
 let connection: Electron.MessagePortMain | undefined;
@@ -60,6 +61,20 @@ async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
     config.providerApiKeys.set(providerId, key);
     connectionIds.set(providerId, connectionId);
   }
+  config.pluginCipher = (action, value) => {
+    if (stopping) throw Error("运行时正在关闭");
+    const id = ++nextId;
+    return new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => pendingCredentials.get(id)?.(), 30000);
+      pendingCredentials.set(id, (result) => {
+        clearTimeout(timer);
+        pendingCredentials.delete(id);
+        if (result) resolve(result);
+        else reject(Error("系统安全存储不可用"));
+      });
+      send({ type: "plugin-credential", id, action, value });
+    });
+  };
   config.providerConnectionIds = connectionIds;
   config.openAuthorizationUrl = (url) => send({ type: "authorize", url });
   if (command.watchPlugins) {
@@ -75,6 +90,7 @@ async function stop() {
   if (stopping) return;
   stopping = true;
   connection?.close();
+  for (const cancel of pendingCredentials.values()) cancel();
   // In-flight OAuth rotations still need the main process to confirm persistence.
   await startup?.catch(() => {});
   await runtime?.stop();
@@ -106,6 +122,9 @@ parent.on("message", ({ data, ports }) => {
       port.start();
       break;
     }
+    case "plugin-credential-result":
+      pendingCredentials.get(command.id)?.(command.value);
+      break;
     case "saved":
       pendingSaves.get(command.id)?.(command.ok);
       break;

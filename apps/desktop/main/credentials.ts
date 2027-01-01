@@ -11,6 +11,19 @@ async function requireEncryption() {
   )
     throw new Error("系统安全存储不可用，请先解锁系统密钥环。");
 }
+// Domain separation: neither provider files nor arbitrary safeStorage blobs can be opened here.
+const pluginPrefix = "coco:plugin-connection:v1:";
+export async function transformPluginCredential(action: "seal" | "open", value: string) {
+  if (!value || value.length > 131072) throw Error("连接数据无效");
+  await requireEncryption();
+  if (action === "seal")
+    return (await safeStorage.encryptStringAsync(pluginPrefix + value)).toString("base64");
+  if (action !== "open") throw Error("不支持的操作");
+  const { result } = await safeStorage.decryptStringAsync(Buffer.from(value, "base64"));
+  if (!result.startsWith(pluginPrefix)) throw Error("连接数据无效");
+  return result.slice(pluginPrefix.length);
+}
+
 export function createCredentialStore(dataDir: string) {
   const dir = join(dataDir, "secrets");
   type StoredProvider = ApiProviderId | "chatgpt";
