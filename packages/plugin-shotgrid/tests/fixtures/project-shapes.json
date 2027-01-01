@@ -1,0 +1,50 @@
+{
+  "Task": {
+    "fields": {
+      "recordTitle": "text",
+      "content": "text",
+      "sg_status_list": "enum",
+      "due_date": "date",
+      "duration": "duration",
+      "task_assignees": "reference",
+      "entity": "reference"
+    },
+    "count": 5,
+    "shape": {
+      "recordTitle": "value",
+      "content": "value",
+      "sg_status_list": "value",
+      "due_date": "value",
+      "duration": "value",
+      "task_assignees": "links",
+      "entity": "link"
+    },
+    "detail": true
+  },
+  "Version": {
+    "fields": {
+      "recordTitle": "text",
+      "code": "text",
+      "sg_status_list": "enum",
+      "entity": "reference"
+    },
+    "count": 5,
+    "shape": {
+      "recordTitle": "value",
+      "code": "value",
+      "sg_status_list": "value",
+      "entity": "link"
+    },
+    "detail": true
+  },
+  "Asset": {
+    "fields": {
+      "recordTitle": "text",
+      "code": "text",
+      "sg_status_list": "enum"
+    },
+    "count": 0,
+    "shape": null,
+    "detail": false
+  }
+}
