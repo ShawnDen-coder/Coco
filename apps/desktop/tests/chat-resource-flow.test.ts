@@ -1,0 +1,191 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createElement as h } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { ChatView } from "../renderer/components/ChatView";
+import { ResourceBrowser } from "../renderer/components/ResourceBrowser";
+import { initialCocoState } from "../renderer/hooks/coco-state";
+import { DEFAULT_APP_PREFERENCES } from "../renderer/lib/preferences";
+
+const api = vi.hoisted(() => ({
+  discover: vi.fn(),
+  describe: vi.fn(),
+  query: vi.fn(),
+  readPage: vi.fn(),
+  open: vi.fn(),
+  discard: vi.fn(),
+  detail: vi.fn(),
+}));
+vi.mock("../renderer/lib/orpc", () => ({
+  orpc: { resources: api, mcp: { status: async () => ({ servers: [] }) } },
+}));
+vi.mock("../renderer/components/WindowControls", () => ({ WindowControls: () => null }));
+const originalScroll = HTMLElement.prototype.scrollIntoView;
+afterEach(() => {
+  HTMLElement.prototype.scrollIntoView = originalScroll;
+  cleanup();
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+});
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+const source = { sessionId: "one", owner: "example.items", provider: "records" };
+it("does not bind a discarded scope, and lets users correct an invalid value", async () => {
+  const bindScope = vi
+    .fn()
+    .mockResolvedValueOnce({ error: "请选择有效范围" })
+    .mockResolvedValue({ label: "Area" });
+  const view = h(ResourceBrowser, { ...source, options: { scopeLabel: "区域", bindScope } });
+  const first = render(
+    h(ResourceBrowser, {
+      ...source,
+      options: { scopeLabel: "区域", initialScope: "old", bindScope },
+    }),
+  );
+  first.unmount();
+  render(view);
+  const submit = screen.getByText("查看记录") as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  const input = screen.getByLabelText("区域");
+  fireEvent.change(input, { target: { value: "A" } });
+  fireEvent.click(submit);
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(bindScope).toHaveBeenCalledTimes(1);
+  expect(api.discover).not.toHaveBeenCalled();
+  api.discover.mockResolvedValue({ matches: [], nextOffset: null });
+  fireEvent.change(input, { target: { value: "B" } });
+  fireEvent.click(submit);
+  await screen.findByText("没有可浏览的记录类型");
+  fireEvent.click(screen.getByTitle("切换范围"));
+  expect(screen.getByLabelText("区域")).toBeTruthy();
+});
+it("ignores a late directory after switching sessions", async () => {
+  const stale = deferred<unknown>();
+  api.discover
+    .mockReturnValueOnce(stale.promise)
+    .mockResolvedValue({ matches: [], nextOffset: null });
+  const view = render(h(ResourceBrowser, source));
+  expect(screen.getByRole("status")).toBeTruthy();
+  view.rerender(h(ResourceBrowser, { ...source, sessionId: "two" }));
+  await screen.findByText("没有可浏览的记录类型");
+  await act(async () =>
+    stale.resolve({ matches: [{ key: "old", typeRef: "old" }], nextOffset: null }),
+  );
+  expect(api.describe).not.toHaveBeenCalled();
+});
+it("loads declared units, pages by remote offset and discards the workspace on detail failure", async () => {
+  api.discover.mockResolvedValue({
+    matches: [{ key: "Item", typeRef: "t", label: "Things" }],
+    nextOffset: null,
+  });
+  api.describe.mockResolvedValue({
+    matches: [{ key: "effort", field: { label: "时长" } }],
+    schemaRef: "s",
+    nextOffset: null,
+  });
+  api.query.mockResolvedValue({ dataRef: "d", sourceHasMore: true });
+  api.readPage.mockResolvedValue({
+    dataRef: "d",
+    pageRef: "p",
+    resource: { fields: { effort: { type: "duration", minutesPerWorkday: 300, label: "时长" } } },
+    rows: [{ rowRef: "r", values: { effort: 600 } }],
+  });
+  api.open.mockResolvedValue({ workspaceRef: "w" });
+  api.detail.mockRejectedValue(Error("offline"));
+  api.discard.mockResolvedValue({});
+  render(h(ResourceBrowser, source));
+  await screen.findByText("2 人天");
+  fireEvent.click(screen.getByText("下一页"));
+  await waitFor(() =>
+    expect(api.query).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 20 })),
+  );
+  await screen.findByText(/第 2 页/);
+  fireEvent.click(screen.getByRole("button", { name: /查看详情/ }));
+  await screen.findByRole("alert");
+  expect(api.discard).toHaveBeenCalledWith({ sessionId: "one", workspaceRef: "w" });
+});
+function chatFixture() {
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    },
+  );
+  const sent = deferred<boolean>();
+  const onSend = vi.fn(() => sent.promise);
+  const upload = deferred<{
+    attachmentId: string;
+    name: string;
+    path: string;
+    mimeType: string;
+    size: number;
+  }>();
+  const onUploadFile = vi.fn(() => upload.promise);
+  const renderSession = (sessionId: string) =>
+    h(ChatView, {
+      state: { ...initialCocoState, sessionId, startup: "ready", connected: true },
+      appPrefs: DEFAULT_APP_PREFERENCES,
+      onSend,
+      onChangeAppPrefs: vi.fn(),
+      onWithdrawQueued: vi.fn(),
+      onDispatchQueued: vi.fn(),
+      onStop: vi.fn(),
+      onSelectModel: vi.fn(),
+      onResolveApproval: vi.fn(),
+      onSubmitUiAction: vi.fn(),
+      onUploadFile,
+      onRefresh: vi.fn(),
+      onCreateSession: vi.fn(),
+      onSelectSession: vi.fn(),
+      onRenameSession: vi.fn(),
+      onArchiveSession: vi.fn(),
+      onPinSession: vi.fn(),
+      onDeleteSession: vi.fn(),
+    });
+  const view = render(renderSession("one"));
+  const composer = () => screen.getByPlaceholderText(/给 Coco 发消息/) as HTMLTextAreaElement;
+  return { view, composer, renderSession, onSend, sent, upload, onUploadFile };
+}
+it("keeps a late upload attached to the requesting session", async () => {
+  const { view, renderSession, upload, onUploadFile } = chatFixture();
+  const input = view.container.querySelector('input[type="file"]');
+  if (!input) throw Error("Missing attachment picker");
+  fireEvent.change(input, { target: { files: [new File(["test"], "note.txt")] } });
+  expect(onUploadFile).toHaveBeenCalledOnce();
+  view.rerender(renderSession("two"));
+  await act(async () =>
+    upload.resolve({
+      attachmentId: "a",
+      name: "note.txt",
+      path: "note.txt",
+      mimeType: "text/plain",
+      size: 4,
+    }),
+  );
+  expect(screen.queryByText("note.txt")).toBeNull();
+  view.rerender(renderSession("one"));
+  fireEvent.click(screen.getByRole("button", { name: "移除附件 note.txt" }));
+  expect(screen.queryByText("note.txt")).toBeNull();
+});
+it("does not clear a different session's draft on late completion", async () => {
+  const { view, composer, renderSession, onSend, sent } = chatFixture();
+  fireEvent.change(composer(), { target: { value: "first" } });
+  const form = composer().form;
+  if (!form) throw Error("Missing form");
+  fireEvent.submit(form);
+  expect(onSend).toHaveBeenCalledOnce();
+  view.rerender(renderSession("two"));
+  fireEvent.change(composer(), { target: { value: "second" } });
+  await act(async () => sent.resolve(true));
+  expect(composer().value).toBe("second");
+  view.rerender(renderSession("one"));
+  expect(composer().value).toBe("");
+});
