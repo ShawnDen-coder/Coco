@@ -19,6 +19,8 @@ export type TypedRendererPluginHost<
 export interface ResourceTableOptions {
   scopeLabel: string;
   initialScope?: string;
+  /** Called only when the link has no scope. Return null to show the picker. */
+  bindDefaultScope?(): Promise<{ label: string } | { error: string } | null>;
   initialType?: string;
   bindScope(value: string): Promise<{ label: string } | { error: string }>;
 }

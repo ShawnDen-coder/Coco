@@ -45,7 +45,9 @@ export function ResourceBrowser({ options, onSettings, ...props }: Props) {
   const [busy, setBusy] = useState(false);
   const initial = useRef(options).current;
   const [request, setRequest] = useState(() =>
-    initial?.initialScope ? { value: initial.initialScope, type: initial.initialType } : undefined,
+    initial?.initialScope || initial?.bindDefaultScope
+      ? { value: initial.initialScope, type: initial.initialType }
+      : undefined,
   );
   useEffect(() => {
     if (!initial || !request) return;
@@ -56,8 +58,10 @@ export function ResourceBrowser({ options, onSettings, ...props }: Props) {
     void Promise.resolve().then(async () => {
       if (cancelled) return;
       try {
-        const result = await initial.bindScope(request.value);
-        if (cancelled) return;
+        const result = request.value
+          ? await initial.bindScope(request.value)
+          : await initial.bindDefaultScope?.();
+        if (cancelled || !result) return;
         if ("error" in result) setError(result.error);
         else setCurrent({ label: result.label, type: request.type });
       } catch {
