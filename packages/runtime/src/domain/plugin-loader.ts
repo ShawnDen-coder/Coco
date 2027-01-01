@@ -23,6 +23,7 @@ import {
   type RunTarget,
 } from "./plugin-manifest.js";
 import { pluginStatePath } from "./plugin-paths.js";
+import type { ResourceRuntime } from "./resources.js";
 import type { UiActionHandlerDef, UiActionRegistry } from "./ui-actions.js";
 
 /**
@@ -50,6 +51,7 @@ export interface ActivatedPluginRecord {
 
 export interface PluginHostOptions {
   operations: OperationRegistry;
+  resources?: ResourceRuntime;
   connectors?: ConnectorRegistry;
   uiActions?: UiActionRegistry;
   policy?: RunPolicy;
@@ -86,6 +88,7 @@ interface LoadedPluginEntry {
 }
 
 interface DeclaredFacetItems {
+  resources: unknown[];
   operations: OperationDefinition[];
   connectors: ConnectorDescriptor[];
   uiActions: UiActionHandlerDef[];
@@ -108,6 +111,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
   const cleanupOwned = (pluginName: string, disposers: Array<() => void>) => {
     // Busy connectors can refuse teardown. Check them before removing other capabilities.
     options.connectors?.unregisterByOwner(pluginName);
+    options.resources?.unregister(pluginName);
     options.uiActions?.unregisterByOwner(pluginName);
     options.operations.unregisterByOwner(pluginName);
     for (const dispose of disposers) {
@@ -140,6 +144,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     }
 
     const declared: DeclaredFacetItems = {
+      resources: [],
       operations: [],
       connectors: [],
       uiActions: [],
@@ -165,6 +170,11 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
 
     facet.declare({
       stateDir: pluginStateDir,
+      resource: options.resources
+        ? (spec) => {
+            declared.resources.push(spec);
+          }
+        : undefined,
       operation: (def) => declared.operations.push(def as OperationDefinition),
       connector: (descriptor) => declared.connectors.push(descriptor),
       uiAction: (def) => declared.uiActions.push(def as UiActionHandlerDef),
@@ -211,7 +221,11 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
   ): ActivatedPluginRecord => {
     const operationIds = new Set<string>();
     for (const { operationId } of declared.operations) {
-      if (operationIds.has(operationId) || options.operations.get(operationId)) {
+      if (
+        operationIds.has(operationId) ||
+        options.operations.get(operationId) ||
+        options.resources?.catalog.hasPrivateOperation(operationId)
+      ) {
         throw new AppError("CONFLICT", `Operation "${operationId}" is already registered`);
       }
       operationIds.add(operationId);
@@ -236,7 +250,12 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       for (const def of declared.operations) {
         options.operations.register(def, { ownerId: manifest.name });
       }
+      options.resources?.catalog.register(manifest.name, declared.resources, (id) =>
+        Boolean(options.uiActions?.has(id)),
+      );
       for (const def of declared.uiActions) {
+        if (options.resources?.catalog.hasPrivateOperation(def.actionType))
+          throw new AppError("CONFLICT", "Resource action must be private");
         options.uiActions?.register(def, { ownerId: manifest.name });
       }
     } catch (err) {

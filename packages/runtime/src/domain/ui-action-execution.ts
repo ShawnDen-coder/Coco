@@ -3,7 +3,7 @@ import type { CanonicalUri } from "../types/primitives.js";
 import { assertApprovalUsable } from "./approvals.js";
 import { computeCanonicalArgsHash } from "./canonical.js";
 import { operationPolicy } from "./operation-policy.js";
-import type { StepExecutionResult } from "./operations.js";
+import type { PreparedOperation, StepExecutionResult } from "./operations.js";
 import { rowToState, shouldReuseAction, type UiActionStateStore } from "./ui-action-state.js";
 import type {
   ExecuteUiActionInput,
@@ -71,6 +71,7 @@ export async function executeUiOperation(
   submission: ExecuteUiActionInput,
   options: UiActionRegistryOptions,
   store: UiActionStateStore,
+  bound?: { prepared: PreparedOperation; invalidationUri: string; assertCurrent(): void },
 ): Promise<UiActionStateRecord> {
   const { getRow, upsertState, recordOutcomeEffects } = store;
   const operations = options.operations;
@@ -97,10 +98,12 @@ export async function executeUiOperation(
     )
       return prior;
   }
-  const prepared = operations.prepare(opId, input.params ?? {}, {
-    principal: input.actor,
-    scope: targetScope,
-  });
+  const prepared =
+    bound?.prepared ??
+    operations.prepare(opId, input.params ?? {}, {
+      principal: input.actor,
+      scope: targetScope,
+    });
   const base = {
     sessionId,
     actionId,
@@ -117,9 +120,15 @@ export async function executeUiOperation(
   upsertState({ ...base, status: "pending", result: null });
   try {
     const preview = await prepared.preview();
+    bound?.assertCurrent();
     const policy = operationPolicy(preview.effectiveRiskLevel);
     const resolvedEntityUris = [...new Set([...base.entityUris, ...preview.targetUris])];
-    const effect = { sessionId, actionId, entityUris: resolvedEntityUris };
+    // Keep external identifiers in the governed record, not the model receipt or view notification.
+    const effect = {
+      sessionId,
+      actionId,
+      entityUris: bound ? [bound.invalidationUri] : resolvedEntityUris,
+    };
     const previewed = {
       ...base,
       entityUris: resolvedEntityUris,
@@ -257,6 +266,23 @@ export async function executeUiOperation(
       approvalId,
       readPreimage: async () => (await prepared.preview()).preimageHash,
       runStep: async () => {
+        if (bound) {
+          try {
+            bound.assertCurrent();
+            if (approvalId && approvals)
+              assertApprovalUsable(approvals, approvalId, {
+                targetScope,
+                actor: input.actor,
+                canonicalArgsHash: preview.canonicalArgsHash,
+              });
+          } catch {
+            if (approvalId) approvals?.markSuperseded(approvalId, "Resource confirmation expired");
+            return {
+              outcome: "rejected",
+              errorMessage: "Resource confirmation is no longer current",
+            };
+          }
+        }
         upsertState({
           ...executing,
           status: "in_flight",
@@ -272,7 +298,7 @@ export async function executeUiOperation(
       let newPreimageHash: string | undefined;
       if (typeof capturedResult?.details?.preimageHash === "string") {
         newPreimageHash = capturedResult.details.preimageHash;
-      } else {
+      } else if (!bound) {
         try {
           newPreimageHash = (await prepared.preview()).preimageHash;
         } catch {
@@ -350,6 +376,14 @@ export async function executeUiOperation(
   } catch (err) {
     const current = getRow(sessionId, actionId);
     if (current?.status === "pending") {
+      if (bound) {
+        if (approvalId) options.approvals?.markSuperseded(approvalId, "Resource binding changed");
+        return upsertState({
+          ...base,
+          status: "conflict",
+          result: { error: "Resource changed; preview again" },
+        });
+      }
       if (approvalId && prior) upsertState({ ...prior, requestHash });
       else upsertState({ ...base, status: "failed", result: { error: toErrorMessage(err) } });
     }
