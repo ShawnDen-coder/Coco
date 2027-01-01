@@ -2,6 +2,23 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.8.0](https://github.com/ShawnDen-coder/Coco/compare/4ca2720d3cc5f196b39fee45eccca2aa670acb8e..v0.8.0) - 2027-01-01
+#### Features
+- (**plugin-sdk**) declare optional dynamic resource providers - ([4ca2720](https://github.com/ShawnDen-coder/Coco/commit/4ca2720d3cc5f196b39fee45eccca2aa670acb8e)) - ShawnDen-coder
+- (**runtime**) bound resource discovery and model context across turns - ([ce282aa](https://github.com/ShawnDen-coder/Coco/commit/ce282aa1ff0af01398ec96fac81eeb4aca4cba91)) - ShawnDen-coder
+- (**runtime**) bind workspace approvals and resource queries to live field rules - ([cf1ebbf](https://github.com/ShawnDen-coder/Coco/commit/cf1ebbf5b2a31ca969eaf281cdc836eb03cd9f15)) - ShawnDen-coder
+- (**runtime**) resolve scoped resource schemas and isolate draft rules - ([a4cbef9](https://github.com/ShawnDen-coder/Coco/commit/a4cbef98ffd71f8af075e8c3e87bb8606dae3bc8)) - ShawnDen-coder
+#### Documentation
+- (**architecture**) diagram the runtime and explain verification coverage - ([409f536](https://github.com/ShawnDen-coder/Coco/commit/409f53640e72b6740fbdbef9b28fa4059b7dd8a9)) - ShawnDen-coder
+- (**desktop**) clarify installation, migration and model billing - ([755c0f5](https://github.com/ShawnDen-coder/Coco/commit/755c0f553ce63a0974ec4adae0b41b543c794aec)) - ShawnDen-coder
+- (**resources**) document schema evolution and offline verification - ([4076dd4](https://github.com/ShawnDen-coder/Coco/commit/4076dd4cc490e9af603a5898d0a2a50b6518a9e2)) - ShawnDen-coder
+- (**site**) expose walkthroughs and keyboard-accessible paths on the homepage - ([fcbe1ea](https://github.com/ShawnDen-coder/Coco/commit/fcbe1ea2dbb828b794b6214a5e1e7161c65fdbec)) - ShawnDen-coder
+- (**site**) organize bilingual task guides and validate navigation - ([a69fcfd](https://github.com/ShawnDen-coder/Coco/commit/a69fcfd553d5ff4e2a9c53d06a109c9f5dab4d63)) - ShawnDen-coder
+#### Tests
+- (**shotgrid**) replay scoped resource queries with offline SDK fixtures - ([b4ea06e](https://github.com/ShawnDen-coder/Coco/commit/b4ea06e6a9446cb4958da9c9a344aa706e293e2f)) - ShawnDen-coder
+
+- - -
+
 ## [v0.7.0](https://github.com/ShawnDen-coder/Coco/compare/39f7c0b2903029c8a230d6ea842ab528f36e57e9..v0.7.0) - 2027-01-01
 #### Features
 - (**plugin-sdk**) declare optional resources and validate field contracts - ([f3bace0](https://github.com/ShawnDen-coder/Coco/commit/f3bace0a6d51e90c175c015d438d201ddc831bb9)) - ShawnDen-coder
