@@ -2,6 +2,13 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.11.0](https://github.com/ShawnDen-coder/Coco/compare/58a49771a54be40a7c40d13d9e440d7cac875350..v0.11.0) - 2027-01-01
+#### Features
+- (**desktop**) add sidebar drag reordering and reset CJK tracking - ([faddd20](https://github.com/ShawnDen-coder/Coco/commit/faddd20b574864ab639e34f23bdafc8d5b021ba0)) - ShawnDeng-code
+- (**providers**) add extensible gateway provider foundation - ([58a4977](https://github.com/ShawnDen-coder/Coco/commit/58a49771a54be40a7c40d13d9e440d7cac875350)) - ShawnDeng-code
+
+- - -
+
 ## [v0.10.0](https://github.com/ShawnDen-coder/Coco/compare/d0571706193d86cfcda465e1863be9a787122ee0..v0.10.0) - 2027-01-01
 #### Features
 - (**desktop**) separate answer rendering from contextual app views - ([35ef731](https://github.com/ShawnDen-coder/Coco/commit/35ef73114a2be567caa48d678cf1222651da7fa3)) - ShawnDen-coder
