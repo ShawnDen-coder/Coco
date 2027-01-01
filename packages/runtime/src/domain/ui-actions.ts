@@ -64,6 +64,8 @@ export function createUiActionRegistry(
       Boolean(options.operations?.get(actionType)) || legacyHandlers.has(actionType),
 
     execute: async (input) => {
+      if (input.actionId.startsWith("resource:") || input.actionType.startsWith("resource:"))
+        throw new AppError("BAD_REQUEST", "Reserved resource action");
       const opId = input.operationId ?? input.actionType;
       if (options.operations?.get(opId)) {
         return executeUiOperation(input, options, store);
@@ -147,6 +149,8 @@ export function createUiActionRegistry(
           `UI action "${actionId}" is "${existingRow.status}", not "unknown"`,
         );
       }
+      if (existingRow.actionType.startsWith("resource:"))
+        throw new AppError("CONFLICT", "Resource outcome requires scoped reconciliation");
       const opId = existingRow.operationId ?? existingRow.actionType;
       const def = options.operations?.get(opId);
       if (!def?.verify) {

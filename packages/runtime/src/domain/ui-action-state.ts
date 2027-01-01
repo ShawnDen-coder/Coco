@@ -172,6 +172,13 @@ export function createUiActionStateStore(domainDb: DomainDb, options: UiActionRe
       for (const row of rows) {
         const approval = row.approvalId ? options.approvals?.get(row.approvalId) : undefined;
         if (row.status === "needs_approval") {
+          if (row.actionType.startsWith("resource:")) {
+            if (row.approvalId)
+              options.approvals?.markSuperseded(row.approvalId, "Resource workspace expired");
+            updateOutcome(row, "rejected", { error: "Resource workspace expired" });
+            recovered++;
+            continue;
+          }
           if (
             approval &&
             (approval.status === "pending" || approval.status === "approved") &&
