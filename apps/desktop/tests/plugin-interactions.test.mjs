@@ -8,6 +8,7 @@ import {
   OP_SNAPSHOT,
 } from "../../../packages/plugin-planner/dist/contract.js";
 import { createPlannerWorkbench } from "../../../packages/plugin-planner/dist/web/workbench.js";
+import plannerFacet from "../../../packages/plugin-planner/dist/web.js";
 import {
   OP_AUTH_CONNECT,
   OP_AUTH_DISCONNECT,
@@ -19,6 +20,10 @@ import {
   OP_PREVIEW_CREATE,
 } from "../../../packages/plugin-shotgrid/dist/contract.js";
 import { createAuthCardComponent } from "../../../packages/plugin-shotgrid/dist/web/auth-card.js";
+import {
+  createRecordViews,
+  readCandidate,
+} from "../../../packages/plugin-shotgrid/dist/web/entries.js";
 import { createSchemaFormComponent } from "../../../packages/plugin-shotgrid/dist/web/schema-form.js";
 import {
   OP_ALERTS,
@@ -27,6 +32,7 @@ import {
   OP_SET_ALERT,
 } from "../../../packages/plugin-weather/dist/contract.js";
 import { createWeatherWorkbench } from "../../../packages/plugin-weather/dist/web/workbench.js";
+import weatherFacet from "../../../packages/plugin-weather/dist/web.js";
 
 // Load React DOM only after the browser globals exist. Node isolates each test file.
 const dom = new JSDOM("<!doctype html><body></body>");
@@ -197,6 +203,136 @@ test("planner reports denied writes on the board and refreshes from the service"
   await click("日历");
 });
 
+test("planner replays only the referenced snapshot and does not expose editable status controls", async () => {
+  const blocks = new Map();
+  const row = {
+    title: "历史任务",
+    uri: "items:example:Item/2",
+    source: "local",
+    kind: "task",
+    timeMode: "deadline",
+    dueAt: "2026-02-03T11:00:00",
+    snapshotDate: "2026-02-03",
+    overlay: { localStatus: "doing" },
+  };
+  plannerFacet.declare(
+    { sidebarNavItem() {}, blockRenderer: (name, component) => blocks.set(name, component) },
+    {
+      React,
+      invokeOperation: () => assert.fail("replay must not read or migrate live state"),
+      useTurnDataRef: (id) => (id === OP_SNAPSHOT ? "ref" : undefined),
+      openui: {
+        useDataSnapshot: (dataRef) => ({ page: { dataRef, hasMore: false, data: [row] } }),
+      },
+    },
+  );
+  await mount(blocks.get("planner-card"), { closed: true, code: '{"kind":"board"}' });
+  screen.getByText("历史任务");
+  screen.getByText("进行中");
+  assert.deepEqual(
+    screen.getAllByRole("button").map((b) => b.textContent),
+    ["查看并调整最新日程"],
+  );
+});
+
+test("legacy weather and planner fences stay inert until an explicit request; live cards share refresh", async () => {
+  const blocks = new Map();
+  const calls = [];
+  const host = {
+    React,
+    renderViewLink: (name, seed) => `${name}:${seed.city}`,
+    invokeOperation: async (id) => {
+      calls.push(id);
+      return ok({ items: buildSeedItems(new Date()), overlays: {}, syncedAt: "now" });
+    },
+  };
+  const builder = {
+    appView() {},
+    sidebarNavItem() {},
+    blockRenderer: (lang, component) => blocks.set(lang, component),
+  };
+  for (const facet of [weatherFacet, plannerFacet]) facet.declare(builder, host);
+  for (const Block of blocks.values()) {
+    await mount(Block, { code: '{"city":"To', closed: false });
+    await mount(Block, { code: "not json", closed: true });
+  }
+  const Weather = blocks.get("weather-card");
+  await mount(Weather, { code: '{"city":"Tokyo"}', closed: true });
+  screen.getByText("weather:Tokyo");
+  for (const kind of ["agenda", "board"])
+    await mount(blocks.get("planner-card"), { code: JSON.stringify({ kind }), closed: true });
+  const focus = () =>
+    act(async () => {
+      window.dispatchEvent(new window.Event("focus"));
+    });
+  await focus();
+  assert.deepEqual(calls, []);
+  await act(async () => {
+    for (const btn of screen.getAllByText("查看并调整最新日程")) fireEvent.click(btn);
+  });
+  assert.equal(screen.getAllByText("当前日程").length, 2);
+  assert.deepEqual(calls, [OP_SNAPSHOT]);
+  await focus();
+  assert.deepEqual(calls, [OP_SNAPSHOT, OP_SNAPSHOT]);
+  cleanup();
+  await focus();
+  assert.equal(calls.length, 2);
+});
+test("empty creation schemas cannot preview suggested fields; refreshing restores the form", async () => {
+  let fields = [];
+  const Form = createSchemaFormComponent(React, async () => ok({ fields }));
+  await mount(Form, {
+    entity: "Ticket",
+    defaults: { code: "Draft" },
+    submit: () => assert.fail("Unexpected submission"),
+  });
+  assert.match(screen.getByRole("alert").textContent, /没有可编辑的字段/);
+  assert.equal(screen.getByText("预览变更").disabled, true);
+  fields = [{ name: "code", type: "text", required: true }];
+  await click("刷新字段");
+  assert.equal(screen.queryByRole("alert"), null);
+  assert.equal(screen.getByText("预览变更").disabled, false);
+});
+test("creation entry checks the execution record before loading fields after remount", async () => {
+  const calls = [];
+  const Form = createSchemaFormComponent(React, async (id) => {
+    calls.push(id);
+    if (id === OP_EXPLAIN) return ok({ fields: [{ type: "text", name: "code", required: true }] });
+    if (id === OP_PREVIEW_CREATE)
+      return ok({ previewToken: "fixture", site: "fixture", changes: [] });
+    throw Error("Unexpected operation");
+  });
+  const { Create } = createRecordViews(React, Form);
+  let status = null;
+  const props = {
+    draft: { entity: "Ticket", projectId: 101, defaults: { code: "Example" } },
+    submission: {
+      status: async () => status,
+      submit: async (id) => {
+        calls.push(id);
+        status = "unknown";
+        return { outcome: status };
+      },
+    },
+  };
+  for (const defaults of [
+    { token: "fixture" },
+    { code: { password: "fixture" } },
+    { project: { type: "Project", id: -1 } },
+  ])
+    assert.equal(readCandidate({ defaults }), null);
+  await mount(Create, props);
+  await click("预览变更");
+  await click("确认创建");
+  cleanup();
+  await mount(Create, props);
+  screen.getByText(/结果待核实/);
+  assert.equal(screen.queryByText("预览变更"), null);
+  status = "confirmed";
+  await click("刷新结果");
+  screen.getByText(/已创建，无需重复提交/);
+  assert.deepEqual(calls, [OP_EXPLAIN, OP_PREVIEW_CREATE, OP_CREATE]);
+});
 for (const outcome of ["unknown", "confirmed", "disconnected"]) {
   test(`creation form does not repeat a submitted write (${outcome})`, async () => {
     const writes = [];
