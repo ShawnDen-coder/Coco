@@ -5,6 +5,7 @@ import {
   reconcileSidebarPreferences,
   registerSidebarNavItem,
   registerSidebarSection,
+  reorderItemIds,
 } from "../renderer/sidebar/registry";
 import {
   clampSidebarWidth,
@@ -74,6 +75,9 @@ describe("sidebar extensible registry", () => {
     expect(
       orderByIds([{ id: "c" }, { id: "a" }, { id: "b" }], ["b", "a"]).map((x) => x.id),
     ).toEqual(["b", "a", "c"]);
+    expect(reorderItemIds(["a", "b", "c"], "c", "a", "before")).toEqual(["c", "a", "b"]);
+    expect(reorderItemIds(["a", "b", "c"], "a", "c", "after")).toEqual(["b", "c", "a"]);
+    expect(reorderItemIds(["a", "b", "c"], "b", "b", "before")).toEqual(["a", "b", "c"]);
   });
 
   it("clamps and persists sidebar width safely across reconciliation", () => {

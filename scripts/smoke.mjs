@@ -507,6 +507,7 @@ try {
       assert.equal(await form.getByText(/预览创建 Task/).count(), 0);
       assert(await form.getByRole("button", { name: "确认创建" }).isDisabled());
       await form.getByRole("button", { name: "收起核对并创建" }).press("Escape");
+      await form.waitFor({ state: "detached" });
     }
     await open();
     await table.getByText("示例任务 1", { exact: true }).waitFor();

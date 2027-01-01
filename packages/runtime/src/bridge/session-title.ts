@@ -17,7 +17,7 @@ export async function generateTitle(
   const { model: choice, text } = request;
   try {
     const entry = requireSelection(providers, choice);
-    if (entry.billing === "subscription") return;
+    if (entry.billing !== "usage") return;
     const model = runtime.getModel(choice.provider, choice.modelId);
     if (!model) return;
     slot.titleJob = { provider: choice.provider, abort };

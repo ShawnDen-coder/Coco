@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { ActiveModelSchema, SelectModelInputSchema, SetApiKeyInputSchema } from "../types.js";
+import {
+  ActiveModelSchema,
+  ProbeGatewayInputSchema,
+  SaveGatewayInputSchema,
+  SelectModelInputSchema,
+  SetApiKeyInputSchema,
+} from "../types.js";
 import { admin, base, operator } from "./shared.js";
 
 export const modelRouter = {
@@ -37,6 +43,21 @@ export const modelRouter = {
 
 export const providerRouter = {
   catalog: base.handler(({ context }) => context.providers.catalog()),
+  presets: base.handler(({ context }) => context.providers.presets()),
+  probeGateway: admin
+    .input(ProbeGatewayInputSchema)
+    .handler(({ input, context }) => context.providers.probeGateway(input)),
+  saveGateway: admin.input(SaveGatewayInputSchema).handler(async ({ input, context }) => {
+    const res = await context.providers.saveGateway(input);
+    context.audit?.record({
+      actorId: context.principal.actorId,
+      action: "provider.saveGateway",
+      targetUri: `coco:provider:gateway:${input.presetId}`,
+      outcome: "ok",
+      detail: { protocol: input.protocol },
+    });
+    return res;
+  }),
   loginChatGPT: admin
     .input(z.object({ attemptId: z.uuid(), accountId: z.uuid().optional() }))
     .handler(({ context, input }) =>

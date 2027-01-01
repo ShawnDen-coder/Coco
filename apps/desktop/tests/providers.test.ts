@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { ModelBrowser } from "../renderer/components/chat/ModelBrowser";
 import { orpc } from "../renderer/lib/orpc";
 import { ProvidersSettingsPane } from "../renderer/settings/ProvidersPane";
 
@@ -9,6 +10,9 @@ vi.mock("../renderer/lib/orpc", () => ({
   orpc: {
     provider: {
       catalog: vi.fn(async () => []),
+      presets: vi.fn(async () => []),
+      probeGateway: vi.fn(),
+      saveGateway: vi.fn(),
       loginOpenRouter: vi.fn(),
       cancelLogin: vi.fn(),
       list: vi.fn(),
@@ -139,4 +143,84 @@ it("renders a stale balance as last known, not remaining quota", async () => {
   await screen.findByText(/12.30/);
   expect(screen.getByText(/已过期/)).toBeTruthy();
   expect(screen.queryByText(/%/)).toBeNull();
+});
+
+it("adds a gateway preset with prefilled defaults, probes connectivity, and saves cleanly", async () => {
+  const magpiePreset = {
+    presetId: "magpie" as const,
+    name: "Magpie",
+    description: "连接本机 Magpie 网关",
+    defaultBaseUrl: "http://127.0.0.1:3425/v1",
+    protocols: ["openai-completions", "openai-responses", "anthropic-messages"] as const,
+    defaultProtocol: "openai-completions" as const,
+    authMode: "optional" as const,
+    apiKeyPlaceholder: "可选",
+    modelIdHint: "provider/model",
+  };
+  const savedGateway = {
+    name: "Magpie 本机",
+    providerId: "gw-11111111-1111-4111-8111-111111111111",
+    kind: "gateway" as const,
+    presetId: "magpie" as const,
+    baseUrl: "http://127.0.0.1:3425/v1",
+    protocol: "openai-completions" as const,
+    billing: "gateway" as const,
+    configured: true,
+    connectionId: "conn-gw",
+    modelCount: 2,
+  };
+  vi.mocked(orpc.provider.list).mockResolvedValue([empty]);
+  vi.mocked(orpc.provider.presets).mockResolvedValue([
+    { ...magpiePreset, protocols: [...magpiePreset.protocols] },
+  ]);
+  vi.mocked(orpc.provider.probeGateway).mockResolvedValue({
+    ok: true,
+    modelCount: 2,
+    sampleModels: ["openai/gpt-5", "anthropic/claude-3-7-sonnet"],
+    probeModelsUrl: "http://127.0.0.1:3425/v1/models",
+  });
+  vi.mocked(orpc.provider.saveGateway).mockResolvedValue([empty, savedGateway]);
+  render(createElement(ProvidersSettingsPane, { onChanged: async () => {} }));
+  fireEvent.click(await screen.findByRole("button", { name: "Magpie" }));
+  expect((screen.getByLabelText("网关地址") as HTMLInputElement).value).toBe(
+    "http://127.0.0.1:3425/v1",
+  );
+  fireEvent.change(screen.getByLabelText("连接名称"), { target: { value: "Magpie 本机" } });
+  fireEvent.click(screen.getByRole("button", { name: "测试连接" }));
+  await screen.findByText(/已连接，发现 2 个模型/);
+  fireEvent.click(screen.getByRole("button", { name: "验证并保存" }));
+  await screen.findByRole("button", { name: "管理 Magpie 本机" });
+  expect(screen.getByText(/外部网关 · 2 个模型/)).toBeTruthy();
+  expect(orpc.provider.saveGateway).toHaveBeenCalledWith(
+    expect.objectContaining({
+      presetId: "magpie",
+      name: "Magpie 本机",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      protocol: "openai-completions",
+      verify: true,
+    }),
+  );
+});
+
+it("shows search in ModelBrowser for large gateway catalogs and recovers from empty filters", () => {
+  const models = Array.from({ length: 6 }, (_, i) => ({
+    provider: "gw-11111111-1111-4111-8111-111111111111",
+    providerName: "Magpie",
+    modelId: i === 0 ? "anthropic/claude-sonnet" : `openai/model-${i}`,
+    label: i === 0 ? "anthropic/claude-sonnet" : `openai/model-${i}`,
+    configured: true,
+    supportsThinking: false,
+    thinkingLevels: ["off" as const],
+    connectionId: "conn-1",
+    billing: "gateway" as const,
+  }));
+  render(createElement(ModelBrowser, { models, value: null, onChoose: () => {} }));
+  const search = screen.getByLabelText("搜索模型");
+  fireEvent.change(search, { target: { value: "claude" } });
+  expect(screen.getByRole("button", { name: "anthropic/claude-sonnet" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "openai/model-1" })).toBeNull();
+  fireEvent.change(search, { target: { value: "nonexistent" } });
+  expect(screen.getByText(/没有匹配/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+  expect(screen.getByRole("button", { name: "openai/model-1" })).toBeTruthy();
 });

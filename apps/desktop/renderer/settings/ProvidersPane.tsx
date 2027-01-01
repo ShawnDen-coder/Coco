@@ -6,7 +6,8 @@ import { PanelListSkeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAsyncPanel } from "@/hooks/useAsyncPanel";
-import { orpc, type ProviderInfo } from "@/lib/orpc";
+import { type GatewayPresetDto, orpc, type ProviderInfo } from "@/lib/orpc";
+import { GatewayForm } from "./GatewayForm";
 import { ModelDefaultsPane } from "./ModelDefaultsPane";
 import { ProviderCatalog, providerBrand, providerGroups } from "./ProviderCatalog";
 
@@ -77,11 +78,13 @@ function ProviderActions({
               <>
                 <Menu.Item className={item} onClick={refresh}>
                   <RefreshCw size={14} />
-                  {provider.providerId === "deepseek"
-                    ? "刷新模型与余额"
-                    : provider.providerId === "openrouter"
-                      ? "检查密钥"
-                      : "刷新模型"}
+                  {provider.kind === "gateway"
+                    ? "刷新模型列表"
+                    : provider.providerId === "deepseek"
+                      ? "刷新模型与余额"
+                      : provider.providerId === "openrouter"
+                        ? "检查密钥"
+                        : "刷新模型"}
                 </Menu.Item>
                 <Menu.Separator className="mx-1 my-1 border-t border-border" />
               </>
@@ -107,6 +110,7 @@ function useProviderFocus(
   const pane = useRef<HTMLElement>(null);
   const scroll = useRef(0);
   const returnProvider = useRef<string | undefined>(undefined);
+  const returnPreset = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     if (selectedId) {
       pane.current
@@ -114,11 +118,15 @@ function useProviderFocus(
         ?.focus();
     } else if (adding) {
       const id = returnProvider.current;
-      const row = id
-        ? pane.current?.querySelector<HTMLButtonElement>(`[data-provider="${id}"]`)
-        : null;
+      const preset = returnPreset.current;
+      const row = preset
+        ? pane.current?.querySelector<HTMLButtonElement>(`[data-gateway-preset="${preset}"]`)
+        : id
+          ? pane.current?.querySelector<HTMLButtonElement>(`[data-provider="${id}"]`)
+          : null;
       (row ?? backButton.current)?.focus();
       returnProvider.current = undefined;
+      returnPreset.current = undefined;
     } else if (origin.current && !busyId) {
       if (pane.current?.parentElement) pane.current.parentElement.scrollTop = scroll.current;
       const target = origin.current.isConnected
@@ -128,11 +136,13 @@ function useProviderFocus(
       origin.current = null;
     }
   }, [adding, selectedId, busyId]);
-  return { pane, backButton, origin, scroll, returnProvider };
+  return { pane, backButton, origin, scroll, returnProvider, returnPreset };
 }
 export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<void> }) {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [presets, setPresets] = useState<GatewayPresetDto[]>([]);
   const [selectedId, select] = useState<string>();
+  const [selectedPresetId, selectPreset] = useState<GatewayPresetDto["presetId"]>();
   const [adding, setAdding] = useState(false);
   const [disconnectId, confirmDisconnect] = useState<string>();
   const [key, setKey] = useState("");
@@ -145,13 +155,21 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
   }, []);
   useEffect(() => cancelLogin, [cancelLogin]);
   const { loading, error, setError, runLoad, runMutation, busyId } = useAsyncPanel();
-  const { pane, backButton, origin, scroll, returnProvider } = useProviderFocus(
+  const { pane, backButton, origin, scroll, returnProvider, returnPreset } = useProviderFocus(
     adding,
-    selectedId,
+    selectedId ?? selectedPresetId,
     busyId,
   );
   const load = useCallback(
-    () => runLoad(async () => setProviders(await orpc.provider.list()), "无法读取连接。"),
+    () =>
+      runLoad(async () => {
+        const [list, gatewayPresets] = await Promise.all([
+          orpc.provider.list(),
+          orpc.provider.presets?.().catch(() => []) ?? Promise.resolve([]),
+        ]);
+        setProviders(list);
+        setPresets(gatewayPresets);
+      }, "无法读取连接。"),
     [runLoad],
   );
   useEffect(() => {
@@ -160,9 +178,15 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
   const connected = providers.filter((p) => p.configured);
   const groups = providerGroups(providers);
   const [accountId, setAccountId] = useState<string>();
-  const inCatalog = adding && !selectedId;
+  const inCatalog = adding && !selectedId && !selectedPresetId;
   const selected = providers.find((p) => p.providerId === selectedId);
-  const variants = selected ? (groups.get(providerBrand(selected)) ?? []) : [];
+  const selectedPreset = selectedPresetId
+    ? presets.find((p) => p.presetId === selectedPresetId)
+    : selected?.kind === "gateway"
+      ? presets.find((p) => p.presetId === selected.presetId)
+      : undefined;
+  const variants =
+    selected && selected.kind !== "gateway" ? (groups.get(providerBrand(selected)) ?? []) : [];
   const account = selected?.accounts?.find((a) => a.id === selected.accountId);
   const notice = providers.find((p) => p.notice)?.notice;
 
@@ -170,6 +194,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
     setAccountId(undefined);
     setAdding(false);
     select(undefined);
+    selectPreset(undefined);
     setKey("");
     confirmDisconnect(undefined);
     setError(null);
@@ -182,13 +207,16 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
     setError(null);
     setKey("");
     confirmDisconnect(undefined);
+    selectPreset(undefined);
     select(id);
   }
   function goBack() {
-    if (!adding || !selected) return back();
+    if (!adding || (!selected && !selectedPresetId)) return back();
+    if (selectedPresetId) returnPreset.current = selectedPresetId;
     setKey("");
     setError(null);
     select(undefined);
+    selectPreset(undefined);
     setAccountId(undefined);
     returnProvider.current =
       variants.find((p) => !p.configured)?.providerId ?? variants[0]?.providerId;
@@ -218,7 +246,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
         if (
           event.key !== "Escape" ||
           event.defaultPrevented ||
-          (!adding && !selected && !disconnectId)
+          (!adding && !selected && !selectedPresetId && !disconnectId)
         )
           return;
         event.preventDefault();
@@ -227,12 +255,14 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
       }}
     >
       <div className="mb-5 flex min-h-8 items-center gap-2 pr-9">
-        {(adding || selected) && (
+        {(adding || selected || selectedPresetId) && (
           <Button
             ref={backButton}
             variant="ghost"
             size="icon-sm"
-            aria-label={adding && selected ? "返回添加 Provider" : "返回 AI Provider"}
+            aria-label={
+              adding && (selected || selectedPresetId) ? "返回添加 Provider" : "返回 AI Provider"
+            }
             disabled={!!busyId}
             onClick={goBack}
           >
@@ -240,9 +270,15 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
           </Button>
         )}
         <h2 className="min-w-0 flex-1 truncate text-title font-semibold">
-          {selected ? providerBrand(selected) : adding ? "添加 Provider" : "AI Provider"}
+          {selected
+            ? providerBrand(selected)
+            : selectedPreset
+              ? selectedPreset.name
+              : adding
+                ? "添加 Provider"
+                : "AI Provider"}
         </h2>
-        {!selected && !adding && (
+        {!selected && !selectedPresetId && !adding && (
           <Button
             variant="secondary"
             size="sm"
@@ -276,12 +312,30 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
       {inCatalog ? (
         <ProviderCatalog
           providers={providers}
+          presets={presets}
           query={query}
           onQuery={setQuery}
           onSelect={(id) => {
             select(id);
+            selectPreset(undefined);
             setError(null);
           }}
+          onSelectPreset={(presetId) => {
+            select(undefined);
+            selectPreset(presetId);
+            setError(null);
+          }}
+        />
+      ) : selectedPreset && (selectedPresetId || selected?.kind === "gateway") ? (
+        <GatewayForm
+          key={selected?.providerId ?? selectedPreset.presetId}
+          preset={selectedPreset}
+          existing={selected?.kind === "gateway" ? selected : undefined}
+          busy={Boolean(busyId)}
+          onCancel={goBack}
+          onSave={(input) =>
+            mutate(input.providerId ?? input.presetId, () => orpc.provider.saveGateway(input))
+          }
         />
       ) : selected ? (
         <form
@@ -295,7 +349,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
             );
           }}
         >
-          <div className="flex items-center gap-2 text-subheadline font-medium">
+          <div className="flex items-center gap-2 text-subheadline text-foreground/90">
             <ProviderIcon provider={selected.providerId} />
             {variants.length > 1 ? (
               <select
@@ -404,7 +458,10 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
                   要使用 ChatGPT 订阅，请先断开当前 API 密钥连接。
                 </p>
               )}
-              <label className="mt-5 block text-subheadline font-medium" htmlFor="provider-key">
+              <label
+                className="mt-5 block text-subheadline text-foreground/90"
+                htmlFor="provider-key"
+              >
                 {selected.billing === "subscription" ? "套餐密钥" : "API 密钥"}
               </label>
               <Input
@@ -453,7 +510,7 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
           )}
         </form>
       ) : connected.length ? (
-        <div className="space-y-6">
+        <div className="space-y-5">
           <div className="coco-surface-card rounded-xl">
             {connected.map((p, i) => {
               const id = p.providerId;
@@ -469,18 +526,29 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
                       onClick={(e) => open(id, e.currentTarget)}
                     >
                       <span className="grid size-6 shrink-0 place-items-center">
-                        <ProviderIcon provider={id} />
+                        <ProviderIcon provider={p.presetId ?? id} />
                       </span>
                       <div className="min-w-0">
-                        <div className="truncate text-subheadline font-medium">{p.name}</div>
-                        <div className="text-footnote text-muted-foreground">
-                          {p.accountId
-                            ? "ChatGPT 订阅"
-                            : p.billing === "subscription"
-                              ? "套餐密钥"
-                              : "API 密钥 · 按量付费"}{" "}
+                        <div className="truncate text-subheadline">{p.name}</div>
+                        <div className="text-footnote text-muted-foreground tabular-nums">
+                          {p.kind === "gateway"
+                            ? "外部网关"
+                            : p.accountId
+                              ? "ChatGPT 订阅"
+                              : p.billing === "subscription"
+                                ? "套餐密钥"
+                                : "API 密钥 · 按量付费"}{" "}
                           · {p.modelCount ? `${p.modelCount} 个模型` : "暂无可用模型"}
                         </div>
+                        {p.kind === "gateway" && p.baseUrl && (
+                          <div
+                            data-text-selectable
+                            title={p.baseUrl}
+                            className="truncate font-mono text-footnote text-muted-foreground/85"
+                          >
+                            {p.baseUrl}
+                          </div>
+                        )}
                         <Balance provider={p} />
                         {problem && (
                           <div
@@ -502,9 +570,11 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
                   {disconnectId === id && (
                     <div className="mx-4 border-t border-border py-3 text-subheadline">
                       断开 {p.name}？
-                      {p.accountId
-                        ? "将撤销 ChatGPT 登录并移除本机令牌，保留账号注册信息。"
-                        : "本机密钥将移除。"}
+                      {p.kind === "gateway"
+                        ? "将移除本机保存的网关配置与密钥。"
+                        : p.accountId
+                          ? "将撤销 ChatGPT 登录并移除本机令牌，保留账号注册信息。"
+                          : "本机密钥将移除。"}
                       已有对话会保留。
                       <div className="mt-2 flex justify-end gap-2">
                         <Button
@@ -534,27 +604,51 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
         </div>
       ) : (
         !error && (
-          <div className="flex flex-col items-center gap-4 py-12">
+          <div className="flex flex-col items-center gap-5 py-12">
             <p className="text-subheadline text-muted-foreground">还没有连接 AI Provider</p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {Array.from(groups)
-                .slice(0, 5)
-                .map(([brand, variants]) => {
-                  const first = variants[0];
-                  return (
-                    first && (
-                      <Button
-                        variant="ghost"
-                        className="rounded-full"
-                        key={brand}
-                        onClick={(e) => open(first.providerId, e.currentTarget)}
-                      >
-                        <ProviderIcon provider={first.providerId} />
-                        {brand}
-                      </Button>
-                    )
-                  );
-                })}
+            <div className="flex flex-col items-center gap-2.5">
+              <div className="flex flex-wrap justify-center gap-2">
+                {Array.from(groups)
+                  .slice(0, 5)
+                  .map(([brand, variants]) => {
+                    const first = variants[0];
+                    return (
+                      first && (
+                        <Button
+                          variant="ghost"
+                          className="rounded-full"
+                          key={brand}
+                          onClick={(e) => open(first.providerId, e.currentTarget)}
+                        >
+                          <ProviderIcon provider={first.providerId} />
+                          {brand}
+                        </Button>
+                      )
+                    );
+                  })}
+              </div>
+              {presets.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {presets.map((preset) => (
+                    <Button
+                      variant="ghost"
+                      className="rounded-full"
+                      key={preset.presetId}
+                      onClick={(e) => {
+                        origin.current = e.currentTarget;
+                        scroll.current = pane.current?.parentElement?.scrollTop ?? 0;
+                        setAdding(true);
+                        setError(null);
+                        select(undefined);
+                        selectPreset(preset.presetId);
+                      }}
+                    >
+                      <ProviderIcon provider={preset.presetId} />
+                      {preset.name}
+                    </Button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )

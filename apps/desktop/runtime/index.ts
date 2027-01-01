@@ -3,7 +3,9 @@ import {
   type CocoRuntime,
   createCocoRuntime,
   diagnosticErrorCode,
+  GatewayConnectionConfigSchema,
   importPersonalProfile,
+  isGatewayProviderId,
   loadAndStripEnv,
   setDiagnosticSink,
 } from "@coco/runtime";
@@ -56,14 +58,27 @@ async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
     DEEPSEEK_API_KEY: command.apiKey,
   });
   const connectionIds = new Map<string, string>();
+  const gatewayConnections = [];
   for (const { providerId, key, connectionId } of command.credentials) {
     if (providerId === "chatgpt") {
       config.chatGPTProfile = key;
       continue;
     }
+    if (isGatewayProviderId(providerId)) {
+      try {
+        const parsed = GatewayConnectionConfigSchema.safeParse(JSON.parse(key));
+        if (parsed.success && parsed.data.providerId === providerId) {
+          gatewayConnections.push({ ...parsed.data, connectionId });
+        }
+      } catch {
+        // Ignore corrupted gateway entries so the desktop can still boot.
+      }
+      continue;
+    }
     config.providerApiKeys.set(providerId, key);
     connectionIds.set(providerId, connectionId);
   }
+  config.gatewayConnections = gatewayConnections;
   config.pluginCipher = (action, value) => {
     if (stopping) throw Error("运行时正在关闭");
     const id = ++nextId;
