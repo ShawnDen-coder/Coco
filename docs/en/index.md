@@ -3,7 +3,7 @@ pageType: home
 hero:
   name: Coco
   text: Ask in chat. Review before you act.
-  tagline: Coco is a desktop AI assistant. Use plugins to check a forecast or find project records, then open a workbench. Sessions are stored locally. Models and services may use the network.
+  tagline: Coco is a desktop AI assistant. Check a forecast or explore project records without leaving the conversation. Sessions are stored locally. Models and services may use the network.
   image:
     src: /coco-icon.png
     alt: Coco
@@ -38,7 +38,7 @@ features:
 ## What can I use today?
 
 - **Desktop**: chat, attachments, tool results, app views and approvals. The installer includes Weather and ShotGrid. ShotGrid also requires a CLI and site access.
-- **Developer APIs**: the [resource protocol](/en/resources) supports column selection, drafts, proposals and governed single-record submissions. Dynamic resources have been tested offline in the current source tree. They are not part of v0.7.0.
+- **Developer APIs**: the [resource protocol](/en/resources) supports column selection, drafts, proposals and governed single-record submissions. Version 0.8.0 introduced dynamic resources. The current source tree uses them for read-only ShotGrid tables inside chat.
 - **Not wired into the desktop yet**: a general editable resource table, shared drafts across views and automatic resource proposals. A result table in chat does not grant editing rights.
 
 [Back up your data](/en/deployment) before upgrading. For source builds, see [Development & packaging](/en/development).

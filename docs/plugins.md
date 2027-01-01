@@ -31,7 +31,7 @@ const result = await invokeOperation(greet, { name: "Coco" });
 | `server.ts`   | `builder.operation` 注册只读操作            | `parameterSchema` 描述参数；`inputSchema.safeParse` 在运行时拒绝非法输入。         |
 | `web.tsx`     | `builder.appView` 注册 `hello` 视图         | 用 `TypedRendererPluginHost` 约束调用，使用宿主注入的 React 和 `invokeOperation`。 |
 
-宿主把插件名与视图 ID 组成 `coco://ui/plugins/example.typed-hello/hello`。在 Coco 内点击时，宿主重新核对路由、归属和参数。链接只负责导航，不能授权操作。视图可以显示为对话框、面板或工作区。
+宿主把插件名与视图 ID 组成 `coco://ui/plugins/example.typed-hello/hello`。在 Coco 内点击时，宿主重新核对路由、归属和参数。链接只负责导航，不能授权操作。桌面端支持对话框、面板和工作区。指定 `presentation: "inline"` 可在用户点击后直接在原回答下展开视图。历史消息不会自动加载它。
 
 ## 选择扩展方式
 

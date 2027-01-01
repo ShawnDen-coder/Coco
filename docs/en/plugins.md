@@ -31,7 +31,7 @@ const result = await invokeOperation(greet, { name: "Coco" });
 | `server.ts`   | Registers a read using `builder.operation`           | Describe arguments with `parameterSchema`. Reject invalid inputs at runtime with `inputSchema.safeParse`. |
 | `web.tsx`     | Registers the `hello` view using `builder.appView`   | Type calls with `TypedRendererPluginHost`. Use the host's React instance and `invokeOperation`.           |
 
-The host combines the plugin name and view ID into `coco://ui/plugins/example.typed-hello/hello`. When you follow it in Coco, the host checks the route, owner and parameters again. A link can navigate but cannot authorize an operation. Views can open as dialogs, panels or workspaces.
+The host combines the plugin name and view ID into `coco://ui/plugins/example.typed-hello/hello`. When you follow it in Coco, the host checks the route, owner and parameters again. A link can navigate but cannot authorize an operation. Views can open as dialogs, panels or workspaces. Use `presentation: "inline"` to expand a view under the original answer on click. Replaying history does not open it.
 
 ## Choose an extension point
 

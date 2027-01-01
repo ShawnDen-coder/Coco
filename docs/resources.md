@@ -53,6 +53,8 @@ builder.resourceProvider?.({
 
 ## 从目录选两列
 
+在 App View 中，插件可以用 `props.renderResources?.("project")` 挂载宿主的只读浏览器。第一个参数是本插件声明的提供方键，不是项目 ID。第二个可选参数 `ResourceTableOptions` 可提供范围选择和初始类型。`bindScope` 必须通过服务端核对范围。宿主从路由和当前会话确定归属；提供方仍须在服务端校验项目。旧宿主没有这个可选接口，插件应隐藏对应入口。参见 `packages/plugin-shotgrid/src/server/resources.ts` 和 `packages/plugin-shotgrid/src/web.tsx`。
+
 下面是**宿主侧**调用片段。`resources` 来自受信 RPC 客户端，`sessionId` 来自当前会话。Web 插件不直接获得这套接口。先用 `resources.providers({ sessionId })` 获取已连接的提供方；示例使用离线夹具的名称。
 
 ```ts

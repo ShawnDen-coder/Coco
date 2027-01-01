@@ -39,7 +39,7 @@ pnpm exec vitest run resource-context.test.ts shotgrid-resource.test.ts
 - **草稿和工作区**：检查冲突不能覆盖用户输入、采纳可以撤销、迟到回执保留后续编辑、结果未知不重发。用[日期示例](/execution)理解预期状态。
 - **动态字段**：中性测试插件在三个时机引入 13 种变化。39 种组合中，12 种无关变化应各派发一次，27 种不兼容或缺少证据的变化不能派发。
 - **模型请求**：真实 Pi 会话配合模拟传输，比较小目录和大目录的请求正文，并检验受限字段没有外泄。它没有测量线上推理质量、Token 或账单。
-- **ShotGrid**：默认使用仓内合成数据。把 `COCO_SG_SDK_FIXTURES` 设为 [公开 SDK](https://github.com/ShawnDen-coder/shotgrid-js-sdk) 的 `verification/fixtures/shotgrid` 绝对路径，可重放脱敏样本。测试专用适配器经模拟 CLI 核对范围、类型、关系和详情，不证明真实站点授权或动态写入。正式插件的普通操作另见 `shotgrid-integration.test.ts`。
+- **ShotGrid**：`shotgrid-provider.test.ts` 通过正式提供方、Runtime 和 RPC 重放 `project-shapes.json`。夹具只保留只读采样的标准字段类型、值形态、样本条数及是否回读详情，不含原始记录。`project-cli.mjs` 合成所有值；桌面冒烟也使用模拟 CLI，默认不联网。另有独立的 SDK 适配测试。把 `COCO_SG_SDK_FIXTURES` 设为 [公开 SDK](https://github.com/ShawnDen-coder/shotgrid-js-sdk) 的 `verification/fixtures/shotgrid` 绝对路径，可重放脱敏样本。测试专用适配器经模拟 CLI 核对范围、类型、关系和详情，不证明真实站点授权或动态写入。正式插件的普通操作另见 `shotgrid-integration.test.ts`。
 
 ## 六个形式化模型覆盖什么
 
