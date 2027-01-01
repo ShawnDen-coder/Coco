@@ -11,6 +11,7 @@ export interface OpenUICardContextValue {
   sourceDataRef?: string;
   expectedPreimageHash?: string;
   stale: boolean;
+  isTargetStale?: (uris: string[], expected?: string) => boolean;
   expired: boolean;
   actionStates: Record<string, UiActionStateDto>;
   markExpired: () => void;

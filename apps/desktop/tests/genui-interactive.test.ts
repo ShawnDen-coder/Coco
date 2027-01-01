@@ -327,6 +327,81 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     expect(change).toHaveBeenLastCalledWith(undefined);
     writeSessionMcpSelection("a", undefined);
   });
+  it("keeps blank numbers absent and locks only the affected action or target", () => {
+    const onAction = vi.fn();
+    const props = {
+      lang: "openui",
+      closed: true,
+      sessionId: "s",
+      messageId: "numbers",
+      blockIndex: 0,
+      onAction,
+      code: [
+        'root = Card("Update", null, [], null, null, [sf,bar])',
+        'sf = SchemaForm("demo.save","scope","demo:scope:item/1",[{name:"hours",label:"Hours",type:"number"}],"Preview","Save")',
+        "bar = ActionBar([other])",
+        'other = ActionButton("Other","demo.other",null,"demo.other","scope","rpc","primary",true,["demo:scope:item/2"])',
+      ].join("\n"),
+    };
+    const view = render(createElement(OpenUIBlock, props));
+    const input = screen.getByRole("spinbutton") as HTMLInputElement;
+    const submit = () => screen.getByRole("button", { name: /Save/ }) as HTMLButtonElement;
+    fireEvent.change(input, { target: { value: "0" } });
+    fireEvent.click(submit());
+    expect(onAction.mock.calls[0]?.[0].params).toEqual({ hours: 0 });
+    fireEvent.change(input, { target: { value: "" } });
+    expect(input.value).toBe("");
+    fireEvent.click(submit());
+    expect(onAction.mock.calls[1]?.[0].params).toEqual({});
+    const actionId = onAction.mock.calls[1]?.[0].actionId;
+    for (const status of [
+      "pending",
+      "in_flight",
+      "needs_approval",
+      "unknown",
+      "applied",
+    ] as const) {
+      view.rerender(
+        createElement(OpenUIBlock, {
+          ...props,
+          actionStates: {
+            [actionId]: {
+              actionId,
+              status,
+              actionType: "demo.save",
+              sessionId: "s",
+              cardId: "numbers:0",
+              result: null,
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        }),
+      );
+      expect(submit().disabled).toBe(true);
+      fireEvent.click(submit());
+    }
+    expect(onAction).toHaveBeenCalledTimes(2);
+    view.rerender(
+      createElement(OpenUIBlock, {
+        ...props,
+        invalidatedEntities: { "demo:scope:item/1": { at: "now", reason: "changed" } },
+      }),
+    );
+    expect(submit().disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Other" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    view.rerender(
+      createElement(OpenUIBlock, {
+        ...props,
+        invalidatedEntities: { "demo:scope:item/2": { at: "now", reason: "changed" } },
+      }),
+    );
+    expect(submit().disabled).toBe(false);
+    expect((screen.getByRole("button", { name: /Other/ }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
   it("distinguishes an expired snapshot from unrelated RPC errors by code", async () => {
     const onExpired = vi.fn();
     vi.mocked(orpc.dataRef.getPage)
@@ -358,6 +433,7 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
         sessionId: "s1",
         actionStates: {
           "m2:0:a1": {
+            sessionId: "s1",
             actionId: "m2:0:a1",
             cardId: "m2:0",
             actionType: "studio.weather.set_alert",
@@ -385,6 +461,7 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
             },
           },
           "m2:0:u1": {
+            sessionId: "s1",
             actionId: "m2:0:u1",
             cardId: "m2:0",
             actionType: "studio.weather.set_alert",

@@ -3,7 +3,13 @@ import { deriveCardActionId, type OpenUICardContextValue } from "./card-context"
 
 type Card = Pick<
   OpenUICardContextValue,
-  "cardId" | "entityUris" | "expectedPreimageHash" | "closed" | "stale" | "expired"
+  | "cardId"
+  | "entityUris"
+  | "expectedPreimageHash"
+  | "closed"
+  | "stale"
+  | "expired"
+  | "isTargetStale"
 >;
 interface ActionFields {
   actionType: string;
@@ -26,6 +32,17 @@ export function cardActionId(cardId: string, fields: ActionFields) {
     label: fields.label,
   });
 }
+export function isActionStale(card: Card, fields: ActionFields) {
+  return (
+    card.stale ||
+    Boolean(
+      card.isTargetStale?.(
+        [...(fields.entityUri ? [fields.entityUri] : []), ...(fields.entityUris ?? [])],
+        fields.expectedPreimageHash ?? card.expectedPreimageHash,
+      ),
+    )
+  );
+}
 export function buildRpcAction(card: Card, fields: ActionFields, dirty: Record<string, unknown>) {
   return {
     layer: "rpc",
@@ -46,7 +63,7 @@ export function buildRpcAction(card: Card, fields: ActionFields, dirty: Record<s
     label: fields.label,
     isWrite: fields.isWrite !== false,
     cardClosed: card.closed,
-    cardStale: card.stale,
+    cardStale: isActionStale(card, fields),
     cardExpired: card.expired,
     params: { ...fields.params, ...dirty },
   } satisfies CocoUIAction;
