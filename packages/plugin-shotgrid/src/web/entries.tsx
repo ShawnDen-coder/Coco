@@ -82,14 +82,25 @@ export function createRecordViews(React: ReactApi, Form: React.ComponentType<For
           无法恢复候选字段，请重新生成。
         </p>
       );
-    if (status === null) return <Form {...candidate} compact submit={submission.submit} />;
+    if (status === null || status === "rejected" || status === "not_attempted")
+      return (
+        <>
+          {status && (
+            <p role="status" className="px-4 pt-3 pr-12 text-footnote">
+              {status === "not_attempted"
+                ? "上次请求未执行，请核对字段后重新预览。"
+                : "上次创建未成功，请核对字段后重新预览。"}
+            </p>
+          )}
+          <Form {...candidate} compact submit={submission.submit} />
+        </>
+      );
     const messages: Record<string, string> = {
       loading: "正在核对提交记录…",
       unavailable: "无法核对提交记录，请检查连接。",
       pending: "正在等待审批或执行，请勿重复提交。",
       unknown: "结果待核实，请先查询记录，勿重复提交。",
       confirmed: "已创建，无需重复提交。",
-      rejected: "本次创建已被拒绝。请核对记录后重新发起。",
     };
     return (
       <div className="flex flex-wrap items-center gap-2 p-4 pr-12 text-footnote">

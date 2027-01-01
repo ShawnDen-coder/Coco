@@ -33,9 +33,13 @@ export interface AppViewSelection {
   readonly records: readonly Readonly<Record<string, unknown>>[];
 }
 
-/** One approved write per answer entry. No credentials or authorization in the key. */
+/** A view entry may have multiple explicit attempts but only one confirmed write.
+ * Cancellation before reservation leaves the previous status (null for a new entry).
+ * A fresh preview and approval are required after rejection or failed preflight. */
 export interface ViewSubmission {
-  status(operationId: string): Promise<"pending" | "confirmed" | "unknown" | "rejected" | null>;
+  status(
+    operationId: string,
+  ): Promise<"pending" | "confirmed" | "unknown" | "rejected" | "not_attempted" | null>;
   submit(operationId: string, input: unknown): Promise<StepExecutionResult>;
 }
 

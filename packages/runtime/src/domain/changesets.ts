@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { DEFAULT_RUN_LIST_LIMIT, MAX_RUN_LIST_LIMIT } from "../constants.js";
 import { AppError, toErrorMessage } from "../errors.js";
 import type { CanonicalUri, ChangeSetStatus, ChangeSetStepOutcome } from "../types/primitives.js";
@@ -94,7 +94,9 @@ export interface ChangeSetEngine {
     steps: ChangeSetStepInput[];
   }): ChangeSetRecord;
   get(changesetId: string): ChangeSetRecord | null;
-  outcomeForKey(key: string): ChangeSetStepOutcome | null;
+  latestAttempt(
+    key: string,
+  ): { key: string; outcome: ChangeSetStepOutcome; status: ChangeSetStatus } | null;
   list(limit?: number): ChangeSetRecord[];
   execute(input: {
     changesetId: string;
@@ -345,12 +347,26 @@ export function createChangeSetEngine(
     },
 
     get: loadRecord,
-    outcomeForKey: (key) =>
+    // The first reservation uses the entry key. Subsequent attempts add a
+    // fixed-width ordinal, so the unique index also orders them across restarts.
+    latestAttempt: (key) =>
       domainDb.orm
-        .select({ outcome: changesetSteps.outcome })
+        .select({
+          key: changesetSteps.idempotencyKey,
+          outcome: changesetSteps.outcome,
+          status: changesets.status,
+        })
         .from(changesetSteps)
-        .where(eq(changesetSteps.idempotencyKey, key))
-        .get()?.outcome ?? null,
+        .innerJoin(changesets, eq(changesets.changesetId, changesetSteps.changesetId))
+        .where(
+          and(
+            gte(changesetSteps.idempotencyKey, key),
+            lte(changesetSteps.idempotencyKey, `${key}:999999999`),
+          ),
+        )
+        .orderBy(desc(changesetSteps.idempotencyKey))
+        .limit(1)
+        .get() ?? null,
 
     list: (limit = DEFAULT_RUN_LIST_LIMIT) => {
       const bounded = clampLimit(limit, DEFAULT_RUN_LIST_LIMIT, MAX_RUN_LIST_LIMIT);

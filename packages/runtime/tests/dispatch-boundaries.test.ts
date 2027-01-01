@@ -4,7 +4,7 @@ import { createPersistentApprovalStore } from "../src/domain/approvals.js";
 import { localPrincipal } from "../src/domain/auth.js";
 import { createChangeSetEngine } from "../src/domain/changesets.js";
 import { invokeGuardedOperation } from "../src/domain/operation-tools.js";
-import { createOperationRegistry } from "../src/domain/operations.js";
+import { createOperationRegistry, type StepExecutionResult } from "../src/domain/operations.js";
 import { createHeadlessUiBridge } from "../src/domain/pi-ui-bridge.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
 import { appRouter, type RpcContext } from "../src/rpc/router.js";
@@ -24,7 +24,9 @@ async function setup() {
   const approvals = createPersistentApprovalStore(db, { now });
   const changesets = createChangeSetEngine(db, { approvals, now });
   const operations = createOperationRegistry();
-  const execute = vi.fn(async () => ({ outcome: "confirmed" as const, data: { id: 7 } }));
+  const execute = vi.fn(
+    async (): Promise<StepExecutionResult> => ({ outcome: "confirmed" as const, data: { id: 7 } }),
+  );
   const preview = vi.fn(async () => ({
     targetUris: ["demo:test:item/1" as const],
     affectedRows: 1,
@@ -142,6 +144,57 @@ it.each(["no engine", "boolean only", "missing id", "different session", "differ
   },
 );
 
+it.each(["deny", "timeout", "preflight", "rejected"] as const)(
+  "allows a newly approved attempt after %s without replaying prior work",
+  async (mode) => {
+    const { operations, approvals, changesets, execute, preview, db } = await setup();
+    let uiBridge =
+      mode === "timeout"
+        ? createHeadlessUiBridge({ approvals, defaultTimeoutMs: 10, onApprovalCreated: () => {} })
+        : decidingBridge(approvals, mode === "deny" ? "deny" : "approve");
+    if (mode === "preflight") {
+      const original = preview.getMockImplementation();
+      if (!original) throw Error("Missing preview");
+      preview.mockImplementationOnce(original).mockRejectedValueOnce(Error("offline"));
+    }
+    if (mode === "rejected") execute.mockResolvedValueOnce({ outcome: "rejected" });
+    function client(engine: typeof changesets) {
+      return createRouterClient(appRouter, {
+        context: {
+          operations,
+          approvals,
+          changesets: engine,
+          principal: actor,
+          pluginHost: { ownsOperation: () => true },
+          bridge: {
+            assertSessionAccess: () => {},
+            pluginApprovalContext: () => ({ sessionId: "s", uiBridge }),
+          },
+        } as unknown as RpcContext,
+      }).plugin;
+    }
+    const call = {
+      pluginName: "demo.test",
+      operationId,
+      entry: { sessionId: "s", viewId: "create", sourceHash: "b".repeat(64) },
+    };
+    expect((await client(changesets).invokeOperation(call)).outcome).toBe("rejected");
+    const rpc = client(createChangeSetEngine(db, { approvals }));
+    expect(await rpc.submissionStatus(call)).toBe(
+      mode === "preflight" ? "not_attempted" : mode === "rejected" ? "rejected" : null,
+    );
+    const attempts = mode === "rejected" ? 1 : 0;
+    expect(execute).toHaveBeenCalledTimes(attempts);
+    uiBridge = decidingBridge(approvals);
+    expect((await rpc.invokeOperation({ ...call, input: { revision: 2 } })).outcome).toBe(
+      "confirmed",
+    );
+    await expect(rpc.invokeOperation(call)).rejects.toThrow(/execution record/);
+    expect(approvals.list()).toHaveLength(2);
+    expect(execute).toHaveBeenCalledTimes(attempts + 1);
+    expect(await client(changesets).submissionStatus(call)).toBe("confirmed");
+  },
+);
 it.each(["confirmed", "unknown"] as const)(
   "preserves %s across view remount and engine recreation",
   async (outcome) => {
