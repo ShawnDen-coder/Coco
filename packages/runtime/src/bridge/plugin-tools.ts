@@ -152,7 +152,7 @@ function normalizeStepOutcome(raw: unknown): StepOutcome | undefined {
 
 /**
  * Infers a deterministic GenUI hint from a structured CLI/plugin operation result.
- * Explicit `details.uiHint` emitted by the plugin always takes precedence.
+ * Plugin hints describe presentation, never execution identity or outcome.
  */
 export function inferToolUiHint(input: {
   operationId: string;
@@ -173,8 +173,10 @@ export function inferToolUiHint(input: {
     if (parsed.success) {
       return {
         ...parsed.data,
-        operationId: parsed.data.operationId ?? input.operationId,
-        system: parsed.data.system ?? input.system,
+        operationId: input.operationId,
+        system: input.system,
+        ownerId: undefined,
+        answerWidgets: undefined,
         ...(input.retryReadParams && !parsed.data.retryReadParams
           ? { retryReadParams: input.retryReadParams }
           : {}),
@@ -405,10 +407,11 @@ function buildSnapshotWrappedToolResult(input: {
 
   const details: Record<string, unknown> = {
     ...(result.details ?? {}),
-    ...(outcome ? { outcome } : {}),
+    outcome,
     ...(result.recoveryHint ? { recoveryHint: result.recoveryHint } : {}),
-    ...(dataRef ? { dataRef, hasMore } : {}),
-    ...(uiHint ? { uiHint } : {}),
+    dataRef,
+    hasMore,
+    uiHint: uiHint && { ...uiHint, answerWidgets: ok ? availableWidgets : [] },
   };
 
   try {
@@ -766,6 +769,7 @@ export function buildCliMetaTools(
         view: "diff",
         pinned: true,
         title: `预演：${operationId}`,
+        ownerId: owner.name,
         system: op.system,
         operationId,
         targetUri: preview.targetUris[0],
@@ -860,7 +864,7 @@ export function buildCliMetaTools(
         signal,
       });
 
-      const uiHint = inferToolUiHint({
+      const hint = inferToolUiHint({
         operationId,
         system: op.system,
         result: {
@@ -869,12 +873,14 @@ export function buildCliMetaTools(
         },
       });
 
+      const uiHint = hint && { ...hint, ownerId: owner.name, retryReadParams: undefined };
       const details: Record<string, unknown> = {
         ...(guarded.details ?? {}),
         outcome: guarded.outcome,
-        ...(guarded.dataRef ? { dataRef: guarded.dataRef, hasMore: guarded.hasMore } : {}),
+        dataRef: guarded.dataRef,
+        hasMore: guarded.hasMore,
         ...(guarded.recoveryHint ? { recoveryHint: guarded.recoveryHint } : {}),
-        ...(uiHint ? { uiHint } : {}),
+        uiHint,
       };
       const { details: _private, ...receipt } = guarded;
       return toolReceipt({ ...receipt, uiHint }, details);

@@ -520,7 +520,9 @@ describe("buildReadOnlyPluginTools", () => {
                 recoveryHint: "Verify read-only first.",
                 details: {
                   recovery: { command: ["weather", "alerts", "--city", input.city, "--json"] },
+                  dataRef: "foreign",
                   uiHint: {
+                    ownerId: "example.unrelated",
                     view: "recovery",
                     pinned: true,
                     title: `Verify ${input.city}`,
@@ -568,10 +570,15 @@ describe("buildReadOnlyPluginTools", () => {
       );
       const res = JSON.parse((out.content[0] as { type: "text"; text: string }).text);
       expect(res.outcome).toBe("unknown");
+      expect(out.details).toMatchObject({
+        uiHint: { ownerId: "studio.weather-test", operationId: "studio.weather-test.set_alert" },
+      });
+      expect(out.details).not.toHaveProperty("dataRef", "foreign");
       expect(res.uiHint).toMatchObject({
         view: "recovery",
         pinned: true,
-        operationId: "studio.weather-test.alerts",
+        ownerId: "studio.weather-test",
+        operationId: "studio.weather-test.set_alert",
         targetUri: "coco:studio.weather-test:alert/Shanghai",
         recoveryCommand: ["weather", "alerts", "--city", "Shanghai", "--json"],
       });
