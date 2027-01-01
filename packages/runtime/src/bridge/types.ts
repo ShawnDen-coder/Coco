@@ -91,6 +91,7 @@ export interface CocoBridgeOptions {
   startTimeoutMs?: number;
   domainDb?: DomainDb;
   dataSnapshots?: DataSnapshotStore;
+  resources?: import("../domain/resources.js").ResourceRuntime;
   contextReceipts?: ContextReceiptStore;
   audit?: AuditLogger;
   approvals?: PersistentApprovalStore;

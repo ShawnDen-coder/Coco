@@ -36,10 +36,12 @@ import { createPluginHooksRegistry, type PluginHooksRegistry } from "./domain/pl
 import { createPluginHost, type PluginHost } from "./domain/plugin-loader.js";
 import { createPluginManager, type PluginManager } from "./domain/plugin-manager.js";
 import { pluginSkillPaths } from "./domain/plugin-skills.js";
+import { createResourceRuntime } from "./domain/resources.js";
 import { createScheduledOperationResolver } from "./domain/scheduled-operations.js";
 import { createScheduler } from "./domain/scheduler.js";
 import { openDomainDb } from "./domain/storage/db.js";
 import { acquireInstanceLock } from "./domain/storage/lock.js";
+import type { UiActionRegistryOptions } from "./domain/ui-actions.js";
 import { createUiActionRegistry } from "./domain/ui-actions.js";
 import { logDiagnostic } from "./logger.js";
 import { createProviderController, type SaveKey } from "./providers.js";
@@ -197,13 +199,19 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
     const extensions = createExtensionRegistry(domainDb, { datasets, operations, audit });
     const dataSnapshots = createDataSnapshotStore(domainDb, { snapshotsDir: dirs.snapshotsDir });
     const contextReceipts = createContextReceiptStore(domainDb);
-    const uiActions = createUiActionRegistry(domainDb, {
+    const actionOptions: UiActionRegistryOptions = {
       operations,
       changesets,
       approvals,
       receipts: contextReceipts,
       onStateChanged: (state) => bridge?.emitUiActionUpdated(state),
       onEntitiesInvalidated: (event) => bridge?.emitEntityInvalidated(event),
+    };
+    const uiActions = createUiActionRegistry(domainDb, actionOptions);
+    const resources = createResourceRuntime(domainDb, {
+      ...actionOptions,
+      operations,
+      dataSnapshots,
     });
     const pluginRunPolicy = {
       allow: [
@@ -228,6 +236,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
     pluginHooks.setUserRules(mcpUserConfig.listUserHooks());
     pluginHost = createPluginHost({
       operations,
+      resources,
       connectors,
       uiActions,
       audit,
@@ -348,6 +357,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
     });
     maintenance = createMaintenanceWorker({
       domainDb,
+      sweepResources: resources.sweep,
       approvals,
       dataSnapshots,
       snapshotsDir: dirs.snapshotsDir,
@@ -422,6 +432,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       domainDb,
       dataSnapshots,
       contextReceipts,
+      resources,
       audit,
       approvals,
       grants,
@@ -468,6 +479,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
         pluginHooks,
         operations,
         dataSnapshots,
+        resources,
         uiActions,
       },
       inboxDir: dirs.inboxDir,

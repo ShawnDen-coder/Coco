@@ -45,6 +45,7 @@ export interface RpcContext {
   pluginHooks?: PluginHooksRegistry;
   operations?: OperationRegistry;
   dataSnapshots?: DataSnapshotStore;
+  resources?: import("../../domain/resources.js").ResourceRuntime;
   uiActions?: UiActionRegistry;
   bridge: CocoBridge;
   providers: ProviderController;

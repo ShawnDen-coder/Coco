@@ -15,6 +15,7 @@ import {
 } from "../domain/operations.js";
 import type { HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
 import type { PluginHost } from "../domain/plugin-loader.js";
+import type { ResourceCatalog } from "../domain/resource-catalog.js";
 import {
   type StepOutcome,
   type ToolUiColumn,
@@ -258,6 +259,7 @@ export function inferToolUiHint(input: {
 }
 
 export interface PluginToolRuntimeOptions {
+  resources?: ResourceCatalog;
   dataSnapshots?: DataSnapshotStore;
   audit?: AuditLogger;
   approvals?: PersistentApprovalStore;
@@ -278,7 +280,21 @@ function listOwnerOpenUIWidgets(pluginHost: PluginHost | undefined, ownerId: str
     .map((comp) => comp.name);
 }
 
+type AttachResource = Awaited<ReturnType<ResourceCatalog["executeList"]>>["attach"];
+
+async function executeRead(
+  operations: OperationRegistry,
+  resources: ResourceCatalog | undefined,
+  id: string,
+  params: Record<string, unknown>,
+  ctx: Parameters<OperationRegistry["execute"]>[2],
+) {
+  if (resources?.has(id)) return resources.executeList(id, params, ctx);
+  return { result: await operations.execute(id, params, ctx), attach: undefined };
+}
+
 function buildSnapshotWrappedToolResult(input: {
+  attach?: AttachResource;
   op: OperationMetadata;
   params: Record<string, unknown>;
   result: {
@@ -326,6 +342,7 @@ function buildSnapshotWrappedToolResult(input: {
         toolCallId,
         data: snapshotData,
       });
+      input.attach?.(snap, snapshotData);
       dataRef = snap.dataRef;
       hasMore = snap.hasMore;
       preview = snap.preview;
@@ -405,6 +422,7 @@ function buildSnapshotWrappedToolResult(input: {
 }
 
 function formatOperationToolResult(input: {
+  attach?: AttachResource;
   op: OperationMetadata;
   params: Record<string, unknown>;
   result: {
@@ -429,6 +447,7 @@ function formatOperationToolResult(input: {
       toolCallId: input.toolCallId,
       audit: input.options.audit,
       principal: input.principal,
+      attach: input.attach,
       availableWidgets: listOwnerOpenUIWidgets(input.pluginHost, input.op.system),
     });
   }
@@ -534,15 +553,22 @@ export function buildReadOnlyPluginTools(
         }
         const safeParams =
           params && typeof params === "object" ? (params as Record<string, unknown>) : {};
-        const result = await operations.execute(op.operationId, safeParams, {
-          principal: agentPrincipal,
-          scope: "agent",
-          signal,
-        });
+        const { result, attach } = await executeRead(
+          operations,
+          options?.resources,
+          op.operationId,
+          safeParams,
+          {
+            principal: agentPrincipal,
+            scope: "agent",
+            signal,
+          },
+        );
         return formatOperationToolResult({
           op,
           params: safeParams,
           result,
+          attach,
           options,
           toolCallId,
           principal: agentPrincipal,
@@ -774,15 +800,22 @@ export function buildCliMetaTools(
       if (!owner || !op) return unavailableOperation(operationId);
 
       if (operationPolicy(op.effectiveRiskLevel).isReadOnly) {
-        const result = await operations.execute(operationId, inputParams, {
-          principal: agentPrincipal,
-          scope,
-          signal,
-        });
+        const { result, attach } = await executeRead(
+          operations,
+          options?.resources,
+          operationId,
+          inputParams,
+          {
+            principal: agentPrincipal,
+            scope,
+            signal,
+          },
+        );
         return formatOperationToolResult({
           op,
           params: inputParams,
           result,
+          attach,
           options,
           toolCallId,
           principal: agentPrincipal,

@@ -43,6 +43,7 @@ export function createMaintenanceWorker(options: {
   domainDb: DomainDb;
   approvals: PersistentApprovalStore;
   dataSnapshots: DataSnapshotStore;
+  sweepResources?: () => void;
   snapshotsDir?: string;
   backupsDir?: string;
   keepBackups?: number;
@@ -120,6 +121,7 @@ export function createMaintenanceWorker(options: {
     const cutoffIso = new Date(nowMs - jobRunRetentionMs).toISOString();
     const auditCutoffIso = new Date(nowMs - auditRetentionMs).toISOString();
 
+    options.sweepResources?.();
     let prunedJobRuns = 0;
     let prunedDatasetSnapshots = 0;
     let prunedAuditLogs = 0;
