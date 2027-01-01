@@ -26,6 +26,8 @@ pnpm plugin:test
 pnpm smoke
 ```
 
+用 `pnpm test:coverage` 分别查看 Vitest 对宿主源码的覆盖率，以及 Node 测试对已加载插件分发文件的覆盖率。两者统计范围不同，不要相加。报告不计入桌面冒烟测试或真实服务调用。
+
 无显示器的 Linux 环境用 `xvfb-run -a pnpm smoke`。Windows 可进一步运行 `pnpm package`，再用 `pnpm test:e2e release/win-unpacked/Coco.exe` 检查解包版和设置。冒烟测试使用临时数据目录，Windows 的凭据与 CLI 测试使用假密钥和模拟命令，不访问真实模型或业务站点。
 
 ## 重放资源工作区的边界案例

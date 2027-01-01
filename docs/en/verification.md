@@ -26,6 +26,8 @@ pnpm plugin:test
 pnpm smoke
 ```
 
+Run `pnpm test:coverage` to measure Vitest coverage of host sources and Node test coverage of loaded plugin distribution files separately. The reports have different denominators. Neither includes desktop smoke tests or live service calls.
+
 On headless Linux, use `xvfb-run -a pnpm smoke`. On Windows, run `pnpm package` followed by `pnpm test:e2e release/win-unpacked/Coco.exe` to check the unpacked app and settings. Smoke tests use temporary data directories. Windows credential and CLI checks use fake keys and mock commands, not live models or business sites.
 
 ## Replay resource workspace edge cases
