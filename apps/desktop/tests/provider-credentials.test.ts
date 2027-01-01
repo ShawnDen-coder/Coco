@@ -98,6 +98,24 @@ it("restores independent connections, rejects swapped files and preserves legacy
     expect(await restarted.load()).toEqual([
       { providerId: "deepseek", key: "old", connectionId: "prior" },
     ]);
+    const gwId = "gw-11111111-1111-4111-8111-111111111111";
+    const gwPayload = JSON.stringify({
+      providerId: gwId,
+      presetId: "magpie",
+      name: "Magpie Local",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      protocol: "openai-completions",
+      connectionId: "conn-1",
+    });
+    await restarted.save(gwId, gwPayload, "conn-1");
+    await expect(restarted.save("gw-not-a-uuid", gwPayload, "conn-1")).rejects.toThrow();
+    expect(await restarted.load()).toContainEqual({
+      providerId: gwId,
+      key: gwPayload,
+      connectionId: "conn-1",
+    });
+    await restarted.save(gwId, null, "conn-1");
+    expect((await restarted.load()).find((e) => e.providerId === gwId)).toBeUndefined();
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -1027,8 +1027,16 @@ export class CocoBridge {
     return getDefaultModel(this.options.agentDir, "title");
   }
   setTitleModel(selection: ActiveModel | null) {
-    if (selection && requireSelection(this.providers, selection).billing === "subscription")
-      throw new AppError("BAD_REQUEST", "交互式套餐不用于自动生成标题。");
+    if (selection) {
+      const billing = requireSelection(this.providers, selection).billing;
+      if (billing === "subscription" || billing === "gateway")
+        throw new AppError(
+          "BAD_REQUEST",
+          billing === "subscription"
+            ? "交互式套餐不用于自动生成标题。"
+            : "外部网关不用于自动生成标题，请选择按量付费的官方连接。",
+        );
+    }
     saveDefaultModel(this.options.agentDir, selection, "title");
     for (const slot of this.slots.values()) {
       slot.titleRequest = undefined;

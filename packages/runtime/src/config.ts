@@ -1,6 +1,21 @@
 import { resolve } from "node:path";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "./constants.js";
 import type { PluginCipher } from "./domain/plugin-connections.js";
+import type { GatewayConnectionConfig } from "./gateway-presets.js";
+
+export {
+  GATEWAY_PRESET_IDS,
+  GATEWAY_PRESETS,
+  GATEWAY_PROTOCOLS,
+  type GatewayConnectionConfig,
+  GatewayConnectionConfigSchema,
+  type GatewayModelConfig,
+  type GatewayPreset,
+  type GatewayPresetId,
+  type GatewayProtocol,
+  getGatewayPreset,
+  isGatewayProviderId,
+} from "./gateway-presets.js";
 
 // Shared allowlist for encrypted credentials and Pi API-key connections.
 const usageProviders = ["deepseek", "openai", "anthropic", "mistral", "openrouter"] as const;
@@ -103,6 +118,7 @@ export interface RuntimeConfig {
   openAuthorizationUrl?: (url: string) => void;
   chatGPTProfile?: string;
   providerConnectionIds?: ReadonlyMap<string, string>;
+  gatewayConnections?: GatewayConnectionConfig[];
   approvalTimeoutMs: number;
 }
 export function loadAndStripEnv(

@@ -68,7 +68,7 @@ export function ModelPicker({
         title={disabled ? "请先结束运行并处理队列" : (current?.unavailableReason ?? current?.label)}
         className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-full border border-border px-2.5 text-footnote hover:bg-accent disabled:opacity-45"
       >
-        {current && <ProviderIcon provider={current.provider} size={14} />}
+        {current && <ProviderIcon provider={current.presetId ?? current.provider} size={14} />}
         <span className="max-w-44 truncate">
           {current?.label ?? (active ? "重新选择模型" : "选择模型")}
           {level && ` · ${level}`}
@@ -92,7 +92,9 @@ export function ModelPicker({
                   下次发送时，必要的对话历史、工具结果和附件可能发送给新连接。
                   {pending.model.billing === "usage"
                     ? "发送消息将按量付费。"
-                    : "可能消耗套餐或点数。"}
+                    : pending.model.billing === "gateway"
+                      ? "实际计费与路由由该网关的上游配置决定。"
+                      : "可能消耗套餐或点数。"}
                 </p>
                 <div className="flex justify-end gap-2">
                   <Button size="sm" variant="ghost" onClick={() => setPending(undefined)}>

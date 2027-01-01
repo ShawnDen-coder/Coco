@@ -1,5 +1,6 @@
 import { type AppViewRoute, isAppViewRoute, MAX_APP_VIEWS } from "@coco/app-protocol";
 import { z } from "zod";
+import { GatewayPresetIdSchema, GatewayProtocolSchema } from "../../gateway-presets.js";
 import {
   ApprovalDecisionSchema,
   StepOutcomeSchema,
@@ -39,6 +40,9 @@ export const ThinkingLevelSchema = z.enum([
 ]);
 export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
 
+export const BillingKindSchema = z.enum(["usage", "subscription", "gateway"]);
+export type BillingKind = z.infer<typeof BillingKindSchema>;
+
 export const ModelInfoSchema = z.object({
   provider: z.string(),
   providerName: z.string().optional(),
@@ -49,7 +53,8 @@ export const ModelInfoSchema = z.object({
   supportsThinking: z.boolean(),
   thinkingLevels: z.array(ThinkingLevelSchema),
   connectionId: z.string().optional(),
-  billing: z.enum(["usage", "subscription"]),
+  billing: BillingKindSchema,
+  presetId: GatewayPresetIdSchema.optional(),
 });
 export type ModelInfo = z.infer<typeof ModelInfoSchema>;
 
@@ -397,7 +402,16 @@ export const ProviderInfoSchema = z.object({
   notice: z.string().optional(),
   providerId: z.string(),
   connectionId: z.string().optional(),
-  billing: z.enum(["usage", "subscription"]),
+  billing: BillingKindSchema,
+  kind: z.enum(["builtin", "gateway"]).optional(),
+  presetId: GatewayPresetIdSchema.optional(),
+  baseUrl: z.string().optional(),
+  protocol: GatewayProtocolSchema.optional(),
+  modelsUrl: z.string().optional(),
+  allowInsecureHttp: z.boolean().optional(),
+  hasApiKey: z.boolean().optional(),
+  manualModels: z.string().optional(),
+  lastCheckedAt: z.number().optional(),
   name: z.string(),
   configured: z.boolean(),
   modelCount: z.number(),
@@ -427,6 +441,47 @@ export const SetApiKeyInputSchema = z.object({
   verify: z.boolean().optional(),
 });
 export type SetApiKeyInput = z.infer<typeof SetApiKeyInputSchema>;
+
+export const GatewayPresetDtoSchema = z.object({
+  presetId: GatewayPresetIdSchema,
+  name: z.string(),
+  description: z.string(),
+  defaultBaseUrl: z.string(),
+  protocols: z.array(GatewayProtocolSchema),
+  defaultProtocol: GatewayProtocolSchema,
+  authMode: z.enum(["optional", "required"]),
+  apiKeyPlaceholder: z.string(),
+  modelIdHint: z.string().optional(),
+  docsUrl: z.string().optional(),
+});
+export type GatewayPresetDto = z.infer<typeof GatewayPresetDtoSchema>;
+
+export const ProbeGatewayInputSchema = z.object({
+  providerId: z.string().optional(),
+  presetId: GatewayPresetIdSchema,
+  baseUrl: z.string().trim().min(1).max(512),
+  protocol: GatewayProtocolSchema,
+  modelsUrl: z.string().trim().max(512).optional(),
+  allowInsecureHttp: z.boolean().optional(),
+  apiKey: z.string().max(4096).optional(),
+  keepApiKey: z.boolean().optional(),
+});
+export type ProbeGatewayInput = z.infer<typeof ProbeGatewayInputSchema>;
+
+export const SaveGatewayInputSchema = ProbeGatewayInputSchema.extend({
+  name: z.string().trim().min(1).max(80),
+  manualModels: z.string().max(20_000).optional(),
+  verify: z.boolean().optional(),
+});
+export type SaveGatewayInput = z.infer<typeof SaveGatewayInputSchema>;
+
+export const GatewayProbeResultSchema = z.object({
+  ok: z.literal(true),
+  modelCount: z.number().int().nonnegative(),
+  sampleModels: z.array(z.string()),
+  probeModelsUrl: z.string(),
+});
+export type GatewayProbeResult = z.infer<typeof GatewayProbeResultSchema>;
 
 export type SendDispatch = "started" | "steered" | "queued" | "interrupt_requested" | "duplicate";
 
