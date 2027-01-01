@@ -300,6 +300,7 @@ export class ResourceSchemas {
       .map(([key, { field }]) => ({ key, field }));
     return {
       schemaRef: this.issue({ ...ticket, shape }),
+      titleField: isModel(access.actor) ? undefined : shape.titleField,
       ...structuredClone(slice(fields, offset)),
     };
   }
