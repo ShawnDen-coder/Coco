@@ -533,7 +533,7 @@ describe("buildReadOnlyPluginTools", () => {
             b.operation({
               operationId: "studio.parts.current",
               description: "Read current",
-              system: "studio.parts",
+              system: "external-data",
               declaredRiskLevel: "read",
               hasWrites: false,
               inputSchema: z.object({ city: z.string() }),

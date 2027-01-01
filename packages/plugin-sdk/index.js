@@ -1,3 +1,13 @@
+export const MANIFEST_LIMITS = Object.freeze({
+  name: 64,
+  title: 120,
+  description: 500,
+  icon: 64,
+  capability: 200,
+  outboundUrls: 300,
+  commands: 120,
+  toolsets: 64,
+});
 export const PLUGIN_NAME_RE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
 export const AGENT_PLUGIN_NAME_RE = /^(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 export const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;

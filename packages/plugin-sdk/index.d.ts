@@ -1,3 +1,16 @@
+export const MANIFEST_LIMITS: Readonly<
+  Record<
+    | "name"
+    | "title"
+    | "description"
+    | "icon"
+    | "capability"
+    | "outboundUrls"
+    | "commands"
+    | "toolsets",
+    number
+  >
+>;
 export const PLUGIN_NAME_RE: RegExp;
 export const AGENT_PLUGIN_NAME_RE: RegExp;
 export const SEMVER_RE: RegExp;

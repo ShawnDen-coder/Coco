@@ -422,6 +422,7 @@ function buildSnapshotWrappedToolResult(input: {
 }
 
 function formatOperationToolResult(input: {
+  ownerId: string | undefined;
   attach?: AttachResource;
   op: OperationMetadata;
   params: Record<string, unknown>;
@@ -448,7 +449,9 @@ function formatOperationToolResult(input: {
       audit: input.options.audit,
       principal: input.principal,
       attach: input.attach,
-      availableWidgets: listOwnerOpenUIWidgets(input.pluginHost, input.op.system),
+      availableWidgets: input.ownerId
+        ? listOwnerOpenUIWidgets(input.pluginHost, input.ownerId)
+        : [],
     });
   }
   return {
@@ -566,6 +569,7 @@ export function buildReadOnlyPluginTools(
         );
         return formatOperationToolResult({
           op,
+          ownerId: owner,
           params: safeParams,
           result,
           attach,
@@ -813,6 +817,7 @@ export function buildCliMetaTools(
         );
         return formatOperationToolResult({
           op,
+          ownerId: operations.ownerOf(operationId),
           params: inputParams,
           result,
           attach,

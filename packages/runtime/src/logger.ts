@@ -27,6 +27,7 @@ export const diagnosticSchema = z.object({
     "mcp.connect_failed",
     "mcp.discovery_failed",
     "plugin.cleanup_failed",
+    "plugin.audit_failed",
     "plugin.manifest_unreadable",
     "plugin.watch_failed",
     "plugin.sync_failed",

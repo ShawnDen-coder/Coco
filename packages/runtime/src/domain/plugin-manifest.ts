@@ -11,6 +11,7 @@ import {
   isAgentPluginManifest,
   isPluginDiscovery,
   isReservedPluginName,
+  MANIFEST_LIMITS,
   PLUGIN_NAME_RE,
   type PluginDiscovery,
   type RunPolicy,
@@ -42,18 +43,18 @@ export {
 
 export const PluginCapabilitiesSchema = z
   .object({
-    contract: z.string().trim().min(1).max(200).optional(),
-    server: z.string().trim().min(1).max(200).optional(),
-    web: z.string().trim().min(1).max(200).optional(),
-    skills: z.string().trim().min(1).max(200).optional(),
+    contract: z.string().trim().min(1).max(MANIFEST_LIMITS.capability).optional(),
+    server: z.string().trim().min(1).max(MANIFEST_LIMITS.capability).optional(),
+    web: z.string().trim().min(1).max(MANIFEST_LIMITS.capability).optional(),
+    skills: z.string().trim().min(1).max(MANIFEST_LIMITS.capability).optional(),
   })
   .strict();
 
 export const PluginPermissionsSchema = z
   .object({
-    outboundUrls: z.array(z.string().trim().min(1).max(300)).optional(),
-    commands: z.array(z.string().trim().min(1).max(120)).optional(),
-    toolsets: z.array(z.string().trim().min(1).max(64)).optional(),
+    outboundUrls: z.array(z.string().trim().min(1).max(MANIFEST_LIMITS.outboundUrls)).optional(),
+    commands: z.array(z.string().trim().min(1).max(MANIFEST_LIMITS.commands)).optional(),
+    toolsets: z.array(z.string().trim().min(1).max(MANIFEST_LIMITS.toolsets)).optional(),
   })
   .strict();
 
@@ -65,12 +66,12 @@ const discovery = z
 export const CocoPluginExtensionSchema = z
   .object({
     discovery,
-    title: z.string().trim().min(1).max(120).optional(),
+    title: z.string().trim().min(1).max(MANIFEST_LIMITS.title).optional(),
     icon: z
       .string()
       .trim()
       .regex(/^[a-z0-9-]+$/)
-      .max(64)
+      .max(MANIFEST_LIMITS.icon)
       .optional(),
     capabilities: PluginCapabilitiesSchema.optional(),
     permissions: PluginPermissionsSchema.optional(),
@@ -85,15 +86,19 @@ export const CocoPluginExtensionSchema = z
 export const LegacyPluginManifestSchema = z
   .object({
     discovery,
-    name: z.string().trim().regex(PLUGIN_NAME_RE, "Plugin name must be dot-separated kebab-case"),
+    name: z
+      .string()
+      .trim()
+      .max(MANIFEST_LIMITS.name)
+      .regex(PLUGIN_NAME_RE, "Plugin name must be dot-separated kebab-case"),
     version: z.string().trim().regex(SEMVER_RE, "Plugin version must be valid semver"),
-    title: z.string().trim().min(1).max(120),
-    description: z.string().trim().min(1).max(500),
+    title: z.string().trim().min(1).max(MANIFEST_LIMITS.title),
+    description: z.string().trim().min(1).max(MANIFEST_LIMITS.description),
     icon: z
       .string()
       .trim()
       .regex(/^[a-z0-9-]+$/)
-      .max(64)
+      .max(MANIFEST_LIMITS.icon)
       .optional(),
     capabilities: PluginCapabilitiesSchema.optional(),
     permissions: PluginPermissionsSchema.optional(),
