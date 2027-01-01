@@ -1,5 +1,5 @@
 import type { RuntimePluginFacet } from "@coco/plugin-sdk/runtime";
-import { PLUGIN_NAME, PLUGIN_VERSION } from "./contract.js";
+import { CREATE_ENTRY, PLUGIN_NAME, PLUGIN_VERSION } from "./contract.js";
 import type { Principal } from "./server/auth.js";
 import { createShotGridClient } from "./server/auth.js";
 import type { RunCli } from "./server/cli.js";
@@ -17,6 +17,7 @@ export function createShotGridServerFacet(
     name: PLUGIN_NAME,
     version: PLUGIN_VERSION,
     declare(builder) {
+      builder.openuiComponent?.(CREATE_ENTRY);
       const client = createShotGridClient(
         options.runCli ?? defaultRunCli,
         options.env ?? process.env,

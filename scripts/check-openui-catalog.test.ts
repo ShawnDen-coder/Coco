@@ -120,6 +120,7 @@ describe("OpenUI catalog parity between runtime prompt and renderer library", ()
             useEffect: () => {},
             useCallback: (fn: unknown) => fn,
           },
+          renderViewLink: () => null,
           invokeOperation: async () => ({ outcome: "confirmed", data: {} }),
           openui: {
             defineComponent,

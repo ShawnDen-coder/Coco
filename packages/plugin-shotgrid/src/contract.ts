@@ -20,6 +20,20 @@ export const OP_PREVIEW_CREATE = "studio.shotgrid.previewCreate";
 export const OP_UPDATE = "studio.shotgrid.update";
 export const OP_DELETE = "studio.shotgrid.delete";
 export const OP_REVIVE = "studio.shotgrid.revive";
+export const CREATE_ENTRY = {
+  name: "ShotGridCreate",
+  description:
+    "为新记录提供核对入口。只传已核对的项目 ID、实体名和非敏感候选字段，不传确认、令牌或凭据。用户点击后加载字段、编辑和预览。",
+  group: "记录",
+  operations: [],
+  args: [
+    { name: "entity", type: "string", required: true },
+    { name: "projectId", type: "number", required: true },
+    { name: "defaults", type: "object" },
+  ],
+  example:
+    'root = Card("新建记录", null, [], null, null, [entry])\nentry = ShotGridCreate("Shot", 101, {code:"010_020"})',
+};
 export const OP_CREATE = "studio.shotgrid.create";
 export const OP_RECENT_CREATES = "studio.shotgrid.recentCreates";
 
