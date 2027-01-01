@@ -56,6 +56,10 @@ export function getBlockRenderer(lang: string): BlockRendererComponent | undefin
   return blockRegistry.get(lang);
 }
 
+export function getBlockRendererOwner(lang: string): string | undefined {
+  return blockRegistry.getEntry(lang)?.ownerId;
+}
+
 export function subscribeBlockRegistry(listener: () => void): () => void {
   return blockRegistry.subscribe(listener);
 }
@@ -147,7 +151,13 @@ export function MessageSegmentsView({
           if (segment.type === "markdown") {
             if (!segment.text.trim()) return null;
             return (
-              <div key={`${messageId}-${segment.id}`} className="coco-prose">
+              <div
+                key={`${messageId}-${segment.id}`}
+                className="coco-prose"
+                data-ui-kind="markdown"
+                data-ui-owner="builtin"
+                data-ui-key={`${messageId}:${segment.id}`}
+              >
                 <Markdown
                   remarkPlugins={REMARK_PLUGINS}
                   urlTransform={(url, key, node) =>
@@ -160,6 +170,7 @@ export function MessageSegmentsView({
                       href?.startsWith(APP_LINK_PREFIX) ? (
                         <AppViewButton
                           uri={href}
+                          linkKind="markdown"
                           pending={Boolean(isTurnStreaming)}
                           onAction={onAction}
                         />
@@ -185,71 +196,92 @@ export function MessageSegmentsView({
           }
 
           const CustomRenderer = getBlockRenderer(segment.lang);
+          const blockOwner = getBlockRendererOwner(segment.lang);
           if (
             CustomRenderer &&
             segment.lang.toLowerCase() !== "openui" &&
             (!segment.closed || isTurnStreaming)
           ) {
             return (
-              <span role="status" key={segment.id}>
+              <span
+                role="status"
+                key={segment.id}
+                data-ui-kind="block-streaming"
+                data-ui-lang={segment.lang}
+                data-ui-owner={blockOwner ?? "plugin"}
+                data-ui-key={`${messageId}:${segment.id}`}
+              >
                 正在生成内容…
               </span>
             );
           }
           if (!CustomRenderer) {
             return (
-              <DefaultCodeBlock
+              <div
                 key={`${messageId}-${segment.id}`}
-                lang={segment.lang}
-                code={segment.code}
-                closed={segment.closed}
-              />
+                data-ui-kind="code"
+                data-ui-lang={segment.lang || "text"}
+                data-ui-owner="builtin"
+                data-ui-closed={segment.closed ? "true" : "false"}
+                data-ui-key={`${messageId}:${segment.id}`}
+              >
+                <DefaultCodeBlock lang={segment.lang} code={segment.code} closed={segment.closed} />
+              </div>
             );
           }
 
           return (
-            <RenderBoundary
+            <div
               key={`${messageId}-${segment.id}`}
-              fallback={(message) => (
-                <div className="my-2 rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-footnote">
-                  <div className="mb-1.5 font-medium text-red-600 dark:text-red-400">
-                    渲染块 `{segment.lang || "code"}` 失败：{message}
-                  </div>
-                  <pre className="overflow-x-auto rounded bg-muted/60 p-2 font-mono text-footnote">
-                    {segment.code}
-                  </pre>
-                </div>
-              )}
+              className="min-w-0"
+              data-ui-kind={segment.lang.toLowerCase() === "openui" ? "openui" : "block"}
+              data-ui-lang={segment.lang}
+              data-ui-owner={blockOwner ?? "plugin"}
+              data-ui-closed={segment.closed ? "true" : "false"}
+              data-ui-key={`${messageId}:${segment.id}`}
             >
-              <Suspense
-                fallback={
-                  <div className="my-2 rounded-lg border border-border bg-muted/40 p-3 text-footnote text-muted-foreground">
-                    正在加载 `{segment.lang}` 组件...
+              <RenderBoundary
+                fallback={(message) => (
+                  <div className="my-2 rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-footnote">
+                    <div className="mb-1.5 font-medium text-red-600 dark:text-red-400">
+                      渲染块 `{segment.lang || "code"}` 失败：{message}
+                    </div>
+                    <pre className="overflow-x-auto rounded bg-muted/60 p-2 font-mono text-footnote">
+                      {segment.code}
+                    </pre>
                   </div>
-                }
+                )}
               >
-                <AnswerEntry.Provider
-                  value={{
-                    source: () => JSON.stringify([messageId, index]),
-                    pending: !segment.closed || Boolean(isTurnStreaming),
-                    onAction,
-                  }}
+                <Suspense
+                  fallback={
+                    <div className="my-2 rounded-lg border border-border bg-muted/40 p-3 text-footnote text-muted-foreground">
+                      正在加载 `{segment.lang}` 组件...
+                    </div>
+                  }
                 >
-                  <CustomRenderer
-                    lang={segment.lang}
-                    code={segment.code}
-                    closed={segment.closed}
-                    messageId={messageId}
-                    blockIndex={index}
-                    sessionId={sessionId}
-                    isTurnStreaming={isTurnStreaming}
-                    actionStates={actionStates}
-                    invalidatedEntities={invalidatedEntities}
-                    onAction={onAction}
-                  />
-                </AnswerEntry.Provider>
-              </Suspense>
-            </RenderBoundary>
+                  <AnswerEntry.Provider
+                    value={{
+                      source: () => JSON.stringify([messageId, index]),
+                      pending: !segment.closed || Boolean(isTurnStreaming),
+                      onAction,
+                    }}
+                  >
+                    <CustomRenderer
+                      lang={segment.lang}
+                      code={segment.code}
+                      closed={segment.closed}
+                      messageId={messageId}
+                      blockIndex={index}
+                      sessionId={sessionId}
+                      isTurnStreaming={isTurnStreaming}
+                      actionStates={actionStates}
+                      invalidatedEntities={invalidatedEntities}
+                      onAction={onAction}
+                    />
+                  </AnswerEntry.Provider>
+                </Suspense>
+              </RenderBoundary>
+            </div>
           );
         })}
         {pinned}

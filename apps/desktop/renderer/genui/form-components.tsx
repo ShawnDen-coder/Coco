@@ -152,6 +152,7 @@ export const OpenView = defineComponent({
     return (
       <AppViewButton
         uri={props.uri}
+        linkKind="openui"
         pending={card.isStreaming || !card.closed}
         onAction={card.dispatchAction}
       />

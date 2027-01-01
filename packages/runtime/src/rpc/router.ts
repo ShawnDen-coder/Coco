@@ -88,6 +88,8 @@ export type {
   StandingGrantDto,
   ThinkingLevel,
   ToolCallView,
+  TurnDebugContext,
+  TurnDebugWidgetDropReason,
   TurnFailure,
   TurnFailureReason,
   UiActionMeta,

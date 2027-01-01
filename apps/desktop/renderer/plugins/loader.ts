@@ -239,7 +239,17 @@ export function activateWebPlugin(
             return React.createElement(
               AnswerStatement.Provider,
               { value: props.statementId },
-              React.createElement(Component, props),
+              React.createElement(
+                "div",
+                {
+                  className: "min-w-0",
+                  "data-ui-kind": "openui-widget",
+                  "data-ui-component": comp.component.name,
+                  "data-ui-owner": owner,
+                  "data-ui-key": `${ctx.cardId}:${comp.component.name}:${props.statementId ?? ""}`,
+                },
+                React.createElement(Component, props),
+              ),
             );
           },
         },

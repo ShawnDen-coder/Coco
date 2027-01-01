@@ -50,6 +50,7 @@ export interface OwnerMapRegistry<T> {
   checkNames(keys: string[], owner: string): void;
   set(key: string, value: T, ownerId?: string): void;
   get(key: string): T | undefined;
+  getEntry(key: string): OwnedEntry<T> | undefined;
   unregisterByOwner(ownerId: string): number;
   values(): T[];
   subscribe(listener: () => void): () => void;
@@ -79,6 +80,7 @@ export function createOwnerMapRegistry<T>(options?: {
       notifier.notify();
     },
     get: (key) => map.get(normalize(key))?.value,
+    getEntry: (key) => map.get(normalize(key)),
     unregisterByOwner: (ownerId) => {
       let count = 0;
       for (const [key, entry] of map.entries()) {

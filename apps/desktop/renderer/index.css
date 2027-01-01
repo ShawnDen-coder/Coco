@@ -720,3 +720,22 @@ textarea,
   outline: none;
   box-shadow: 0 0 0 var(--focus-ring-width) var(--ring);
 }
+
+/* DEV-only CocoGenUIDevtools X-Ray outlines & picker cursor */
+html[data-coco-xray="true"] [data-ui-owner="builtin"] {
+  outline: 1px dashed hsl(214 80% 55% / 0.55);
+  outline-offset: -1px;
+}
+html[data-coco-xray="true"] [data-ui-owner]:not([data-ui-owner="builtin"]) {
+  outline: 1.5px dashed hsl(28 92% 52% / 0.8);
+  outline-offset: -1px;
+}
+html[data-coco-xray="true"] [data-ui-kind="app-link"] {
+  outline: 1.5px solid hsl(152 62% 45% / 0.75);
+}
+html[data-coco-picking="true"] :where(*, button, a, input, select) {
+  cursor: crosshair;
+}
+html[data-coco-picking="true"] [data-coco-devtools] :where(*, button, a, input, select) {
+  cursor: auto;
+}

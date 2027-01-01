@@ -86,6 +86,10 @@ export function getToolCardRenderer(toolName: string): ToolCardRenderer | undefi
   return toolCardRegistry.get(toolName)?.renderer;
 }
 
+export function getToolCardOwner(toolName: string): string | undefined {
+  return toolCardRegistry.getEntry(toolName)?.ownerId;
+}
+
 export function subscribeToolCardRegistry(listener: () => void): () => void {
   return toolCardRegistry.subscribe(listener);
 }
@@ -165,7 +169,18 @@ export function ToolCard({ tool, onAction }: ToolCardProps) {
   );
   const CustomRenderer = getToolCardRenderer(tool.toolName);
   if (CustomRenderer) {
-    return <CustomRenderer tool={tool} />;
+    return (
+      <div
+        className="min-w-0"
+        data-ui-kind="tool-card"
+        data-ui-owner={getToolCardOwner(tool.toolName) ?? "plugin"}
+        data-ui-op={tool.uiHint?.operationId ?? tool.toolName}
+        data-ui-data-ref={tool.dataRef}
+        data-ui-key={`tool:${tool.toolCallId}`}
+      >
+        <CustomRenderer tool={tool} />
+      </div>
+    );
   }
 
   return <DefaultToolCard tool={tool} onAction={onAction} />;
@@ -184,7 +199,15 @@ function DefaultToolCard({ tool, onAction }: ToolCardProps) {
   const outcomeInfo = tool.outcome ? outcomeBadge[tool.outcome] : undefined;
 
   return (
-    <div className="coco-surface-card my-2 overflow-hidden rounded-xl text-subheadline">
+    <div
+      className="coco-surface-card my-2 overflow-hidden rounded-xl text-subheadline"
+      data-ui-kind="tool-card"
+      data-ui-owner="builtin"
+      data-ui-op={tool.uiHint?.operationId ?? tool.toolName}
+      data-ui-view={tool.uiHint?.view}
+      data-ui-data-ref={tool.dataRef}
+      data-ui-key={`tool:${tool.toolCallId}`}
+    >
       <button
         type="button"
         aria-expanded={expanded}
@@ -339,16 +362,30 @@ export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
     ) : null;
 
   if (PinnedCustomRenderer) {
+    const owner = hint.operationId
+      ? (getToolCardOwner(hint.operationId) ?? hint.ownerId ?? "plugin")
+      : (hint.ownerId ?? "plugin");
     const card = (
-      <RenderBoundary
-        fallback={(message) => (
-          <div className="my-2.5 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-footnote text-red-700 dark:text-red-300">
-            渲染插件卡片 `{title}` 失败：{message}
-          </div>
-        )}
+      <div
+        className="min-w-0"
+        data-ui-kind="pinned"
+        data-ui-owner={owner}
+        data-ui-op={hint.operationId ?? tool.toolName}
+        data-ui-view={hint.view}
+        data-ui-data-ref={tool.dataRef}
+        data-ui-key={`pinned:${tool.toolCallId}`}
+        data-response-layout={registration.responseLayout === "summary" ? "summary" : undefined}
       >
-        <PinnedCustomRenderer tool={tool} refreshButton={refreshButton} />
-      </RenderBoundary>
+        <RenderBoundary
+          fallback={(message) => (
+            <div className="my-2.5 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-footnote text-red-700 dark:text-red-300">
+              渲染插件卡片 `{title}` 失败：{message}
+            </div>
+          )}
+        >
+          <PinnedCustomRenderer tool={tool} refreshButton={refreshButton} />
+        </RenderBoundary>
+      </div>
     );
     return registration.responseLayout === "summary" ? (
       <div className="my-2.5" data-response-layout="summary">
@@ -363,7 +400,14 @@ export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
 
   if (hint.view === "recovery") {
     return (
-      <div className="my-2.5">
+      <div
+        className="my-2.5"
+        data-ui-kind="pinned"
+        data-ui-owner="builtin"
+        data-ui-op={hint.operationId ?? tool.toolName}
+        data-ui-view="recovery"
+        data-ui-key={`pinned:${tool.toolCallId}`}
+      >
         <RecoveryCardView
           title={`结果不确定（禁止自动重放）：${title}`}
           message={tool.recoveryHint}
@@ -390,7 +434,14 @@ export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
 
   if (hint.view === "auth") {
     return (
-      <Card className="my-2.5 flex flex-wrap items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 px-3.5 py-3 text-footnote">
+      <Card
+        className="my-2.5 flex flex-wrap items-center justify-between gap-3 border-amber-500/35 bg-amber-500/10 px-3.5 py-3 text-footnote"
+        data-ui-kind="pinned"
+        data-ui-owner="builtin"
+        data-ui-op={hint.operationId ?? tool.toolName}
+        data-ui-view="auth"
+        data-ui-key={`pinned:${tool.toolCallId}`}
+      >
         <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
           <KeyRound className="h-4 w-4 shrink-0" />
           <span>{title}</span>
@@ -427,7 +478,15 @@ export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
           : [];
 
     return (
-      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-footnote">
+      <Card
+        className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-footnote"
+        data-ui-kind="pinned"
+        data-ui-owner="builtin"
+        data-ui-op={hint.operationId ?? tool.toolName}
+        data-ui-view="table"
+        data-ui-data-ref={tool.dataRef}
+        data-ui-key={`pinned:${tool.toolCallId}`}
+      >
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <Database className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -502,7 +561,15 @@ export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
           .map(([label, value]) => ({ label, value: formatCell(value) }))
       : [];
     return (
-      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-footnote">
+      <Card
+        className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-footnote"
+        data-ui-kind="pinned"
+        data-ui-owner="builtin"
+        data-ui-op={hint.operationId ?? tool.toolName}
+        data-ui-view="record"
+        data-ui-data-ref={tool.dataRef}
+        data-ui-key={`pinned:${tool.toolCallId}`}
+      >
         <div className="mb-2 flex items-center justify-between gap-2">
           <span className="font-mono font-medium text-foreground">{title}</span>
           {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
@@ -529,7 +596,15 @@ export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
       };
     });
     return (
-      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-footnote">
+      <Card
+        className="coco-surface-card my-2.5 overflow-hidden rounded-xl p-3.5 text-footnote"
+        data-ui-kind="pinned"
+        data-ui-owner="builtin"
+        data-ui-op={hint.operationId ?? tool.toolName}
+        data-ui-view="chart"
+        data-ui-data-ref={tool.dataRef}
+        data-ui-key={`pinned:${tool.toolCallId}`}
+      >
         <div className="mb-2 empty:hidden">
           <SnapshotStatusNotice loading={loading} error={loadError} />
         </div>
@@ -554,7 +629,15 @@ export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
 
   if (hint.view === "diff") {
     return (
-      <Card className="coco-surface-card my-2.5 overflow-hidden rounded-xl border-amber-500/30 p-3.5 text-footnote">
+      <Card
+        className="coco-surface-card my-2.5 overflow-hidden rounded-xl border-amber-500/30 p-3.5 text-footnote"
+        data-ui-kind="pinned"
+        data-ui-owner="builtin"
+        data-ui-op={hint.operationId ?? tool.toolName}
+        data-ui-view="diff"
+        data-ui-data-ref={tool.dataRef}
+        data-ui-key={`pinned:${tool.toolCallId}`}
+      >
         <div className="mb-2 empty:hidden">
           <SnapshotStatusNotice loading={loading} error={loadError} />
         </div>

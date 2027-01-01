@@ -240,9 +240,22 @@ export function PluginViewHost({
     </>
   );
 
+  const viewEntryKind = target.entry?.selection
+    ? "selection"
+    : target.entry?.draft
+      ? "draft"
+      : "plain";
+  const viewDebugAttrs = {
+    "data-ui-kind": "app-view",
+    "data-ui-owner": owner ?? "builtin",
+    "data-ui-uri": target.uri,
+    "data-ui-presentation": view.presentation,
+    "data-ui-entry": viewEntryKind,
+  };
   if (view.presentation === "inline")
     return (
       <section
+        {...viewDebugAttrs}
         aria-labelledby={titleId}
         className="coco-surface-card relative mt-3 min-w-0 overflow-hidden rounded-xl [&_[data-table-toolbar]]:mr-9"
         onKeyDown={(event) => {
@@ -264,6 +277,7 @@ export function PluginViewHost({
   if (view.presentation === "dialog") {
     return (
       <dialog
+        {...viewDebugAttrs}
         ref={dialog}
         aria-labelledby={titleId}
         onCancel={close}
@@ -276,6 +290,7 @@ export function PluginViewHost({
   if (view.presentation === "panel") {
     return (
       <aside
+        {...viewDebugAttrs}
         aria-labelledby={titleId}
         className="flex min-h-0 w-[min(42%,480px)] shrink-0 flex-col border-l bg-background pt-12"
       >
@@ -284,7 +299,11 @@ export function PluginViewHost({
     );
   }
   return (
-    <section aria-labelledby={titleId} className="flex min-h-0 min-w-0 flex-1 flex-col pt-12">
+    <section
+      {...viewDebugAttrs}
+      aria-labelledby={titleId}
+      className="flex min-h-0 min-w-0 flex-1 flex-col pt-12"
+    >
       {content}
     </section>
   );

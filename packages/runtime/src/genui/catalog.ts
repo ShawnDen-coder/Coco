@@ -86,28 +86,51 @@ export function formatAppViewPrompt(routes: readonly AppViewRoute[], openui: boo
     .join("\n");
 }
 
+export interface DroppedAnswerWidget {
+  ownerId: string;
+  name: string;
+  reason: "owner_not_relevant" | "not_installed_by_client" | "budget_or_limit";
+}
+
 export function selectAnswerWidgets(
   entries: readonly OpenUIComponentCatalogEntry[],
   owners: ReadonlySet<string | undefined>,
   installed?: readonly { ownerId: string; name: string }[],
 ) {
   const selected: OpenUIComponentCatalogEntry[] = [];
+  const dropped: DroppedAnswerWidget[] = [];
   let lines: string[] = [];
+  let bytes = 0;
   const available = installed && new Set(installed.map((w) => `${w.ownerId}:${w.name}`));
   for (const entry of entries) {
-    if (
-      !entry.ownerId ||
-      !owners.has(entry.ownerId) ||
-      (available && !available.has(`${entry.ownerId}:${entry.name}`))
-    )
+    if (!entry.ownerId) continue;
+    if (!owners.has(entry.ownerId)) {
+      dropped.push({ ownerId: entry.ownerId, name: entry.name, reason: "owner_not_relevant" });
       continue;
+    }
+    if (available && !available.has(`${entry.ownerId}:${entry.name}`)) {
+      dropped.push({
+        ownerId: entry.ownerId,
+        name: entry.name,
+        reason: "not_installed_by_client",
+      });
+      continue;
+    }
+    if (selected.length === 8) {
+      dropped.push({ ownerId: entry.ownerId, name: entry.name, reason: "budget_or_limit" });
+      continue;
+    }
     const candidate = formatPluginComponentGroups([...selected, entry]);
-    if (Buffer.byteLength(candidate.join("\n")) > 4096) continue;
+    const candidateBytes = Buffer.byteLength(candidate.join("\n"));
+    if (candidateBytes > 4096) {
+      dropped.push({ ownerId: entry.ownerId, name: entry.name, reason: "budget_or_limit" });
+      continue;
+    }
     lines = candidate;
+    bytes = candidateBytes;
     selected.push(entry);
-    if (selected.length === 8) break;
   }
-  return { entries: selected, lines };
+  return { entries: selected, lines, bytes, dropped };
 }
 
 export function formatCoreOpenUIPrompt(

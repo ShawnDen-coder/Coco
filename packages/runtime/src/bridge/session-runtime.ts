@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pluginViewOwner } from "@coco/app-protocol";
 import {
   createAgentSession,
   DefaultResourceLoader,
@@ -414,6 +415,27 @@ function sessionTools(
       }
       pi.setActiveTools(active);
       const directNames = direct.map((tool) => tool.name);
+      if (slot) {
+        slot.lastDebugContext = {
+          sessionId: slot.sessionId,
+          capturedAt: nowIso(),
+          genui: client?.genui ?? "none",
+          relevantOwners: [...catalog.relevantOwners]
+            .filter((owner): owner is string => typeof owner === "string" && owner.length > 0)
+            .slice(0, 32),
+          directTools: directNames.slice(0, 32),
+          directMcpTools: [...selectedMcp].slice(0, 32),
+          selectedWidgets: selection.entries
+            .filter((w): w is typeof w & { ownerId: string } => Boolean(w.ownerId))
+            .map((w) => ({ ownerId: w.ownerId, name: w.name })),
+          droppedWidgets: selection.dropped.slice(0, 40),
+          widgetPromptBytes: selection.bytes,
+          appViews: (client?.appViews ?? []).slice(0, 64).map((route) => ({
+            path: route.path,
+            owner: pluginViewOwner(route.path) ?? "builtin",
+          })),
+        };
+      }
       return {
         systemPrompt: [
           event.systemPrompt,

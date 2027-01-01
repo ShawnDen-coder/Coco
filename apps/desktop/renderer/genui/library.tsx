@@ -216,6 +216,11 @@ export function unregisterOpenUIByOwner(ownerId: string): number {
   return count;
 }
 
+export function getOpenUIComponentOwner(name: string): string | undefined {
+  if (CORE_COMPONENT_NAMES.has(name)) return "builtin";
+  return extraComponents.get(name)?.ownerId ?? (extraComponents.has(name) ? "plugin" : undefined);
+}
+
 export function listOpenUIComponentNamesByOwner(ownerId: string): string[] {
   const names: string[] = [];
   for (const [name, entry] of extraComponents.entries()) {

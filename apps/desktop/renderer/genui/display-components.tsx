@@ -54,7 +54,16 @@ export function createCard(
       const childNames = extractChildTypeNames(props.children);
       // A lone navigation link doesn't need a second title, border, or card padding.
       if (!props.subtitle && props.children?.length === 1 && childNames[0] === "OpenView") {
-        return <span {...(bindSource?.() ?? {})}>{renderNode(props.children)}</span>;
+        return (
+          <span
+            {...(bindSource?.() ?? {})}
+            data-ui-component="Card"
+            data-ui-owner="builtin"
+            data-ui-card-mode="bare-link"
+          >
+            {renderNode(props.children)}
+          </span>
+        );
       }
       const summariesOnly =
         childNames.length > 0 &&
@@ -70,6 +79,9 @@ export function createCard(
             {...(bindSource?.() ?? {})}
             data-frameless="true"
             data-response-layout={layout}
+            data-ui-component="Card"
+            data-ui-owner="builtin"
+            data-ui-card-mode={layout === "metrics" ? "frameless-metrics" : "frameless"}
             className={layout === "metrics" ? "coco-metrics" : "my-2.5 space-y-2.5"}
           >
             {!allSelfFramed && props.subtitle && (
@@ -84,6 +96,9 @@ export function createCard(
         <section
           {...(bindSource?.() ?? {})}
           data-response-layout={layout}
+          data-ui-component="Card"
+          data-ui-owner="builtin"
+          data-ui-card-mode={layout === "metrics" ? "metrics" : "standard"}
           className="coco-surface-card my-2.5 overflow-hidden rounded-xl border border-border/80 bg-card/90 p-4"
         >
           <div className="mb-3">
@@ -142,8 +157,21 @@ export const KvList = defineComponent({
               .map(([label, val]) => ({ label, value: formatCell(val) }))
           : [];
 
+    const dataSource = props.items?.length
+      ? "inline"
+      : props.dataRef
+        ? `dataRef:${props.dataRef}`
+        : ctx.sourceDataRef
+          ? `card:${ctx.sourceDataRef}`
+          : "empty";
+
     return (
-      <div className="space-y-2">
+      <div
+        className="space-y-2"
+        data-ui-component="KvList"
+        data-ui-owner="builtin"
+        data-ui-data-source={dataSource}
+      >
         <SnapshotStatusNotice loading={loading} error={loadError} />
         <KvListView items={items} />
       </div>
@@ -201,20 +229,35 @@ export const DataTable = defineComponent({
     const resolvedRows =
       page && Array.isArray(page.data) ? asRecordArray(page.data) : (props.rows ?? []);
 
+    const dataSource = props.dataRef
+      ? `dataRef:${props.dataRef}`
+      : ctx.sourceDataRef
+        ? `card:${ctx.sourceDataRef}`
+        : props.rows?.length
+          ? "inline"
+          : "empty";
+
     return (
-      <DataTableView
-        key={activeDataRef}
-        explore={page && activeDataRef && !loadError ? { label: "查询结果" } : undefined}
-        columns={props.columns}
-        columnFormats={columnFormats}
-        rows={resolvedRows}
-        page={page}
-        limit={limit}
-        offset={offset}
-        loading={loading}
-        error={loadError}
-        onOffsetChange={setOffset}
-      />
+      <div
+        className="min-w-0"
+        data-ui-component="DataTable"
+        data-ui-owner="builtin"
+        data-ui-data-source={dataSource}
+      >
+        <DataTableView
+          key={activeDataRef}
+          explore={page && activeDataRef && !loadError ? { label: "查询结果" } : undefined}
+          columns={props.columns}
+          columnFormats={columnFormats}
+          rows={resolvedRows}
+          page={page}
+          limit={limit}
+          offset={offset}
+          loading={loading}
+          error={loadError}
+          onOffsetChange={setOffset}
+        />
+      </div>
     );
   },
 });
@@ -272,8 +315,21 @@ export const SummaryChart = defineComponent({
     });
     const items = props.items && props.items.length > 0 ? props.items : remoteItems;
 
+    const dataSource = props.items?.length
+      ? "inline"
+      : props.dataRef
+        ? `dataRef:${props.dataRef}`
+        : ctx.sourceDataRef
+          ? `card:${ctx.sourceDataRef}`
+          : "empty";
+
     return (
-      <div className="space-y-2">
+      <div
+        className="space-y-2"
+        data-ui-component="SummaryChart"
+        data-ui-owner="builtin"
+        data-ui-data-source={dataSource}
+      >
         <SnapshotStatusNotice loading={loading} error={loadError} />
         <BarChartView
           title={props.title}
@@ -333,8 +389,21 @@ export const DiffCard = defineComponent({
         ? (props.changes as Array<Record<string, unknown>>)
         : asRecordArray(page?.data);
 
+    const dataSource = props.changes?.length
+      ? "inline"
+      : props.dataRef
+        ? `dataRef:${props.dataRef}`
+        : ctx.sourceDataRef
+          ? `card:${ctx.sourceDataRef}`
+          : "empty";
+
     return (
-      <div className="space-y-2">
+      <div
+        className="space-y-2"
+        data-ui-component="DiffCard"
+        data-ui-owner="builtin"
+        data-ui-data-source={dataSource}
+      >
         <SnapshotStatusNotice loading={loading} error={loadError} />
         <DiffListView
           title={props.title ?? props.targetUri ?? "变更预览"}

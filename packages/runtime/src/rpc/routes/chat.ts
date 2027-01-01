@@ -19,6 +19,11 @@ export const chatRouter = {
     .handler(({ input, context }) =>
       context.bridge.getSnapshotOrLoad(input?.sessionId, context.principal),
     ),
+  getTurnDebugContext: base
+    .input(z.object({ sessionId: z.string().min(1).max(128).optional() }).optional())
+    .handler(({ input, context }) =>
+      context.bridge.getTurnDebugContext(input?.sessionId, context.principal),
+    ),
   send: operator
     .input(SendInputSchema)
     .handler(({ input, context }) => context.bridge.send(input, undefined, context.principal)),
