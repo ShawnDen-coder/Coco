@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.12.0](https://github.com/ShawnDen-coder/Coco/compare/1df093bee0231f5c9f3c51ffdc9fb920538664a3..v0.12.0) - 2027-01-01
+#### Features
+- (**genui**) add dev-only CocoGenUIDevtools for UI provenance and debugging (#36) - ([d189bfc](https://github.com/ShawnDen-coder/Coco/commit/d189bfc4ddcd85fce2ee400cce3a5b490e93a51b)) - shawndeng
+
+- - -
+
 ## [v0.11.0](https://github.com/ShawnDen-coder/Coco/compare/58a49771a54be40a7c40d13d9e440d7cac875350..v0.11.0) - 2027-01-01
 #### Features
 - (**desktop**) add sidebar drag reordering and reset CJK tracking - ([faddd20](https://github.com/ShawnDen-coder/Coco/commit/faddd20b574864ab639e34f23bdafc8d5b021ba0)) - ShawnDeng-code
