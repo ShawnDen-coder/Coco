@@ -4,13 +4,13 @@ import {
   OP_RESET_OVERLAYS,
   OP_SET_OVERLAY,
   OP_SNAPSHOT,
-  type Overlay,
   type OverlayPatch,
   PLANNER_OPENUI_COMPONENTS,
   PLUGIN_NAME,
   PLUGIN_VERSION,
   type PlannerUri,
 } from "./contract.js";
+import { createOverlayState, validPatch } from "./server/overlay-state.js";
 
 function objectSchema<T>(
   validate: (
@@ -38,15 +38,17 @@ const SnapshotInput = objectSchema((raw) => ({
   },
 }));
 
-const SetOverlayInput = objectSchema<{ uri: PlannerUri; patch: OverlayPatch }>((raw) => {
-  if (typeof raw.uri !== "string" || !raw.uri.trim()) {
-    return { ok: false, message: "uri is required" };
-  }
-  const uri = raw.uri.trim();
-  if (!isPlannerUri(uri)) return { ok: false, message: "Invalid planner URI" };
-  const patch = raw.patch && typeof raw.patch === "object" ? raw.patch : {};
-  return { ok: true, data: { uri, patch } };
-});
+const SetOverlayInput = objectSchema<{ uri: PlannerUri; patch: OverlayPatch; legacy: boolean }>(
+  (raw) => {
+    if (typeof raw.uri !== "string" || !raw.uri.trim()) {
+      return { ok: false, message: "uri is required" };
+    }
+    const uri = raw.uri.trim();
+    if (!isPlannerUri(uri)) return { ok: false, message: "Invalid planner URI" };
+    if (!validPatch(raw.patch)) return { ok: false, message: "Invalid overlay patch" };
+    return { ok: true, data: { uri, patch: raw.patch, legacy: raw.legacy === true } };
+  },
+);
 
 const EmptyInput = objectSchema(() => ({ ok: true, data: {} }));
 
@@ -69,12 +71,12 @@ function emptyPreview(uri: PlannerUri) {
  */
 export function createPlannerServerFacet(options: { now?: () => Date } = {}): RuntimePluginFacet {
   const now = options.now ?? (() => new Date());
-  const overlays = new Map<PlannerUri, Overlay>();
 
   return {
     name: PLUGIN_NAME,
     version: PLUGIN_VERSION,
     declare(builder) {
+      const overlays = createOverlayState(builder.stateDir);
       for (const spec of PLANNER_OPENUI_COMPONENTS) {
         builder.openuiComponent?.(spec);
       }
@@ -95,7 +97,7 @@ export function createPlannerServerFacet(options: { now?: () => Date } = {}): Ru
             outcome: "confirmed",
             data: {
               items,
-              overlays: Object.fromEntries(overlays.entries()),
+              overlays: overlays.snapshot(),
               syncedAt: now().toISOString(),
               mode: "demo_readonly",
             },
@@ -121,7 +123,7 @@ export function createPlannerServerFacet(options: { now?: () => Date } = {}): Ru
             uri: input.uri,
             updatedAt: now().toISOString(),
           };
-          overlays.set(input.uri, next);
+          overlays.set(next, input.legacy);
           return { outcome: "confirmed", data: next };
         },
       });

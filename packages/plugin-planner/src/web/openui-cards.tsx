@@ -30,6 +30,14 @@ export function createPlannerOpenUICards(
 
     return (
       <div className="coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-footnote">
+        {store.error && (
+          <div role="alert">
+            {store.error}
+            <button type="button" onClick={() => void store.refresh()}>
+              刷新
+            </button>
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <span className="font-semibold text-foreground">{title || "今日时间轴"}</span>
           <span className="font-mono text-caption text-muted-foreground">{`${targetDate} · ${blocks.length} 块`}</span>
@@ -84,6 +92,14 @@ export function createPlannerOpenUICards(
 
     return (
       <div className="coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-footnote">
+        {store.error && (
+          <div role="alert">
+            {store.error}
+            <button type="button" onClick={() => void store.refresh()}>
+              刷新
+            </button>
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <span className="font-semibold text-foreground">{title || "今日看板"}</span>
           <span className="text-caption text-muted-foreground">{`${items.length} 项 · 零远端回写`}</span>
@@ -148,6 +164,14 @@ export function createPlannerOpenUICards(
 
     return (
       <div className="coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-footnote">
+        {store.error && (
+          <div role="alert">
+            {store.error}
+            <button type="button" onClick={() => void store.refresh()}>
+              刷新
+            </button>
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <span className="font-semibold text-foreground">{title || "本周排期"}</span>
           <span className="font-mono text-caption text-muted-foreground">{`${formatShortDay(start)} - ${formatShortDay(dateKeys.at(-1) ?? start)}`}</span>
@@ -187,6 +211,14 @@ export function createPlannerOpenUICards(
 
     return (
       <div className="coco-surface-card flex flex-col gap-2 rounded-2xl border border-border/60 p-3.5 text-footnote">
+        {store.error && (
+          <div role="alert">
+            {store.error}
+            <button type="button" onClick={() => void store.refresh()}>
+              刷新
+            </button>
+          </div>
+        )}
         <div className="font-semibold text-foreground">{title || "选择今日专注时段"}</div>
         {target ? (
           <div className="text-muted-foreground">{`目标任务：${target.title}`}</div>
