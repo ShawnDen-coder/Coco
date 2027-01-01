@@ -66,7 +66,7 @@ const STATUS_FIELD_SUFFIX_RE = /_status(_list)?$/i;
 
 // Kept as `kind: "user"` solely for plugin Principal contract compatibility while
 // strictly restricted to least-privilege viewer role and `plugin:read` scope.
-function createAgentReadPrincipal(): Principal {
+export function createAgentReadPrincipal(): Extract<Principal, { kind: "user" }> {
   return {
     kind: "user",
     actorId: "coco-agent",
@@ -259,7 +259,7 @@ export function inferToolUiHint(input: {
 }
 
 export interface PluginToolRuntimeOptions {
-  resources?: ResourceCatalog;
+  resources?: Pick<ResourceCatalog, "has" | "executeList">;
   dataSnapshots?: DataSnapshotStore;
   audit?: AuditLogger;
   approvals?: PersistentApprovalStore;
@@ -284,7 +284,7 @@ type AttachResource = Awaited<ReturnType<ResourceCatalog["executeList"]>>["attac
 
 async function executeRead(
   operations: OperationRegistry,
-  resources: ResourceCatalog | undefined,
+  resources: Pick<ResourceCatalog, "has" | "executeList"> | undefined,
   id: string,
   params: Record<string, unknown>,
   ctx: Parameters<OperationRegistry["execute"]>[2],

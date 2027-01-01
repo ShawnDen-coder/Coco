@@ -34,6 +34,7 @@ import {
 import { bindSelection, initialSelection } from "./model-selection.js";
 import { buildCliMetaTools, buildReadOnlyPluginTools } from "./plugin-tools.js";
 import { portableHooks } from "./portable-hooks.js";
+import { RESOURCE_READ, resourceTool } from "./resource-tool.js";
 import type { CocoBridgeOptions, SessionSlot } from "./types.js";
 
 const COCO_PROMPT = [
@@ -243,6 +244,32 @@ export async function mountPiSession(
     },
   });
   const toolExtension: ExtensionFactory = (pi) => {
+    const resources =
+      options.resources && resourceTool(options.resources.catalog, pluginToolOpts.sessionId);
+    let registeredResources = false;
+    if (resources)
+      pi.on("context", (event) => {
+        // Retain call/result pairing for providers without repeating metadata in later turns.
+        const latestUser = event.messages.findLastIndex((m) => m.role === "user");
+        return {
+          messages: event.messages.map((m, index) =>
+            m.role === "toolResult" &&
+            m.toolName === RESOURCE_READ &&
+            (index < latestUser || !resources.active(m.toolCallId))
+              ? {
+                  ...m,
+                  content: [
+                    {
+                      type: "text" as const,
+                      text: "Resource result omitted; rediscover if needed.",
+                    },
+                  ],
+                  details: {},
+                }
+              : m,
+          ),
+        };
+      });
     const registeredMcpTools = new Map<string, McpToolDescriptor>();
     const registeredReads = new Map<string, OperationDefinition>();
     const sources = () => ({
@@ -290,9 +317,17 @@ export async function mountPiSession(
       }),
     );
     pi.on("before_agent_start", (event) => {
+      resources?.begin();
       const active = pi
         .getActiveTools()
-        .filter((name) => !registeredMcpTools.has(name) && !registeredReads.has(name));
+        .filter(
+          (name) =>
+            name !== RESOURCE_READ && !registeredMcpTools.has(name) && !registeredReads.has(name),
+        );
+      if (resources && !registeredResources) {
+        pi.registerTool(resources.tool);
+        registeredResources = true;
+      }
       // Pi retains dynamically registered tools. Reconcile visibility for each
       // turn, including sessions opened before installation or a plugin reload.
       const reservedToolNames = new Set(
@@ -310,6 +345,10 @@ export async function mountPiSession(
       });
       trustedReadTools.clear();
       trustedReadTools.add(CAPABILITY_SEARCH);
+      if (resources && options.resources?.registry.hasModelProviders()) {
+        trustedReadTools.add(RESOURCE_READ);
+        active.push(RESOURCE_READ);
+      }
       if (!active.includes(CAPABILITY_SEARCH)) active.push(CAPABILITY_SEARCH);
       for (const tool of metaTools) trustedReadTools.add(tool.name);
       for (const tool of direct) {
