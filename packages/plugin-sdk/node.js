@@ -319,148 +319,125 @@ function validatePermissions(permissions, findings, prefix) {
   }
 }
 
-/**
- * Pure static validator for Coco and Agent Plugins 1.1.0 package directories.
- * Never imports or executes plugin code.
- */
-export function checkPluginDirectory(pluginDir, options = {}) {
-  const rootDir = resolve(pluginDir);
-  const findings = [];
-
-  const manifest = readJson(resolve(rootDir, "plugin.json"), findings, "plugin.json", true);
-  const isAgentFormat = isAgentPluginManifest(manifest);
-  const requirePackageJson =
-    options.requirePackageJson !== undefined ? options.requirePackageJson : !isAgentFormat;
-  const portableOnly = options.manifestOnly && isAgentFormat;
-  const pkg =
-    portableOnly &&
-    !manifest.extensions?.[COCO_EXTENSION_NAMESPACE]?.capabilities?.server &&
-    !manifest.extensions?.[COCO_EXTENSION_NAMESPACE]?.capabilities?.web
-      ? null
-      : readJson(resolve(rootDir, "package.json"), findings, "package.json", requirePackageJson);
-
-  if (manifest && typeof manifest === "object" && !Array.isArray(manifest)) {
-    if (isAgentFormat) {
-      if (manifest.$schema !== AGENT_PLUGIN_SCHEMA_URL) {
-        findings.push(
-          `plugin.json "$schema" must be "${AGENT_PLUGIN_SCHEMA_URL}" (got "${manifest.$schema}")`,
-        );
-      }
-      if (
-        typeof manifest.name !== "string" ||
-        manifest.name.length < 1 ||
-        manifest.name.length > 64 ||
-        !AGENT_PLUGIN_NAME_RE.test(manifest.name)
-      ) {
-        findings.push(
-          'plugin.json "name" must be 1-64 lowercase alphanumeric characters with single "-" or "." separators',
-        );
-      } else if (!options.allowReserved && isReservedPluginName(manifest.name)) {
-        findings.push(`plugin.json "name" "${manifest.name}" uses a reserved prefix`);
-      }
-      if (manifest.version !== undefined && typeof manifest.version !== "string") {
-        findings.push('plugin.json "version" must be a string');
-      }
-      if (manifest.displayName !== undefined && typeof manifest.displayName !== "string") {
-        findings.push('plugin.json "displayName" must be a string');
-      }
-      if (manifest.description !== undefined && typeof manifest.description !== "string") {
-        findings.push('plugin.json "description" must be a string');
-      }
-      for (const key of [
-        "homepage",
-        "repository",
-        "license",
-        "privacyPolicyUrl",
-        "termsOfServiceUrl",
-      ]) {
-        if (manifest[key] !== undefined && typeof manifest[key] !== "string")
-          findings.push(`plugin.json ${key} must be a string`);
-      }
-      const object = (value) =>
-        value !== null && typeof value === "object" && !Array.isArray(value);
-      if (
-        manifest.author !== undefined &&
-        (!object(manifest.author) ||
-          Object.entries(manifest.author).some(
-            ([key, value]) => !["name", "email", "url"].includes(key) || typeof value !== "string",
-          ))
-      ) {
-        findings.push("plugin.json author must contain only name, email and url strings");
-      }
-      if (
-        manifest.keywords !== undefined &&
-        (!Array.isArray(manifest.keywords) ||
-          manifest.keywords.some((value) => typeof value !== "string"))
-      )
-        findings.push("plugin.json keywords must be an array of strings");
-      if (manifest.extensions !== undefined) {
-        if (
-          !manifest.extensions ||
-          typeof manifest.extensions !== "object" ||
-          Array.isArray(manifest.extensions)
-        ) {
-          findings.push('plugin.json "extensions" must be an object');
-        } else {
-          if (Object.values(manifest.extensions).some((value) => !object(value)))
-            findings.push("plugin.json extension values must be objects");
-          const cocoExt = manifest.extensions[COCO_EXTENSION_NAMESPACE];
-          if (cocoExt && typeof cocoExt === "object" && !Array.isArray(cocoExt)) {
-            validateDisplayFields(cocoExt, findings);
-            if (cocoExt.discovery !== undefined && !isPluginDiscovery(cocoExt.discovery))
-              findings.push("Invalid plugin.json Coco extension discovery");
-            for (const key of Object.keys(cocoExt)) {
-              if (!ALLOWED_COCO_EXTENSION_KEYS.has(key)) {
-                findings.push(
-                  `plugin.json extensions["${COCO_EXTENSION_NAMESPACE}"] contains disallowed key "${key}"`,
-                );
-              }
-            }
-            validateCapabilities(
-              rootDir,
-              cocoExt.capabilities,
-              findings,
-              `plugin.json extensions["${COCO_EXTENSION_NAMESPACE}"]`,
-            );
-            validatePermissions(
-              cocoExt.permissions,
-              findings,
-              `plugin.json extensions["${COCO_EXTENSION_NAMESPACE}"]`,
+function validateAgentManifest(rootDir, manifest, findings, options) {
+  if (manifest.$schema !== AGENT_PLUGIN_SCHEMA_URL) {
+    findings.push(
+      `plugin.json "$schema" must be "${AGENT_PLUGIN_SCHEMA_URL}" (got "${manifest.$schema}")`,
+    );
+  }
+  if (
+    typeof manifest.name !== "string" ||
+    manifest.name.length < 1 ||
+    manifest.name.length > MANIFEST_LIMITS.name ||
+    !AGENT_PLUGIN_NAME_RE.test(manifest.name)
+  ) {
+    findings.push(
+      'plugin.json "name" must be 1-64 lowercase alphanumeric characters with single "-" or "." separators',
+    );
+  } else if (!options.allowReserved && isReservedPluginName(manifest.name)) {
+    findings.push(`plugin.json "name" "${manifest.name}" uses a reserved prefix`);
+  }
+  if (manifest.version !== undefined && typeof manifest.version !== "string") {
+    findings.push('plugin.json "version" must be a string');
+  }
+  if (manifest.displayName !== undefined && typeof manifest.displayName !== "string") {
+    findings.push('plugin.json "displayName" must be a string');
+  }
+  if (manifest.description !== undefined && typeof manifest.description !== "string") {
+    findings.push('plugin.json "description" must be a string');
+  }
+  for (const key of [
+    "homepage",
+    "repository",
+    "license",
+    "privacyPolicyUrl",
+    "termsOfServiceUrl",
+  ]) {
+    if (manifest[key] !== undefined && typeof manifest[key] !== "string")
+      findings.push(`plugin.json ${key} must be a string`);
+  }
+  const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  if (
+    manifest.author !== undefined &&
+    (!object(manifest.author) ||
+      Object.entries(manifest.author).some(
+        ([key, value]) => !["name", "email", "url"].includes(key) || typeof value !== "string",
+      ))
+  ) {
+    findings.push("plugin.json author must contain only name, email and url strings");
+  }
+  if (
+    manifest.keywords !== undefined &&
+    (!Array.isArray(manifest.keywords) ||
+      manifest.keywords.some((value) => typeof value !== "string"))
+  )
+    findings.push("plugin.json keywords must be an array of strings");
+  if (manifest.extensions !== undefined) {
+    if (
+      !manifest.extensions ||
+      typeof manifest.extensions !== "object" ||
+      Array.isArray(manifest.extensions)
+    ) {
+      findings.push('plugin.json "extensions" must be an object');
+    } else {
+      if (Object.values(manifest.extensions).some((value) => !object(value)))
+        findings.push("plugin.json extension values must be objects");
+      const cocoExt = manifest.extensions[COCO_EXTENSION_NAMESPACE];
+      if (cocoExt && typeof cocoExt === "object" && !Array.isArray(cocoExt)) {
+        validateDisplayFields(cocoExt, findings);
+        if (cocoExt.discovery !== undefined && !isPluginDiscovery(cocoExt.discovery))
+          findings.push("Invalid plugin.json Coco extension discovery");
+        for (const key of Object.keys(cocoExt)) {
+          if (!ALLOWED_COCO_EXTENSION_KEYS.has(key)) {
+            findings.push(
+              `plugin.json extensions["${COCO_EXTENSION_NAMESPACE}"] contains disallowed key "${key}"`,
             );
           }
         }
+        validateCapabilities(
+          rootDir,
+          cocoExt.capabilities,
+          findings,
+          `plugin.json extensions["${COCO_EXTENSION_NAMESPACE}"]`,
+        );
+        validatePermissions(
+          cocoExt.permissions,
+          findings,
+          `plugin.json extensions["${COCO_EXTENSION_NAMESPACE}"]`,
+        );
       }
-    } else {
-      for (const key of Object.keys(manifest)) {
-        if (!ALLOWED_MANIFEST_KEYS.has(key)) {
-          findings.push(`plugin.json contains disallowed key "${key}"`);
-        }
-      }
-      if (
-        typeof manifest.name !== "string" ||
-        manifest.name.length > MANIFEST_LIMITS.name ||
-        !PLUGIN_NAME_RE.test(manifest.name)
-      ) {
-        findings.push('plugin.json "name" must be dot-separated kebab-case');
-      } else if (!options.allowReserved && isReservedPluginName(manifest.name)) {
-        findings.push(`plugin.json "name" "${manifest.name}" uses a reserved prefix`);
-      }
-      if (typeof manifest.version !== "string" || !SEMVER_RE.test(manifest.version)) {
-        findings.push('plugin.json "version" must be valid semver');
-      }
-      validateDisplayFields(manifest, findings, true);
-      if (manifest.discovery !== undefined && !isPluginDiscovery(manifest.discovery))
-        findings.push("Invalid plugin.json discovery");
-      validateCapabilities(rootDir, manifest.capabilities, findings, "plugin.json");
-      validatePermissions(manifest.permissions, findings, "plugin.json");
     }
-  } else if (manifest !== null) {
-    findings.push("plugin.json root must be a JSON object");
   }
+}
 
-  // Installation validates each portable component separately, after verifying the package.
+function validateLegacyManifest(rootDir, manifest, findings, options) {
+  for (const key of Object.keys(manifest)) {
+    if (!ALLOWED_MANIFEST_KEYS.has(key)) {
+      findings.push(`plugin.json contains disallowed key "${key}"`);
+    }
+  }
+  if (
+    typeof manifest.name !== "string" ||
+    manifest.name.length > MANIFEST_LIMITS.name ||
+    !PLUGIN_NAME_RE.test(manifest.name)
+  ) {
+    findings.push('plugin.json "name" must be dot-separated kebab-case');
+  } else if (!options.allowReserved && isReservedPluginName(manifest.name)) {
+    findings.push(`plugin.json "name" "${manifest.name}" uses a reserved prefix`);
+  }
+  if (typeof manifest.version !== "string" || !SEMVER_RE.test(manifest.version)) {
+    findings.push('plugin.json "version" must be valid semver');
+  }
+  validateDisplayFields(manifest, findings, true);
+  if (manifest.discovery !== undefined && !isPluginDiscovery(manifest.discovery))
+    findings.push("Invalid plugin.json discovery");
+  validateCapabilities(rootDir, manifest.capabilities, findings, "plugin.json");
+  validatePermissions(manifest.permissions, findings, "plugin.json");
+}
+
+function validateMcpFile(rootDir, findings) {
   const mcpPath = resolve(rootDir, "mcp.json");
-  if (!portableOnly && existsSync(mcpPath)) {
+  if (existsSync(mcpPath)) {
     const mcp = readJson(mcpPath, findings, "mcp.json", false);
     if (mcp && typeof mcp === "object" && !Array.isArray(mcp)) {
       if (mcp.$schema !== AGENT_PLUGIN_MCP_SCHEMA_URL) {
@@ -495,9 +472,11 @@ export function checkPluginDirectory(pluginDir, options = {}) {
       findings.push("mcp.json root must be a JSON object");
     }
   }
+}
 
+function validateHooksFile(rootDir, findings) {
   const hooksPath = resolve(rootDir, "hooks.json");
-  if (!portableOnly && existsSync(hooksPath)) {
+  if (existsSync(hooksPath)) {
     const hooks = readJson(hooksPath, findings, "hooks.json", false);
     if (hooks && typeof hooks === "object" && !Array.isArray(hooks)) {
       if (hooks.$schema !== AGENT_PLUGIN_HOOKS_SCHEMA_URL) {
@@ -533,7 +512,9 @@ export function checkPluginDirectory(pluginDir, options = {}) {
       findings.push("hooks.json root must be a JSON object");
     }
   }
+}
 
+function validatePackage(pkg, manifest, findings) {
   if (pkg && typeof pkg === "object" && !Array.isArray(pkg)) {
     if (pkg.type !== "module") {
       findings.push('package.json must set "type": "module"');
@@ -565,6 +546,41 @@ export function checkPluginDirectory(pluginDir, options = {}) {
   } else if (pkg !== null) {
     findings.push("package.json root must be a JSON object");
   }
+}
+
+/**
+ * Pure static validator for Coco and Agent Plugins 1.1.0 package directories.
+ * Never imports or executes plugin code.
+ */
+export function checkPluginDirectory(pluginDir, options = {}) {
+  const rootDir = resolve(pluginDir);
+  const findings = [];
+
+  const manifest = readJson(resolve(rootDir, "plugin.json"), findings, "plugin.json", true);
+  const isAgentFormat = isAgentPluginManifest(manifest);
+  const requirePackageJson =
+    options.requirePackageJson !== undefined ? options.requirePackageJson : !isAgentFormat;
+  const portableOnly = options.manifestOnly && isAgentFormat;
+  const pkg =
+    portableOnly &&
+    !manifest.extensions?.[COCO_EXTENSION_NAMESPACE]?.capabilities?.server &&
+    !manifest.extensions?.[COCO_EXTENSION_NAMESPACE]?.capabilities?.web
+      ? null
+      : readJson(resolve(rootDir, "package.json"), findings, "package.json", requirePackageJson);
+
+  if (manifest && typeof manifest === "object" && !Array.isArray(manifest)) {
+    if (isAgentFormat) validateAgentManifest(rootDir, manifest, findings, options);
+    else validateLegacyManifest(rootDir, manifest, findings, options);
+  } else if (manifest !== null) {
+    findings.push("plugin.json root must be a JSON object");
+  }
+
+  // Installation validates each portable component separately, after verifying the package.
+  if (!portableOnly) {
+    validateMcpFile(rootDir, findings);
+    validateHooksFile(rootDir, findings);
+  }
+  validatePackage(pkg, manifest, findings);
 
   return findings;
 }
