@@ -89,6 +89,7 @@ export function formatAppViewPrompt(routes: readonly AppViewRoute[], openui: boo
 export function formatCoreOpenUIPrompt(
   skillNote = "",
   extensionComponents: readonly OpenUIComponentCatalogEntry[] = [],
+  relevantOwners?: ReadonlySet<string | undefined>,
 ): string {
   const coreGroupLines = OPENUI_CORE_COMPONENT_GROUPS.map((group) => {
     const sigs = group.components.map(
@@ -98,7 +99,20 @@ export function formatCoreOpenUIPrompt(
     const note = group.notes?.join(" ") ?? "";
     return `${group.name}: ${sigs.join("; ")}.${note ? ` (${note})` : ""}`;
   });
-  const pluginLines = formatPluginComponentGroups(extensionComponents);
+  // Budget complete signatures and examples; never truncate a positional expression.
+  const selected: OpenUIComponentCatalogEntry[] = [];
+  let pluginLines: string[] = relevantOwners
+    ? []
+    : formatPluginComponentGroups(extensionComponents);
+  if (relevantOwners)
+    for (const entry of extensionComponents) {
+      if (!entry.ownerId || !relevantOwners.has(entry.ownerId)) continue;
+      const candidate = formatPluginComponentGroups([...selected, entry]);
+      if (Buffer.byteLength(candidate.join("\n")) > 4096) continue;
+      selected.push(entry);
+      pluginLines = candidate;
+      if (selected.length === 8) break;
+    }
   return [
     "[Client Capability] This client renders OpenUI Lang inside ```openui fenced blocks.",
     `Use Markdown for prose and \`\`\`openui when structured cards, tables, charts, diffs, schemas, forms, recovery cards, or plugin composable widgets add clear value.`,

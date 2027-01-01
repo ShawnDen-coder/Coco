@@ -23,6 +23,7 @@ import {
   ToolUiHintSchema,
 } from "../types/primitives.js";
 import { CAPABILITY_SEARCH, capabilityCatalog } from "./capabilities.js";
+import { toolReceipt } from "./tool-receipt.js";
 
 export { sanitizePluginToolName };
 
@@ -43,7 +44,7 @@ function withInputHelp(tool: ToolDefinition): ToolDefinition {
           recoveryHint:
             "Check cli_inspect for this operationId and correct the input. Do not retry unchanged.",
         };
-        return { content: [{ type: "text", text: JSON.stringify(failure) }], details: failure };
+        return toolReceipt(failure);
       }
     },
   };
@@ -57,7 +58,7 @@ function unavailableOperation(operationId: string) {
     error: `Operation not enabled or not found: ${operationId}`,
     recoveryHint: "Refresh available operations with cli_catalog. Do not bypass disabled plugins.",
   };
-  return { content: [{ type: "text" as const, text: JSON.stringify(failure) }], details: failure };
+  return toolReceipt(failure);
 }
 
 const DEFAULT_MAX_DIRECT_READ_TOOLS = 8;
@@ -414,11 +415,7 @@ function buildSnapshotWrappedToolResult(input: {
     // Do not mask tool outcome on audit write errors.
   }
 
-  return {
-    // Keep structured receipts compact for the bounded transcript and replay preview.
-    content: [{ type: "text" as const, text: JSON.stringify(llmReceipt) }],
-    details,
-  };
+  return toolReceipt(llmReceipt, details);
 }
 
 function formatOperationToolResult(input: {
@@ -454,10 +451,7 @@ function formatOperationToolResult(input: {
         : [],
     });
   }
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(input.result, null, 2) }],
-    details: input.result,
-  };
+  return toolReceipt(input.result);
 }
 
 /**
@@ -666,10 +660,7 @@ export function buildCliMetaTools(
         }));
 
       const payload = { ok: true, count: filtered.length, operations: filtered };
-      return {
-        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
-        details: payload,
-      };
+      return toolReceipt(payload);
     },
   };
 
@@ -701,10 +692,7 @@ export function buildCliMetaTools(
           discovery: owner.discovery,
         },
       };
-      return {
-        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
-        details: payload,
-      };
+      return toolReceipt(payload);
     },
   };
 
@@ -771,10 +759,7 @@ export function buildCliMetaTools(
         preview: diffPreview,
         uiHint,
       };
-      return {
-        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
-        details: { ...payload, data: preview.diffs },
-      };
+      return toolReceipt(payload, { ...payload, data: preview.diffs });
     },
   };
 
@@ -871,10 +856,8 @@ export function buildCliMetaTools(
         ...(guarded.recoveryHint ? { recoveryHint: guarded.recoveryHint } : {}),
         ...(uiHint ? { uiHint } : {}),
       };
-      return {
-        content: [{ type: "text", text: JSON.stringify({ ...guarded, uiHint }, null, 2) }],
-        details,
-      };
+      const { details: _private, ...receipt } = guarded;
+      return toolReceipt({ ...receipt, uiHint }, details);
     },
   };
 

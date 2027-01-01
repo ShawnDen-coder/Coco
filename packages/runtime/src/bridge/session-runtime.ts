@@ -24,6 +24,7 @@ import {
   capabilityCatalog,
   capabilitySearchTool,
   DIRECT_MCP_LIMIT,
+  relevance,
   selectionGuidance,
 } from "./capabilities.js";
 import {
@@ -49,6 +50,7 @@ function createClientContextExtension(
   options: CocoBridgeOptions,
   cachedOpenUiSkillNote: string,
   getSlot: () => SessionSlot | undefined,
+  getOwners: () => ReadonlySet<string | undefined>,
 ): ExtensionFactory {
   return (pi) => {
     pi.on("after_provider_response", (event) => {
@@ -61,8 +63,14 @@ function createClientContextExtension(
       const additions: string[] = [];
 
       if (capabilities.genui === "openui") {
-        const pluginOpenUIComponents = options.pluginHost?.listOpenUIComponents() ?? [];
-        additions.push(formatCoreOpenUIPrompt(cachedOpenUiSkillNote, pluginOpenUIComponents));
+        const match = relevance(event.messageType === "user" ? event.prompt : "");
+        const pluginOpenUIComponents = (options.pluginHost?.listOpenUIComponents() ?? [])
+          .map((entry) => ({ entry, score: match(`${entry.name} ${entry.description}`) }))
+          .sort((a, b) => b.score - a.score)
+          .map(({ entry }) => entry);
+        additions.push(
+          formatCoreOpenUIPrompt(cachedOpenUiSkillNote, pluginOpenUIComponents, getOwners()),
+        );
       } else {
         additions.push(
           "[Client Capability] This client currently renders plain Markdown only. Do not output ```openui blocks.",
@@ -112,14 +120,12 @@ export interface SessionSeed {
   diskPath?: string;
 }
 
-export async function mountPiSession(
+function sessionApprovals(
   options: CocoBridgeOptions,
   host: SessionEventHost,
-  cachedOpenUiSkillNote: string,
-  sessionManager: SessionManager,
-  seed?: SessionSeed,
-): Promise<SessionSlot> {
-  let slotRef: SessionSlot | undefined;
+  getSlot: () => SessionSlot | undefined,
+  trustedReadTools: Set<string>,
+) {
   const pendingUiApprovals = new Map<
     string,
     { record: ApprovalRecord; targetScope: string; canonicalArgsHash: string }
@@ -155,6 +161,7 @@ export async function mountPiSession(
         approvals: options.approvals,
         defaultTimeoutMs: options.approvalTimeoutMs,
         onApprovalCreated: (record) => {
+          const slotRef = getSlot();
           if (!slotRef) return;
           const uiRecord: ApprovalRecord = {
             approvalId: record.approvalId,
@@ -182,6 +189,7 @@ export async function mountPiSession(
           host.emitSessionUpdated(slotRef);
         },
         onApprovalSettled: (approvalId, decision) => {
+          const slotRef = getSlot();
           if (!slotRef) return;
           slotRef.pendingUiApprovals.delete(approvalId);
           host.emit({
@@ -194,7 +202,43 @@ export async function mountPiSession(
         },
       })
     : undefined;
+  const approval = createApprovalController({
+    timeoutMs: options.approvalTimeoutMs,
+    getActiveTurnId: () => getSlot()?.activeTurnId || "pending",
+    trustedReadTools,
+    mcpHost: options.mcpHost,
+    getMcpPolicy: () => options.mcpPolicy?.get() ?? { defaultMode: "always_ask" },
+    onRequired: (record) => {
+      const slotRef = getSlot();
+      if (!slotRef) return;
+      host.setSlotStatus(slotRef, "waiting_approval");
+      host.emit({ type: "approval_required", sessionId: slotRef.sessionId, approval: record });
+      host.emitSessionUpdated(slotRef);
+    },
+    onResolved: (approvalId, decision) => {
+      const slotRef = getSlot();
+      if (!slotRef) return;
+      host.emit({
+        type: "approval_resolved",
+        sessionId: slotRef.sessionId,
+        approvalId,
+        decision,
+      });
+      syncSlotStatusAfterApproval(slotRef);
+    },
+  });
+  return { approval, uiBridge, pendingUiApprovals };
+}
 
+function sessionTools(
+  options: CocoBridgeOptions,
+  sessionId: string,
+  uiBridge: HeadlessUiBridge | undefined,
+  trustedReadTools: Set<string>,
+  getSlot: () => SessionSlot | undefined,
+  getLoader: () => DefaultResourceLoader,
+) {
+  let owners: ReadonlySet<string | undefined> = new Set();
   const pluginToolOpts = {
     resources: options.resources?.catalog,
     dataSnapshots: options.dataSnapshots,
@@ -203,13 +247,12 @@ export async function mountPiSession(
     grants: options.grants,
     changesets: options.changesets,
     uiBridge,
-    sessionId: sessionManager.getSessionId(),
+    sessionId,
   };
   const metaTools = buildCliMetaTools(options.operations, options.pluginHost, pluginToolOpts);
-  // Only direct reads and the guarded meta-tools can skip shell approval.
-  const trustedReadTools = new Set<string>();
+
   const isEnabled = (descriptor: McpToolDescriptor) => {
-    const allowed = slotRef?.activeCapabilities.enabledMcpServers;
+    const allowed = getSlot()?.activeCapabilities.enabledMcpServers;
     return (
       allowed === undefined || allowed.includes(`${descriptor.pluginName}/${descriptor.serverName}`)
     );
@@ -277,7 +320,7 @@ export async function mountPiSession(
       operations: options.operations,
       pluginHints: options.pluginHints,
       mcp: (options.mcpHost?.listTools() ?? []).filter(isEnabled),
-      skills: resourceLoader
+      skills: getLoader()
         .getSkills()
         .skills.map(({ name, description, disableModelInvocation, filePath }) => ({
           name,
@@ -285,7 +328,7 @@ export async function mountPiSession(
           disableModelInvocation,
           owner: options.skillOwner?.(filePath),
         })),
-      views: slotRef?.activeCapabilities.appViews,
+      views: getSlot()?.activeCapabilities.appViews,
     });
     // At most the current prompt's direct tools plus one search page. Do not
     // retain a previously searched service after its permissions change.
@@ -338,6 +381,7 @@ export async function mountPiSession(
       );
       const current = sources();
       const catalog = capabilityCatalog(current, event.messageType === "user" ? event.prompt : "");
+      owners = catalog.relevantOwners;
       const direct = buildReadOnlyPluginTools(options.operations, options.pluginHost, {
         operationScores: catalog.operationScores,
         ...pluginToolOpts,
@@ -390,30 +434,33 @@ export async function mountPiSession(
       }
     });
   };
+  return { metaTools, toolExtension, getOwners: () => owners };
+}
 
-  const approval = createApprovalController({
-    timeoutMs: options.approvalTimeoutMs,
-    getActiveTurnId: () => slotRef?.activeTurnId || "pending",
+export async function mountPiSession(
+  options: CocoBridgeOptions,
+  host: SessionEventHost,
+  cachedOpenUiSkillNote: string,
+  sessionManager: SessionManager,
+  seed?: SessionSeed,
+): Promise<SessionSlot> {
+  let slotRef: SessionSlot | undefined;
+  const getSlot = () => slotRef;
+  const trustedReadTools = new Set<string>();
+  const { approval, uiBridge, pendingUiApprovals } = sessionApprovals(
+    options,
+    host,
+    getSlot,
     trustedReadTools,
-    mcpHost: options.mcpHost,
-    getMcpPolicy: () => options.mcpPolicy?.get() ?? { defaultMode: "always_ask" },
-    onRequired: (record) => {
-      if (!slotRef) return;
-      host.setSlotStatus(slotRef, "waiting_approval");
-      host.emit({ type: "approval_required", sessionId: slotRef.sessionId, approval: record });
-      host.emitSessionUpdated(slotRef);
-    },
-    onResolved: (approvalId, decision) => {
-      if (!slotRef) return;
-      host.emit({
-        type: "approval_resolved",
-        sessionId: slotRef.sessionId,
-        approvalId,
-        decision,
-      });
-      syncSlotStatusAfterApproval(slotRef);
-    },
-  });
+  );
+  const { metaTools, toolExtension, getOwners } = sessionTools(
+    options,
+    sessionManager.getSessionId(),
+    uiBridge,
+    trustedReadTools,
+    getSlot,
+    (): DefaultResourceLoader => resourceLoader,
+  );
 
   // The package resolver consults settings before the loader's no* filters.
   // Coco owns settings; do not resolve packages or shell overrides from CLI files.
@@ -446,7 +493,7 @@ export async function mountPiSession(
       portableHooks(options, sessionManager.getSessionId(), !seed?.diskPath, () => slotRef),
       toolExtension,
       approval.extension,
-      createClientContextExtension(options, cachedOpenUiSkillNote, () => slotRef),
+      createClientContextExtension(options, cachedOpenUiSkillNote, getSlot, getOwners),
     ],
     additionalSkillPaths: options.additionalSkillPaths,
   });
