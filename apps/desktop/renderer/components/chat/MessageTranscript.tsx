@@ -47,15 +47,41 @@ function buildPinnedDedupKey(tool: ToolCallView): string | null {
  * flash a plugin's fallback card while the model is still streaming its OpenUI block.
  * Safety-critical `recovery` and `auth` cards are always preserved immediately.
  */
-export function filterUnreferencedPinnedTools(
+export type PinnedToolDecisionStatus =
+  | "kept"
+  | "kept_safety"
+  | "kept_custom_renderer"
+  | "no_pinned_hint"
+  | "folded_process_table"
+  | "deferred_streaming"
+  | "suppressed_by_widget"
+  | "suppressed_by_data_ref"
+  | "deduped";
+
+export interface PinnedToolDecision {
+  toolCallId: string;
+  toolName: string;
+  operationId?: string;
+  dataRef?: string;
+  view?: string;
+  status: PinnedToolDecisionStatus;
+  reason: string;
+}
+
+/**
+ * Filter pinned tool output cards and explain every keep/suppress decision so
+ * runtime rendering and `CocoGenUIDevtools` always share the exact same logic.
+ * Safety-critical `recovery` and `auth` cards are always preserved immediately.
+ */
+export function composePinnedTools(
   toolCalls: ToolCallView[] | undefined,
   segments: MessageSegment[],
   hasCustomRenderer: (operationId: string) => boolean = (opId) =>
     Boolean(getToolCardRenderer(opId)),
   getOwnerOpenUIComponents: (ownerId: string) => string[] = listOpenUIComponentNamesByOwner,
   options?: { deferPluginFallback?: boolean },
-): ToolCallView[] {
-  if (!toolCalls || toolCalls.length === 0) return [];
+): { kept: ToolCallView[]; decisions: PinnedToolDecision[] } {
+  if (!toolCalls || toolCalls.length === 0) return { kept: [], decisions: [] };
   const openuiCode = segments
     .flatMap((seg) =>
       seg.type === "block" && seg.closed && seg.lang.toLowerCase() === "openui" ? [seg.code] : [],
@@ -77,19 +103,50 @@ export function filterUnreferencedPinnedTools(
     return hint.answerWidgets.filter((name) => installed.includes(name));
   }
 
+  const decisionById = new Map<string, PinnedToolDecision>();
+  const setDecision = (tool: ToolCallView, status: PinnedToolDecisionStatus, reason: string) => {
+    decisionById.set(tool.toolCallId, {
+      toolCallId: tool.toolCallId,
+      toolName: tool.toolName,
+      operationId: tool.uiHint?.operationId,
+      dataRef: tool.dataRef,
+      view: tool.uiHint?.view,
+      status,
+      reason,
+    });
+  };
+
   const kept = toolCalls.filter((tool) => {
     const hint = tool.uiHint;
-    if (!hint?.pinned || isProcessTable(tool, hasCustomRenderer)) return false;
-    if (hint.view === "recovery" || hint.view === "auth") return true;
+    if (!hint?.pinned) {
+      setDecision(tool, "no_pinned_hint", "未标记 uiHint.pinned");
+      return false;
+    }
+    if (isProcessTable(tool, hasCustomRenderer)) {
+      setDecision(tool, "folded_process_table", "通用查询表默认折叠在过程调用下");
+      return false;
+    }
+    if (hint.view === "recovery" || hint.view === "auth") {
+      setDecision(tool, "kept_safety", `${hint.view} 安全/认证卡片强制保留`);
+      return true;
+    }
     // An unrelated entry from the same plugin (e.g. a creation form) does not
     // render this result. Old receipts without an association keep their fallback.
     const widgets =
       tool.status === "completed" && tool.outcome === "confirmed" ? widgetsFor(hint) : [];
-    if (options?.deferPluginFallback && widgets.length) return false;
+    if (options?.deferPluginFallback && widgets.length) {
+      setDecision(
+        tool,
+        "deferred_streaming",
+        `流式生成中暂缓插件兜底（候选 widget: ${widgets.join(", ")}）`,
+      );
+      return false;
+    }
     // A component can read the latest matching snapshot. It is not evidence
     // that it also showed every other query for the same operation.
+    const matchedWidget = widgets.find((name) => calls.has(name));
     if (
-      widgets.some((name) => calls.has(name)) &&
+      matchedWidget &&
       !toolCalls.some(
         (other) =>
           other !== tool &&
@@ -98,8 +155,10 @@ export function filterUnreferencedPinnedTools(
           other.outcome === "confirmed" &&
           other.uiHint?.operationId === hint.operationId,
       )
-    )
+    ) {
+      setDecision(tool, "suppressed_by_widget", `被 OpenUI 部件 ${matchedWidget} 覆盖`);
       return false;
+    }
     // Otherwise keep plugin-owned custom widgets visible even if the model echoed `dataRef` in generic OpenUI.
     if (
       hint.operationId &&
@@ -108,9 +167,14 @@ export function filterUnreferencedPinnedTools(
       tool.outcome !== "unknown" &&
       hasCustomRenderer(hint.operationId)
     ) {
+      setDecision(tool, "kept_custom_renderer", `命中自定义工具卡渲染器 ${hint.operationId}`);
       return true;
     }
-    if (tool.dataRef && hasExactRef(tool.dataRef)) return false;
+    if (tool.dataRef && hasExactRef(tool.dataRef)) {
+      setDecision(tool, "suppressed_by_data_ref", `OpenUI 文本中已引用 ${tool.dataRef}`);
+      return false;
+    }
+    setDecision(tool, "kept", "保留为回答下方 Pinned 兜底卡片");
     return true;
   });
 
@@ -126,11 +190,35 @@ export function filterUnreferencedPinnedTools(
       continue;
     }
     const key = buildPinnedDedupKey(tool);
-    if (key && seenKeys.has(key)) continue;
+    if (key && seenKeys.has(key)) {
+      setDecision(tool, "deduped", `同参数重复查询已去重 (${key})`);
+      continue;
+    }
     if (key) seenKeys.add(key);
     reversed.push(tool);
   }
-  return reversed.reverse();
+  const finalKept = reversed.reverse();
+  const decisions = toolCalls
+    .map((tool) => decisionById.get(tool.toolCallId))
+    .filter((entry): entry is PinnedToolDecision => Boolean(entry));
+  return { kept: finalKept, decisions };
+}
+
+export function filterUnreferencedPinnedTools(
+  toolCalls: ToolCallView[] | undefined,
+  segments: MessageSegment[],
+  hasCustomRenderer: (operationId: string) => boolean = (opId) =>
+    Boolean(getToolCardRenderer(opId)),
+  getOwnerOpenUIComponents: (ownerId: string) => string[] = listOpenUIComponentNamesByOwner,
+  options?: { deferPluginFallback?: boolean },
+): ToolCallView[] {
+  return composePinnedTools(
+    toolCalls,
+    segments,
+    hasCustomRenderer,
+    getOwnerOpenUIComponents,
+    options,
+  ).kept;
 }
 
 const STARTER_PROMPTS = [
@@ -312,7 +400,7 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
   }
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-ui-message-id={msg.id} data-ui-role="assistant">
       {(msg.thinking || (msg.toolCalls && msg.toolCalls.length > 0)) &&
         (foldCompletedTurns ? (
           <TurnProcessSummary
@@ -438,7 +526,11 @@ export function MessageTranscript({
           state.activeTurnText ||
           state.activeTools.length > 0 ||
           state.pendingApprovals.length > 0) && (
-          <div className="min-w-0">
+          <div
+            className="min-w-0"
+            data-ui-message-id={state.activeTurnId || "active-turn"}
+            data-ui-role="assistant"
+          >
             {state.activeTurnThinking && <ThinkingBlock text={state.activeTurnThinking} />}
             {state.activeTools.map((tool) => (
               <ToolCard key={tool.toolCallId} tool={tool} onAction={onAction} />

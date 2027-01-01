@@ -451,6 +451,12 @@ export class CocoBridge {
     };
   }
 
+  getTurnDebugContext(sessionId?: string, actor?: Principal) {
+    const resolvedId = sessionId ?? this.activeSessionId;
+    this.assertSessionAccess(resolvedId, actor);
+    return this.slots.get(resolvedId)?.lastDebugContext ?? null;
+  }
+
   async getSnapshotOrLoad(sessionId?: string, actor?: Principal): Promise<CocoSnapshot> {
     if (!sessionId && !this.access.canRead(this.activeSessionId, actor)) {
       const own = (await this.listSessions(actor)).find((s) => !s.archived);

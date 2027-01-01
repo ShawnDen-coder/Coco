@@ -48,6 +48,7 @@ export function PluginAnswerLink({
     <AppViewButton
       uri={uri}
       draftLink={!!draft}
+      linkKind="plugin-answer"
       pending={answer.pending}
       onAction={(action) => {
         if (action.layer === "local" && action.type === "open_view")
@@ -63,11 +64,13 @@ export function PluginAnswerLink({
 export function AppViewButton({
   uri,
   draftLink,
+  linkKind = "app-link",
   pending,
   onAction,
 }: {
   uri: string;
   draftLink?: boolean;
+  linkKind?: "markdown" | "openui" | "plugin-answer" | "app-link";
   pending: boolean;
   onAction: (action: CocoUIAction) => void;
 }) {
@@ -75,6 +78,14 @@ export function AppViewButton({
   useSyncExternalStore(subscribeAppViews, getAppViewsVersion, getAppViewsVersion);
   const target = resolveAppView(uri, draftLink ? "draft" : undefined);
   const opensDialog = target?.view.presentation === "dialog";
+  const viewOwner = target ? (pluginViewOwner(target.view.route.path) ?? "builtin") : undefined;
+  const disabledReason = !enabled
+    ? "links-disabled"
+    : pending
+      ? "streaming"
+      : !target
+        ? "unresolved"
+        : undefined;
   // This looks like a prose link, but opens host UI, never a browser URL.
   return (
     <button
@@ -82,6 +93,12 @@ export function AppViewButton({
       disabled={!enabled || pending || !target}
       aria-label={target ? `打开${target.view.title}` : undefined}
       aria-haspopup={opensDialog ? "dialog" : undefined}
+      data-ui-kind="app-link"
+      data-ui-link-kind={linkKind}
+      data-ui-uri={uri}
+      data-ui-owner={viewOwner ?? "unknown"}
+      data-ui-presentation={target?.view.presentation}
+      data-ui-disabled-reason={disabledReason}
       className="coco-app-link"
       onClick={() => onAction({ layer: "local", type: "open_view", uri })}
     >

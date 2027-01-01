@@ -156,6 +156,33 @@ export const SessionSummarySchema = z.object({
 });
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;
 
+export const TurnDebugWidgetDropReasonSchema = z.enum([
+  "owner_not_relevant",
+  "not_installed_by_client",
+  "budget_or_limit",
+]);
+export type TurnDebugWidgetDropReason = z.infer<typeof TurnDebugWidgetDropReasonSchema>;
+
+export const TurnDebugContextSchema = z.object({
+  sessionId: z.string(),
+  capturedAt: z.string(),
+  genui: z.enum(["openui", "none"]),
+  relevantOwners: z.array(z.string()),
+  directTools: z.array(z.string()),
+  directMcpTools: z.array(z.string()),
+  selectedWidgets: z.array(z.object({ ownerId: z.string(), name: z.string() })),
+  droppedWidgets: z.array(
+    z.object({
+      ownerId: z.string(),
+      name: z.string(),
+      reason: TurnDebugWidgetDropReasonSchema,
+    }),
+  ),
+  widgetPromptBytes: z.number().int().nonnegative(),
+  appViews: z.array(z.object({ path: z.string(), owner: z.string() })),
+});
+export type TurnDebugContext = z.infer<typeof TurnDebugContextSchema>;
+
 export const CocoSnapshotSchema = z.object({
   sessionId: z.string(),
   title: z.string(),

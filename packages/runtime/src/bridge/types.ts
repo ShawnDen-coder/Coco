@@ -24,6 +24,7 @@ import type {
   SendResult,
   SessionStatus,
   ToolCallView,
+  TurnDebugContext,
   TurnFailure,
 } from "../rpc/types.js";
 
@@ -57,6 +58,7 @@ export interface SessionSlot {
   activeTurnThinking: string;
   activeTools: Map<string, ToolCallView>;
   activeCapabilities: ClientCapabilities;
+  lastDebugContext?: TurnDebugContext;
   promptContexts?: string[];
   queuedContexts?: string[];
   requestGeneration?: number;

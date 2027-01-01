@@ -237,7 +237,23 @@ describe("PluginHost server facet lifecycle", () => {
       expect(formatCoreOpenUIPrompt("", many, new Set())).toBe(formatCoreOpenUIPrompt(""));
       const selected = formatCoreOpenUIPrompt("", many, new Set(["example.widgets"]));
       const owners = new Set(["example.widgets"]);
-      expect(selectAnswerWidgets(many, owners, [])).toEqual({ entries: [], lines: [] });
+      expect(selectAnswerWidgets(many, owners, [])).toMatchObject({
+        entries: [],
+        lines: [],
+        bytes: 0,
+      });
+      expect(selectAnswerWidgets(many, owners, []).dropped).toHaveLength(100);
+      expect(selectAnswerWidgets(many, owners, []).dropped[0]?.reason).toBe(
+        "not_installed_by_client",
+      );
+      expect(selectAnswerWidgets(many, new Set(), []).dropped[0]?.reason).toBe(
+        "owner_not_relevant",
+      );
+      const limited = selectAnswerWidgets(many, owners);
+      expect(limited.entries).toHaveLength(8);
+      expect(limited.bytes).toBeGreaterThan(0);
+      expect(limited.bytes).toBeLessThanOrEqual(4096);
+      expect(limited.dropped.every((item) => item.reason === "budget_or_limit")).toBe(true);
       expect(
         selectAnswerWidgets(many, owners, [
           { ownerId: "other", name: "Widget1" },

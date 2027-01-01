@@ -85,6 +85,7 @@ export type {
   SessionSummary,
   ThinkingLevel,
   ToolCallView,
+  TurnDebugContext,
   TurnFailure,
   TurnFailureReason,
   UiActionPayload,

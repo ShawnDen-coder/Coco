@@ -53,6 +53,12 @@ const SettingsDialog = lazy(() =>
   import("@/settings/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
 );
 
+const DevGenUIDevtools = import.meta.env.DEV
+  ? lazy(() =>
+      import("@/devtools/CocoGenUIDevtools").then((m) => ({ default: m.CocoGenUIDevtools })),
+    )
+  : null;
+
 function ViewFallback() {
   return <ViewPaneSkeleton />;
 }
@@ -800,6 +806,12 @@ export function ChatView({
             onChangeSidebarPrefs={handleChangeSidebarPrefs}
             onProvidersChanged={onRefresh}
           />
+        </Suspense>
+      )}
+
+      {DevGenUIDevtools && (
+        <Suspense fallback={null}>
+          <DevGenUIDevtools state={state} pluginView={pluginView} />
         </Suspense>
       )}
     </div>
