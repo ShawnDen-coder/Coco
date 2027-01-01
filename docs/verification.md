@@ -1,55 +1,63 @@
 # 测试与形式化验证
 
-## 常规门禁
+先确定要验证的行为。**能打包不代表能安装，模拟调用通过也不代表真实站点允许写入。** 修改文档只需先检查站点；改到执行逻辑时，还要检查失败路径和重复请求。
 
-```bash
+## 从改动选择检查
+
+| 改动       | 先运行                                      | 看什么结果                                                                          |
+| ---------- | ------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 文档与导航 | `pnpm docs:check`、`pnpm docs:build`        | 双语标题、代码围栏和表格结构一致，页面与静态资源在 `/Coco/` 下可达。                |
+| 包和导入   | `pnpm check:boundaries`                     | Renderer 不引入服务端实现，纯草稿不依赖数据库。                                     |
+| 插件       | `pnpm plugin:test`、`pnpm plugin:check:all` | 交付入口能加载，声明合法，非法输入被拒绝。                                          |
+| 工具选择   | `pnpm eval:tools`                           | 离线用例选择预期能力，不代表线上模型命中率。                                        |
+| 窗口与通信 | `pnpm build && pnpm smoke`                  | Playwright 打开真实 Electron 窗口，检查消息端口、事件、附件、插件资源、重载和退出。 |
+
+提交前从[配置好的仓库](/development)根目录运行：
+
+```sh
 pnpm check
 pnpm check:boundaries
 pnpm docs:check
 pnpm typecheck
 pnpm test
-pnpm plugin:check:all && pnpm plugin:test
 pnpm build
+pnpm plugin:check:all
+pnpm plugin:test
 pnpm smoke
 ```
 
-冒烟测试通过 Playwright 启动真实的 Electron 窗口，使用临时配置与数据目录，检查 MessagePort 请求、事件、插件资源边界、附件导入、窗口刷新和退出。Windows 还会用假密钥和模拟 CLI 检查系统加密与子进程启动。测试不调用真实模型或 ShotGrid 服务。
+无显示器的 Linux 环境用 `xvfb-run -a pnpm smoke`。Windows 可进一步运行 `pnpm package`，再用 `pnpm test:e2e release/win-unpacked/Coco.exe` 检查解包版和设置。冒烟测试使用临时数据目录，Windows 的凭据与 CLI 测试使用假密钥和模拟命令，不访问真实模型或业务站点。
 
-在 Windows 上运行 `pnpm package`，再运行 `pnpm test:e2e release/win-unpacked/Coco.exe` 检查解包版和设置面板。无显示器的 Linux 环境使用 `xvfb-run -a pnpm smoke`。
+## 重放资源工作区的边界案例
 
-## CI 与自动发布流程
-
-- **CI（`.github/workflows/ci.yml`）**：在 PR 与推送 `master` 时执行固定版本 `cog check`（经 `.github/actions/setup-cog` 校验 SHA-256）、`pnpm check`、`pnpm check:boundaries`、`pnpm docs:check`、`pnpm typecheck`、`pnpm test`、`pnpm build`、插件契约与测试、`xvfb-run -a pnpm smoke` 以及 Windows 解包版 `test:e2e`；仅在 `master` 推送时串联调用全套形式化验证。
-- **文档站（`.github/workflows/docs.yml`）**：执行 `pnpm docs:check` 与 `pnpm docs:build`，在 `master` 推送后部署至 GitHub Pages。
-- **发布（`.github/workflows/release.yml`）**：在 `master` 的 `CI`（含 Windows E2E 与形式化验证）全部通过后触发，自动通过 `cog bump --auto` 同步 `apps/desktop/package.json` 与 `CHANGELOG.md`、构建 Windows/Linux/macOS 安装包并生成 `SHA256SUMS.txt` 发布到 GitHub Releases。手动 `workflow_dispatch` 不填 `tag` 时仅预览版本号与变更说明，不推送也不发版。
-
-## TLA+ 与 Lean 4 形式化验证
-
-规范位于 `verification/` 目录，包含以下 6 套安全与一致性模型：
-
-- **`EventStream`**（`verification/tla/EventStream.tla` + `verification/lean/Model/EventStream.lean`）
-  - 验证 `clearBuffer()` 不重置 `seq`、缓冲区有界、溢出间隙必触发 `resync_required`、重复事件拒绝
-- **`Approval`**（`verification/tla/Approval.tla` + `verification/lean/Model/Approval.lean`）
-  - 验证仅 `approve` 允许执行、`deny` 与 `timeout` 必然阻断、`settle` 幂等且不可重开 `pending`
-- **`PersistentApproval`**（`verification/tla/PersistentApproval.tla` + `verification/lean/Model/PersistentApproval.lean`）
-  - 验证持久化审批绑定 `scope` 与参数哈希，预像漂移转为 `superseded`，拒绝/过期/替代后均阻断执行
-- **`ChangeSet`**（`verification/tla/ChangeSet.tla` + `verification/lean/Model/ChangeSet.lean`）
-  - 验证写步骤派发前落盘、崩溃或异常转为 `unknown` 后阻断依赖步骤并禁止盲目重试
-- **`SchedulerLease`**（`verification/tla/SchedulerLease.tla` + `verification/lean/Model/SchedulerLease.lean`）
-  - 验证同槽位最多入队一次、租约接管递增 `fencingToken`、过期令牌结算操作为空操作
-- **`PluginLifecycle`**（`verification/tla/PluginLifecycle.tla` + `verification/lean/Model/PluginLifecycle.lean`）
-  - 验证仅校验与策略通过且启用的插件可激活或提供 Web 资源，失败/卸载不留部分注册且禁止跨插件越权调用
-
-本地安装 Java 21、TLC `tla2tools.jar v1.7.4` 与 Lean 4（版本锁定在 `verification/lean/lean-toolchain`）后运行：
-
-```bash
-pnpm formal:stream
-pnpm formal:approval
-pnpm formal:persistent-approval
-pnpm formal:changeset
-pnpm formal:scheduler-lease
-pnpm formal:plugin-lifecycle
-pnpm formal
+```sh
+pnpm plugin:build
+pnpm exec vitest run resource-draft.test.ts resource-workspace.test.ts resource-schema.test.ts
+pnpm exec vitest run resource-context.test.ts shotgrid-resource.test.ts
 ```
 
-GitHub Actions 工作流 `.github/workflows/formal.yml` 会在 PR 与非 `master` 推送时独立运行，`master` 推送时由 `ci.yml` 统一串联执行。
+- **草稿和工作区**：检查冲突不能覆盖用户输入、采纳可以撤销、迟到回执保留后续编辑、结果未知不重发。用[日期示例](/execution)理解预期状态。
+- **动态字段**：中性测试插件在三个时机引入 13 种变化。39 种组合中，12 种无关变化应各派发一次，27 种不兼容或缺少证据的变化不能派发。
+- **模型请求**：真实 Pi 会话配合模拟传输，比较小目录和大目录的请求正文，并检验受限字段没有外泄。它没有测量线上推理质量、Token 或账单。
+- **ShotGrid**：默认使用仓内合成数据。把 `COCO_SG_SDK_FIXTURES` 设为 [公开 SDK](https://github.com/ShawnDen-coder/shotgrid-js-sdk) 的 `verification/fixtures/shotgrid` 绝对路径，可重放脱敏样本。测试专用适配器经模拟 CLI 核对范围、类型、关系和详情，不证明真实站点授权或动态写入。正式插件的普通操作另见 `shotgrid-integration.test.ts`。
+
+## 六个形式化模型覆盖什么
+
+[TLA+ 和 Lean 规范](https://github.com/ShawnDen-coder/Coco/tree/master/verification) 描述抽象状态与不变量。TLC 在配置的有限状态空间里搜索反例，Lean 检查模型中的定理。两者都不直接证明整个 TypeScript 实现。
+
+| 模型                 | 重点性质                                                             | 单独运行                          |
+| -------------------- | -------------------------------------------------------------------- | --------------------------------- |
+| `EventStream`        | 清缓冲区后序号仍递增，缓冲有界，缺口触发重同步，拒绝重复事件。       | `pnpm formal:stream`              |
+| `Approval`           | 只有批准才放行，拒绝和超时阻断执行，重复结算不重新打开。             | `pnpm formal:approval`            |
+| `PersistentApproval` | 审批绑定范围和参数摘要，原值漂移后旧批准失效。                       | `pnpm formal:persistent-approval` |
+| `ChangeSet`          | 写入前登记，结果未知时阻断依赖步骤，禁止盲目重试。                   | `pnpm formal:changeset`           |
+| `SchedulerLease`     | 一个时隙最多入队一次，接管递增令牌，旧令牌不能结算。                 | `pnpm formal:scheduler-lease`     |
+| `PluginLifecycle`    | 校验、策略和开关共同决定激活，撤销不留部分注册，阻止跨插件越权调用。 | `pnpm formal:plugin-lifecycle`    |
+
+本机需要 Java 21 或更新版本、TLC `tla2tools.jar` v1.7.4 和 `verification/lean/lean-toolchain` 锁定的 Lean 4。将 JAR 放入 `~/.cache/coco-verify/` 或设置 `TLC_JAR` 指向文件。`pnpm formal` 依次执行六个模型，脚本检查 JAR 的 SHA-256。
+
+## 哪些检查会触发发布
+
+- `ci.yml` 在拉取请求和推送 `master` 时检查提交、构建、插件与桌面。`formal.yml` 在拉取请求和非主分支推送时独立运行，主分支由 CI 串联。
+- `docs.yml` 单独构建站点。推送到 `master` 后才部署到 GitHub Pages。本地预览不会发布。
+- `release.yml` 在主分支 CI 成功后按 Conventional Commits 计算版本，更新 `apps/desktop/package.json` 和 `CHANGELOG.md`，构建各平台安装包与校验清单。手动触发且不填 `tag` 时只预览。具体条件见[工作流](https://github.com/ShawnDen-coder/Coco/tree/master/.github/workflows)。

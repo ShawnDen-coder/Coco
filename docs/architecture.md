@@ -1,20 +1,75 @@
-# 架构与边界
+# 系统架构与边界
 
-Coco 只有一个 Electron 应用。生产版从 `coco://app/index.html` 加载 React 界面，不启动 HTTP API。开发时 Vite 仅在本机提供界面资源。
+Coco 是一个 Electron 桌面应用。用户在对话里提出任务，Pi 组织模型调用，插件连接外部系统。**查询的结果可以是一段回答，也可以成为继续处理的记录。** 这两条路径共用插件和执行策略，但需要的证据不同。
+
+例如，回答「下雨概率最低的是哪一小时」只需要预报。要把「这条事项」的截止日期改到 17 日，还要知道它属于哪个连接、哪个项目、哪条记录，以及用户确认时原值有没有变。资源协议就是为第二类任务准备的。
+
+## 四个核心如何分工
+
+![交互层通过宿主接口使用 Agent、资源、执行和插件四个逻辑核心。通用资源编辑界面尚未接入。](./diagrams/cores.svg)
+
+这张图按职责划分，不代表四个服务，也不要求每次请求都经过所有模块。
+
+| 核心      | 要回答的问题                                 | 顺着源码读                                                                                                                 |
+| --------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Agent     | 当前会话该用哪个模型、哪些工具和多少上下文？ | `bridge/session-runtime.ts` 使用 Pi 的 `ModelRuntime`、`SessionManager`、`DefaultResourceLoader` 和 `createAgentSession`。 |
+| Resource  | 用户选中的是哪条记录？哪些值仍然有效？       | `domain/resources.ts` 组合注册、来源、字段规则、草稿与工作区。                                                             |
+| Execution | 谁确认了哪一次变更？外部系统有没有执行？     | `domain/ui-action-execution.ts`、`approvals.ts`、`changesets.ts` 处理执行、审计与恢复。                                    |
+| Plugin    | 如何用目标系统的规则读写，以及向用户展示？   | `domain/plugin-loader.ts` 管理服务端注册与撤销，桌面宿主管理界面模块。                                                     |
+
+上表中运行时路径相对 `packages/runtime/src/`。入口是 `runtime.ts` 和 `rpc/router.ts`。业务语义留在插件里：两个系统都有「任务」，不代表它们应该共用实体、状态机或改期规则。
 
 ## 从窗口到 Pi
 
-- `apps/desktop/main` 管理窗口、单实例锁、系统凭证和应用资源。主进程校验发送窗口、主框架与页面地址，再分发 MessagePort。
-- `apps/desktop/preload` 只暴露窗口控制、目录选择等受限能力。Renderer 启用沙箱和上下文隔离，不启用 Node 集成。
-- `apps/desktop/renderer` 通过 oRPC 调用本地运行时。刷新窗口会重新建立端口，不会重启 Pi。事件按 `seq` 排序；`serverEpoch` 标记运行时世代。加载快照期间的增量事件会先缓冲，出现缺口时重新同步。
-- `apps/desktop/runtime` 在 Electron Utility Process 中绑定端口和路由。`packages/runtime` 管理 Pi 会话、SQLite、审批、审计、ChangeSet、插件和调度，不依赖 Electron。退出应用时停止调度、释放会话、关闭数据库并释放目录锁。
+![主进程向界面和实用进程分别交付端口。界面通过 oRPC 直接与实用进程内的运行时通信。](./diagrams/desktop.svg)
 
-## 插件与 OpenUI
+1. **Main** 管理窗口、单实例、凭据和应用资源。生产窗口从 `coco://app/index.html` 加载。开发时 Vite 只提供界面资源，不启动业务 HTTP 服务。
+2. **Preload** 只提供有限的窗口控制、目录选择和端口桥接。Main 检查发送窗口、顶层框架和 URL 后分发端口。Renderer 保持沙箱与上下文隔离，关闭 Node 集成。
+3. **Renderer** 通过 `renderer/lib/orpc.ts` 使用本地 MessagePort。`apps/desktop/runtime` 在 Utility Process 内把端口接到 oRPC 路由。Main 不逐条转发聊天数据。
+4. **Runtime** 保持会话、执行状态与插件。窗口重载只需重连端口。`serverEpoch` 区分运行时世代，`seq` 排列事件。界面在等快照时暂存增量，发现缺口则重新同步。
 
-只安装可信插件。进程分离用于保持窗口响应，不能隔离恶意插件。内置目录和系统选择器授权的本地目录可以安装插件。`server.js` 和 `web.js` 是兼容原有插件清单的入口名，分别在运行时和界面中执行。插件资源地址带校验和，协议只允许访问核验过的界面资源。
+本地通信不代表模型在本机运行。模型、插件和外部命令可能联网。[连接与数据边界](/providers)说明哪些内容会离开电脑。
 
-`packages/openui-catalog` 定义共享组件签名与示例。Pi 流和 JSONL 保留原始文本。界面通过 `splitter.ts`、`BlockRegistry.tsx` 渲染内容，操作经 `renderer/lib/actions.ts` 分发。
+## 一次回答如何变成界面
 
-## 依赖检查
+Weather 展示了前三步。最后一步以打开 ShotGrid 工作台为例：
 
-运行 `pnpm check:boundaries`。Renderer 只允许从 `@coco/runtime/rpc` 导入类型，不能导入 Node、Pi、Electron 或运行时实现。共享包不得反向引用应用。业务内核不依赖传输层或具体连接器。
+1. **发现**。启用插件后，宿主汇总只读操作、MCP 工具、技能和当前客户端支持的应用视图。默认直接暴露最多 8 个插件只读操作和 8 个 MCP 工具。`capability_search` 每页最多返回 8 项。能找到能力，不代表有权执行。
+2. **读取**。插件校验参数并请求来源。普通结构化结果可以存为 `dataRef`，模型收到摘要和预览。界面展开工具卡片时可再加载数据。Weather 可以在同一轮复用预报，避免答案与卡片各查一次。
+3. **呈现**。Pi 的文本流和 JSONL 历史保留原文。Renderer 的 `splitter.ts` 分段，`BlockRegistry.tsx` 分配渲染器。OpenUI 负责组织本次回答；组件签名和示例来自 `@coco/openui-catalog`。
+4. **导航**。Markdown 和 OpenUI 的动作由 `renderer/lib/actions.ts` 分发。`@coco/app-protocol` 校验 `coco://ui/` 路由。用户点击后才打开已注册的视图。重放历史不触发导航或写入。
+
+视图与操作分别注册。停用插件时，宿主撤下它的能力和入口；历史链接不再能打开该视图。`server.js` 和 `web.js` 分别在 Runtime 与 Renderer 运行，不能把进程分离当作恶意插件沙箱。
+
+## 为什么还需要资源协议
+
+OpenUI 决定回答怎么显示，App Protocol 决定去哪个页面。**资源驱动界面让不同呈现方式引用同一批有来源的记录。** 表格只是其中一种。把预览复制到另一张表，无法一并复制记录身份、字段权限或审批。
+
+| 阶段 | 运行时保存或检查的内容                                                                                        |
+| ---- | ------------------------------------------------------------------------------------------------------------- |
+| 注册 | `ResourceRegistry` 检查归属和私有操作冲突。`ResourceProvider` 提供动态目录和记录读取。                        |
+| 描述 | `ResourceSchemas` 按提供方实例、连接及代次、主体权限、会话、范围和实体隔离缓存。完整目录才可用于判断删除。    |
+| 查询 | `ResourceCatalog` 固定来源和快照，核对会话、记录身份与字段。临时 `rowRef` 只在相应上下文中有意义。            |
+| 协作 | `ResourceWorkspace` 持有草稿和提案。`resource-draft.ts` 的历史与三方比较规则不访问网络、插件或数据库。        |
+| 派发 | `ResourceExecution` 绑定预览与请求，复用已有的 UI Action、Approval 和 ChangeSet。私有写操作不注册为通用工具。 |
+
+查询者可能是 `coco-agent`，操作者可能是 `local-user`。打开记录时必须重新检查权限。通用编辑界面和跨视图共享草稿仍待接入。参阅[资源接入](/resources)和[一次改期的时序](/execution)。
+
+## 模型实际看到多少数据
+
+仅当提供方明确声明可供模型读取的字段时，才需要 `resource_read`。模型先找提供方和实体，再按需查字段、枚举选项和记录。不为每个实体生成单独的工具。
+
+| 内容                 | 限制                                       |
+| -------------------- | ------------------------------------------ |
+| 目录搜索             | 每页最多 8 项，序列化结果按 2,000 字节缩减 |
+| 记录预览             | 最多 5 行，按 4,000 字节减少整行           |
+| 一次提案             | 最多 20 条，投影与候选各受 8 KiB 限制      |
+| 本轮新增资源工具结果 | 16 KiB，重复结果可返回引用                 |
+
+按 UTF-8 序列化字节计，不是整个模型请求、Token 或费用上限。Pi 的 `context` 钩子在后续请求中缩短旧资源结果，保留调用配对，不改写 JSONL。普通工具和 `cli_call` 的返回值不受这层投影保护。
+
+## 修改边界前先看这里
+
+Renderer 只能从 `@coco/runtime/rpc` 导入类型，不能直接依赖 Node、Electron、Pi 或服务端实现。Runtime 不依赖 Electron 或 React。共享包不能反向引用应用。运行 `pnpm check:boundaries` 检查这些约束。
+
+[开发与打包](/development)列出了代码入口与设计记录。[测试与形式化验证](/verification)区分了单元测试、离线回放、桌面冒烟和模型验证能提供的证据。
