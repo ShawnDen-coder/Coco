@@ -163,6 +163,8 @@ function Records({
   const [checked, setChecked] = useState<{ page: BrowserPage; refs: string[] }>();
   const refs = checked && checked.page === page ? checked.refs : [];
   const destination = prepareSelection?.();
+  const firstFieldKey = page && Object.keys(page.resource.fields)[0];
+  const rowRefsByValues = new Map(page?.rows.map((item) => [item.values, item.rowRef] as const));
   const [detail, setDetail] = useState<{ row: TableRow; values: TableRow }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -281,23 +283,40 @@ function Records({
         },
       );
   }
+  async function withWorkspace<T>(
+    pageRef: string,
+    dataRef: string,
+    load: (work: { sessionId: string; workspaceRef: string }) => Promise<T>,
+  ) {
+    const { workspaceRef } = await api.open({ sessionId, pageRef, dataRef, exclusive: true });
+    const work = { sessionId, workspaceRef };
+    let result: T;
+    try {
+      result = await load(work);
+    } catch (error) {
+      // A release failure must not replace the original verification error.
+      await api.discard(work).catch(() => undefined);
+      throw error;
+    }
+    await api.discard(work);
+    return result;
+  }
   function inspect(row: TableRow | null) {
     if (!row) {
       setDetail(undefined);
       return;
     }
-    const rowRef = page?.rows.find((item) => item.values === row)?.rowRef;
+    const rowRef = rowRefsByValues.get(row);
     if (!rowRef || !page?.pageRef) return;
     const { pageRef, dataRef } = page;
-    void run(async () => {
-      const { workspaceRef } = await api.open({ sessionId, pageRef, dataRef, exclusive: true });
-      const workspace = { sessionId, workspaceRef };
-      try {
-        return { row, values: (await api.detail({ ...workspace, rowRef })).remote };
-      } finally {
-        await api.discard(workspace);
-      }
-    }, setDetail);
+    void run(
+      () =>
+        withWorkspace(pageRef, dataRef, async (workspace) => ({
+          row,
+          values: (await api.detail({ ...workspace, rowRef })).remote,
+        })),
+      setDetail,
+    );
   }
   async function openSelection() {
     const target = prepareSelection?.();
@@ -307,30 +326,20 @@ function Records({
     setBusy(true);
     setError("");
     try {
-      const { workspaceRef } = await api.open({
-        sessionId,
-        dataRef: page.dataRef,
-        pageRef: page.pageRef,
-        exclusive: true,
-      });
-      const work = { sessionId, workspaceRef };
-      let selection: AppViewSelection;
-      try {
+      const selection = await withWorkspace(page.pageRef, page.dataRef, async (work) => {
         if (id !== request.current) return;
         const handoff = await api.handoff({ ...work, viewId, rowRefs: [...refs] });
         if (id !== request.current) return;
         if (handoff.owner !== owner || handoff.viewId !== viewId)
           throw Error("Invalid destination");
-        selection = await api.takeContext({
+        return api.takeContext({
           sessionId,
           owner,
           viewId,
           contextRef: handoff.contextRef,
         });
-      } finally {
-        await api.discard(work);
-      }
-      if (id === request.current)
+      });
+      if (selection && id === request.current)
         target.open(
           selection,
           selection.records.map((record, index) => ({
@@ -502,8 +511,8 @@ function Records({
             renderCell={(row, { key }) => {
               const field = page.resource.fields[key];
               const value = field ? display(field, row[key]) : "—";
-              if (!destination || key !== Object.keys(page.resource.fields)[0]) return value;
-              const ref = page.rows.find((item) => item.values === row)?.rowRef;
+              if (!destination || key !== firstFieldKey) return value;
+              const ref = rowRefsByValues.get(row);
               if (!ref) return value;
               return (
                 <>

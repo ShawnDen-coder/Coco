@@ -140,8 +140,7 @@ export function createResourceRuntime(
       const work = get(access, id);
       const rows = work.selection(rowRefs);
       const revisions = rows.map((row) => work.version(row));
-      await Promise.all(rows.map((row) => work.verify(row, Object.keys(row.base))));
-      for (const [index, row] of rows.entries()) work.expect(row, revisions[index] ?? -1);
+      await work.verifySelection(rows, revisions);
       if (handoffs.size >= 128) throw new AppError("TOO_MANY_REQUESTS", "Too many view contexts");
       const contextRef = randomUUID();
       const owner = work.page.origin.resource.owner;
@@ -164,8 +163,7 @@ export function createResourceRuntime(
       const work = get(access, handoff.work.workspaceRef);
       handoffs.delete(contextRef);
       const rows = work.selection(handoff.rowRefs);
-      await Promise.all(rows.map((row) => work.verify(row, Object.keys(row.base))));
-      for (const [index, row] of rows.entries()) work.expect(row, handoff.revisions[index] ?? -1);
+      await work.verifySelection(rows, handoff.revisions);
       if (catalog.now() >= handoff.expiresAt) throw unavailable();
       return { key: work.spec.key, records: structuredClone(rows.map((row) => work.values(row))) };
     },

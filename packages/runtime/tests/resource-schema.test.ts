@@ -128,6 +128,41 @@ async function dynamic() {
     open,
   };
 }
+it("bounds selection reads and verifies schema once on each side of each handoff phase", async () => {
+  const h = await dynamic();
+  for (let i = h.rows.length; i < 20; i++)
+    h.rows.push({ id: String(100 + i), title: "Same", dueDate: day(12), other: "hidden" });
+  const { work, page } = await h.open();
+  const rowRefs = page.rows.map((row) => required(row.rowRef));
+  expect(rowRefs).toHaveLength(20);
+  const start = h.c.descriptions;
+  let active = 0,
+    peak = 0,
+    reads = 0;
+  h.c.afterGet = async () => {
+    reads++;
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    active--;
+  };
+  await expect(h.api.handoff({ ...work, rowRefs, viewId: "invalid_view" })).rejects.toThrow();
+  const { owner, viewId, contextRef } = await h.api.handoff({
+    ...work,
+    rowRefs,
+    viewId: "prototype",
+  });
+  expect((await h.api.takeContext({ ...session, owner, viewId, contextRef })).records).toHaveLength(
+    20,
+  );
+  expect(reads).toBe(40);
+  expect(peak).toBeLessThanOrEqual(4);
+  expect(h.c.descriptions - start).toBe(4);
+  const handoff = await h.api.handoff({ ...work, rowRefs, viewId });
+  required(h.rows[19]).title = "changed";
+  await expect(
+    h.api.takeContext({ ...session, owner, viewId, contextRef: handoff.contextRef }),
+  ).rejects.toThrow();
+});
 it("ranks an exact type before multiple pages of partial matches", async () => {
   const h = await dynamic();
   h.entities.unshift(
