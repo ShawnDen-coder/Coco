@@ -58,42 +58,59 @@ export function useDataSnapshot(
   const limit = options?.limit ?? 20;
   const expiredMessage = options?.expiredMessage ?? "数据快照已过期";
   const onExpired = options?.onExpired;
-  const [page, setPage] = useState<DataSnapshotPageDto | null>(null);
-  const [offset, setOffset] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [expired, setExpired] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
+  const ref = enabled ? dataRef : undefined;
+  const [request, setRequest] = useState({ ref, limit, offset: 0 });
+  const [result, setResult] = useState<{
+    request: typeof request;
+    page: DataSnapshotPageDto | null;
+    error: string | null;
+    expired: boolean;
+  } | null>(null);
+  // Reset before children render. The request object distinguishes A → B → A,
+  // including a return to the same page while an earlier read is outstanding.
+  if (request.ref !== ref || request.limit !== limit) setRequest({ ref, limit, offset: 0 });
+  const setOffset: DataSnapshotState["setOffset"] = (update) => {
+    setRequest((current) => {
+      const offset = typeof update === "function" ? update(current.offset) : update;
+      return current === request && current.offset !== offset ? { ...current, offset } : current;
+    });
+  };
   useEffect(() => {
-    if (!enabled || !dataRef) return;
+    if (!request.ref) return;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setExpired(false);
+    const { ref: dataRef, offset, limit } = request;
     orpc.dataRef
       .getPage({ dataRef, offset, limit })
-      .then((res) => {
-        if (!cancelled) setPage(res);
+      .then((page) => {
+        if (cancelled) return;
+        if (page.dataRef !== dataRef || page.offset !== offset)
+          throw Error("快照不匹配，请重新查询。");
+        setResult({ request, page, error: null, expired: false });
       })
       .catch((err) => {
         if (cancelled) return;
-        if (hasErrorCode(err, "NOT_FOUND")) {
-          setExpired(true);
-          setError(expiredMessage);
-          onExpired?.();
-        } else {
-          setError(getErrorMessage(err, "加载快照失败"));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        const expired = hasErrorCode(err, "NOT_FOUND");
+        setResult({
+          request,
+          page: null,
+          expired,
+          error: expired ? expiredMessage : getErrorMessage(err, "加载快照失败"),
+        });
+        if (expired) onExpired?.();
       });
     return () => {
       cancelled = true;
     };
-  }, [enabled, dataRef, offset, limit, expiredMessage, onExpired]);
-
-  return { page, loading, expired, error, offset, setOffset };
+  }, [request, expiredMessage, onExpired]);
+  const current = result?.request === request ? result : null;
+  return {
+    page: current?.page ?? null,
+    loading: Boolean(ref && !current),
+    expired: current?.expired ?? false,
+    error: current?.error ?? null,
+    offset: request.offset,
+    setOffset,
+  };
 }
 
 export function KvListView({

@@ -1,13 +1,23 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { createElement as h } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ChatView } from "../renderer/components/ChatView";
 import { ResourceBrowser } from "../renderer/components/ResourceBrowser";
 import { initialCocoState } from "../renderer/hooks/coco-state";
 import { DEFAULT_APP_PREFERENCES } from "../renderer/lib/preferences";
+import { useDataSnapshot } from "../renderer/renderers/data-views";
 
 const api = vi.hoisted(() => ({
+  getPage: vi.fn(),
   discover: vi.fn(),
   describe: vi.fn(),
   query: vi.fn(),
@@ -19,7 +29,7 @@ const api = vi.hoisted(() => ({
   takeContext: vi.fn(),
 }));
 vi.mock("../renderer/lib/orpc", () => ({
-  orpc: { resources: api, mcp: { status: async () => ({ servers: [] }) } },
+  orpc: { dataRef: api, resources: api, mcp: { status: async () => ({ servers: [] }) } },
 }));
 vi.mock("../renderer/components/WindowControls", () => ({ WindowControls: () => null }));
 const originalScroll = HTMLElement.prototype.scrollIntoView;
@@ -38,6 +48,39 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+it("resets snapshot paging on source changes and ignores late and mismatched responses", async () => {
+  const stale = deferred<unknown>();
+  api.getPage
+    .mockResolvedValueOnce({ dataRef: "a", offset: 0 })
+    .mockResolvedValueOnce({ dataRef: "a", offset: 20 })
+    .mockReturnValueOnce(stale.promise)
+    .mockResolvedValueOnce({ dataRef: "a", offset: 0 })
+    .mockResolvedValueOnce({ dataRef: "other", offset: 0 });
+  const hook = renderHook((ref: string | undefined) => useDataSnapshot(ref), {
+    initialProps: "a" as string | undefined,
+  });
+  await waitFor(() => expect(hook.result.current.page?.dataRef).toBe("a"));
+  act(() => hook.result.current.setOffset(20));
+  await waitFor(() => expect(hook.result.current.page?.offset).toBe(20));
+  hook.rerender("b");
+  expect(hook.result.current).toMatchObject({ offset: 0, page: null, loading: true });
+  expect(api.getPage).toHaveBeenLastCalledWith({ dataRef: "b", offset: 0, limit: 20 });
+  hook.rerender("a");
+  await waitFor(() => expect(hook.result.current.page?.offset).toBe(0));
+  await act(async () => stale.resolve({ dataRef: "b", offset: 0 }));
+  expect(hook.result.current.page?.dataRef).toBe("a");
+  hook.rerender("b");
+  await waitFor(() => expect(hook.result.current.error).toBeTruthy());
+  expect(hook.result.current.page).toBeNull();
+  hook.rerender(undefined);
+  expect(hook.result.current).toMatchObject({
+    page: null,
+    error: null,
+    loading: false,
+    expired: false,
+    offset: 0,
+  });
+});
 const source = { sessionId: "one", owner: "example.items", provider: "records" };
 it("does not bind a discarded scope, and lets users correct an invalid value", async () => {
   const bindScope = vi
@@ -113,7 +156,7 @@ it("loads declared units, pages by remote offset and discards the workspace on d
   await screen.findByRole("alert");
   expect(api.discard).toHaveBeenCalledWith({ sessionId: "one", workspaceRef: "w" });
 });
-it.each(["ok", "wrong owner", "unmount", "stale"] as const)(
+it.each(["ok", "wrong owner", "unmount", "stale", "release failed"] as const)(
   "hands only explicit selections to a live view: %s",
   async (mode) => {
     api.discover.mockResolvedValue({
@@ -143,6 +186,9 @@ it.each(["ok", "wrong owner", "unmount", "stale"] as const)(
     });
     const wait = deferred<unknown>();
     api.takeContext.mockReturnValue(wait.promise);
+    if (mode === "release failed" || mode === "stale")
+      api.discard.mockRejectedValueOnce(Error("release failed"));
+    else api.discard.mockResolvedValueOnce({});
     const open = vi.fn();
     const view = render(
       h(ResourceBrowser, {
@@ -180,6 +226,7 @@ it.each(["ok", "wrong owner", "unmount", "stale"] as const)(
       );
     else expect(open).not.toHaveBeenCalled();
     if (mode === "wrong owner") expect(api.takeContext).not.toHaveBeenCalled();
+    if (mode === "release failed" || mode === "stale") await screen.findByText(/无法核对所选记录/);
   },
 );
 function chatFixture() {

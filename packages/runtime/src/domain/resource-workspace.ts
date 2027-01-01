@@ -113,6 +113,33 @@ export class ResourceWorkspace {
     if (!refs.length || refs.length > 20 || refs.length !== new Set(refs).size) invalid();
     return refs.map((ref) => this.row(ref));
   }
+  // One schema boundary around the whole selection, not a schema request
+  // per record. Each detail read still checks its source and record identity.
+  async verifySelection(rows: ResourceRow[], revisions: readonly number[]) {
+    const { action } = this.page.origin.resource;
+    const keys = [
+      ...new Set([
+        this.spec.titleField,
+        ...(action?.dependsOn ?? []),
+        ...rows.flatMap((row) => Object.keys(row.base)),
+      ]),
+    ];
+    const write = !!action;
+    await this.rules(keys, write);
+    const maxConcurrentReads = 4;
+    for (let start = 0; start < rows.length; start += maxConcurrentReads) {
+      this.check();
+      await Promise.all(
+        rows.slice(start, start + maxConcurrentReads).map(async (row) => {
+          const remote = await this.catalog.detail(this.page, row, keys);
+          if (!equal(pick(remote, keys), row.base)) throw changed();
+        }),
+      );
+    }
+    await this.rules(keys, write);
+    this.checkAccess();
+    for (const [index, row] of rows.entries()) this.expect(row, revisions[index] ?? -1);
+  }
   version(row: ResourceRow) {
     return this.draft.version(row);
   }
