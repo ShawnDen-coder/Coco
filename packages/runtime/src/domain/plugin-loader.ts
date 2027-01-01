@@ -51,7 +51,7 @@ export interface ActivatedPluginRecord {
 
 export interface PluginHostOptions {
   operations: OperationRegistry;
-  resources?: ResourceRuntime;
+  resources?: Pick<ResourceRuntime, "registry" | "unregister">;
   connectors?: ConnectorRegistry;
   uiActions?: UiActionRegistry;
   policy?: RunPolicy;
@@ -89,6 +89,7 @@ interface LoadedPluginEntry {
 
 interface DeclaredFacetItems {
   resources: unknown[];
+  providers: unknown[];
   operations: OperationDefinition[];
   connectors: ConnectorDescriptor[];
   uiActions: UiActionHandlerDef[];
@@ -145,6 +146,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
 
     const declared: DeclaredFacetItems = {
       resources: [],
+      providers: [],
       operations: [],
       connectors: [],
       uiActions: [],
@@ -170,6 +172,11 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
 
     facet.declare({
       stateDir: pluginStateDir,
+      resourceProvider: options.resources
+        ? (spec) => {
+            declared.providers.push(spec);
+          }
+        : undefined,
       resource: options.resources
         ? (spec) => {
             declared.resources.push(spec);
@@ -224,7 +231,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       if (
         operationIds.has(operationId) ||
         options.operations.get(operationId) ||
-        options.resources?.catalog.hasPrivateOperation(operationId)
+        options.resources?.registry.hasPrivateOperation(operationId)
       ) {
         throw new AppError("CONFLICT", `Operation "${operationId}" is already registered`);
       }
@@ -250,11 +257,14 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       for (const def of declared.operations) {
         options.operations.register(def, { ownerId: manifest.name });
       }
-      options.resources?.catalog.register(manifest.name, declared.resources, (id) =>
-        Boolean(options.uiActions?.has(id)),
+      options.resources?.registry.register(
+        manifest.name,
+        declared.resources,
+        (id) => Boolean(options.uiActions?.has(id)),
+        declared.providers,
       );
       for (const def of declared.uiActions) {
-        if (options.resources?.catalog.hasPrivateOperation(def.actionType))
+        if (options.resources?.registry.hasPrivateOperation(def.actionType))
           throw new AppError("CONFLICT", "Resource action must be private");
         options.uiActions?.register(def, { ownerId: manifest.name });
       }

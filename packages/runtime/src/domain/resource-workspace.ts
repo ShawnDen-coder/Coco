@@ -3,18 +3,16 @@ import { isDeepStrictEqual as equal } from "node:util";
 import { AppError } from "../errors.js";
 import {
   changed,
+  MissingRecord,
   type Page,
   type ResourceCatalog,
   type ResourceRow,
   unavailable,
 } from "./resource-catalog.js";
 import { pick, proposalValues, type Values, validateInput } from "./resource-contract.js";
+import { classifyProposal, DraftHistory, stale } from "./resource-draft.js";
+import type { Shape } from "./resource-provider.js";
 
-interface Edit {
-  row: ResourceRow;
-  before: Values;
-  after: Values;
-}
 interface ProposalItem {
   row: ResourceRow;
   base: Values;
@@ -28,6 +26,7 @@ interface Proposal {
   revision: number;
   items: Map<string, ProposalItem>;
   ready: boolean;
+  fields: string[];
 }
 export interface Candidate {
   target: string;
@@ -39,39 +38,69 @@ export interface Decision {
   expectedRevision: number;
 }
 
-export function stale(message = "STALE_DRAFT"): never {
-  throw new AppError("CONFLICT", message);
-}
 function invalid(): never {
   throw new AppError("BAD_REQUEST", "Invalid selection or proposal");
 }
 
 export class ResourceWorkspace {
   readonly workspaceRef = randomUUID();
-  readonly drafts = new Map<string, Values>();
-  readonly dispatched = new Map<ResourceRow, Values>();
-  private readonly versions = new Map<string, number>();
-  private readonly undoStack: Edit[][] = [];
-  private readonly redoStack: Edit[][] = [];
+  private readonly dispatched = new Map<ResourceRow, Values>();
+  private readonly draft: DraftHistory<ResourceRow>;
+  get revision() {
+    return this.draft.revision;
+  }
+  pending(ref: string) {
+    return this.draft.pending(ref);
+  }
+  dispatch(row: ResourceRow, input?: Values) {
+    if (input) this.dispatched.set(row, input);
+    else this.dispatched.delete(row);
+  }
   private proposal?: Proposal;
   private proposalRevision = 0;
-  revision = 0;
   closed = false;
+  private frozen = false;
+  observe(live: Shape) {
+    const { dynamic, action } = this.page.origin.resource;
+    if (!dynamic) return false;
+    const keys = [this.spec.titleField, ...(action?.dependsOn ?? [])];
+    if (!dynamic.compatible(live, keys, !!action)) this.frozen = true;
+    if (
+      this.proposal &&
+      (this.frozen || !dynamic.compatible(live, this.proposal.fields, true, this.proposal.fields))
+    )
+      this.proposal = undefined;
+    return this.frozen;
+  }
+  revoke() {
+    this.proposal = undefined;
+    this.frozen = true;
+  }
+
   constructor(
     readonly page: Page,
     readonly catalog: ResourceCatalog,
-    private readonly onChange: (row: ResourceRow) => void,
-  ) {}
+    onChange: (row: ResourceRow) => void,
+  ) {
+    this.draft = new DraftHistory(
+      page.origin.resource.action?.inputs ?? [],
+      (base, input) => validateInput(this.spec, this.action, base, input),
+      onChange,
+    );
+  }
   get spec() {
     return this.page.origin.resource.spec;
   }
   get action() {
     const action = this.page.origin.resource.action;
-    if (!action) throw unavailable();
+    if (!action || this.frozen) throw unavailable();
     return action;
   }
   check() {
     if (this.closed || !this.catalog.valid(this.page)) throw unavailable();
+  }
+  checkAccess() {
+    this.check();
     for (const row of this.page.rows.values()) this.catalog.check(this.page, row);
   }
   row(ref: string) {
@@ -84,33 +113,43 @@ export class ResourceWorkspace {
     return refs.map((ref) => this.row(ref));
   }
   version(row: ResourceRow) {
-    return this.versions.get(row.rowRef) ?? 0;
+    return this.draft.version(row);
   }
   expect(row: ResourceRow, version: number) {
     this.check();
     if (this.version(row) !== version) stale();
   }
   values(row: ResourceRow) {
-    return { ...row.base, ...this.drafts.get(row.rowRef) };
+    return this.draft.values(row);
   }
   private async matches(
     row: ResourceRow,
     additional: readonly string[] = [],
     allowDispatched = false,
   ) {
-    const remote = await this.catalog.detail(this.page, row);
-    this.check();
     const keys = [
       this.spec.titleField,
       ...(this.page.origin.resource.action?.dependsOn ?? Object.keys(row.base)),
       ...additional,
     ];
+    const { dynamic, action } = this.page.origin.resource;
+    if (dynamic) await this.rules(keys, !!action);
+    const remote = await this.catalog.detail(this.page, row, keys);
+    this.check();
+    if (dynamic) await this.rules(keys, !!action);
     const actual = pick(remote, keys);
     if (equal(actual, pick(row.base, keys))) return true;
     // A write may already be visible to GET while its receipt is still in transit.
     const pending = allowDispatched && this.dispatched.get(row);
     return !!pending && equal(actual, pick({ ...row.base, ...pending }, keys));
   }
+  async rules(keys?: readonly string[], write = false, share?: readonly string[]) {
+    const dynamic = this.page.origin.resource.dynamic;
+    if (dynamic) await dynamic.verify(this.page.actor, keys, write, share);
+    if (write && this.frozen) throw unavailable();
+    this.check();
+  }
+
   async verify(row: ResourceRow, additional: readonly string[] = []) {
     if (!(await this.matches(row, additional))) throw changed();
   }
@@ -118,93 +157,39 @@ export class ResourceWorkspace {
     this.check();
     return structuredClone({
       workspaceRef: this.workspaceRef,
+      ...(this.frozen ? { frozen: true } : {}),
       revision: this.revision,
       expiresAt: this.page.origin.expiresAt,
-      canUndo: !!this.undoStack.length,
-      canRedo: !!this.redoStack.length,
+      canUndo: !this.frozen && this.draft.canUndo,
+      canRedo: !this.frozen && this.draft.canRedo,
       rows: [...this.page.rows.values()].map((row) => ({
         rowRef: row.rowRef,
         revision: this.version(row),
         base: row.base,
         values: this.values(row),
-        dirty: this.drafts.has(row.rowRef),
+        dirty: !!this.pending(row.rowRef),
       })),
     });
-  }
-  private apply(group: Edit[], direction: "before" | "after") {
-    if (!group.length) return;
-    this.revision++;
-    for (const { row, ...change } of group) {
-      const values = change[direction];
-      if (equal(values, pick(row.base, this.action.inputs))) this.drafts.delete(row.rowRef);
-      else this.drafts.set(row.rowRef, values);
-      this.versions.set(row.rowRef, this.revision);
-      this.onChange(row);
-    }
-  }
-  private commit(group: Edit[]) {
-    if (!group.length) return;
-    this.apply(group, "after");
-    this.undoStack.push(group);
-    if (this.undoStack.length > 100) this.undoStack.shift();
-    this.redoStack.length = 0;
-  }
-  private patch(row: ResourceRow, input: Values) {
-    validateInput(this.spec, this.action, row.base, input);
-    return {
-      row,
-      before: pick(this.values(row), this.action.inputs),
-      after: structuredClone(input),
-    };
   }
   async edit(ref: string, key: string, input: Values, expected: number) {
     const row = this.row(ref);
     this.expect(row, expected);
     if (key !== this.action.key) invalid();
-    const change = this.patch(row, input);
+    const change = this.draft.patch(row, input);
     if (!(await this.matches(row, [], true))) throw changed();
+    if (this.page.origin.resource.dynamic) await this.rules([], true);
     this.expect(row, expected);
-    if (!equal(change.before, change.after)) this.commit([change]);
+    if (!equal(change.before, change.after)) this.draft.commit([change]);
     return this.read();
   }
   history(direction: "undo" | "redo", expected: number) {
     this.check();
-    if (this.revision !== expected) stale();
-    const undo = direction === "undo";
-    const from = undo ? this.undoStack : this.redoStack;
-    const group = from.at(-1);
-    if (!group) stale();
-    const field = undo ? "before" : "after";
-    for (const change of group)
-      validateInput(this.spec, this.action, change.row.base, change[field]);
-    from.pop();
-    this.apply(group, field);
-    (undo ? this.redoStack : this.undoStack).push(group);
+    if (this.frozen) throw unavailable();
+    this.draft.history(direction, expected);
     return this.read();
   }
-  /** A receipt advances the working baseline, never the historical snapshot. */
   rebase(row: ResourceRow, remote: Values, sentRevision: number) {
-    const current = pick(this.values(row), this.action.inputs);
-    const newer = this.version(row) !== sentRevision;
-    for (const stack of [this.undoStack, this.redoStack]) {
-      for (let i = stack.length - 1; i >= 0; i--) {
-        const entries = stack[i]?.filter((c) => c.row !== row);
-        if (entries?.length) stack[i] = entries;
-        else stack.splice(i, 1);
-      }
-    }
-    row.base = remote;
-    this.drafts.delete(row.rowRef);
-    const before = pick(remote, this.action.inputs);
-    if (newer && !equal(before, current)) {
-      const group = [{ row, before, after: current }];
-      this.apply(group, "after");
-      this.undoStack.push(group);
-      if (this.undoStack.length > 100) this.undoStack.shift();
-    } else {
-      this.versions.set(row.rowRef, ++this.revision);
-      this.onChange(row);
-    }
+    this.draft.rebase(row, remote, sentRevision);
   }
   async requestProposal(rowRefs: string[], fields: string[], instruction: string) {
     this.check();
@@ -242,9 +227,11 @@ export class ResourceWorkspace {
       revision: ++this.proposalRevision,
       items,
       ready: false,
+      fields: [...fields],
     };
     this.proposal = proposal;
     await Promise.all(rows.map((row) => this.verify(row, fields)));
+    if (this.page.origin.resource.dynamic) await this.rules(fields, true, fields);
     this.check();
     if (this.proposal !== proposal) stale("STALE_PROPOSAL");
     return {
@@ -288,9 +275,7 @@ export class ResourceWorkspace {
   }
   private classify(item: ProposalItem) {
     const current = pick(this.values(item.row), this.action.inputs);
-    if (item.accepted || equal(item.base, item.suggestion) || equal(current, item.suggestion))
-      return "unchanged";
-    return this.version(item.row) === item.revision ? "ready" : "conflict";
+    return classifyProposal(item, current, this.version(item.row));
   }
   review(id: string, revision: number) {
     const p = this.active(id, revision);
@@ -329,14 +314,20 @@ export class ResourceWorkspace {
     const drifted = new Set<string>();
     await Promise.all(
       selected.map(async ({ item, itemId }) => {
-        if (!(await this.matches(item.row))) drifted.add(itemId);
+        try {
+          if (!(await this.matches(item.row, p.fields))) drifted.add(itemId);
+        } catch (error) {
+          if (!(error instanceof MissingRecord)) throw error;
+          drifted.add(itemId);
+        }
       }),
     );
+    if (this.page.origin.resource.dynamic) await this.rules([], true, p.fields);
     this.active(id, revision);
     const accepted: string[] = [],
       unchanged: string[] = [],
       conflicts: string[] = [];
-    const changes: Edit[] = [];
+    const changes = [];
     for (const { item, itemId, expectedRevision } of selected) {
       const state = this.classify(item);
       if (state === "unchanged") unchanged.push(itemId);
@@ -347,11 +338,11 @@ export class ResourceWorkspace {
       )
         conflicts.push(itemId);
       else if (item.suggestion) {
-        changes.push(this.patch(item.row, item.suggestion));
+        changes.push(this.draft.patch(item.row, item.suggestion));
         accepted.push(itemId);
       }
     }
-    this.commit(changes);
+    this.draft.commit(changes);
     for (const { item, itemId } of selected) if (accepted.includes(itemId)) item.accepted = true;
     return { accepted, unchanged, conflicts, workspace: this.read() };
   }

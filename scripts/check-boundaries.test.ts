@@ -19,6 +19,20 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
 }
 
 describe("checkBoundaries", () => {
+  it("keeps resource rules free of storage and drafts independent of adapters", () => {
+    withTempRepo(
+      {
+        "packages/runtime/src/domain/resource-draft.ts":
+          'import {AppError} from "../errors.js"; import type {Page} from "./resource-catalog.js";',
+        "packages/runtime/src/domain/resource-execution.ts":
+          'import "drizzle-orm"; import type {Db} from "./storage/db.js"; import "./ui-action-state.js";',
+      },
+      (root) =>
+        expect(
+          checkBoundaries(root).filter((s) => s.includes("forbidden resource dependency")),
+        ).toHaveLength(3),
+    );
+  });
   it("keeps app protocol independent of host, SDK and platform APIs", () => {
     const files = {
       "packages/app-protocol/src/index.ts": 'export * from "./links.js";',

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as equal } from "node:util";
-import { and, eq, inArray } from "drizzle-orm";
+
 import { AppError } from "../errors.js";
 import { assertApprovalUsable } from "./approvals.js";
 import { hasRole } from "./auth.js";
@@ -8,11 +8,10 @@ import { computeCanonicalArgsHash as digest } from "./canonical.js";
 import type { OperationPreview, PreparedOperation } from "./operations.js";
 import { type Access, changed, type ResourceRow, unavailable } from "./resource-catalog.js";
 import { pick, type Values, validateInput } from "./resource-contract.js";
-import { type ResourceWorkspace, stale } from "./resource-workspace.js";
-import type { DomainDb } from "./storage/db.js";
-import { uiActionStates } from "./storage/schema.js";
+import { stale } from "./resource-draft.js";
+import type { ResourceWorkspace } from "./resource-workspace.js";
 import { executeUiOperation } from "./ui-action-execution.js";
-import { createUiActionStateStore, rowToState } from "./ui-action-state.js";
+import { rowToState, type UiActionStateStore } from "./ui-action-state.js";
 import type { UiActionRegistryOptions, UiActionStateRecord } from "./ui-action-types.js";
 
 interface Preview {
@@ -35,7 +34,11 @@ function actorPrefix(access: Access) {
 }
 function lockFor(work: ResourceWorkspace, row: ResourceRow) {
   // Independent of session, activation and connection revision: a reload cannot bypass unknown.
-  return `resource:${digest([work.page.origin.resource.owner, row.target.connectionRef, row.uri])}`;
+  const resource = work.page.origin.resource;
+  const identity = resource.dynamic
+    ? [resource.spec.binding?.system, resource.spec.key, row.target.entityId]
+    : row.uri;
+  return `resource:${digest([resource.owner, row.target.connectionRef, identity])}`;
 }
 
 function checkDiff(
@@ -77,14 +80,13 @@ function checkDiff(
 
 export class ResourceExecution {
   private readonly previews = new Map<string, Preview>();
-  private readonly store;
   constructor(
-    private readonly db: DomainDb,
+    private readonly store: Pick<
+      UiActionStateStore,
+      "getRow" | "upsertState" | "recordOutcomeEffects" | "occupiedTarget" | "updateOutcome"
+    >,
     private readonly options: UiActionRegistryOptions,
-  ) {
-    this.store = createUiActionStateStore(db, options);
-  }
-
+  ) {}
   private prepare(work: ResourceWorkspace, row: ResourceRow, input: Values) {
     const action = work.action;
     validateInput(work.spec, action, row.base, input);
@@ -102,12 +104,13 @@ export class ResourceExecution {
   async preview(work: ResourceWorkspace, ref: string, revision: number) {
     const row = work.row(ref);
     work.expect(row, revision);
-    const input = work.drafts.get(ref);
+    const input = work.pending(ref);
     if (!input) stale();
     await work.verify(row);
     work.expect(row, revision);
     const { op, assertSource } = this.prepare(work, row, input);
     const expected = checkDiff(work, row, input, await op.preview());
+    if (work.page.origin.resource.dynamic) await work.verify(row);
     work.expect(row, revision);
     assertSource();
     this.sweep();
@@ -156,6 +159,16 @@ export class ResourceExecution {
   sweep() {
     for (const p of this.previews.values()) {
       const { work } = p;
+      if (!work.closed && work.catalog.valid(work.page)) {
+        try {
+          work.catalog.check(work.page, p.row);
+        } catch (error) {
+          if (error instanceof AppError && error.code === "NOT_FOUND") {
+            work.revoke();
+            this.cancel(p);
+          }
+        }
+      }
       if (work.closed || !work.catalog.valid(work.page) || work.catalog.now() >= p.expiresAt) {
         this.cancel(p);
         this.previews.delete(p.id);
@@ -167,7 +180,7 @@ export class ResourceExecution {
     const row = this.store.getRow(access.sessionId, id);
     return row && this.reconcile(row);
   }
-  private reconcile(row: typeof uiActionStates.$inferSelect) {
+  private reconcile(row: NonNullable<ReturnType<UiActionStateStore["getRow"]>>) {
     if (row.status === "unknown" && row.changesetId) {
       const result = this.options.changesets?.get(row.changesetId)?.steps[0]?.outcome;
       if (result === "confirmed" || result === "rejected")
@@ -198,6 +211,7 @@ export class ResourceExecution {
     const { work, row, input, revision } = p;
     try {
       const remote = await work.catalog.detail(work.page, row);
+      if (work.page.origin.resource.dynamic) await work.rules();
       work.check();
       if (row.base !== p.baseline) return "different";
       if (
@@ -249,16 +263,7 @@ export class ResourceExecution {
       });
     } else {
       // The UI state row is reserved synchronously before executeUiOperation's first await.
-      const busy = this.db.orm
-        .select()
-        .from(uiActionStates)
-        .where(
-          and(
-            eq(uiActionStates.actionType, lock),
-            inArray(uiActionStates.status, ["pending", "needs_approval", "in_flight", "unknown"]),
-          ),
-        )
-        .get();
+      const busy = this.store.occupiedTarget(lock);
       if (
         busy &&
         ["pending", "needs_approval", "in_flight", "unknown"].includes(this.reconcile(busy).status)
@@ -282,7 +287,16 @@ export class ResourceExecution {
       if (digest(op.args) !== expected.canonicalArgsHash) throw changed();
     };
     // The approval and ChangeSet persist a commitment, not connector arguments or credentials.
-    const args = { resourceIntent: digest([id, lock, work.action.key, revision, expected]) };
+    const args = {
+      resourceIntent: digest([
+        id,
+        lock,
+        work.action.key,
+        revision,
+        expected,
+        resource.dynamic?.stamp ?? null,
+      ]),
+    };
     const prepared: PreparedOperation = {
       args,
       preview: async () => {
@@ -290,13 +304,14 @@ export class ResourceExecution {
         await work.verify(row);
         assertCurrent();
         const live = checkDiff(work, row, input, await op.preview());
+        if (resource.dynamic) await work.verify(row);
         assertCurrent();
         if (!equal(live, expected)) throw changed();
         return { ...live, canonicalArgsHash: digest(args) };
       },
       execute: async () => {
         try {
-          work.dispatched.set(row, input);
+          work.dispatch(row, input);
           const result = await op.execute();
           return {
             outcome:
@@ -331,7 +346,7 @@ export class ResourceExecution {
       if (record.status === "applied") return await this.reread(access, id);
       return this.statusOf(record);
     } finally {
-      work.dispatched.delete(row);
+      work.dispatch(row);
     }
   }
 }

@@ -214,6 +214,18 @@ export function createUiActionStateStore(domainDb: DomainDb, options: UiActionRe
       return recovered;
     },
   };
-  return { getRow, upsertState, updateOutcome, recordOutcomeEffects, maintenance };
+  // The caller must reserve synchronously before starting asynchronous preflight.
+  const occupiedTarget = (lock: string) =>
+    domainDb.orm
+      .select()
+      .from(uiActionStates)
+      .where(
+        and(
+          eq(uiActionStates.actionType, lock),
+          inArray(uiActionStates.status, ["pending", "needs_approval", "in_flight", "unknown"]),
+        ),
+      )
+      .get();
+  return { getRow, occupiedTarget, upsertState, updateOutcome, recordOutcomeEffects, maintenance };
 }
 export type UiActionStateStore = ReturnType<typeof createUiActionStateStore>;
