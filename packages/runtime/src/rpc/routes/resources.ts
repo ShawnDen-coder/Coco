@@ -129,10 +129,10 @@ export const resourceRouter = {
       );
     }),
   open: operator
-    .input(session.extend({ dataRef: ref, pageRef: ref }))
+    .input(session.extend({ dataRef: ref, pageRef: ref, exclusive: z.boolean().optional() }))
     .handler(async ({ context, input }) => {
       const { access, resources } = scope(context, input);
-      return resources.open(access, input.dataRef, input.pageRef);
+      return resources.open(access, input.dataRef, input.pageRef, input.exclusive);
     }),
   read: operator.input(workspace).handler(({ context, input }) => {
     const { resources, access } = scope(context, input);
@@ -222,6 +222,12 @@ export const resourceRouter = {
     .handler(async ({ context, input }) =>
       (await resolve(context, input)).dismiss(input.proposalId, input.proposalRevision),
     ),
+  takeContext: operator
+    .input(session.extend({ contextRef: ref, owner: ref, viewId: resourceKey }))
+    .handler(({ context, input }) => {
+      const { access, resources } = scope(context, input);
+      return resources.takeContext(access, input.contextRef, input.owner, input.viewId);
+    }),
   handoff: operator
     .input(workspace.extend({ viewId: resourceKey, rowRefs: selection }))
     .handler(({ context, input }) => {

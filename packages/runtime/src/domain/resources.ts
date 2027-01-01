@@ -14,6 +14,7 @@ interface Handoff {
   owner: string;
   viewId: string;
   rowRefs: string[];
+  revisions: number[];
   expiresAt: number;
 }
 
@@ -101,15 +102,22 @@ export function createResourceRuntime(
       catalog.registry.unregister(owner);
       sweep();
     },
-    async open(access: Access, dataRef: string, pageRef: string) {
+    async open(access: Access, dataRef: string, pageRef: string, exclusive = false) {
       const page = await catalog.open(access, dataRef, pageRef);
       sweep();
       for (const work of workspaces.values())
-        if (work.page.pageRef === pageRef) return get(access, work.workspaceRef).read();
+        if (work.page.pageRef === pageRef) {
+          if (exclusive || work.exclusive)
+            throw new AppError("CONFLICT", "Page already has a workspace");
+          return get(access, work.workspaceRef).read();
+        }
       if (workspaces.size >= 64)
         throw new AppError("TOO_MANY_REQUESTS", "Too many resource workspaces");
-      const work: ResourceWorkspace = new ResourceWorkspace(page, catalog, (row) =>
-        execution.invalidate(work, row),
+      const work: ResourceWorkspace = new ResourceWorkspace(
+        page,
+        catalog,
+        (row) => execution.invalidate(work, row),
+        exclusive,
       );
       workspaces.set(work.workspaceRef, work);
       catalog.pinned.add(dataRef);
@@ -131,13 +139,21 @@ export function createResourceRuntime(
     async handoff(access: Access, id: string, rowRefs: string[], viewId: string) {
       const work = get(access, id);
       const rows = work.selection(rowRefs);
+      const revisions = rows.map((row) => work.version(row));
       await Promise.all(rows.map((row) => work.verify(row, Object.keys(row.base))));
-      work.check();
+      for (const [index, row] of rows.entries()) work.expect(row, revisions[index] ?? -1);
       if (handoffs.size >= 128) throw new AppError("TOO_MANY_REQUESTS", "Too many view contexts");
       const contextRef = randomUUID();
       const owner = work.page.origin.resource.owner;
       const expiresAt = Math.min(work.page.origin.expiresAt, catalog.now() + 60000);
-      handoffs.set(contextRef, { work, owner, viewId, rowRefs: [...rowRefs], expiresAt });
+      handoffs.set(contextRef, {
+        work,
+        owner,
+        viewId,
+        rowRefs: [...rowRefs],
+        revisions,
+        expiresAt,
+      });
       return { contextRef, owner, viewId, expiresAt };
     },
     // Only a host-resolved view can redeem a context; not exposed to plugins as raw RPC.
@@ -149,7 +165,7 @@ export function createResourceRuntime(
       handoffs.delete(contextRef);
       const rows = work.selection(handoff.rowRefs);
       await Promise.all(rows.map((row) => work.verify(row, Object.keys(row.base))));
-      work.check();
+      for (const [index, row] of rows.entries()) work.expect(row, handoff.revisions[index] ?? -1);
       if (catalog.now() >= handoff.expiresAt) throw unavailable();
       return { key: work.spec.key, records: structuredClone(rows.map((row) => work.values(row))) };
     },
