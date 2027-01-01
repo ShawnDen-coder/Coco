@@ -668,6 +668,29 @@ describe("buildReadOnlyPluginTools", () => {
       );
       const cliReceipt = JSON.parse((cliOut.content[0] as { type: "text"; text: string }).text);
       expect(cliReceipt.availableWidgets).toEqual(["PartsHero", "PartsWind"]);
+      const selectedWidgets = () =>
+        host.listOpenUIComponents().map((entry) => ({
+          ...entry,
+          operations: [entry.name === "PartsWind" ? "studio.parts.other" : "studio.parts.current"],
+        }));
+      for (const installed of [true, false]) {
+        const [tool] = buildReadOnlyPluginTools(operations, host, {
+          dataSnapshots,
+          sessionId: "sess-w",
+          selectedWidgets: () => (installed ? selectedWidgets() : []),
+        });
+        if (!tool) throw Error("Missing read");
+        const out = await tool.execute(
+          "tc-selected",
+          { city: "深圳" },
+          undefined,
+          undefined,
+          {} as never,
+        );
+        const receipt = JSON.parse((out.content[0] as { text: string }).text);
+        expect(receipt.availableWidgets ?? []).toEqual(installed ? ["PartsHero"] : []);
+        expect(receipt.meta.ownerId).toBe("studio.parts");
+      }
     } finally {
       db.close();
       rmSync(tmp, { recursive: true, force: true });

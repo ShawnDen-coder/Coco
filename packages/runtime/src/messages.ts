@@ -116,7 +116,10 @@ export function extractTextContent(content: unknown): string {
     .join("\n");
 }
 
-export function normalizeMessages(rawMessages: readonly unknown[]): ChatMessage[] {
+export function normalizeMessages(
+  rawMessages: readonly unknown[],
+  operations?: Pick<import("./domain/operations.js").OperationRegistry, "ownerOf" | "getMetadata">,
+): ChatMessage[] {
   const messages: ChatMessage[] = [];
   const toolIndex = new Map<string, ToolCallView>();
   const resolvedToolIds = new Set<string>();
@@ -208,7 +211,22 @@ export function normalizeMessages(rawMessages: readonly unknown[]): ChatMessage[
         if (meta.hasMore !== undefined) target.hasMore = meta.hasMore;
         if (meta.outcome) target.outcome = meta.outcome;
         if (meta.recoveryHint) target.recoveryHint = meta.recoveryHint;
-        if (meta.uiHint) target.uiHint = meta.uiHint;
+        if (meta.uiHint) {
+          const hint = meta.uiHint;
+          // Legacy receipts had no owner. Only rebind them for display when both
+          // the active registry and the original system agree; never rewrite Pi history.
+          const op = hint.operationId;
+          const owner = op && operations?.ownerOf(op);
+          if (
+            !hint.ownerId &&
+            op &&
+            owner &&
+            owner === hint.system &&
+            operations?.getMetadata(op)?.system === hint.system
+          )
+            hint.ownerId = owner;
+          target.uiHint = hint;
+        }
       }
     }
   });

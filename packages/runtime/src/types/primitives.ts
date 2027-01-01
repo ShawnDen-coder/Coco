@@ -165,6 +165,7 @@ export type ToolUiColumn = z.infer<typeof ToolUiColumnSchema>;
  * forcing the LLM to re-type large JSON payloads.
  */
 export const ToolUiHintSchema = z.object({
+  ownerId: z.string().max(120).optional(),
   view: ToolUiViewSchema,
   pinned: z.boolean().optional(),
   title: z.string().optional(),

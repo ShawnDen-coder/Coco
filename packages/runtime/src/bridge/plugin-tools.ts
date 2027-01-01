@@ -260,6 +260,7 @@ export function inferToolUiHint(input: {
 }
 
 export interface PluginToolRuntimeOptions {
+  selectedWidgets?: () => ReturnType<PluginHost["listOpenUIComponents"]>;
   resources?: Pick<ResourceCatalog, "has" | "executeList">;
   dataSnapshots?: DataSnapshotStore;
   audit?: AuditLogger;
@@ -273,11 +274,19 @@ export interface PluginToolRuntimeOptions {
   reservedToolNames?: ReadonlySet<string>;
 }
 
-function listOwnerOpenUIWidgets(pluginHost: PluginHost | undefined, ownerId: string): string[] {
-  if (!pluginHost?.listOpenUIComponents) return [];
-  return pluginHost
-    .listOpenUIComponents()
-    .filter((comp) => comp.ownerId === ownerId)
+function listOwnerOpenUIWidgets(
+  pluginHost: PluginHost | undefined,
+  ownerId: string,
+  operationId: string,
+  options?: PluginToolRuntimeOptions,
+): string[] {
+  const entries = options?.selectedWidgets?.() ?? pluginHost?.listOpenUIComponents?.() ?? [];
+  return entries
+    .filter(
+      (comp) =>
+        comp.ownerId === ownerId && (!comp.operations || comp.operations.includes(operationId)),
+    )
+    .slice(0, 8)
     .map((comp) => comp.name);
 }
 
@@ -310,6 +319,7 @@ function buildSnapshotWrappedToolResult(input: {
   toolCallId?: string;
   audit?: AuditLogger;
   principal: Principal;
+  ownerId?: string;
   availableWidgets?: string[];
 }) {
   const {
@@ -323,12 +333,15 @@ function buildSnapshotWrappedToolResult(input: {
     principal,
     availableWidgets = [],
   } = input;
-  const uiHint = inferToolUiHint({
+  const hint = inferToolUiHint({
     operationId: op.operationId,
     system: op.system,
     result,
     ...(op.hasWrites ? {} : { retryReadParams: params }),
   });
+  const uiHint = hint
+    ? { ...hint, ownerId: input.ownerId, operationId: op.operationId }
+    : undefined;
   const outcome = normalizeStepOutcome(result.outcome);
   let dataRef: string | undefined;
   let hasMore = false;
@@ -383,6 +396,7 @@ function buildSnapshotWrappedToolResult(input: {
     ...(result.errorMessage ? { error: result.errorMessage } : {}),
     meta: {
       system: op.system,
+      ownerId: input.ownerId,
       operationId: op.operationId,
       ...(sourcePage.success ? { sourcePage: sourcePage.data } : {}),
       rowCount,
@@ -446,8 +460,14 @@ function formatOperationToolResult(input: {
       audit: input.options.audit,
       principal: input.principal,
       attach: input.attach,
+      ownerId: input.ownerId,
       availableWidgets: input.ownerId
-        ? listOwnerOpenUIWidgets(input.pluginHost, input.ownerId)
+        ? listOwnerOpenUIWidgets(
+            input.pluginHost,
+            input.ownerId,
+            input.op.operationId,
+            input.options,
+          )
         : [],
     });
   }
@@ -802,7 +822,7 @@ export function buildCliMetaTools(
         );
         return formatOperationToolResult({
           op,
-          ownerId: operations.ownerOf(operationId),
+          ownerId: owner.name,
           params: inputParams,
           result,
           attach,

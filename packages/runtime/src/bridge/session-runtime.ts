@@ -14,7 +14,11 @@ import { formatContextReceiptsBlock } from "../domain/context-receipts.js";
 import type { McpToolDescriptor } from "../domain/mcp-host.js";
 import type { OperationDefinition } from "../domain/operations.js";
 import { createHeadlessUiBridge, type HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
-import { formatAppViewPrompt, formatCoreOpenUIPrompt } from "../genui/catalog.js";
+import {
+  formatAppViewPrompt,
+  formatCoreOpenUIPrompt,
+  selectAnswerWidgets,
+} from "../genui/catalog.js";
 import { logDiagnostic } from "../logger.js";
 import type { ApprovalRecord } from "../rpc/types.js";
 import { ThinkingLevelSchema } from "../rpc/types.js";
@@ -50,7 +54,7 @@ function createClientContextExtension(
   options: CocoBridgeOptions,
   cachedOpenUiSkillNote: string,
   getSlot: () => SessionSlot | undefined,
-  getOwners: () => ReadonlySet<string | undefined>,
+  getWidgets: () => ReturnType<typeof selectAnswerWidgets>,
 ): ExtensionFactory {
   return (pi) => {
     pi.on("after_provider_response", (event) => {
@@ -63,14 +67,7 @@ function createClientContextExtension(
       const additions: string[] = [];
 
       if (capabilities.genui === "openui") {
-        const match = relevance(event.messageType === "user" ? event.prompt : "");
-        const pluginOpenUIComponents = (options.pluginHost?.listOpenUIComponents() ?? [])
-          .map((entry) => ({ entry, score: match(`${entry.name} ${entry.description}`) }))
-          .sort((a, b) => b.score - a.score)
-          .map(({ entry }) => entry);
-        additions.push(
-          formatCoreOpenUIPrompt(cachedOpenUiSkillNote, pluginOpenUIComponents, getOwners()),
-        );
+        additions.push(formatCoreOpenUIPrompt(cachedOpenUiSkillNote, getWidgets()));
       } else {
         additions.push(
           "[Client Capability] This client currently renders plain Markdown only. Do not output ```openui blocks.",
@@ -238,8 +235,9 @@ function sessionTools(
   getSlot: () => SessionSlot | undefined,
   getLoader: () => DefaultResourceLoader,
 ) {
-  let owners: ReadonlySet<string | undefined> = new Set();
+  let widgets: ReturnType<typeof selectAnswerWidgets> = [];
   const pluginToolOpts = {
+    selectedWidgets: () => widgets,
     resources: options.resources?.catalog,
     dataSnapshots: options.dataSnapshots,
     audit: options.audit,
@@ -381,7 +379,16 @@ function sessionTools(
       );
       const current = sources();
       const catalog = capabilityCatalog(current, event.messageType === "user" ? event.prompt : "");
-      owners = catalog.relevantOwners;
+      const client = getSlot()?.activeCapabilities;
+      const match = relevance(event.messageType === "user" ? event.prompt : "");
+      const ranked = (options.pluginHost?.listOpenUIComponents() ?? [])
+        .map((entry) => ({ entry, score: match(`${entry.name} ${entry.description}`) }))
+        .sort((a, b) => b.score - a.score)
+        .map((x) => x.entry);
+      widgets =
+        client?.genui === "openui"
+          ? selectAnswerWidgets(ranked, catalog.relevantOwners, client.widgets)
+          : [];
       const direct = buildReadOnlyPluginTools(options.operations, options.pluginHost, {
         operationScores: catalog.operationScores,
         ...pluginToolOpts,
@@ -434,7 +441,7 @@ function sessionTools(
       }
     });
   };
-  return { metaTools, toolExtension, getOwners: () => owners };
+  return { metaTools, toolExtension, getWidgets: () => widgets };
 }
 
 export async function mountPiSession(
@@ -453,7 +460,7 @@ export async function mountPiSession(
     getSlot,
     trustedReadTools,
   );
-  const { metaTools, toolExtension, getOwners } = sessionTools(
+  const { metaTools, toolExtension, getWidgets } = sessionTools(
     options,
     sessionManager.getSessionId(),
     uiBridge,
@@ -493,7 +500,7 @@ export async function mountPiSession(
       portableHooks(options, sessionManager.getSessionId(), !seed?.diskPath, () => slotRef),
       toolExtension,
       approval.extension,
-      createClientContextExtension(options, cachedOpenUiSkillNote, getSlot, getOwners),
+      createClientContextExtension(options, cachedOpenUiSkillNote, getSlot, getWidgets),
     ],
     additionalSkillPaths: options.additionalSkillPaths,
   });

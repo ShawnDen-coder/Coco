@@ -18,6 +18,7 @@ export const OpenUIComponentSpecSchema = z.object({
   group: z.string().trim().min(1).max(60).optional(),
   args: z.array(OpenUIComponentArgSchema).max(16),
   example: z.string().trim().min(1).max(400).optional(),
+  operations: z.array(z.string().trim().min(1).max(180)).max(32).optional(),
   ownerId: z.string().trim().min(1).max(120).optional(),
 });
 export type OpenUIComponentCatalogEntry = z.infer<typeof OpenUIComponentSpecSchema>;

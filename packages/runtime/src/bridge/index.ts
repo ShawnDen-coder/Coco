@@ -437,7 +437,7 @@ export class CocoBridge {
       sessionId: slot.sessionId,
       title: deriveSessionTitle(slot.customTitle, slot.firstMessage),
       status: slot.status,
-      messages: normalizeMessages(slot.session.messages),
+      messages: normalizeMessages(slot.session.messages, this.options.operations),
       activeTurnId: slot.activeTurnId || undefined,
       activeTurnText: slot.activeTurnText,
       activeTurnThinking: slot.activeTurnThinking,
