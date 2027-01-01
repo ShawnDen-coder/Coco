@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 518" role="img" aria-labelledby="title">
+  <title id="title">Resource review: the proposal is optional; the first possible write follows approval and verification</title>
+  <defs>
+    <marker id="tip" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto-start-reverse">
+      <path d="M0 0 6 3 0 6Z" fill="#41607b"/>
+    </marker>
+  </defs>
+  <style>
+    text { fill: #142f46; text-anchor: middle; font: 17px system-ui, sans-serif }
+    .heading { font-size: 20px; font-weight: 650 }
+    .line { fill: none; stroke: #41607b; stroke-width: 2; marker-end: url(#tip) }
+    .both { marker-start: url(#tip) }
+    .optional { stroke-dasharray: 6 4 }
+  </style>
+  <rect width="560" height="518" rx="16" fill="#f2f6fa"/>
+  <path d="M72 61v435 M280 61v435 M488 61v435" stroke="#96a9bb" stroke-dasharray="5 5"/>
+  <text class="heading" x="72" y="40">Client</text>
+  <text class="heading" x="280" y="40">Runtime</text>
+  <text class="heading" x="488" y="40">Adapter</text>
+  <text x="176" y="80">edit</text>
+  <path class="line" d="M72 90H280"/>
+  <text x="176" y="124">proposal / accept</text>
+  <path class="line optional" d="M72 134H280"/>
+  <text x="176" y="168">preview</text>
+  <path class="line" d="M72 178H280"/>
+  <text x="384" y="212">check source</text>
+  <path class="line" d="M280 222H488"/>
+  <text x="176" y="256">submit</text>
+  <path class="line" d="M72 266H280"/>
+  <text x="176" y="300">approve / resume</text>
+  <path class="line" d="M72 310H280"/>
+  <text x="384" y="344">verify again</text>
+  <path class="line" d="M280 354H488"/>
+  <text x="384" y="388">write once</text>
+  <path class="line" d="M280 398H488"/>
+  <text x="384" y="432">outcome</text>
+  <path class="line" d="M488 442H280"/>
+  <text x="176" y="476">receipt</text>
+  <path class="line" d="M280 486H72"/>
+</svg>

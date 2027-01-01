@@ -24,6 +24,16 @@ const VALID_DOC_FIXTURE: Record<string, string> = {
   "docs/en/index.md": "---\npageType: home\n---\n## Title\n[Arch](/en/architecture)\n",
   "docs/architecture.md": "# 架构\n```bash\necho ok\n```\n",
   "docs/en/architecture.md": "# Architecture\n```bash\necho ok\n```\n",
+  "docs/workflows.md": "# 查询\n",
+  "docs/en/workflows.md": "# Queries\n",
+  "docs/plugins.md": "# 插件\n",
+  "docs/en/plugins.md": "# Plugins\n",
+  "docs/resources.md": "# 资源\n",
+  "docs/en/resources.md": "# Resources\n",
+  "docs/execution.md": "# 执行\n",
+  "docs/en/execution.md": "# Execution\n",
+  "docs/development.md": "# 开发\n",
+  "docs/en/development.md": "# Development\n",
   "docs/providers.md": "# 模型\n",
   "docs/en/providers.md": "# Models\n",
   "docs/deployment.md": "# 部署\n",
@@ -41,9 +51,22 @@ describe("checkDocs", () => {
     withTempDocs(VALID_DOC_FIXTURE, (root) => {
       const result = checkDocs(root);
       expect(result.errors).toEqual([]);
-      expect(result.checkedPairs).toBe(6);
+      expect(result.checkedPairs).toBe(11);
       expect(result.modelCount).toBe(2);
     });
+  });
+
+  it("checks both languages for new pages in the navigation", () => {
+    withTempDocs(
+      { ...VALID_DOC_FIXTURE, "docs/en/resources.md": "# Resources\n## Extra\n" },
+      (root) => {
+        expect(
+          checkDocs(root).errors.some((message) =>
+            message.includes("Heading parity mismatch: docs/resources.md"),
+          ),
+        ).toBe(true);
+      },
+    );
   });
 
   it("reports heading, fence, table, link, route, and formal model drift", () => {
