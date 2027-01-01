@@ -22,11 +22,11 @@ import ts from "typescript";
 const root = resolve(import.meta.dirname, "..");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
-export function pluginProjects() {
+export function pluginProjects(workspace = root) {
   return globSync(["packages/plugin-*/src/plugin.json", "examples/plugin-*/src/plugin.json"], {
-    cwd: root,
+    cwd: workspace,
   })
-    .map((file) => resolve(root, dirname(file), ".."))
+    .map((file) => resolve(workspace, dirname(file), ".."))
     .sort();
 }
 

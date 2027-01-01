@@ -13,7 +13,7 @@ import {
 import { AppViewLinksEnabled } from "@/components/AppViewButton";
 import { ResourceBrowser } from "@/components/ResourceBrowser";
 import type { PluginView } from "@/lib/app-views";
-import type { CocoUIAction } from "@/renderers/BlockRegistry";
+import type { CocoUIAction } from "@/renderers/block-types";
 
 export interface OpenPluginView {
   view: PluginView;

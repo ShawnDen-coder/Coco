@@ -10,7 +10,7 @@ import {
 import { CocoLogo } from "@/components/CocoLogo";
 import type { SessionSummary } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
-import type { SettingsTabId } from "@/settings/SettingsDialog";
+import type { SettingsTabId } from "@/settings/destination";
 import { ensureBuiltInSidebarModules } from "./builtInModules";
 import {
   getAllSidebarNavItems,

@@ -37,7 +37,7 @@ import { createRpcActionHandlers } from "@/lib/rpc-action-handlers";
 import { readSessionMcpSelection, writeSessionMcpSelection } from "@/lib/session-mcp";
 import { applyThemePreference, readThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
-import type { SettingsDestination } from "@/settings/SettingsDialog";
+import type { SettingsDestination } from "@/settings/destination";
 import {
   getSidebarNavItem,
   getSidebarRegistryVersion,

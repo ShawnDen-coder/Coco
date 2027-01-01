@@ -3,6 +3,7 @@ import { isBuiltin } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
+import { pluginProjects } from "./build-plugins.mjs";
 
 const FORBIDDEN_RENDERER_PACKAGES = new Set(["hono", "@orpc/server", "@orpc/zod"]);
 const FORBIDDEN_RENDERER_PREFIXES = ["node:", "@earendil-works/", "hono/", "@orpc/server/"];
@@ -225,7 +226,7 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
           violations.push(
             `${relFile}:${line} renderer cannot import private module "${specifier}"`,
           );
-        } else if (!typeOnly) {
+        } else {
           const edge = resolveGraphEdge(filePath, specifier, rendererFileSet);
           if (edge && edge !== nodeKey) edges.push(edge);
         }
@@ -233,10 +234,18 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
     }
   }
 
-  for (const filePath of ["main", "preload", "runtime"].flatMap((layer) =>
+  const electronFiles = ["main", "preload", "runtime"].flatMap((layer) =>
     listSourceFiles(resolve(electronRoot, "..", layer)),
-  )) {
+  );
+  const electronFileSet = new Set(
+    electronFiles.map((file) => stripExt(normalizePosix(relative(rootDir, file)))),
+  );
+  const electronGraph = new Map();
+  for (const filePath of electronFiles) {
     const relFile = normalizePosix(relative(rootDir, filePath));
+    const nodeKey = stripExt(relFile);
+    const edges = [];
+    electronGraph.set(nodeKey, edges);
     const content = readFileSync(filePath, "utf8");
     for (const imp of collectImports(filePath, content)) {
       const layer = relFile.split("/")[2];
@@ -272,9 +281,50 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
           violations.push(
             `${relFile}:${imp.line} electron must not import "${imp.specifier}" -> "${relTarget}"`,
           );
+        } else {
+          const edge = resolveGraphEdge(filePath, localPath, electronFileSet);
+          if (edge) edges.push(edge);
         }
       }
     }
+  }
+  for (const cycle of findCycles(electronGraph))
+    violations.push(`circular dependency in electron: ${cycle}`);
+
+  // Include type references that disappear during JavaScript distribution checks.
+  for (const folder of pluginProjects(rootDir)) {
+    const src = resolve(folder, "src");
+    const resolvePlugin = createAliasResolver(resolve(folder, "tsconfig.json"));
+    const files = listSourceFiles(src);
+    const keys = new Set(files.map((file) => stripExt(normalizePosix(relative(rootDir, file)))));
+    const graph = new Map();
+    for (const file of files) {
+      const rel = normalizePosix(relative(rootDir, file));
+      const edges = [];
+      graph.set(stripExt(rel), edges);
+      for (const imp of collectImports(file, readFileSync(file, "utf8"))) {
+        const spec = resolvePlugin(file, imp.specifier);
+        if (spec.startsWith(".")) {
+          const edge = resolveGraphEdge(file, spec, keys);
+          if (edge) edges.push(edge);
+          else
+            violations.push(
+              `${rel}:${imp.line} plugin reference outside its source graph "${imp.specifier}"`,
+            );
+        } else if (
+          spec.startsWith("@coco/") &&
+          !["@coco/plugin-sdk", "@coco/plugin-sdk/runtime", "@coco/plugin-sdk/renderer"].includes(
+            spec,
+          )
+        ) {
+          violations.push(
+            `${rel}:${imp.line} plugin must use public SDK entries ("${imp.specifier}")`,
+          );
+        }
+      }
+    }
+    for (const cycle of findCycles(graph))
+      violations.push(`circular dependency in plugin: ${cycle}`);
   }
 
   const packageFiles = ["runtime", "openui-catalog", "plugin-sdk", "app-protocol"].flatMap((name) =>
@@ -332,7 +382,7 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
             violations.push(
               `${relFile}:${imp.line} base types must not import upper layers ("${imp.specifier}" -> "${relTarget}")`,
             );
-          } else if (!imp.typeOnly) {
+          } else {
             const edge = resolveGraphEdge(filePath, localPath, packageFileSet);
             if (edge && edge !== nodeKey) edges.push(edge);
           }
@@ -392,7 +442,7 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
           violations.push(
             `${relFile}:${imp.line} domain kernel must not import outer layer ("${imp.specifier}" -> "${relTarget}")`,
           );
-        } else if (!imp.typeOnly) {
+        } else {
           const edge = resolveGraphEdge(filePath, localPath, packageFileSet);
           if (edge && edge !== nodeKey) edges.push(edge);
         }

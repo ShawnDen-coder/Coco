@@ -2,21 +2,16 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
+import { drizzle } from "drizzle-orm/node-sqlite";
 import { DEFAULT_BUSY_TIMEOUT_MS } from "../../constants.js";
 import { nowIso } from "../../utils.js";
+import type { DomainDbOptions, DomainOrm } from "./connection.js";
 import { migrateDomainDb } from "./migrate.js";
 import { serverState } from "./schema/index.js";
 
 const SERVER_EPOCH_KEY = "server_epoch";
 
-export type DomainOrm = NodeSQLiteDatabase & { $client: DatabaseSync };
-
-export interface DomainDbOptions {
-  dbPath: string;
-  backupDir?: string;
-  busyTimeoutMs?: number;
-}
+export type { DomainDbOptions, DomainOrm } from "./connection.js";
 
 export interface DomainDb {
   readonly dbPath: string;

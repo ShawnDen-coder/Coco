@@ -1,4 +1,4 @@
-import type { CocoUIAction } from "@/renderers/BlockRegistry";
+import type { CocoUIAction } from "@/renderers/block-types";
 import { deriveCardActionId, type OpenUICardContextValue } from "./card-context";
 
 type Card = Pick<

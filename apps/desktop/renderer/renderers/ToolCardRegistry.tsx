@@ -13,13 +13,13 @@ import {
   Terminal,
   Wrench,
 } from "lucide-react";
-import { Component, type ErrorInfo, type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { ApprovalRecord, ToolCallView } from "@/lib/orpc";
 import { createOwnerMapRegistry } from "@/lib/owner-registry";
-import type { CocoUIAction } from "./BlockRegistry";
+import type { CocoUIAction } from "./block-types";
 import {
   asRecordArray,
   BarChartView,
@@ -31,6 +31,7 @@ import {
   SnapshotStatusNotice,
   useDataSnapshot,
 } from "./data-views";
+import { RenderBoundary } from "./RenderBoundary";
 
 export function resolveStatusBadgeTone(
   statusText: string,
@@ -273,31 +274,6 @@ function DefaultToolCard({ tool, onAction }: ToolCardProps) {
 /**
  * Shared renderer for pinned answer cards and lazily expanded process tables.
  */
-class PinnedCardErrorBoundary extends Component<
-  { title: string; children: ReactNode },
-  { hasError: boolean; message: string }
-> {
-  state = { hasError: false, message: "" };
-
-  static getDerivedStateFromError(error: Error) {
-    return { hasError: true, message: error.message };
-  }
-
-  componentDidCatch(_error: Error, _info: ErrorInfo) {
-    // Isolate plugin widget render failures from the chat transcript.
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div className="my-2.5 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-footnote text-red-700 dark:text-red-300">
-          渲染插件卡片 `{this.props.title}` 失败：{this.state.message}
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
 
 export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
   useSyncExternalStore(
@@ -363,9 +339,15 @@ export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
 
   if (PinnedCustomRenderer) {
     const card = (
-      <PinnedCardErrorBoundary title={title}>
+      <RenderBoundary
+        fallback={(message) => (
+          <div className="my-2.5 rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-footnote text-red-700 dark:text-red-300">
+            渲染插件卡片 `{title}` 失败：{message}
+          </div>
+        )}
+      >
         <PinnedCustomRenderer tool={tool} refreshButton={refreshButton} />
-      </PinnedCardErrorBoundary>
+      </RenderBoundary>
     );
     return registration.responseLayout === "summary" ? (
       <div className="my-2.5" data-response-layout="summary">

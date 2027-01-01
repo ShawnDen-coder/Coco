@@ -1,5 +1,5 @@
 import type { BuiltinViewSpec } from "@/lib/app-view-registry";
-import type { SettingsDestination } from "./SettingsDialog";
+import type { SettingsDestination } from "./destination";
 
 type SettingsHost = { openSettings: (destination: SettingsDestination) => void };
 

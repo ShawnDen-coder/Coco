@@ -4,7 +4,7 @@ import { backup, type DatabaseSync } from "node:sqlite";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import { migrate } from "drizzle-orm/node-sqlite/migrator";
 import { nowIso } from "../../utils.js";
-import type { DomainDbOptions, DomainOrm } from "./db.js";
+import type { DomainDbOptions, DomainOrm } from "./connection.js";
 
 // Frozen compatibility map, not a migration registry. New changes belong only in drizzle/.
 const legacy = [
