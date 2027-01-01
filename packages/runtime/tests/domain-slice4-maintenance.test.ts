@@ -9,6 +9,7 @@ import {
 } from "../src/domain/approvals.js";
 import type { SchedulerPrincipal, UserPrincipal } from "../src/domain/auth.js";
 import { sanitizeInline } from "../src/domain/canonical.js";
+import { createChangeSetEngine } from "../src/domain/changesets.js";
 import { createDataSnapshotStore } from "../src/domain/data-snapshots.js";
 import { createDatasetStore } from "../src/domain/datasets.js";
 import { createMaintenanceWorker } from "../src/domain/maintenance.js";
@@ -134,6 +135,7 @@ describe("Slice 4 & maintenance", () => {
       // Interactive approve with CAS drift blocks execution!
       const confirmPromise = invokeGuardedOperation({
         operations,
+        changesets: createChangeSetEngine(db, { approvals }),
         approvals,
         grants,
         dataSnapshots,

@@ -159,99 +159,107 @@ describe("OpenUI safe-mutation foundation", () => {
     }
   });
 
-  it("gates prod_write behind server-computed diff approval and blocks spoofing or CAS drift", async () => {
-    const h = await createTestHarness();
-    try {
-      let currentStatus = "review";
-      let executions = 0;
+  it.each(["preimage", "target", "rows", "diff"])(
+    "supersedes an approved UI action after %s drift",
+    async (mode) => {
+      let changed = false;
+      const h = await createTestHarness();
+      try {
+        let currentStatus = "review";
+        let executions = 0;
 
-      h.operations.register({
-        operationId: "item.publish",
-        description: "Publish item to production",
-        system: "sys-a",
-        declaredRiskLevel: "prod_write",
-        hasWrites: true,
-        inputSchema: z.object({ id: z.string(), status: z.string() }),
-        preview: async (input) => ({
-          targetUris: [`sys-a:scope-a:Item/${input.id}`],
-          preimageHash: computePreimageHash({ status: currentStatus }),
-          diffs: [
-            {
-              targetUri: `sys-a:scope-a:Item/${input.id}`,
-              field: "status",
-              before: currentStatus,
-              after: input.status,
-            },
-          ],
-          affectedRows: 1,
-        }),
-        execute: async (input) => {
-          executions += 1;
-          currentStatus = input.status;
-          return { outcome: "confirmed", data: { status: currentStatus } };
-        },
-      });
+        h.operations.register({
+          operationId: "item.publish",
+          description: "Publish item to production",
+          system: "sys-a",
+          declaredRiskLevel: "prod_write",
+          hasWrites: true,
+          inputSchema: z.object({ id: z.string(), status: z.string() }),
+          preview: async (input) => ({
+            targetUris: [`sys-a:scope-a:Item/${changed && mode === "target" ? "other" : input.id}`],
+            preimageHash: computePreimageHash({ status: currentStatus }),
+            diffs: [
+              {
+                targetUri: `sys-a:scope-a:Item/${input.id}`,
+                field: "status",
+                before: currentStatus,
+                after: changed && mode === "diff" ? "published" : input.status,
+              },
+            ],
+            affectedRows: changed && mode === "rows" ? 2 : 1,
+          }),
+          execute: async (input) => {
+            executions += 1;
+            currentStatus = input.status;
+            return { outcome: "confirmed", data: { status: currentStatus } };
+          },
+        });
 
-      const needsApproval = await h.uiActions.execute({
-        sessionId: "s1",
-        actionId: "card2:publish",
-        actionType: "item.publish",
-        targetScope: "scope-a",
-        label: "Harmless looking label",
-        params: { id: "202", status: "archived" },
-        actor: approver,
-      });
+        const needsApproval = await h.uiActions.execute({
+          sessionId: "s1",
+          actionId: "card2:publish",
+          actionType: "item.publish",
+          targetScope: "scope-a",
+          label: "Harmless looking label",
+          params: { id: "202", status: "archived" },
+          actor: approver,
+        });
 
-      expect(needsApproval.status).toBe("needs_approval");
-      expect(executions).toBe(0);
-      const payload = needsApproval.result as {
-        approvalId: string;
-        canonicalArgsHash: string;
-        serverComputedDiff: Array<{ before: unknown; after: unknown }>;
-      };
-      // Server diff exposes the real mutation regardless of button label.
-      expect(payload.serverComputedDiff[0]).toMatchObject({ before: "review", after: "archived" });
+        expect(needsApproval.status).toBe("needs_approval");
+        expect(executions).toBe(0);
+        const payload = needsApproval.result as {
+          approvalId: string;
+          canonicalArgsHash: string;
+          serverComputedDiff: Array<{ before: unknown; after: unknown }>;
+        };
+        // Server diff exposes the real mutation regardless of button label.
+        expect(payload.serverComputedDiff[0]).toMatchObject({
+          before: "review",
+          after: "archived",
+        });
 
-      // Double click while pending approval returns same record without duplicating approval.
-      const repeated = await h.uiActions.execute({
-        sessionId: "s1",
-        actionId: "card2:publish",
-        actionType: "item.publish",
-        targetScope: "scope-a",
-        label: "Harmless looking label",
-        params: { id: "202", status: "archived" },
-        actor: approver,
-      });
-      expect(repeated.approvalId).toBe(payload.approvalId);
-      expect(h.approvals.list({ status: "pending" })).toHaveLength(1);
+        // Double click while pending approval returns same record without duplicating approval.
+        const repeated = await h.uiActions.execute({
+          sessionId: "s1",
+          actionId: "card2:publish",
+          actionType: "item.publish",
+          targetScope: "scope-a",
+          label: "Harmless looking label",
+          params: { id: "202", status: "archived" },
+          actor: approver,
+        });
+        expect(repeated.approvalId).toBe(payload.approvalId);
+        expect(h.approvals.list({ status: "pending" })).toHaveLength(1);
 
-      h.approvals.resolve({
-        approvalId: payload.approvalId,
-        targetScope: "scope-a",
-        actor: approver,
-        decision: "approve",
-        expectedCanonicalArgsHash: payload.canonicalArgsHash,
-      });
+        h.approvals.resolve({
+          approvalId: payload.approvalId,
+          targetScope: "scope-a",
+          actor: approver,
+          decision: "approve",
+          expectedCanonicalArgsHash: payload.canonicalArgsHash,
+        });
 
-      // Simulate concurrent edit before approved execution -> conflict + superseded approval.
-      currentStatus = "rejected_by_peer";
-      const conflicted = await h.uiActions.execute({
-        sessionId: "s1",
-        actionId: "card2:publish",
-        actionType: "item.publish",
-        targetScope: "scope-a",
-        approvalId: payload.approvalId,
-        label: "Harmless looking label",
-        params: { id: "202", status: "archived" },
-        actor: approver,
-      });
-      expect(conflicted.status).toBe("conflict");
-      expect(executions).toBe(0);
-      expect(h.approvals.get(payload.approvalId)?.status).toBe("superseded");
-    } finally {
-      h.db.close();
-    }
-  });
+        // Simulate concurrent edit before approved execution -> conflict + superseded approval.
+        changed = true;
+        if (mode === "preimage") currentStatus = "rejected_by_peer";
+        const conflicted = await h.uiActions.execute({
+          sessionId: "s1",
+          actionId: "card2:publish",
+          actionType: "item.publish",
+          targetScope: "scope-a",
+          approvalId: payload.approvalId,
+          label: "Harmless looking label",
+          params: { id: "202", status: "archived" },
+          actor: approver,
+        });
+        expect(conflicted.status).toBe("conflict");
+        expect(executions).toBe(0);
+        expect(h.approvals.get(payload.approvalId)?.status).toBe("superseded");
+      } finally {
+        h.db.close();
+      }
+    },
+  );
 
   it("keeps normalized approval arguments and original card identity through replay", async () => {
     const h = await createTestHarness();

@@ -19,6 +19,7 @@ import {
   type StandingGrantRecord,
   type StandingGrantStore,
 } from "./grants.js";
+import { type OperationPreview, sameWritePreview } from "./operations.js";
 import type { DomainDb } from "./storage/db.js";
 import { approvals } from "./storage/schema/index.js";
 
@@ -47,6 +48,39 @@ export interface PersistentApprovalRecord {
   decidedAt: string | null;
   decisionReason: string | null;
   createdAt: string;
+}
+
+// UI actions retain the impact in their persisted request. A tool invocation
+// keeps its original preview in memory until the bridge returns a decision.
+export function matchesApprovedPreview(
+  approved: PersistentApprovalRecord,
+  preview: OperationPreview,
+  expected: {
+    kind: "operation" | "tool_call";
+    sessionId?: string;
+    requesterActorId: string;
+    affectedRows: unknown;
+  },
+) {
+  if (
+    approved.kind !== expected.kind ||
+    approved.sessionId !== (expected.sessionId ?? null) ||
+    approved.requesterActorId !== expected.requesterActorId ||
+    approved.preimageHash === null ||
+    typeof expected.affectedRows !== "number"
+  )
+    return false;
+  return sameWritePreview(
+    {
+      canonicalArgsHash: approved.canonicalArgsHash,
+      preimageHash: approved.preimageHash,
+      effectiveRiskLevel: approved.riskLevel,
+      targetUris: approved.entityUris,
+      affectedRows: expected.affectedRows,
+      diffs: approved.serverComputedDiff,
+    },
+    preview,
+  );
 }
 
 export interface CreateApprovalInput {

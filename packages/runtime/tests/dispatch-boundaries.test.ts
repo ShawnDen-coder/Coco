@@ -100,18 +100,52 @@ it.each(["expiry", "revocation", "conflict"])(
   },
 );
 
+function decidingBridge(
+  approvals: ReturnType<typeof createPersistentApprovalStore>,
+  decision: "approve" | "deny" = "approve",
+) {
+  const uiBridge = createHeadlessUiBridge({
+    approvals,
+    defaultTimeoutMs: 3000,
+    onApprovalCreated: (r) => {
+      approvals.resolve({ approvalId: r.approvalId, targetScope: scope, actor, decision });
+      uiBridge.notifySettled(r.approvalId, decision === "approve");
+    },
+  });
+  return uiBridge;
+}
+it.each(["no engine", "boolean only", "missing id", "different session", "different target"])(
+  "blocks untracked writes: %s",
+  async (mode) => {
+    const { approvals, operations, changesets, execute } = await setup();
+    const uiBridge = decidingBridge(approvals);
+    if (mode === "boolean only") uiBridge.confirmWithId = undefined;
+    if (mode === "missing id") uiBridge.confirmWithId = async () => ({ approved: true });
+    const confirm = uiBridge.confirmWithId;
+    if (confirm && mode === "different session")
+      uiBridge.confirmWithId = (req) => confirm({ ...req, sessionId: "another" });
+    if (confirm && mode === "different target")
+      uiBridge.confirmWithId = (req) => confirm({ ...req, entityUris: [] });
+    const result = await invokeGuardedOperation({
+      operations,
+      approvals,
+      changesets: mode === "no engine" ? undefined : changesets,
+      uiBridge,
+      principal: actor,
+      scope,
+      operationId,
+      rawInput: {},
+    });
+    expect(execute).not.toHaveBeenCalled();
+    expect(result.outcome).toBe("rejected");
+  },
+);
+
 it.each(["approve", "deny"] as const)(
   "requires a separate decision for plugin RPC: %s",
   async (decision) => {
     const { approvals, operations, changesets, execute, preview } = await setup();
-    const uiBridge = createHeadlessUiBridge({
-      approvals,
-      defaultTimeoutMs: 3000,
-      onApprovalCreated: (r) => {
-        approvals.resolve({ approvalId: r.approvalId, targetScope: scope, actor, decision });
-        uiBridge.notifySettled(r.approvalId, decision === "approve");
-      },
-    });
+    const uiBridge = decidingBridge(approvals, decision);
     const rpc = createRouterClient(appRouter, {
       context: {
         operations,
@@ -127,7 +161,7 @@ it.each(["approve", "deny"] as const)(
       operationId,
       input: {},
     });
-    expect(preview).toHaveBeenCalled();
+    expect(preview).toHaveBeenCalledTimes(decision === "approve" ? 2 : 1);
     expect(approvals.list()).toHaveLength(1);
     expect(execute).toHaveBeenCalledTimes(decision === "approve" ? 1 : 0);
     if (decision === "approve") {
@@ -136,7 +170,7 @@ it.each(["approve", "deny"] as const)(
     } else expect(result.outcome).toBe("rejected");
   },
 );
-it.each(["grant", "target", "rows"])(
+it.each(["grant", "target", "rows", "mutated target"])(
   "rejects a changed %s after the last asynchronous preview",
   async (mode) => {
     const { approvals, operations, changesets, execute, preview } = await setup();
@@ -147,10 +181,13 @@ it.each(["grant", "target", "rows"])(
         .mockReturnValue({ allowed: mode !== "grant" }),
     };
     const before = await preview();
-    preview.mockResolvedValueOnce(before).mockResolvedValue({
-      ...before,
-      affectedRows: mode === "rows" ? 2 : 1,
-      targetUris: mode === "target" ? [] : before.targetUris,
+    preview.mockResolvedValueOnce(before).mockImplementation(async () => {
+      if (mode === "mutated target") before.targetUris.length = 0;
+      return {
+        ...before,
+        affectedRows: mode === "rows" ? 2 : 1,
+        targetUris: mode === "target" ? [] : before.targetUris,
+      };
     });
     const result = await invokeGuardedOperation({
       operations,
@@ -182,7 +219,7 @@ it("does not lose confirmed writes when snapshot storage fails", async () => {
     scope,
     operationId,
     rawInput: {},
-    uiBridge: { confirm: async () => true } as never,
+    uiBridge: decidingBridge(approvals),
     dataSnapshots: {
       put() {
         throw Error("full");

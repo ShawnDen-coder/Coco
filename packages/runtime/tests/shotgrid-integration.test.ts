@@ -3,10 +3,14 @@ import { pathToFileURL } from "node:url";
 import { expect, it, vi } from "vitest";
 import { capabilityCatalog } from "../src/bridge/capabilities.js";
 import { buildCliMetaTools, buildReadOnlyPluginTools } from "../src/bridge/plugin-tools.js";
-import { createPersistentApprovalStore } from "../src/domain/approvals.js";
+import {
+  createPersistentApprovalStore,
+  type PersistentApprovalRecord,
+} from "../src/domain/approvals.js";
 import { localPrincipal } from "../src/domain/auth.js";
 import { createChangeSetEngine } from "../src/domain/changesets.js";
 import { createOperationRegistry } from "../src/domain/operations.js";
+import { createHeadlessUiBridge } from "../src/domain/pi-ui-bridge.js";
 import { createPluginHost } from "../src/domain/plugin-loader.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
 
@@ -38,6 +42,7 @@ it("routes ShotGrid writes only through a prepared approval, rechecks drift and 
       return success({ action, target, dryRun: true, diff: action !== "delete", changes });
     }
     expect(args).toContain("-y");
+    if (!action) throw Error("Missing action");
     writes.push(action);
     if (action === "update")
       return {
@@ -65,11 +70,25 @@ it("routes ShotGrid writes only through a prepared approval, rechecks drift and 
   const db = await openDomainDb({ dbPath: ":memory:" });
   try {
     const approvals = createPersistentApprovalStore(db);
-    const confirm = vi.fn(async () => false);
+    const confirm = vi.fn((_record: PersistentApprovalRecord) => false);
+    const uiBridge = createHeadlessUiBridge({
+      approvals,
+      defaultTimeoutMs: 3000,
+      onApprovalCreated(record) {
+        const approved = confirm(record);
+        approvals.resolve({
+          approvalId: record.approvalId,
+          targetScope: record.targetScope,
+          actor: localPrincipal(),
+          decision: approved ? "approve" : "deny",
+        });
+        uiBridge.notifySettled(record.approvalId, approved);
+      },
+    });
     const cli = buildCliMetaTools(operations, host, {
       approvals,
       changesets: createChangeSetEngine(db, { approvals }),
-      uiBridge: { confirm, notifySettled() {}, denyAllPending() {} },
+      uiBridge,
     }).find((t) => t.name === "cli_call");
     if (!cli) throw Error("missing cli_call");
     const input = { entity: "Task", id: 7 };
@@ -103,18 +122,18 @@ it("routes ShotGrid writes only through a prepared approval, rechecks drift and 
         ],
       }),
     );
-    confirm.mockImplementationOnce(async () => {
+    confirm.mockImplementationOnce(() => {
       state = "drifted";
       return true;
     });
     expect(await call("update")).toMatchObject({ outcome: "rejected" });
-    confirm.mockImplementationOnce(async () => {
+    confirm.mockImplementationOnce(() => {
       env.SHOTGRID_BASE_URL = "https://changed.example";
       return true;
     });
     expect(await call("delete")).toMatchObject({ outcome: "rejected" });
     expect(writes).toEqual([]);
-    confirm.mockResolvedValue(true);
+    confirm.mockReturnValue(true);
     expect(await call("update")).toMatchObject({
       outcome: "unknown",
       recoveryHint: expect.stringContaining("只读"),
