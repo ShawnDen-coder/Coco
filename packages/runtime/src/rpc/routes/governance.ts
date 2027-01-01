@@ -12,6 +12,7 @@ import {
 } from "../../domain/mcp-config-store.js";
 import { DEFAULT_MCP_APPROVAL_POLICY, McpApprovalPolicySchema } from "../../domain/mcp-policy.js";
 import { operationPolicy } from "../../domain/operation-policy.js";
+import { executeGuardedOperation } from "../../domain/operation-tools.js";
 import { AppError } from "../../errors.js";
 import {
   ApprovalDecisionSchema,
@@ -305,13 +306,35 @@ export const pluginRouter = {
         );
       }
       const startedAt = Date.now();
-      const isReadOnly = operationPolicy(effectiveRisk).isReadOnly;
+      const policy = operationPolicy(effectiveRisk);
+      const isReadOnly = policy.isReadOnly;
+      const scope = `plugin:${input.pluginName}`;
+      const approval = policy.needsApproval
+        ? context.bridge.pluginApprovalContext(context.principal)
+        : undefined;
       let result: Awaited<ReturnType<typeof operations.execute>>;
       try {
-        result = await operations.execute(input.operationId, input.input ?? {}, {
-          principal: context.principal,
-          scope: `plugin:${input.pluginName}`,
-        });
+        if (approval) {
+          const guarded = await executeGuardedOperation({
+            ...approval,
+            operations,
+            principal: context.principal,
+            scope,
+            operationId: input.operationId,
+            rawInput: input.input ?? {},
+            approvals: requireDep(context.approvals, "Persistent approval store"),
+            changesets: requireDep(context.changesets, "ChangeSet engine"),
+          });
+          result =
+            "summaryText" in guarded
+              ? { outcome: guarded.outcome, errorMessage: guarded.summaryText }
+              : guarded;
+        } else {
+          result = await operations.execute(input.operationId, input.input ?? {}, {
+            principal: context.principal,
+            scope,
+          });
+        }
       } catch (err) {
         if (!isReadOnly) {
           context.audit?.record({

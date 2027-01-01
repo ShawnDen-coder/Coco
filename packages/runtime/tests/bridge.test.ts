@@ -565,6 +565,7 @@ describe("CocoBridge P0/P1 session resilience", () => {
         agentDir: join(root, ".pi"),
         sessionsDir: join(root, ".pi", "sessions"),
         modelRuntime: runtime2,
+        maxLoadedSlots: 1,
         approvalTimeoutMs: 5_000,
       });
       try {

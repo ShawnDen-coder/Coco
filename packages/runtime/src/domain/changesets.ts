@@ -24,6 +24,36 @@ export interface ChangeSetStepInput {
   after?: unknown;
 }
 
+export function singleWriteDraft(input: {
+  operationId: string;
+  actor: Principal;
+  targetScope: string;
+  targetUri: CanonicalUri;
+  args: unknown;
+  preimageHash: string;
+  idempotencyKey?: string;
+}): Parameters<ChangeSetEngine["createDraft"]>[0] {
+  const { operationId, actor, targetScope, targetUri, args, preimageHash, idempotencyKey } = input;
+  return {
+    operationId,
+    requesterActorId: actor.actorId,
+    ownerActorId: actor.kind === "scheduler" ? actor.ownerActorId : undefined,
+    targetScope,
+    preimageHash,
+    steps: [
+      {
+        stepId: "apply",
+        operationId,
+        targetUri,
+        idempotencyKey,
+        args,
+        after: args,
+        expectedPreimageHash: preimageHash,
+      },
+    ],
+  };
+}
+
 export interface ChangeSetStepRecord {
   changesetId: string;
   stepId: string;
@@ -363,7 +393,9 @@ export function createChangeSetEngine(
         );
       }
 
-      if (approvalId && options.approvals) {
+      const verifyApproval = () => {
+        if (!approvalId) return;
+        if (!options.approvals) throw new AppError("UNAUTHORIZED", "Approval store unavailable");
         assertApprovalUsable(options.approvals, approvalId, {
           targetScope: initial.targetScope,
           changesetId,
@@ -373,7 +405,8 @@ export function createChangeSetEngine(
               : undefined,
           nowMs: now(),
         });
-      }
+      };
+      verifyApproval();
 
       // Claim before the first await. Never hold a database transaction over remote reads.
       const claim = domainDb.orm
@@ -446,10 +479,33 @@ export function createChangeSetEngine(
               outcome: "denied",
               detail: { changesetId, stepId: step.stepId },
             });
+            if (approvalId) break;
             continue;
           }
         }
 
+        // Remote reads and earlier steps may outlive the original authorization.
+        try {
+          verifyApproval();
+        } catch (error) {
+          if (!(error instanceof AppError)) {
+            setStatus(changesetId, deriveStatusFromSteps([...currentSteps.values()]));
+            throw error;
+          }
+          updateStep(changesetId, step.stepId, {
+            outcome: "rejected",
+            errorMessage: error.message,
+          });
+          currentSteps.set(step.stepId, { ...step, outcome: "rejected" });
+          options.audit?.record({
+            actorId: actor.actorId,
+            action: "changeset.authorization_expired",
+            targetUri: step.targetUri,
+            outcome: "denied",
+            detail: { changesetId, stepId: step.stepId },
+          });
+          break;
+        }
         updateStep(changesetId, step.stepId, { outcome: "in_flight" });
 
         let res: StepExecutionResult;

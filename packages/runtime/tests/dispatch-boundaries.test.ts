@@ -1,0 +1,159 @@
+import { createRouterClient } from "@orpc/server";
+import { afterEach, expect, it, vi } from "vitest";
+import { createPersistentApprovalStore } from "../src/domain/approvals.js";
+import { localPrincipal } from "../src/domain/auth.js";
+import { createChangeSetEngine } from "../src/domain/changesets.js";
+import { invokeGuardedOperation } from "../src/domain/operation-tools.js";
+import { createOperationRegistry } from "../src/domain/operations.js";
+import { createHeadlessUiBridge } from "../src/domain/pi-ui-bridge.js";
+import { openDomainDb } from "../src/domain/storage/db.js";
+import { appRouter, type RpcContext } from "../src/rpc/router.js";
+
+const actor = localPrincipal(),
+  scope = "plugin:demo.test",
+  operationId = "demo.write";
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const close of cleanups.splice(0)) close();
+});
+async function setup() {
+  const db = await openDomainDb({ dbPath: ":memory:" });
+  cleanups.push(() => db.close());
+  let time = Date.now();
+  const now = () => time;
+  const approvals = createPersistentApprovalStore(db, { now });
+  const changesets = createChangeSetEngine(db, { approvals, now });
+  const operations = createOperationRegistry();
+  const execute = vi.fn(async () => ({ outcome: "confirmed" as const, data: { id: 7 } }));
+  const preview = vi.fn(async () => ({
+    targetUris: ["demo:test:item/1" as const],
+    affectedRows: 1,
+    preimageHash: "base",
+    diffs: [],
+  }));
+  operations.register(
+    {
+      operationId,
+      description: "fixture",
+      system: "demo",
+      declaredRiskLevel: "prod_write",
+      hasWrites: true,
+      inputSchema: { safeParse: (data) => ({ success: true, data }) },
+      preview,
+      execute,
+    },
+    { ownerId: "demo.test" },
+  );
+  return {
+    changesets,
+    approvals,
+    operations,
+    execute,
+    preview,
+    expire: () => {
+      time += 1000;
+    },
+  };
+}
+
+it.each(["expiry", "revocation", "conflict"])(
+  "stops before dispatch on %s including independent steps",
+  async (mode) => {
+    const { changesets, approvals, expire } = await setup();
+    const draft = changesets.createDraft({
+      operationId,
+      requesterActorId: actor.actorId,
+      targetScope: scope,
+      steps: ["a", "b"].map((stepId) => ({
+        stepId,
+        operationId,
+        targetUri: `demo:test:item/${stepId}` as const,
+        expectedPreimageHash: "base",
+        args: { stepId },
+      })),
+    });
+    const { approvalId } = approvals.create({
+      kind: "operation",
+      requesterActorId: actor.actorId,
+      changesetId: draft.changesetId,
+      canonicalArgsHash: "fixture",
+      targetScope: scope,
+      riskLevel: "prod_write",
+      ttlMs: 500,
+    });
+    approvals.resolve({ approvalId, actor, targetScope: scope, decision: "approve" });
+    const runStep = vi.fn(async () => ({ outcome: "confirmed" as const }));
+    const result = await changesets.execute({
+      actor,
+      approvalId,
+      changesetId: draft.changesetId,
+      runStep,
+      readPreimage: async (s) => {
+        if (mode === "expiry") expire();
+        if (mode === "revocation") approvals.markSuperseded(approvalId, "cancel");
+        return mode === "conflict" && s.stepId === "a" ? "changed" : "base";
+      },
+    });
+    expect(runStep).not.toHaveBeenCalled();
+    expect(result.steps.map((s) => s.outcome)).toEqual(["rejected", "not_attempted"]);
+    expect(result.status).toBe("partial_failed");
+  },
+);
+
+it.each(["approve", "deny"] as const)(
+  "requires a separate decision for plugin RPC: %s",
+  async (decision) => {
+    const { approvals, operations, changesets, execute, preview } = await setup();
+    const uiBridge = createHeadlessUiBridge({
+      approvals,
+      defaultTimeoutMs: 3000,
+      onApprovalCreated: (r) => {
+        approvals.resolve({ approvalId: r.approvalId, targetScope: scope, actor, decision });
+        uiBridge.notifySettled(r.approvalId, decision === "approve");
+      },
+    });
+    const rpc = createRouterClient(appRouter, {
+      context: {
+        operations,
+        changesets,
+        approvals,
+        principal: actor,
+        pluginHost: { ownsOperation: () => true },
+        bridge: { pluginApprovalContext: () => ({ sessionId: "s", uiBridge }) },
+      } as unknown as RpcContext,
+    });
+    const result = await rpc.plugin.invokeOperation({
+      pluginName: "demo.test",
+      operationId,
+      input: {},
+    });
+    expect(preview).toHaveBeenCalled();
+    expect(approvals.list()).toHaveLength(1);
+    expect(execute).toHaveBeenCalledTimes(decision === "approve" ? 1 : 0);
+    if (decision === "approve") {
+      expect(result).toMatchObject({ outcome: "confirmed", data: { id: 7 } });
+      expect(changesets.list()[0]?.status).toBe("completed");
+    } else expect(result.outcome).toBe("rejected");
+  },
+);
+it("does not lose confirmed writes when snapshot storage fails", async () => {
+  const { approvals, operations, changesets, execute } = await setup();
+  const result = await invokeGuardedOperation({
+    operations,
+    changesets,
+    approvals,
+    principal: actor,
+    scope,
+    operationId,
+    rawInput: {},
+    uiBridge: { confirm: async () => true } as never,
+    dataSnapshots: {
+      put() {
+        throw Error("full");
+      },
+    } as never,
+  });
+  expect(result.outcome).toBe("confirmed");
+  expect(result.dataRef).toBeUndefined();
+  expect(execute).toHaveBeenCalledTimes(1);
+});

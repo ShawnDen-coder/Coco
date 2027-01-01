@@ -3,7 +3,7 @@ import type { CanonicalUri, StepOutcome } from "../types/primitives.js";
 import type { PersistentApprovalStore, StandingGrantStore } from "./approvals.js";
 import type { Principal } from "./auth.js";
 import { sanitizeInline } from "./canonical.js";
-import type { ChangeSetEngine } from "./changesets.js";
+import { type ChangeSetEngine, singleWriteDraft } from "./changesets.js";
 import type { DataSnapshotStore } from "./data-snapshots.js";
 import { operationPolicy } from "./operation-policy.js";
 import type { OperationRegistry, StepExecutionResult } from "./operations.js";
@@ -32,7 +32,7 @@ export interface OperationToolInvocationResult {
  * - Persists large structured `details.data` into DataSnapshotStore (`dataRef`) and sanitizes
  *   untrusted text before sending summaries back to the LLM.
  */
-export async function invokeGuardedOperation(options: {
+interface Invocation {
   operations: OperationRegistry;
   approvals: PersistentApprovalStore;
   grants?: StandingGrantStore;
@@ -46,7 +46,11 @@ export async function invokeGuardedOperation(options: {
   sessionId?: string;
   jobRunId?: string;
   signal?: AbortSignal;
-}): Promise<OperationToolInvocationResult> {
+}
+
+export async function executeGuardedOperation(
+  options: Invocation,
+): Promise<StepExecutionResult | OperationToolInvocationResult> {
   const prepared = options.operations.prepare(options.operationId, options.rawInput, {
     principal: options.principal,
     scope: options.scope,
@@ -151,24 +155,16 @@ export async function invokeGuardedOperation(options: {
   if (!isReadOnly && options.changesets) {
     const primaryUri = (preview.targetUris[0] ??
       `coco:${options.scope}:op/${options.operationId}`) as CanonicalUri;
-    const draft = options.changesets.createDraft({
-      operationId: options.operationId,
-      requesterActorId: options.principal.actorId,
-      ownerActorId:
-        options.principal.kind === "scheduler" ? options.principal.ownerActorId : undefined,
-      targetScope: options.scope,
-      preimageHash: preview.preimageHash,
-      steps: [
-        {
-          stepId: "apply",
-          operationId: options.operationId,
-          targetUri: primaryUri,
-          args: prepared.args,
-          expectedPreimageHash: preview.preimageHash,
-          after: prepared.args,
-        },
-      ],
-    });
+    const draft = options.changesets.createDraft(
+      singleWriteDraft({
+        operationId: options.operationId,
+        actor: options.principal,
+        targetScope: options.scope,
+        targetUri: primaryUri,
+        preimageHash: preview.preimageHash,
+        args: prepared.args,
+      }),
+    );
     let capturedResult: StepExecutionResult | undefined;
     const executed = await options.changesets.execute({
       changesetId: draft.changesetId,
@@ -211,18 +207,31 @@ export async function invokeGuardedOperation(options: {
     }
   }
 
+  return execRes;
+}
+
+export async function invokeGuardedOperation(
+  options: Invocation,
+): Promise<OperationToolInvocationResult> {
+  const execRes = await executeGuardedOperation(options);
+  if ("summaryText" in execRes) return execRes;
   let dataRef: string | undefined;
   let hasMore = false;
   let previewSnippet = "";
   const structuredData = execRes.details?.data ?? execRes.data;
   if (structuredData !== undefined && options.dataSnapshots) {
-    const snap = options.dataSnapshots.put({
-      sessionId: options.sessionId,
-      data: structuredData,
-    });
-    dataRef = snap.dataRef;
-    hasMore = snap.hasMore;
-    previewSnippet = sanitizeInline(JSON.stringify(snap.preview), 400);
+    try {
+      const snap = options.dataSnapshots.put({
+        sessionId: options.sessionId,
+        data: structuredData,
+      });
+      dataRef = snap.dataRef;
+      hasMore = snap.hasMore;
+      previewSnippet = sanitizeInline(JSON.stringify(snap.preview), 400);
+    } catch {
+      // Presentation storage must never turn a settled write into a retryable error.
+      previewSnippet = "Snapshot unavailable.";
+    }
   }
 
   const summaryBase =
