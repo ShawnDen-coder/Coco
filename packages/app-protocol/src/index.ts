@@ -1,7 +1,12 @@
 /** Application-local navigation only. Never use this scheme to load resources. */
 export const APP_LINK_PREFIX = "coco://ui/";
 export const MAX_APP_VIEWS = 64;
-export const VIEW_PRESENTATIONS = Object.freeze(["dialog", "panel", "workspace"] as const);
+export const VIEW_PRESENTATIONS = Object.freeze([
+  "dialog",
+  "panel",
+  "workspace",
+  "inline",
+] as const);
 export type ViewPresentation = (typeof VIEW_PRESENTATIONS)[number];
 export type ViewParameters = Readonly<Record<string, "id" | "date" | "id?" | "date?">>;
 

@@ -15,7 +15,17 @@ export type TypedRendererPluginHost<
   ): Promise<StepExecutionResult<Calls[K]["output"]>>;
 };
 
+/** Optional scope picker for a read-only resource table. Hints never grant access. */
+export interface ResourceTableOptions {
+  scopeLabel: string;
+  initialScope?: string;
+  initialType?: string;
+  bindScope(value: string): Promise<{ label: string } | { error: string }>;
+}
+
 export interface AppViewProps {
+  /** Host-owned, read-only browser scoped to this view's owner and active session. */
+  renderResources?(provider: string, options?: ResourceTableOptions): unknown;
   readonly params: AppViewIntent["params"];
   close(): void;
 }
