@@ -87,10 +87,92 @@ interface ComponentSpec {
   example?: string;
   args: Array<{ name: string; type: string; required?: boolean; description?: string }>;
 }
+export type ResourceField = { label: string; nullable?: boolean } & (
+  | { type: "text" | "date" | "number" | "boolean" }
+  | { type: "enum"; options: readonly { value: string; label: string }[] }
+  | { type: "duration"; minutesPerWorkday?: number }
+  | { type: "person"; multiple?: boolean }
+  | { type: "reference"; resourceKey: string; multiple?: boolean }
+);
+
+export interface ResourceSource {
+  connectionRef: string;
+  connectionRevision: number;
+  scope: string;
+}
+
+export type ResourceBinding = Readonly<ResourceSource & { entityId: string }>;
+type Fields = Record<string, ResourceField>;
+type FieldKey<F> = keyof F & string;
+type KeysOfType<F, T> = { [K in FieldKey<F>]: F[K] extends { type: T } ? K : never }[FieldKey<F>];
+type EditableKey<F> = KeysOfType<F, "date" | "text" | "enum" | "number" | "boolean" | "duration">;
+type FieldValue<F> =
+  | (F extends { type: "number" | "duration" }
+      ? number
+      : F extends { type: "boolean" }
+        ? boolean
+        : string)
+  | (F extends { nullable: true } ? null : never);
+type ResourceList = { operationId: string; rowsKey?: string };
+type ResourceDetail = {
+  operationId: string;
+  recordKey?: string;
+  prepareInput(target: ResourceBinding): unknown;
+};
+
+export type ResourceDefinition<F extends Fields, K extends EditableKey<F>, A, Principal = Actor> = {
+  version: 1;
+  key: string;
+  label: string;
+  fields: F;
+  titleField: KeysOfType<NoInfer<F>, "text">;
+  views?: { table?: readonly FieldKey<NoInfer<F>>[]; detail?: readonly FieldKey<NoInfer<F>>[] };
+} & (
+  | {
+      queries: { list: ResourceList; get?: never };
+      binding?: never;
+      actions?: never;
+      proposalFields?: never;
+    }
+  | {
+      queries: { list: ResourceList; get: ResourceDetail };
+      binding: {
+        system: string;
+        entityType: string;
+        idField: string;
+        /** Resolve the actual authorized connection, never a client-supplied scope or credentials. */
+        source(context: {
+          principal: Principal;
+          operationId: string;
+          args: unknown;
+        }): ResourceSource | null;
+      };
+      actions?: Record<
+        string,
+        {
+          label: string;
+          /** Private write: never register this definition via builder.operation. */
+          operation: OperationDefinition<A, unknown, Principal>;
+          inputs: readonly [K, ...K[]];
+          dependsOn?: readonly FieldKey<NoInfer<F>>[];
+          validate?(values: Readonly<Record<string, unknown>>): boolean;
+          prepareInput(
+            target: ResourceBinding,
+            input: Readonly<{ [P in NoInfer<K>]: FieldValue<F[P]> }>,
+          ): NoInfer<A>;
+        }
+      >;
+      proposalFields?: readonly FieldKey<NoInfer<F>>[];
+    }
+);
+
 export interface RuntimePluginDeclarationBuilder<Principal = Actor, User = Actor> {
   /** Writable state directory outside the checksum-verified plugin directory, when provided by host. */
   readonly stateDir?: string;
   operation<TInput, TOutput>(def: OperationDefinition<TInput, TOutput, Principal>): void;
+  resource?<const F extends Fields, const K extends EditableKey<F>, A>(
+    definition: ResourceDefinition<F, K, A, Principal>,
+  ): void;
   connector(descriptor: ConnectorDescriptor): void;
   uiAction<TParams>(def: UiActionHandlerDef<TParams, User>): void;
   openuiComponent?(spec: ComponentSpec): void;
