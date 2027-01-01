@@ -268,6 +268,8 @@ export function declareForecasts(
           outcome: "confirmed",
           data: {
             type: "CityWeather",
+            windDirectionDeg: weatherWidget.windDirectionDeg,
+            uvMax: weatherWidget.uvMax,
             ...(hourly ? { hourly } : {}),
             id: loc.city,
             城市: loc.country ? `${loc.label} (${loc.country})` : loc.label,

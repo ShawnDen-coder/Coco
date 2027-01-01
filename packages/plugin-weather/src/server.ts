@@ -1,5 +1,8 @@
 import type { RuntimePluginFacet } from "@coco/plugin-sdk/runtime";
 import {
+  OP_ALERTS,
+  OP_CURRENT,
+  OP_FORECAST,
   OPEN_METEO_FORECAST_URL,
   OPEN_METEO_GEOCODING_URL,
   PLUGIN_NAME,
@@ -32,7 +35,16 @@ export function createWeatherServerFacet(
       builder.runsOf({ kind: "url", url: OPEN_METEO_FORECAST_URL });
       builder.runsOf({ kind: "url", url: OPEN_METEO_GEOCODING_URL });
       for (const spec of WEATHER_OPENUI_COMPONENTS) {
-        builder.openuiComponent?.(spec);
+        builder.openuiComponent?.({
+          ...spec,
+          operations: [
+            spec.name === "WeatherAlerts"
+              ? OP_ALERTS
+              : spec.name === "WeatherDaily"
+                ? OP_FORECAST
+                : OP_CURRENT,
+          ],
+        });
       }
 
       const client = createWeatherClient({ fetchImpl, now, cacheTtlMs });

@@ -165,13 +165,10 @@ describe("studio.weather webFacet registration", () => {
 
     // Invalid JSON, empty code, and streaming unclosed blocks degrade gracefully.
     const invalid = blockRenderer({ closed: true, code: "{bad json" });
-    assert.equal(invalid.props.city, undefined);
-    assert.equal(invalid.props.initialTab, undefined);
-    assert.equal(invalid.props.compact, true);
+    assert.equal(invalid.props.role, "alert");
 
     const unclosed = blockRenderer({ closed: false, code: '{"city":"上海"' });
-    assert.equal(unclosed.props.city, undefined);
-    assert.equal(unclosed.props.initialTab, undefined);
+    assert.equal(unclosed.props.role, "status");
   });
 
   it("registers all composable OpenUI widgets with group and example when host.openui is provided", () => {
@@ -222,9 +219,21 @@ describe("studio.weather webFacet registration", () => {
             preview,
           ];
         },
+        useTurnDataRef: (id) => (id === OP_FORECAST ? "forecast" : undefined),
         openui: {
           defineComponent: (def) => def,
           z: fakeZ,
+          useDataSnapshot: (ref) => ({
+            page: {
+              dataRef: ref,
+              data: ["深圳", "北京", "深圳"].map((city, index) => ({
+                city,
+                type: "WeatherDay",
+                date: `2026-03-0${index + 1}`,
+                condition: "晴",
+              })),
+            },
+          }),
         },
       },
     );
@@ -241,6 +250,11 @@ describe("studio.weather webFacet registration", () => {
       assert.match(JSON.stringify(hero(city)), /19\.1°/);
     }
     assert.equal(hero("苏州").props.city, "苏州");
+    const daily = openuiRegistered.find((c) => c.name === "WeatherDaily").component;
+    const forecast = JSON.stringify(daily({ props: { city: "深圳", days: 1 } }));
+    assert.match(forecast, /深圳 · 1 日预报/);
+    assert.doesNotMatch(forecast, /北京|03-03/);
+    assert.equal(daily({ props: { city: "苏州" } }).props.city, "苏州");
     const hourly = openuiRegistered.find((c) => c.name === "WeatherHourly").component;
     const strip = JSON.stringify(hourly({ props: { city: "深圳", hours: 48 } }));
     assert.match(strip, /未来 2 小时/);

@@ -583,12 +583,14 @@ export function createStandalonePart(
     options: WidgetOptions,
   ) => React.ReactNode,
   useIsStreamingHook = NOOP_USE_STREAMING,
+  useObservation: (city: string) => WeatherWidget | null = () => null,
 ) {
   const h = React.createElement;
   const useStreaming =
     typeof useIsStreamingHook === "function" ? useIsStreamingHook : NOOP_USE_STREAMING;
   return function WeatherPart({ city, options = {} }: { city: string; options?: WidgetOptions }) {
     const isStreaming = Boolean(useStreaming());
+    const observation = useObservation(city);
     const [widget, setWidget] = React.useState<WeatherWidget | null>(null);
     const [errorMsg, setErrorMsg] = React.useState("");
     const [loading, setLoading] = React.useState(true);
@@ -596,7 +598,7 @@ export function createStandalonePart(
 
     React.useEffect(() => {
       const targetCity = String(city ?? "").trim();
-      if (isStreaming || !targetCity) {
+      if (!retryTick || isStreaming || !targetCity) {
         setLoading(true);
         setErrorMsg("");
         return undefined;
@@ -618,6 +620,21 @@ export function createStandalonePart(
       };
     }, [city, isStreaming, retryTick]);
 
+    if (!isStreaming && !retryTick) {
+      const content = observation && renderContent(h, observation, options);
+      if (
+        content &&
+        observation &&
+        (options.hours === undefined || observation.hourly.length) &&
+        (options.days === undefined || observation.daily.length)
+      )
+        return renderSkyShell(h, observation, content);
+      return (
+        <button type="button" className="coco-app-link min-h-8" onClick={() => setRetryTick(1)}>
+          查看{city}最新天气
+        </button>
+      );
+    }
     if (errorMsg) {
       return renderSkyShell(
         h,
