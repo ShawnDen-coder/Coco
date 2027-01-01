@@ -1,14 +1,20 @@
-import type { ResourceBinding, ResourceField, ResourceSource } from "@coco/plugin-sdk/runtime";
+import type {
+  ResourceBinding,
+  ResourceField,
+  ResourceSchema,
+  ResourceSource,
+} from "@coco/plugin-sdk/runtime";
 import { z } from "zod";
 import { AppError } from "../errors.js";
 import type { Principal } from "./auth.js";
 import type { OperationDefinition } from "./operations.js";
+import { pick, type Values } from "./resource-draft.js";
 
 export const resourceKey = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/)
   .refine((v) => !["constructor", "prototype"].includes(v));
-const label = z
+export const label = z
   .string()
   .trim()
   .min(1)
@@ -16,7 +22,7 @@ const label = z
   .regex(/^[^\p{Cc}\u202a-\u202e\u2066-\u2069]+$/u);
 const fieldBase = { label, nullable: z.boolean().optional() };
 const date = z.iso.date();
-const field = z.discriminatedUnion("type", [
+export const field = z.discriminatedUnion("type", [
   z.strictObject({ ...fieldBase, type: z.enum(["text", "date", "number", "boolean"]) }),
   z.strictObject({
     ...fieldBase,
@@ -46,9 +52,10 @@ const keys = z
   .max(64)
   .refine((a) => new Set(a).size === a.length);
 const operationId = z.string().min(1).max(160);
-const callback = <T>() => z.custom<T>((v) => typeof v === "function");
-export type Values = Record<string, unknown>;
-const action = z.strictObject({
+export const callback = <T>() => z.custom<T>((v) => typeof v === "function");
+
+export { pick, type Values } from "./resource-draft.js";
+export const action = z.strictObject({
   label,
   operation: z.custom<OperationDefinition>((v) => {
     const op = v as OperationDefinition;
@@ -159,6 +166,21 @@ export function parseResource(owner: string, raw: unknown) {
   return { spec, action: act };
 }
 
+/** Labels and enum ordering do not change the meaning of a saved value. */
+export function fieldRule(shape: ResourceSchema, key: string) {
+  const entry = shape.fields[key];
+  if (!entry) return null;
+  const { label: _, ...field } = entry.field;
+  if (field.type === "enum")
+    return [
+      entry.identity,
+      "enum",
+      field.nullable ?? false,
+      field.options.map((o) => o.value).sort(),
+    ];
+  return [entry.identity, field];
+}
+
 export function describeResource(owner: string, spec: ResourceSpec, act?: ResourceAction) {
   const { key, label, titleField, fields, views, proposalFields } = spec;
   return structuredClone({
@@ -197,12 +219,6 @@ export function validValue(field: ResourceField, value: unknown): boolean {
     case "person":
       return (field.multiple ? z.array(link).max(50) : link).safeParse(value).success;
   }
-}
-
-export function pick(values: Values, keys: readonly string[]): Values {
-  return Object.fromEntries(
-    keys.filter((key) => Object.hasOwn(values, key)).map((key) => [key, values[key]]),
-  );
 }
 
 /** References have already been validated by project. Only display names belong in a proposal. */
