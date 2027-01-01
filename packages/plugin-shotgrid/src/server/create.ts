@@ -134,7 +134,7 @@ export function createWriteOperations({
         affectedRows: 1,
       }),
       execute: async (input, ctx) => {
-        const activeEnv = getActiveEnv(ctx);
+        const activeEnv = await getActiveEnv(ctx);
         const payload = JSON.stringify({
           entity: input.entity,
           data: input.data,
@@ -240,7 +240,7 @@ export function createWriteOperations({
       }),
       preview: async (input, ctx) => {
         if (ctx?.principal?.kind === "scheduler") throw Error("ShotGrid 变更需要交互审批");
-        const target = await writeTarget(getActiveEnv(ctx), ctx);
+        const target = await writeTarget(await getActiveEnv(ctx), ctx);
         const targetUri = `shotgrid:${new URL(target.site).host}:${input.entity}/new` as const;
         const diffs: {
           targetUri: typeof targetUri;
@@ -276,7 +276,7 @@ export function createWriteOperations({
       },
       execute: async (input, ctx) => {
         const actorKey = resolveActorKey(ctx);
-        const activeEnv = getActiveEnv(ctx);
+        const activeEnv = await getActiveEnv(ctx);
         let target: WriteTarget;
         try {
           target = await writeTarget(activeEnv, ctx);

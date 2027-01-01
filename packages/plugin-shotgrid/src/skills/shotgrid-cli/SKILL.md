@@ -10,7 +10,7 @@ description: 使用 studio.shotgrid 插件检查站点字段，按项目查询�
 
 ## 标准工作流
 
-1. 优先使用当前可用的 ShotGrid 只读工具。找不到时用 `capability_search` 搜索操作，再用 `cli_inspect` 查看定义、`cli_call` 调用。下文的操作名都以 `studio.shotgrid.` 开头。不要通过 Bash 调用 CLI，插件的内存凭据仅在插件内可用。
+1. 优先使用当前可用的 ShotGrid 只读工具。找不到时用 `capability_search` 搜索操作，再用 `cli_inspect` 查看定义、`cli_call` 调用。下文的操作名都以 `studio.shotgrid.` 开头。不要通过 Bash 调用 CLI，连接由宿主管理，凭据只供插件在服务端使用。
 2. 用 `cliStatus` 检查安装、契约和只读模式，`authStatus` 检查登录。缓存令牌不等于已远程验证。如需连接，引导用户在「设置 → 扩展 → ShotGrid」自行登录。不要索取、传递或输出凭据。
 3. 先用 `entities` 和 `explain` 确定实体、字段、权限与候选值。查全部字段时传 `{"target":"Shot","projectId":101,"editable":false}`，查状态候选值用 `{"target":"Shot.sg_status_list","projectId":101}`。按 `nextOffset` 翻页。
 

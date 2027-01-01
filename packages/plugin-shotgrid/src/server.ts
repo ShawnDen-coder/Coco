@@ -13,12 +13,16 @@ export { defaultRunCli };
 export function createShotGridServerFacet(
   options: { runCli?: RunCli; env?: NodeJS.ProcessEnv } = {},
 ): RuntimePluginFacet<Principal> {
-  const client = createShotGridClient(options.runCli ?? defaultRunCli, options.env ?? process.env);
-  const declareWrites = createWriteOperations(client);
   return {
     name: PLUGIN_NAME,
     version: PLUGIN_VERSION,
     declare(builder) {
+      const client = createShotGridClient(
+        options.runCli ?? defaultRunCli,
+        options.env ?? process.env,
+        builder.connection,
+      );
+      const declareWrites = createWriteOperations(client);
       client.declareAuth(builder);
       declareQueries(builder, client);
       if (builder.resourceProvider) declareResources(builder, client);

@@ -39,7 +39,8 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
   ];
 
   const SOURCE_LABEL: Record<string, string> = {
-    memory: "内存连接",
+    memory: "仅本次连接",
+    saved: "已保存到本机",
     environment: "环境变量连接",
   };
 
@@ -55,6 +56,7 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
     const [confirmingLogout, setConfirmingLogout] = React.useState(false);
     const [editing, setEditing] = React.useState(false);
     const [method, setMethod] = React.useState("script");
+    const [defaultProject, setDefaultProject] = React.useState("");
     const [baseUrl, setBaseUrl] = React.useState("");
     const [scriptName, setScriptName] = React.useState("");
     const [scriptKey, setScriptKey] = React.useState("");
@@ -84,7 +86,7 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
             message: probe?.data?.message || "无法检测 ShotGrid CLI",
             code: probe?.data?.code,
           };
-          setCli({ ready: false, message: state.message });
+          setCli({ ...probe?.data, ready: false, message: state.message });
           setProfiles([]);
           setAuth(state);
           onStatusChangeRef.current?.(state);
@@ -101,6 +103,14 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
           message: "无法获取登录状态",
         };
         setAuth(nextAuth);
+        const saved = nextAuth.settings;
+        if (saved) {
+          setMethod(saved.method);
+          setBaseUrl(saved.baseUrl);
+          setDefaultProject(saved.defaultProject);
+          setScriptName(saved.method === "script" ? saved.account : "");
+          setUsername(saved.method === "password" ? saved.account : "");
+        }
         const site = nextAuth.info?.site;
         if (site) {
           setBaseUrl((prev) => prev || site);
@@ -152,7 +162,10 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
             : { method: "session", baseUrl: baseUrl.trim(), sessionToken: sessionToken.trim() };
 
       try {
-        const res = await invokeOperation(OP_AUTH_CONNECT, payload);
+        const res = await invokeOperation(OP_AUTH_CONNECT, {
+          ...payload,
+          defaultProject: defaultProject.trim(),
+        });
         if (res?.outcome !== "confirmed") {
           setActionError(res?.errorMessage || "连接失败，请检查站点地址与凭据");
           return;
@@ -190,8 +203,17 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
       setBusy(true);
       setActionError("");
       try {
-        if (auth?.info?.source === "memory") {
-          await invokeOperation(OP_AUTH_DISCONNECT, {});
+        if (cli?.saved || auth?.info?.source === "memory" || auth?.info?.source === "saved") {
+          const result = await invokeOperation(OP_AUTH_DISCONNECT, {});
+          if (result?.outcome !== "confirmed") {
+            setActionError("无法删除本机连接，请重试。");
+            return;
+          }
+          setBaseUrl("");
+          setDefaultProject("");
+          setScriptName("");
+          setUsername("");
+          setMethod("script");
         } else {
           const res = await invokeOperation(OP_AUTH_LOGOUT, {});
           if (res?.outcome !== "confirmed") {
@@ -215,14 +237,50 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
     const methodLabel = info?.method ? AUTH_METHOD_LABEL[info.method] || info.method : "";
     const expiryText = formatExpiry(info?.expiresAt || info?.accessExpiresAt);
     const isMemorySource = info?.source === "memory";
+    const isSaved = Boolean(cli?.saved || info?.source === "saved");
+    const removeSaved = isSaved && (
+      <div className="flex flex-wrap items-center gap-2 text-caption">
+        {confirmingLogout ? (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-lg bg-destructive/10 px-2.5 py-1.5 text-destructive"
+              onClick={() => void handleDisconnect()}
+            >
+              断开并删除本机连接
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-lg px-2.5 py-1.5 hover:bg-muted"
+              onClick={() => setConfirmingLogout(false)}
+            >
+              取消
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            disabled={busy}
+            className="rounded-lg px-2.5 py-1.5 text-muted-foreground hover:bg-muted"
+            onClick={() => setConfirmingLogout(true)}
+          >
+            断开
+          </button>
+        )}
+      </div>
+    );
     const isEnvSource = info?.source === "environment";
     const showDisconnect = isMemorySource || !isEnvSource;
 
     const inputWell = (inputProps: React.InputHTMLAttributes<HTMLInputElement>) => (
-      <div className="coco-field-well flex h-9 items-center rounded-lg px-3">
+      <div className="coco-field-well flex h-9 min-w-0 items-center rounded-lg px-3 focus-within:ring-2 focus-within:ring-ring">
         <input
+          aria-label={inputProps.placeholder}
+          disabled={busy}
           {...inputProps}
-          className="w-full bg-transparent text-subheadline text-foreground outline-none placeholder:text-muted-foreground/60"
+          className="min-w-0 w-full bg-transparent text-subheadline text-foreground outline-none placeholder:text-muted-foreground/60"
         />
       </div>
     );
@@ -261,6 +319,8 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
           >
             重新检查
           </button>
+          {removeSaved}
+          {actionError && <p role="alert">{actionError}</p>}
         </div>
       );
     const cliLabel = cli?.ready ? (
@@ -299,8 +359,8 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
               <span className="text-caption text-muted-foreground/80">本地会话，尚未远程验证</span>
             ) : null}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {!isEnvSource && !isMemorySource && profiles.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-1">
+            {!isSaved && !isEnvSource && !isMemorySource && profiles.length > 1 ? (
               <select
                 aria-label="切换登录档案"
                 value={currentProfile || ""}
@@ -331,7 +391,9 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
             >
               更新凭据
             </button>
-            {showDisconnect ? (
+            {isSaved ? (
+              removeSaved
+            ) : showDisconnect ? (
               confirmingLogout && !isMemorySource ? (
                 <span className="inline-flex items-center gap-1">
                   <button
@@ -367,7 +429,9 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
             ) : null}
           </div>
           {actionError ? (
-            <div className="w-full text-caption text-red-500 dark:text-red-300">{actionError}</div>
+            <div role="alert" className="w-full text-caption text-red-500 dark:text-red-300">
+              {actionError}
+            </div>
           ) : null}
         </div>
       );
@@ -391,6 +455,19 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
         }
       >
         {cliLabel}
+        {!isAuthed && isSaved && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="rounded-lg px-2.5 py-1.5 hover:bg-muted"
+              disabled={busy}
+              onClick={() => void refresh()}
+            >
+              重新检查
+            </button>
+            {removeSaved}
+          </div>
+        )}
         {!isAuthed && auth?.message ? (
           <p role="status" className="text-caption text-muted-foreground">
             {auth.message}
@@ -401,6 +478,8 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
             {METHOD_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
+                disabled={busy}
+                aria-pressed={method === opt.id}
                 type="button"
                 onClick={() => {
                   setMethod(opt.id);
@@ -416,8 +495,8 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
               </button>
             ))}
           </div>
-          <span className="text-caption text-muted-foreground" title="凭据仅驻留内存，不写入磁盘">
-            内存
+          <span className="text-caption text-muted-foreground">
+            {cli?.canSave ? "验证后在本机加密保存凭据" : "仅本次连接"}
           </span>
         </div>
         <div className="space-y-2">
@@ -458,19 +537,22 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
                 {inputWell({
                   type: "text",
                   placeholder: "Username",
+                  autoComplete: "username",
                   value: username,
                   onChange: (e) => setUsername(e.target.value),
                 })}
                 {inputWell({
                   type: "password",
                   placeholder: "Password",
+                  autoComplete: "current-password",
                   value: password,
                   onChange: (e) => setPassword(e.target.value),
                 })}
               </div>
               {inputWell({
-                type: "text",
-                placeholder: "2FA（可选）",
+                type: "password",
+                autoComplete: "one-time-code",
+                placeholder: "一次性验证码（可选，不保存）",
                 value: authToken,
                 onChange: (e) => setAuthToken(e.target.value),
               })}
@@ -484,9 +566,18 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
                 onChange: (e) => setSessionToken(e.target.value),
               })
             : null}
+          {cli?.canSave &&
+            inputWell({
+              type: "text",
+              placeholder: "默认项目名称或 ID（可选）",
+              maxLength: 120,
+              value: defaultProject,
+              onChange: (e) => setDefaultProject(e.target.value),
+            })}
         </div>
         {actionError ? (
           <div
+            role="alert"
             className="rounded-lg bg-red-500/10 px-3 py-2 text-caption text-red-500 dark:text-red-300"
             data-text-selectable="true"
           >
@@ -494,7 +585,7 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
           </div>
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          {profiles.length > 0 ? (
+          {!isSaved && profiles.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-caption text-muted-foreground">本机档案：</span>
               {profiles.map((p) => (

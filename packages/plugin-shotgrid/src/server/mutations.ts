@@ -105,7 +105,7 @@ export function declareMutations(
       async preview(input, ctx) {
         plans.delete(input);
         if (ctx?.principal?.kind === "scheduler") throw Error("ShotGrid 变更需要交互审批");
-        const env = getActiveEnv(ctx);
+        const env = await getActiveEnv(ctx);
         const target = await writeTarget(env, ctx);
         const args = [action, "-f", "-", "-n", "--no-input", "--json"];
         if (action !== "delete") args.push("--diff");
@@ -186,7 +186,7 @@ export function declareMutations(
         plans.delete(input);
         if (!plan || plan.actor !== resolveActorKey(ctx) || plan.stdin !== JSON.stringify(input))
           return { outcome: "rejected", errorMessage: "请通过审批流程重新预览变更" };
-        const env = getActiveEnv(ctx);
+        const env = await getActiveEnv(ctx);
         if (isReadOnly(env)) return { outcome: "rejected", errorMessage: "ShotGrid 当前为只读" };
         let target: WriteTarget;
         try {

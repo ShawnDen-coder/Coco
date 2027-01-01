@@ -36,6 +36,12 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
           scopeLabel: "项目名称或 ID",
           initialScope: params.project,
           initialType: params.entity,
+          async bindDefaultScope() {
+            const result = await invoke(OP_BIND_PROJECT, { useDefault: true });
+            if (result.outcome !== "confirmed")
+              return { error: result.errorMessage || "无法读取默认项目，请检查连接和访问权限。" };
+            return result.data?.projectId ? { label: `项目 #${result.data.projectId}` } : null;
+          },
           async bindScope(project) {
             const result = await invoke(OP_BIND_PROJECT, { project });
             return result.outcome === "confirmed" && result.data

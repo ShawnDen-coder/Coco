@@ -158,7 +158,7 @@ export function declareQueries(builder: Builder, { getActiveEnv, runCli }: Clien
       affectedRows: 0,
     }),
     execute: async (input, ctx) => {
-      const activeEnv = getActiveEnv(ctx);
+      const activeEnv = await getActiveEnv(ctx);
       const args = ["entities"];
       if (input.projectId) args.push("-p", String(input.projectId));
       if (input.search) args.push("--search", input.search);
@@ -241,7 +241,7 @@ export function declareQueries(builder: Builder, { getActiveEnv, runCli }: Clien
       affectedRows: 0,
     }),
     execute: async (input, ctx) => {
-      const activeEnv = getActiveEnv(ctx);
+      const activeEnv = await getActiveEnv(ctx);
       const args = ["explain", input.target];
       if (input.projectId) args.push("-p", String(input.projectId));
       const isSingleField = input.target.includes(".");
@@ -337,7 +337,7 @@ export function declareQueries(builder: Builder, { getActiveEnv, runCli }: Clien
       affectedRows: 0,
     }),
     execute: async (input, ctx) => {
-      const activeEnv = getActiveEnv(ctx);
+      const activeEnv = await getActiveEnv(ctx);
       const payload = JSON.stringify({
         entity: input.entity,
         fields: input.fields,
@@ -460,7 +460,7 @@ export function declareQueries(builder: Builder, { getActiveEnv, runCli }: Clien
       affectedRows: 0,
     }),
     execute: async (input, ctx) => {
-      const env = getActiveEnv(ctx);
+      const env = await getActiveEnv(ctx);
       const result = await runCli(
         ["summarize", "-f", "-", "--json"],
         { env, stdin: JSON.stringify(input) },
@@ -518,7 +518,7 @@ export function declareQueries(builder: Builder, { getActiveEnv, runCli }: Clien
       affectedRows: 0,
     }),
     execute: async (input, ctx) => {
-      const activeEnv = getActiveEnv(ctx);
+      const activeEnv = await getActiveEnv(ctx);
       const args = ["get", `${input.entity}/${input.id}`];
       if (input.retiredOnly) args.push("--retired");
       if (input.fields.length > 0) args.push("--fields", input.fields.join(","));
