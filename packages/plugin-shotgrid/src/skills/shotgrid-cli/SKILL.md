@@ -25,22 +25,14 @@ description: 使用 studio.shotgrid 插件检查站点字段，按项目查询�
 
 ## 建单
 
-收集完信息后输出以下格式的表单，让用户核对、修改、预览并确认创建：
+核实实体类型和项目 ID 后，使用当前目录中的 ShotGridCreate 让用户打开建单表单。仅传公开业务候选值，不传凭据、令牌、确认状态或执行参数。组件不可用时说明无法打开表单，不要输出专用代码块或代为创建。
 
-````markdown
-```shotgrid-form
-{
-  "entity": "Shot",
-  "projectId": 101,
-  "defaults": {
-    "code": "010_020",
-    "description": "示例说明"
-  }
-}
+```openui
+root = Card("新建记录", null, [], null, null, [entry])
+entry = ShotGridCreate("Shot", 101, {code:"010_020", description:"示例说明"})
 ```
-````
 
-必须由用户先点「预览变更」，再点「确认创建」。不要代填确认或重复提交。
+用户打开后核对字段、预览变更并确认。结果待核实时只能只读核实，不要重复提交。
 
 ## 更新、软删除与恢复
 

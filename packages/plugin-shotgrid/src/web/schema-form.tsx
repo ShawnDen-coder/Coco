@@ -46,9 +46,19 @@ function serializeFieldValue(field: Field | undefined, rawValue: unknown) {
   return rawValue;
 }
 
-function formatPreviewValue(val: unknown) {
+function fieldLabel(field: Field) {
+  return field.label && field.label !== field.name ? `${field.label} (${field.name})` : field.name;
+}
+
+function formatPreviewValue(val: unknown): string {
   if (val === null || val === undefined) return "—";
-  if (typeof val === "object") return JSON.stringify(val);
+  if (Array.isArray(val)) return val.map(formatPreviewValue).join("、") || "—";
+  if (typeof val === "boolean") return val ? "是" : "否";
+  if (typeof val === "object") {
+    if ("type" in val && typeof val.type === "string" && "id" in val && typeof val.id === "number")
+      return `${val.type}/${val.id}`;
+    return JSON.stringify(val);
+  }
   return String(val);
 }
 
@@ -155,6 +165,8 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
         setAuthRequired(false);
         const list = Array.isArray(res.data?.fields) ? res.data.fields : [];
         setFields(list);
+        if (props.submit && !list.length)
+          setError("没有可编辑的字段，请核对项目和权限后刷新字段。");
 
         // Fetch validValues for list/status_list fields that are required or pre-filled.
         const currentDefaults = defaultsRef.current;
@@ -181,13 +193,15 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
         setValidValuesByField(nextMap);
       } catch (err) {
         if (reqSeq !== schemaReqSeqRef.current) return;
+        setFields([]);
+        setValidValuesByField({});
         setError(err instanceof Error ? err.message : String(err));
       } finally {
         if (reqSeq === schemaReqSeqRef.current) {
           setSchemaLoading(false);
         }
       }
-    }, [entity, parsedProjectId, projectId]);
+    }, [entity, parsedProjectId, projectId, props.submit]);
 
     React.useEffect(() => {
       setEntity(initialEntity);
@@ -200,7 +214,28 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
     const buildPayloadData = () => {
       const fieldByName = new Map(fields.map((f) => [f.name, f]));
       const payload: Record<string, unknown> = {};
+      if (
+        props.submit &&
+        (!fields.length || Object.keys(values).some((k) => k !== "project" && !fieldByName.has(k)))
+      )
+        throw Error("候选字段与当前字段定义不一致，请刷新字段或重新生成。");
       for (const [k, raw] of Object.entries(values)) {
+        const choices = validValuesByField[k];
+        if (
+          props.submit &&
+          choices?.length &&
+          raw !== "" &&
+          raw != null &&
+          !choices.includes(String(raw))
+        )
+          throw Error(`请重新选择 ${k} 的有效值。`);
+        if (
+          props.submit &&
+          fieldByName.get(k)?.type === "checkbox" &&
+          typeof raw !== "boolean" &&
+          raw != null
+        )
+          throw Error(`请重新勾选 ${k}。`);
         const coerced = serializeFieldValue(
           fieldByName.get(k) ?? (k === "project" ? { name: "project", type: "entity" } : undefined),
           raw,
@@ -254,22 +289,34 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
     };
 
     const handleCreate = async () => {
-      if (!preview || unknownOutcome) return;
+      if (!preview || unknownOutcome || created || busy) return;
       setBusy(true);
       setError("");
       try {
         const data = buildPayloadData();
-        const res = await invokeOperation(OP_CREATE, {
+        const input = {
           entity: entity.trim(),
           data,
-          confirmed: true,
+          confirmed: true as const,
           previewToken: preview.previewToken,
-        });
-        if (res?.outcome === "confirmed" && res.data) {
-          setCreated(res.data);
+        };
+        const res = props.submit
+          ? await props.submit(OP_CREATE, input)
+          : await invokeOperation(OP_CREATE, input);
+        if (
+          res?.outcome === "confirmed" &&
+          res.data &&
+          typeof res.data === "object" &&
+          "type" in res.data &&
+          typeof res.data.type === "string" &&
+          "id" in res.data &&
+          typeof res.data.id === "number"
+        ) {
+          const created = { type: res.data.type, id: res.data.id };
+          setCreated(created);
           setPreview(null);
-          props.onCreated?.(res.data);
-        } else if (res?.outcome === "unknown") {
+          props.onCreated?.(created);
+        } else if (res?.outcome === "unknown" || res?.outcome === "confirmed") {
           setUnknownOutcome(res.recoveryHint || res.errorMessage || "结果待核实");
         } else {
           setPreview(null);
@@ -372,14 +419,16 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
     const renderField = (field: Field) => {
       const val = values[field.name] ?? "";
       const options = validValuesByField[field.name];
-      const label =
-        field.label && field.label !== field.name ? `${field.label} (${field.name})` : field.name;
+      const label = fieldLabel(field);
 
       let control: React.ReactNode;
+      const accessibility = { "aria-label": label, "aria-required": Boolean(field.required) };
+
       if (field.type === "checkbox") {
         control = (
           <label className="inline-flex items-center gap-2 text-footnote text-foreground cursor-pointer">
             <input
+              {...accessibility}
               type="checkbox"
               checked={Boolean(val)}
               onChange={(e) => setField(field.name, e.target.checked)}
@@ -390,6 +439,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
       } else if (Array.isArray(options) && options.length > 0) {
         control = (
           <select
+            {...accessibility}
             value={String(val)}
             onChange={(e) => setField(field.name, e.target.value)}
             className="w-full bg-transparent text-subheadline text-foreground outline-none"
@@ -405,6 +455,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
       } else if (field.name === "description" || field.type === "text_long") {
         control = (
           <textarea
+            {...accessibility}
             rows={2}
             value={String(val)}
             onChange={(e) => setField(field.name, e.target.value)}
@@ -415,6 +466,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
       } else {
         control = (
           <input
+            {...accessibility}
             type={
               field.type === "number" || field.type === "float"
                 ? "number"
@@ -437,7 +489,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
       }
 
       return (
-        <div key={field.name} className="space-y-1">
+        <div key={field.name} className="min-w-0 space-y-1 break-words">
           <div className="flex items-center gap-1.5 text-caption text-muted-foreground">
             <span>{label}</span>
             {field.required ? <span className="text-amber-400">*</span> : null}
@@ -456,28 +508,34 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
       : prioritizedFields.primary;
 
     return (
-      <div className="coco-surface-card space-y-4 rounded-xl p-4">
+      <div
+        className={
+          props.submit
+            ? "@container space-y-4 p-4 [&>div:first-child]:mr-9"
+            : "@container coco-surface-card space-y-4 rounded-xl p-4"
+        }
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-2 break-all">
             <span className="text-subheadline font-medium text-foreground">{`创建 ${entity || "记录"}`}</span>
             {parsedProjectId ? (
               <span className="rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-caption text-muted-foreground tabular-nums">{`Project/${parsedProjectId}`}</span>
             ) : null}
           </div>
           {schemaLoading ? (
-            <span className="text-caption text-muted-foreground">正在读取字段...</span>
+            <span className="text-caption text-muted-foreground">正在读取字段…</span>
           ) : (
             <button
               type="button"
               onClick={() => void loadSchema()}
-              className="text-caption text-muted-foreground hover:text-foreground cursor-pointer"
+              className="min-h-8 px-1 text-footnote text-muted-foreground hover:text-foreground cursor-pointer"
             >
               刷新字段
             </button>
           )}
         </div>
         {!compact ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
             <div className="space-y-1">
               <div className="text-caption text-muted-foreground">实体类型</div>
               <div className="coco-field-well rounded-lg px-2.5 py-1.5">
@@ -505,7 +563,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
         ) : null}
         {schemaLoading && fields.length === 0 ? (
           <div
-            className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            className="grid grid-cols-1 gap-3 @md:grid-cols-2"
             role="status"
             aria-label="正在加载字段结构"
           >
@@ -513,7 +571,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
             <div className="h-12 animate-pulse rounded-lg bg-muted/80" />
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
             {visibleFields.map(renderField)}
           </div>
         )}
@@ -521,7 +579,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
           <button
             type="button"
             onClick={() => setShowOptional((v) => !v)}
-            className="text-caption text-muted-foreground hover:text-foreground cursor-pointer"
+            className="min-h-8 px-1 text-footnote text-muted-foreground hover:text-foreground cursor-pointer"
           >
             {showOptional
               ? "收起更多字段"
@@ -530,6 +588,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
         ) : null}
         {error ? (
           <div
+            role="alert"
             className="rounded-xl bg-red-500/10 px-3 py-2 text-footnote text-red-500 dark:text-red-300"
             data-text-selectable="true"
           >
@@ -563,24 +622,36 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
         ) : null}
         {preview ? (
           <div className="space-y-2 rounded-xl bg-[var(--well-bg)] p-3 text-footnote">
-            <div className="font-medium text-foreground">{`预览创建 ${entity} · ${preview.site}${preview.profile ? `（${preview.profile}）` : ""}`}</div>
-            <div className="space-y-1 font-mono text-caption">
-              {(Array.isArray(preview.changes) ? preview.changes : []).map((chg) => (
-                <div key={chg.field} className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">{chg.field}</span>
-                  <span className="min-w-0 break-all whitespace-pre-wrap text-foreground">
-                    {formatPreviewValue(chg.proposed)}
-                  </span>
-                </div>
-              ))}
-            </div>
+            <div className="break-all font-medium text-foreground">{`预览创建 ${entity} · ${preview.site}${preview.profile ? `（${preview.profile}）` : ""}`}</div>
+            <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-1.5 break-words">
+              {(Array.isArray(preview.changes) ? preview.changes : []).map(
+                ({ field, proposed }) => {
+                  const definition = fields.find((f) => f.name === field);
+                  return (
+                    <React.Fragment key={field}>
+                      <dt className="text-muted-foreground">
+                        {definition ? fieldLabel(definition) : field}
+                      </dt>
+                      <dd className="whitespace-pre-wrap text-foreground">
+                        {formatPreviewValue(proposed)}
+                      </dd>
+                    </React.Fragment>
+                  );
+                },
+              )}
+            </dl>
           </div>
         ) : null}
         <div className="flex items-center justify-end gap-2 pt-1">
           <button
             type="button"
             disabled={
-              busy || schemaLoading || !entity.trim() || Boolean(unknownOutcome) || Boolean(created)
+              busy ||
+              schemaLoading ||
+              (Boolean(props.submit) && fields.length === 0) ||
+              !entity.trim() ||
+              Boolean(unknownOutcome) ||
+              Boolean(created)
             }
             onClick={() => void handlePreview()}
             className="rounded-lg bg-muted px-3 py-1.5 text-footnote font-medium text-foreground transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer"

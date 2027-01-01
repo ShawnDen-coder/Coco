@@ -1,5 +1,6 @@
 import type { RendererPluginBuilder, RendererPluginFacet } from "@coco/plugin-sdk/renderer";
 import {
+  CREATE_ENTRY,
   OP_BIND_PROJECT,
   PLUGIN_NAME,
   PLUGIN_VERSION,
@@ -7,6 +8,7 @@ import {
   SHOTGRID_FORM_BLOCK_LANG,
 } from "./contract.js";
 import { createAuthCardComponent } from "./web/auth-card.js";
+import { createRecordViews, readCandidate } from "./web/entries.js";
 import { createSchemaFormComponent } from "./web/schema-form.js";
 import type { FormProps, Host } from "./web/types.js";
 
@@ -20,6 +22,43 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
     const invoke = host.invokeOperation;
     const ShotGridAuthCard = createAuthCardComponent(React, invoke);
     const ShotGridSchemaForm = createSchemaFormComponent(React, invoke);
+    const { Create, Review } = createRecordViews(React, ShotGridSchemaForm);
+    if (host.renderViewLink) {
+      builder.appView({ id: "create", title: "核对并创建", presentation: "inline" }, Create, {
+        requires: "draft",
+      });
+      builder.appView({ id: "review", title: "核对所选记录", presentation: "inline" }, Review, {
+        requires: "selection",
+      });
+      if (host.openui) {
+        const { z, defineComponent } = host.openui;
+        builder.openuiComponent(
+          defineComponent({
+            name: CREATE_ENTRY.name,
+            description: CREATE_ENTRY.description,
+            props: z.object({
+              entity: z.string(),
+              projectId: z.number(),
+              defaults: z.record(z.string(), z.unknown()).optional(),
+            }),
+            component: ({ props }) => {
+              const candidate = readCandidate(props);
+              if (!candidate?.entity || !candidate.projectId)
+                return <span role="alert">请核对实体类型和项目 ID 后重新生成。</span>;
+              return (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    {candidate.entity} · 项目 #{candidate.projectId}
+                  </span>
+                  {host.renderViewLink?.("create", { ...candidate }) as React.ReactNode}
+                </div>
+              );
+            },
+          }),
+          { group: CREATE_ENTRY.group, example: CREATE_ENTRY.example },
+        );
+      }
+    }
 
     builder.appView?.(
       {
@@ -35,6 +74,7 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
         renderResources?.(RESOURCE_PROVIDER, {
           scopeLabel: "项目名称或 ID",
           scopeName: "项目",
+          selectionView: "review",
           initialScope: params.project,
           initialType: params.entity,
           async bindDefaultScope() {
@@ -64,13 +104,9 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
       }
       let spec: FormProps;
       try {
-        spec = JSON.parse(props.code);
-        if (
-          !spec ||
-          typeof spec !== "object" ||
-          (spec.entity !== undefined && typeof spec.entity !== "string")
-        )
-          throw Error("Invalid form");
+        const candidate = readCandidate(JSON.parse(props.code));
+        if (!candidate) throw Error("Invalid form");
+        spec = candidate;
       } catch {
         return (
           <div className="rounded-xl bg-red-500/10 px-3 py-2 text-footnote text-red-400">
@@ -78,6 +114,7 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
           </div>
         );
       }
+      if (host.renderViewLink) return host.renderViewLink("create", { ...spec }) as React.ReactNode;
       return (
         <ShotGridSchemaForm
           entity={spec.entity || "Ticket"}
