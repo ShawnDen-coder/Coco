@@ -1,6 +1,9 @@
-import { toErrorMessage } from "../errors.js";
 import type { CanonicalUri, StepOutcome } from "../types/primitives.js";
-import type { PersistentApprovalStore, StandingGrantStore } from "./approvals.js";
+import {
+  matchesApprovedPreview,
+  type PersistentApprovalStore,
+  type StandingGrantStore,
+} from "./approvals.js";
 import type { Principal } from "./auth.js";
 import { sanitizeInline } from "./canonical.js";
 import { type ChangeSetEngine, singleWriteDraft } from "./changesets.js";
@@ -30,7 +33,7 @@ export interface OperationToolInvocationResult {
  * - Always recomputes preview, diff, canonicalArgsHash, and effectiveRiskLevel server-side.
  * - For scheduler runs lacking a qualifying StandingGrant, creates a persistent approval
  *   and returns `deferredToApproval: true` immediately so the worker slot is freed!
- * - Routes write operations through `ChangeSetEngine` (when supplied) so `in_flight` state
+ * - Routes write operations through `ChangeSetEngine` so `in_flight` state
  *   is persisted before dispatch, approvals are superseded on completion/drift, and crashes
  *   recover cleanly as `unknown` without blind replay.
  * - Persists large structured `details.data` into DataSnapshotStore (`dataRef`) and sanitizes
@@ -62,7 +65,7 @@ export async function executeGuardedOperation(
   });
 
   const preview = await prepared.preview();
-  const isReadOnly = operationPolicy(preview.effectiveRiskLevel).isReadOnly;
+  if (operationPolicy(preview.effectiveRiskLevel).isReadOnly) return prepared.execute();
   let approvalId: string | undefined;
 
   function hasLiveGrant() {
@@ -76,143 +79,117 @@ export async function executeGuardedOperation(
       affectedRows: preview.affectedRows,
     }).allowed;
   }
-  if (!isReadOnly) {
-    if (!hasLiveGrant()) {
-      if (options.principal.kind === "scheduler") {
-        // Never block scheduler worker slots waiting on humans!
-        const approval = options.approvals.create({
-          kind: "operation",
-          requesterActorId: options.principal.actorId,
-          ownerActorId: options.principal.ownerActorId,
-          targetScope: options.scope,
-          jobRunId: options.jobRunId,
-          entityUris: preview.targetUris,
-          riskLevel: preview.effectiveRiskLevel,
-          canonicalArgsHash: preview.canonicalArgsHash,
-          preimageHash: preview.preimageHash,
-          serverComputedDiff: preview.diffs,
-          title: `Scheduled operation "${options.operationId}" awaiting approval`,
-          message: `Scope=${options.scope}, risk=${preview.effectiveRiskLevel}, affectedRows=${preview.affectedRows}`,
-        });
-        return {
-          summaryText: sanitizeInline(
-            `Operation "${options.operationId}" paused and queued for approval (${approval.approvalId}).`,
-          ),
-          outcome: "rejected",
-          approvalId: approval.approvalId,
-          deferredToApproval: true,
-        };
-      }
+  if (options.principal.kind === "scheduler" && !hasLiveGrant()) {
+    const approval = options.approvals.create({
+      kind: "operation",
+      requesterActorId: options.principal.actorId,
+      ownerActorId: options.principal.ownerActorId,
+      targetScope: options.scope,
+      jobRunId: options.jobRunId,
+      entityUris: preview.targetUris,
+      riskLevel: preview.effectiveRiskLevel,
+      canonicalArgsHash: preview.canonicalArgsHash,
+      preimageHash: preview.preimageHash,
+      serverComputedDiff: preview.diffs,
+      title: `Scheduled operation "${options.operationId}" awaiting approval`,
+      message: `Scope=${options.scope}, risk=${preview.effectiveRiskLevel}, affectedRows=${preview.affectedRows}`,
+    });
+    return {
+      summaryText: sanitizeInline(
+        `Operation "${options.operationId}" paused and queued for approval (${approval.approvalId}).`,
+      ),
+      outcome: "rejected",
+      approvalId: approval.approvalId,
+      deferredToApproval: true,
+    };
+  }
+  if (!options.changesets)
+    return { summaryText: "Write blocked: ChangeSet engine unavailable.", outcome: "rejected" };
+  if (options.principal.kind !== "scheduler") {
+    if (!options.uiBridge?.confirmWithId) {
+      return {
+        summaryText: `Operation "${options.operationId}" blocked: persistent execution or approval bridge unavailable.`,
+        outcome: "rejected",
+      };
+    }
 
-      if (!options.uiBridge) {
-        return {
-          summaryText: `Operation "${options.operationId}" blocked: approval bridge unavailable.`,
-          outcome: "rejected",
-        };
-      }
+    const confirmRequest = {
+      title: `Execute ${options.operationId}`,
+      message: `Scope=${options.scope}, risk=${preview.effectiveRiskLevel}, affectedRows=${preview.affectedRows}`,
+      targetScope: options.scope,
+      sessionId: options.sessionId,
+      requesterActorId: options.principal.actorId,
+      riskLevel: preview.effectiveRiskLevel,
+      entityUris: preview.targetUris,
+      canonicalArgsHash: preview.canonicalArgsHash,
+      preimageHash: preview.preimageHash,
+      serverComputedDiff: preview.diffs,
+      signal: options.signal,
+    };
+    const decision = await options.uiBridge.confirmWithId(confirmRequest);
+    approvalId = decision.approvalId;
+    if (!decision.approved || !approvalId) {
+      return {
+        summaryText: sanitizeInline(`Operation "${options.operationId}" denied or timed out.`),
+        outcome: "rejected",
+        ...(approvalId ? { approvalId } : {}),
+      };
+    }
 
-      const confirmRequest = {
-        title: `Execute ${options.operationId}`,
-        message: `Scope=${options.scope}, risk=${preview.effectiveRiskLevel}, affectedRows=${preview.affectedRows}`,
-        targetScope: options.scope,
+    const approved = options.approvals.get(approvalId);
+    if (
+      !approved ||
+      !matchesApprovedPreview(approved, preview, {
+        kind: "tool_call",
         sessionId: options.sessionId,
         requesterActorId: options.principal.actorId,
-        riskLevel: preview.effectiveRiskLevel,
-        entityUris: preview.targetUris,
-        canonicalArgsHash: preview.canonicalArgsHash,
-        preimageHash: preview.preimageHash,
-        serverComputedDiff: preview.diffs,
-        signal: options.signal,
-      };
-      const decision = options.uiBridge.confirmWithId
-        ? await options.uiBridge.confirmWithId(confirmRequest)
-        : { approved: await options.uiBridge.confirm(confirmRequest), approvalId: undefined };
-      approvalId = decision.approvalId;
-      if (!decision.approved) {
-        return {
-          summaryText: sanitizeInline(`Operation "${options.operationId}" denied or timed out.`),
-          outcome: "rejected",
-          ...(approvalId ? { approvalId } : {}),
-        };
-      }
-
-      // CAS preimage check right before execution to guard against TOCTOU drift!
-      const freshPreview = await prepared.preview();
-      if (!sameWritePreview(preview, freshPreview)) {
-        if (approvalId) {
-          options.approvals.markSuperseded(approvalId, "Target state drifted after approval");
-        }
-        return {
-          summaryText: sanitizeInline(
-            `Operation "${options.operationId}" aborted: target state drifted after approval.`,
-          ),
-          outcome: "rejected",
-          ...(approvalId ? { approvalId } : {}),
-        };
-      }
+        affectedRows: preview.affectedRows,
+      })
+    ) {
+      return { summaryText: "Approval does not match the requested write.", outcome: "rejected" };
     }
   }
 
-  let execRes: StepExecutionResult;
-  if (!isReadOnly && options.changesets) {
-    const primaryUri = (preview.targetUris[0] ??
-      `coco:${options.scope}:op/${options.operationId}`) as CanonicalUri;
-    const draft = options.changesets.createDraft(
-      singleWriteDraft({
-        operationId: options.operationId,
-        actor: options.principal,
-        targetScope: options.scope,
-        targetUri: primaryUri,
-        preimageHash: preview.preimageHash,
-        args: prepared.args,
-      }),
-    );
-    let capturedResult: StepExecutionResult | undefined;
-    const executed = await options.changesets.execute({
-      changesetId: draft.changesetId,
+  const primaryUri = (preview.targetUris[0] ??
+    `coco:${options.scope}:op/${options.operationId}`) as CanonicalUri;
+  const draft = options.changesets.createDraft(
+    singleWriteDraft({
+      operationId: options.operationId,
       actor: options.principal,
-      approvalId,
-      readPreimage: async () =>
-        sameWritePreview(preview, await prepared.preview()) ? preview.preimageHash : null,
-      runStep: async () => {
-        if (options.signal?.aborted || (options.principal.kind === "scheduler" && !hasLiveGrant()))
-          return { outcome: "rejected", errorMessage: "Authorization no longer current" };
-        capturedResult = await prepared.execute();
-        return capturedResult;
-      },
-    });
-    const step = executed.steps[0];
-    if (capturedResult) {
-      execRes = capturedResult;
-    } else if (step?.outcome === "rejected") {
-      execRes = {
-        outcome: "rejected",
-        errorMessage: step.errorMessage ?? "Operation rejected",
-      };
-    } else {
-      execRes = {
-        outcome: "unknown",
-        errorMessage: step?.errorMessage ?? "Execution outcome is unknown",
-        recoveryHint: step?.recoveryHint ?? undefined,
-      };
-    }
-  } else {
-    try {
-      execRes = await prepared.execute();
-    } catch (err) {
-      if (!isReadOnly) {
-        execRes = {
-          outcome: "unknown",
-          errorMessage: toErrorMessage(err),
-          recoveryHint: `Verify remote state of "${options.operationId}" read-only before retrying`,
-        };
-      } else {
-        throw err;
-      }
-    }
-  }
-
-  return execRes;
+      targetScope: options.scope,
+      targetUri: primaryUri,
+      preimageHash: preview.preimageHash,
+      args: prepared.args,
+    }),
+  );
+  let capturedResult: StepExecutionResult | undefined;
+  const executed = await options.changesets.execute({
+    changesetId: draft.changesetId,
+    actor: options.principal,
+    approvalId,
+    readPreimage: async () =>
+      sameWritePreview(preview, await prepared.preview()) ? preview.preimageHash : null,
+    runStep: async () => {
+      if (options.signal?.aborted || (options.principal.kind === "scheduler" && !hasLiveGrant()))
+        return { outcome: "rejected", errorMessage: "Authorization no longer current" };
+      capturedResult = await prepared.execute();
+      return capturedResult;
+    },
+  });
+  const step = executed.steps[0];
+  if (capturedResult) return capturedResult;
+  if (step?.outcome === "rejected")
+    return {
+      outcome: "rejected",
+      errorMessage: executed.preimageConflicts.includes(step.stepId)
+        ? "Target state drifted after preview."
+        : (step.errorMessage ?? "Operation rejected"),
+    };
+  return {
+    outcome: "unknown",
+    errorMessage: step?.errorMessage ?? "Execution outcome is unknown",
+    recoveryHint: step?.recoveryHint ?? undefined,
+  };
 }
 
 export async function invokeGuardedOperation(

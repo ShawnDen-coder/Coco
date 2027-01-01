@@ -156,6 +156,10 @@ export function createOperationRegistry(): OperationRegistry {
         assertCurrent();
         return {
           ...preview,
+          // Providers may reuse arrays between reads. A later preview must never
+          // mutate the target or diff already shown to an approver.
+          targetUris: [...preview.targetUris],
+          diffs: structuredClone(preview.diffs),
           effectiveRiskLevel,
           canonicalArgsHash: computeCanonicalArgsHash(parsed.data),
         };

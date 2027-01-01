@@ -10,8 +10,11 @@ import {
 } from "../src/bridge/plugin-tools.js";
 import { createPersistentApprovalStore } from "../src/domain/approvals.js";
 import { createAuditLogger } from "../src/domain/audit.js";
+import { localPrincipal } from "../src/domain/auth.js";
+import { createChangeSetEngine } from "../src/domain/changesets.js";
 import { createDataSnapshotStore } from "../src/domain/data-snapshots.js";
 import { createOperationRegistry } from "../src/domain/operations.js";
+import { createHeadlessUiBridge } from "../src/domain/pi-ui-bridge.js";
 import { createPluginHost } from "../src/domain/plugin-loader.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
 
@@ -533,10 +536,24 @@ describe("buildReadOnlyPluginTools", () => {
         },
       );
 
+      const uiBridge = createHeadlessUiBridge({
+        approvals,
+        defaultTimeoutMs: 3000,
+        onApprovalCreated: ({ approvalId, targetScope }) => {
+          approvals.resolve({
+            approvalId,
+            targetScope,
+            actor: localPrincipal(),
+            decision: "approve",
+          });
+          uiBridge.notifySettled(approvalId, true);
+        },
+      });
       const metaTools = buildCliMetaTools(operations, host, {
         approvals,
         dataSnapshots,
-        uiBridge: { confirm: async () => true } as never,
+        changesets: createChangeSetEngine(db, { approvals }),
+        uiBridge,
         sessionId: "sess-rec",
       });
       const call = metaTools.find((t) => t.name === "cli_call");

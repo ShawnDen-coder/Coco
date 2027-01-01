@@ -1,6 +1,6 @@
 import { AppError, toErrorMessage } from "../errors.js";
 import type { CanonicalUri } from "../types/primitives.js";
-import { assertApprovalUsable } from "./approvals.js";
+import { assertApprovalUsable, matchesApprovedPreview } from "./approvals.js";
 import { computeCanonicalArgsHash } from "./canonical.js";
 import { singleWriteDraft } from "./changesets.js";
 import { operationPolicy } from "./operation-policy.js";
@@ -70,6 +70,28 @@ function restoreRequest(
     entityUris: saved.request.entityUris,
     expectedPreimageHash: saved.request.expectedPreimageHash,
   };
+}
+
+async function readOperationResult(prepared: PreparedOperation, preimageHash: string) {
+  try {
+    const res = await prepared.execute();
+    if (res.outcome === "confirmed")
+      return {
+        status: "applied" as const,
+        result: {
+          outcome: res.outcome,
+          data: res.data ?? null,
+          details: res.details ?? null,
+          preimageHash,
+        },
+      };
+    return {
+      status: res.outcome === "unknown" ? ("unknown" as const) : ("rejected" as const),
+      result: { error: res.errorMessage ?? "Read operation failed", outcome: res.outcome },
+    };
+  } catch (err) {
+    return { status: "failed" as const, result: { error: toErrorMessage(err) } };
+  }
 }
 
 export async function executeUiOperation(
@@ -152,11 +174,19 @@ export async function executeUiOperation(
         : undefined;
     const expectedHashForCas =
       input.expectedPreimageHash ?? approved?.preimageHash ?? preview.preimageHash;
-    if (
-      !policy.isReadOnly &&
-      (expectedHashForCas !== preview.preimageHash ||
-        (approved?.preimageHash && approved.preimageHash !== preview.preimageHash))
-    ) {
+    const impact = prior?.result;
+    const changedApproval =
+      approved &&
+      !matchesApprovedPreview(approved, preview, {
+        kind: "operation",
+        sessionId,
+        requesterActorId: input.actor.actorId,
+        affectedRows:
+          impact && typeof impact === "object" && "affectedRows" in impact
+            ? impact.affectedRows
+            : undefined,
+      });
+    if (changedApproval || (!policy.isReadOnly && expectedHashForCas !== preview.preimageHash)) {
       if (approvalId) approvals?.markSuperseded(approvalId, "Remote state changed after preview");
       const conflict = upsertState({
         ...previewed,
@@ -180,31 +210,8 @@ export async function executeUiOperation(
       return conflict;
     }
     if (policy.isReadOnly) {
-      try {
-        const res = await prepared.execute();
-        if (res.outcome === "confirmed")
-          return upsertState({
-            ...previewed,
-            status: "applied",
-            result: {
-              outcome: res.outcome,
-              data: res.data ?? null,
-              details: res.details ?? null,
-              preimageHash: preview.preimageHash,
-            },
-          });
-        return upsertState({
-          ...previewed,
-          status: res.outcome === "unknown" ? "unknown" : "rejected",
-          result: { error: res.errorMessage ?? "Read operation failed", outcome: res.outcome },
-        });
-      } catch (err) {
-        return upsertState({
-          ...previewed,
-          status: "failed",
-          result: { error: toErrorMessage(err) },
-        });
-      }
+      const result = await readOperationResult(prepared, preview.preimageHash);
+      return upsertState({ ...previewed, ...result });
     }
     if (policy.needsApproval && !approvalId && approvals) {
       const approval = approvals.create({
