@@ -94,6 +94,7 @@ export interface ChangeSetEngine {
     steps: ChangeSetStepInput[];
   }): ChangeSetRecord;
   get(changesetId: string): ChangeSetRecord | null;
+  outcomeForKey(key: string): ChangeSetStepOutcome | null;
   list(limit?: number): ChangeSetRecord[];
   execute(input: {
     changesetId: string;
@@ -344,6 +345,12 @@ export function createChangeSetEngine(
     },
 
     get: loadRecord,
+    outcomeForKey: (key) =>
+      domainDb.orm
+        .select({ outcome: changesetSteps.outcome })
+        .from(changesetSteps)
+        .where(eq(changesetSteps.idempotencyKey, key))
+        .get()?.outcome ?? null,
 
     list: (limit = DEFAULT_RUN_LIST_LIMIT) => {
       const bounded = clampLimit(limit, DEFAULT_RUN_LIST_LIMIT, MAX_RUN_LIST_LIMIT);

@@ -6,6 +6,8 @@ import {
   MAX_RUN_LIST_LIMIT,
 } from "../../constants.js";
 import { hasRole } from "../../domain/auth.js";
+import { computeCanonicalArgsHash } from "../../domain/canonical.js";
+import type { ChangeSetEngine } from "../../domain/changesets.js";
 import {
   SaveUserHookRuleInputSchema,
   UserMcpServerEntrySchema,
@@ -226,7 +228,61 @@ export const extensionRouter = {
     })),
 };
 
+const viewEntry = z.strictObject({
+  sessionId: z.string().min(1).max(200),
+  viewId: z.string().regex(/^[a-z][a-z0-9-]{0,47}$/),
+  sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
+});
+type ViewCall = { pluginName: string; operationId: string; entry: z.infer<typeof viewEntry> };
+function entryKey(actor: string, call: ViewCall) {
+  const { sessionId, viewId, sourceHash } = call.entry;
+  return (
+    "view:" +
+    computeCanonicalArgsHash([
+      actor,
+      sessionId,
+      call.pluginName,
+      viewId,
+      sourceHash,
+      call.operationId,
+    ])
+  );
+}
+// Cover the asynchronous approval interval before ChangeSet reserves its durable key.
+const pendingEntries = new WeakMap<ChangeSetEngine, Set<string>>();
+function pendingFor(engine: ChangeSetEngine) {
+  let keys = pendingEntries.get(engine);
+  if (!keys) {
+    keys = new Set();
+    pendingEntries.set(engine, keys);
+  }
+  return keys;
+}
+function entryStatus(engine: ChangeSetEngine, key: string) {
+  if (pendingFor(engine).has(key)) return "pending" as const;
+  const outcome = engine.outcomeForKey(key);
+  if (outcome === "in_flight") return "pending" as const;
+  return outcome === "not_attempted" ? ("unknown" as const) : outcome;
+}
+
 export const pluginRouter = {
+  submissionStatus: operator
+    .input(
+      z.strictObject({
+        pluginName: z.string().min(1).max(120),
+        operationId: z.string().min(1).max(180),
+        entry: viewEntry,
+      }),
+    )
+    .handler(({ context, input }) => {
+      context.bridge.assertSessionAccess(input.entry.sessionId, context.principal);
+      if (!context.pluginHost?.ownsOperation(input.pluginName, input.operationId))
+        throw new AppError("UNAUTHORIZED", "Inactive plugin operation");
+      return entryStatus(
+        requireDep(context.changesets, "ChangeSet engine"),
+        entryKey(context.principal.actorId, input),
+      );
+    }),
   list: base.handler(({ context }) => ({
     active: (context.pluginHost?.listActivated() ?? []).map((p) => ({
       name: p.name,
@@ -284,6 +340,7 @@ export const pluginRouter = {
         pluginName: z.string().trim().min(1).max(120),
         operationId: z.string().trim().min(1).max(180),
         input: z.unknown().optional(),
+        entry: viewEntry.optional(),
       }),
     )
     .handler(async ({ input, context }) => {
@@ -313,10 +370,26 @@ export const pluginRouter = {
         ? context.bridge.pluginApprovalContext(context.principal)
         : undefined;
       let result: Awaited<ReturnType<typeof operations.execute>>;
+      const key = input.entry
+        ? entryKey(context.principal.actorId, { ...input, entry: input.entry })
+        : undefined;
+      if (key) {
+        if (!approval || approval.sessionId !== input.entry?.sessionId)
+          throw new AppError(
+            "CONFLICT",
+            "View session changed or operation does not require approval",
+          );
+        const engine = requireDep(context.changesets, "ChangeSet engine");
+        const status = entryStatus(engine, key);
+        if (status)
+          throw new AppError("CONFLICT", "This submission already has an execution record");
+        pendingFor(engine).add(key);
+      }
       try {
         if (approval) {
           const guarded = await executeGuardedOperation({
             ...approval,
+            idempotencyKey: key,
             operations,
             principal: context.principal,
             scope,
@@ -358,6 +431,8 @@ export const pluginRouter = {
           };
         }
         throw err;
+      } finally {
+        if (key && context.changesets) pendingFor(context.changesets).delete(key);
       }
       context.audit?.record({
         actorId: context.principal.actorId,
