@@ -1,8 +1,10 @@
-import { AlertTriangle, BarChart3, Loader2, RefreshCw } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { AlertTriangle, BarChart3, ChevronRight, Loader2, RefreshCw } from "lucide-react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { getErrorMessage, hasErrorCode } from "@/lib/errors";
 import { type DataSnapshotPageDto, orpc, type ToolCallView } from "@/lib/orpc";
 import { renderPeople } from "./person";
+import { TableControls, type TableExplorer, type TableRow } from "./table-controls";
 
 export function formatCell(value: unknown): string {
   if (value === null || value === undefined) return "—";
@@ -182,7 +184,9 @@ export function DataTableView({
   onOffsetChange,
   renderCell,
   rowKeyFor,
+  explore,
 }: {
+  explore?: TableExplorer;
   columns: Array<{ key: string; label: string }>;
   columnFormats?: ColumnFormats;
   rows: Array<Record<string, unknown>>;
@@ -199,7 +203,7 @@ export function DataTableView({
   ) => ReactNode;
   rowKeyFor?: (row: Record<string, unknown>, rowIdx: number) => string;
 }) {
-  const displayColumns = columns.map((col) => {
+  const available = columns.map((col) => {
     // Historical tables have only a label. Never infer minutes from "duration" alone.
     const format =
       columnFormats?.[col.key] ??
@@ -208,48 +212,167 @@ export function DataTableView({
         : undefined);
     return { ...col, format, label: format === "workMinutes" ? "工时（天）" : col.label };
   });
+  const [search, setSearch] = useState("");
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [snapshotRow, setSnapshotRow] = useState<TableRow>();
+  const displayColumns = available.filter((col) => !hidden.includes(col.key));
+  function cell(row: TableRow, col: (typeof available)[number], index: number) {
+    if (col.format === "workMinutes") return workdays(row[col.key]);
+    return (
+      renderPeople(row[col.key], col.format === "person") ??
+      (renderCell ? renderCell(row, col, index) : formatCell(row[col.key]))
+    );
+  }
+  function text(row: TableRow, key: string) {
+    if (explore?.cellText) return explore.cellText(row, key);
+    const value = row[key];
+    const label = (item: unknown) =>
+      item && typeof item === "object" && "name" in item && typeof item.name === "string"
+        ? item.name
+        : formatCell(item);
+    return Array.isArray(value) ? value.map(label).join("、") : label(value);
+  }
+  const term = search.trim().toLowerCase();
+  const matches = term
+    ? rows.filter((row) =>
+        displayColumns.some(({ key }) => text(row, key).toLowerCase().includes(term)),
+      )
+    : rows;
+  const selected = explore?.onInspect ? explore.detail?.row : snapshotRow;
+  function filter(value: string) {
+    setSearch(value);
+    setSnapshotRow(undefined);
+    explore?.onInspect?.(null);
+  }
   return (
-    <div className="space-y-2">
+    <div className="min-w-0 space-y-2">
       <SnapshotStatusNotice loading={loading} error={error} />
-      <div className="overflow-x-auto rounded-lg border border-border/70">
-        <table className="w-full border-collapse text-left text-footnote">
-          <thead className="bg-muted/45 text-muted-foreground">
-            <tr>
+      {explore && (
+        <TableControls
+          explore={explore}
+          columns={available}
+          search={search}
+          onSearch={filter}
+          total={rows.length}
+          matched={matches.length}
+          hidden={hidden}
+          setHidden={setHidden}
+        />
+      )}
+      <div
+        className={
+          explore
+            ? "@container max-h-[min(56vh,32rem)] overflow-auto rounded-lg border border-border/70"
+            : "overflow-x-auto rounded-lg border border-border/70"
+        }
+      >
+        <table
+          aria-label={explore?.label}
+          className={
+            explore
+              ? "w-full border-collapse text-left text-subheadline tabular-nums"
+              : "w-full border-collapse text-left text-footnote"
+          }
+        >
+          <thead
+            className={
+              explore
+                ? "sticky top-0 z-10 bg-background text-footnote text-muted-foreground"
+                : "text-muted-foreground"
+            }
+          >
+            <tr className="bg-muted/45">
               {displayColumns.map((col) => (
-                <th key={col.key} className="whitespace-nowrap px-3 py-1.5 font-medium">
+                <th scope="col" key={col.key} className="whitespace-nowrap px-3 py-2 font-medium">
                   {col.label}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-border/60">
-            {rows.length === 0 ? (
+          <tbody className={explore ? undefined : "divide-y divide-border/60"}>
+            {matches.length === 0 ? (
               <tr>
                 <td
-                  colSpan={Math.max(1, columns.length)}
+                  colSpan={Math.max(1, displayColumns.length)}
                   className="px-3 py-4 text-center text-muted-foreground"
                 >
-                  暂无数据
+                  {term ? "本页没有匹配的记录" : explore ? "本页没有记录" : "暂无数据"}
                 </td>
               </tr>
             ) : (
-              rows.map((row, rowIdx) => {
+              matches.map((row, rowIdx) => {
                 const rowKey =
                   rowKeyFor?.(row, rowIdx) ??
                   (typeof row.id === "string" || typeof row.id === "number"
                     ? `id:${String(row.type ?? "")}:${row.id}:${rowIdx}`
                     : `${columns.map((c) => formatCell(row[c.key])).join("|")}:${rowIdx}`);
+                const expanded = selected === row;
                 return (
-                  <tr key={rowKey} className="hover:bg-muted/25">
-                    {displayColumns.map((col, colIdx) => (
-                      <td key={col.key} className="px-3 py-1.5 align-top text-foreground">
-                        {col.format === "workMinutes"
-                          ? workdays(row[col.key])
-                          : (renderPeople(row[col.key], col.format === "person") ??
-                            (renderCell ? renderCell(row, col, colIdx) : formatCell(row[col.key])))}
-                      </td>
-                    ))}
-                  </tr>
+                  <Fragment key={rowKey}>
+                    <tr className={expanded ? "bg-muted/45" : "hover:bg-muted/25"}>
+                      {displayColumns.map((col, colIdx) => (
+                        <td
+                          key={col.key}
+                          className={
+                            explore
+                              ? "max-w-64 truncate px-3 py-2 align-top text-foreground"
+                              : "px-3 py-1.5 align-top text-foreground"
+                          }
+                        >
+                          {explore && colIdx === 0 ? (
+                            <span className="inline-flex items-start gap-1.5">
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="-ml-2 -my-1"
+                                disabled={loading || explore.busy}
+                                aria-expanded={expanded}
+                                aria-label={`${expanded ? "收起" : "查看"}详情：${text(row, col.key)}`}
+                                onClick={() =>
+                                  explore.onInspect
+                                    ? explore.onInspect(expanded ? null : row)
+                                    : setSnapshotRow(expanded ? undefined : row)
+                                }
+                              >
+                                <ChevronRight
+                                  aria-hidden
+                                  className={
+                                    expanded
+                                      ? "size-4 rotate-90 motion-safe:transition-transform"
+                                      : "size-4 motion-safe:transition-transform"
+                                  }
+                                />
+                              </Button>
+                              <span className="max-w-64 truncate">{cell(row, col, colIdx)}</span>
+                            </span>
+                          ) : (
+                            cell(row, col, colIdx)
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                    {explore && expanded && (
+                      <tr>
+                        <td colSpan={displayColumns.length} className="bg-muted/20 px-4 py-3">
+                          <section
+                            className="sticky left-4 w-[calc(100cqi-2rem)]"
+                            aria-label={explore.onInspect ? "最新详情" : "本次查询详情"}
+                          >
+                            <dl className="grid grid-cols-[fit-content(35%)_minmax(0,1fr)] gap-x-4 gap-y-2">
+                              {displayColumns.map((col, i) => (
+                                <div className="contents" key={col.key}>
+                                  <dt className="break-words text-muted-foreground">{col.label}</dt>
+                                  <dd className="whitespace-pre-wrap break-words">
+                                    {cell(explore.detail?.values ?? row, col, i)}
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </section>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })
             )}
@@ -265,7 +388,10 @@ export function DataTableView({
             <button
               type="button"
               disabled={offset <= 0 || loading}
-              onClick={() => onOffsetChange(Math.max(0, offset - limit))}
+              onClick={() => {
+                filter("");
+                onOffsetChange(Math.max(0, offset - limit));
+              }}
               className="rounded border border-border px-2 py-0.5 hover:bg-muted disabled:opacity-40 cursor-pointer"
             >
               上一页
@@ -273,7 +399,10 @@ export function DataTableView({
             <button
               type="button"
               disabled={!page.hasMore || loading}
-              onClick={() => onOffsetChange(offset + limit)}
+              onClick={() => {
+                filter("");
+                onOffsetChange(offset + limit);
+              }}
               className="rounded border border-border px-2 py-0.5 hover:bg-muted disabled:opacity-40 cursor-pointer"
             >
               下一页

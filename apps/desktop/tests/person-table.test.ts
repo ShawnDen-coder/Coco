@@ -97,6 +97,32 @@ it("renders an existing OpenUI snapshot with person identities and eight-hour wo
   expect(rows).toEqual(original);
 });
 
+it("inspects and filters the columns of an answer in place without a second query", async () => {
+  mockPage();
+  const getPage = vi.mocked(orpc.dataRef.getPage);
+  getPage.mockClear();
+  render(
+    card(
+      'root = Card("任务", null, [], null, null, [tbl])\n' +
+        `tbl = DataTable(${JSON.stringify(columns)}, null, "r1", 20)`,
+    ),
+  );
+  const table = await screen.findByRole("table", { name: "查询结果" });
+  const search = screen.getByRole("searchbox", { name: "筛选本页" });
+  fireEvent.change(search, { target: { value: "王明" } });
+  expect(within(table).getAllByRole("row")).toHaveLength(3);
+  fireEvent.click(within(table).getByRole("button", { name: /查看详情.*李华/ }));
+  expect(within(table).getByRole("region", { name: "本次查询详情" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "显示列" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "负责人" }));
+  expect(within(table).queryByRole("columnheader", { name: "负责人" })).toBeNull();
+  expect(within(table).getByText("本页没有匹配的记录")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+  expect(document.activeElement).toBe(search);
+  expect(within(table).getAllByRole("row")).toHaveLength(6);
+  expect(getPage).toHaveBeenCalledOnce();
+});
+
 it("uses only the matching receipt's formats for explicit and process tables", async () => {
   mockPage();
   const tool: ToolCallView = {

@@ -203,6 +203,8 @@ export const DataTable = defineComponent({
 
     return (
       <DataTableView
+        key={activeDataRef}
+        explore={page && activeDataRef && !loadError ? { label: "查询结果" } : undefined}
         columns={props.columns}
         columnFormats={columnFormats}
         rows={resolvedRows}

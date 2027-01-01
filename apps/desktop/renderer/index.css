@@ -695,6 +695,15 @@ textarea,
   padding-left: 68px;
 }
 
+/* Forced colors remove box shadows, including the usual keyboard focus ring. */
+@media (forced-colors: active) {
+  html[data-focus-modality="keyboard"]
+    :is(button, a, [role="button"], input, select):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 /* Zero pointer-mode focus rings so closing dialogs never leaves a stray outline (Lody pattern) */
 [data-focus-modality="pointer"] {
   --focus-ring-width: 0px;
