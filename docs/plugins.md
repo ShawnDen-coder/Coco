@@ -73,7 +73,12 @@ builder.appView(
 return host.renderViewLink?.("create", { title: "示例" });
 ```
 
-上例传递的是候选值，最多 8 KiB。不要传凭据、令牌或确认状态。打开后重新读取字段定义，校验输入并预览。需要审批的单次提交使用 `submission.submit(operationId, input)`；重新打开时先查 `submission.status(operationId)`。关闭视图会丢弃未提交的编辑，已登记的执行结果由 ChangeSet 保存。结果未知时先核实，不能自动重试。不同回答中的入口不能互相防重。
+上例传递的是候选值，最多 8 KiB。不要传凭据、令牌或确认状态。关闭视图会丢弃未提交的编辑，ChangeSet 会保留已登记的执行结果。每次打开视图时，先查 `submission.status(operationId)`：
+
+- `null`、`not_attempted`（未派发）或 `rejected`（明确拒绝）：重新读取字段定义，校验输入并预览。用户确认后才调用 `submission.submit(operationId, input)` 申请审批。审批取消或超时不会派发，也不会覆盖上次执行记录。
+- `pending` 或 `confirmed`：显示当前状态，不再提交。`unknown`：先只读核实，不能自动重试。
+
+同一回答入口重载后仍能查到原操作的记录。不同回答中的入口不能互相防重。
 
 核对已有记录时，注册 `{ requires: "selection" }`，在 `renderResources` 的选项中把 `selectionView` 设为该视图 ID。用户从当前页选择最多 20 条记录。宿主复核归属、权限、记录内容和草稿版本，一次性交接只读值，随即释放临时工作区。用 `renderSelection?.()` 沿用表格中的字段名称和格式。选择不授予写权限。
 
