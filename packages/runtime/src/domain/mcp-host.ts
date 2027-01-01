@@ -205,16 +205,7 @@ export interface McpHost {
   closeAll(): Promise<void>;
 }
 
-export function createMcpHost(options: {
-  pluginStateRootDir: string;
-  policy?: RunPolicy;
-  audit?: AuditLogger;
-  stripEnv?: (env: NodeJS.ProcessEnv) => void;
-}): McpHost {
-  const servers = new Map<string, ConnectedMcpServer>();
-  const connecting = new Map<string, Client>();
-  const statuses = new Map<string, McpServerStatus>();
-  const toolsByName = new Map<string, McpToolDescriptor>();
+function createToolNameReservation() {
   // Reserve names for the life of the host so a reconnect cannot redirect an
   // already approved call to another tool with the same sanitized spelling.
   const identitiesByName = new Map<string, string>();
@@ -234,6 +225,19 @@ export function createMcpHost(options: {
     identitiesByName.set(name, identity);
     return name;
   }
+  return reserveName;
+}
+export function createMcpHost(options: {
+  pluginStateRootDir: string;
+  policy?: RunPolicy;
+  audit?: AuditLogger;
+  stripEnv?: (env: NodeJS.ProcessEnv) => void;
+}): McpHost {
+  const servers = new Map<string, ConnectedMcpServer>();
+  const connecting = new Map<string, Client>();
+  const statuses = new Map<string, McpServerStatus>();
+  const toolsByName = new Map<string, McpToolDescriptor>();
+  const reserveName = createToolNameReservation();
   const configs = new Map<
     string,
     {
@@ -544,7 +548,7 @@ export function createMcpHost(options: {
     },
 
     deactivatePlugin: async (name) => {
-      const keys = [...configs.keys()].filter((key) => key.startsWith(pluginOwner(name) + "/"));
+      const keys = [...configs.keys()].filter((key) => key.startsWith(`${pluginOwner(name)}/`));
       await Promise.all(
         keys.map((key) => {
           statuses.delete(key);

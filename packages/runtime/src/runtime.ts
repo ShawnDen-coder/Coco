@@ -138,6 +138,88 @@ async function ensureDataLayout(dataDir: string) {
   };
 }
 
+function createPluginComponents(
+  skillsDir: string,
+  pluginIssues: PluginDiscoveryIssue[],
+  pluginHooks: PluginHooksRegistry,
+  mcpHost: McpHost,
+) {
+  const pluginHints = new Map<string, PluginDiscovery>();
+  const skillsByPlugin = new Map<string, string[]>();
+  // Pi's loader retains this array across reloads; keep the personal directory
+  // first and replace the enabled plugin paths in place.
+  const skillPaths: string[] = [skillsDir];
+  let skillRevision = 0;
+  // RPC contexts retain this array by reference. A package recovery must not
+  // erase independent component failures, or vice versa.
+  const clearIssues = (name: string, scope: "package" | "component") => {
+    for (let i = pluginIssues.length - 1; i >= 0; i--) {
+      const issue = pluginIssues[i];
+      if (issue?.name === name && (issue.component ? "component" : "package") === scope)
+        pluginIssues.splice(i, 1);
+    }
+  };
+  const callbacks: Pick<
+    Parameters<typeof createPluginManager>[0],
+    "onPackageIssueChanged" | "onComponentsChanged"
+  > = {
+    onPackageIssueChanged: ({ name, version }, error) => {
+      clearIssues(name, "package");
+      if (error !== undefined)
+        pluginIssues.push({ name, version, reason: "load_error", message: error });
+    },
+    onComponentsChanged: async (name, plugin) => {
+      if (plugin?.manifest.discovery) pluginHints.set(name, plugin.manifest.discovery);
+      else pluginHints.delete(name);
+      pluginHooks.unregisterPlugin(name);
+      const closed = mcpHost.deactivatePlugin(name);
+      const previous = skillsByPlugin.delete(name);
+      clearIssues(name, "component");
+      const paths = plugin ? pluginSkillPaths(plugin.pluginDir, plugin.manifest) : [];
+      if (paths.length) skillsByPlugin.set(name, paths);
+      if (paths.length || previous) {
+        skillRevision++;
+        skillPaths.splice(1, skillPaths.length - 1, ...[...skillsByPlugin.values()].flat());
+      }
+      if (!plugin) {
+        await closed;
+        return;
+      }
+      const report = (component: "Hooks" | "MCP", error: unknown) => {
+        pluginIssues.push({
+          name,
+          component,
+          version: plugin.manifest.version,
+          reason: "load_error",
+          message: `Portable ${component}: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      };
+      try {
+        pluginHooks.registerPlugin(name, plugin.pluginDir);
+      } catch (err) {
+        report("Hooks", err);
+      }
+      await Promise.all([
+        closed,
+        mcpHost.activatePlugin(name, plugin.pluginDir).catch((err) => report("MCP", err)),
+      ]);
+    },
+  };
+  return {
+    callbacks,
+    skills: {
+      additionalSkillPaths: skillPaths,
+      pluginHints,
+      skillOwner(filePath: string) {
+        for (const [owner, roots] of skillsByPlugin) {
+          if (roots.some((root) => isInsideRoot(root, filePath))) return owner;
+        }
+        return undefined;
+      },
+      getSkillRevision: () => skillRevision,
+    },
+  };
+}
 export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey) {
   const instanceLock = acquireInstanceLock(config.dataDir);
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -150,7 +232,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
   let mcpUserConfig: UserMcpHooksConfigStore | undefined;
   let pluginHooks: PluginHooksRegistry | undefined;
   let stopPluginWatcher: (() => Promise<void>) | undefined;
-  let pluginIssues: PluginDiscoveryIssue[] = [];
+  const pluginIssues: PluginDiscoveryIssue[] = [];
   let scheduler: ReturnType<typeof createScheduler> | undefined;
   let maintenance: ReturnType<typeof createMaintenanceWorker> | undefined;
   let bridge: CocoBridge | undefined;
@@ -249,65 +331,10 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       // Fail closed: allow only explicitly configured commands and outbound URL prefixes.
       policy: pluginRunPolicy,
     });
-    const pluginHints = new Map<string, PluginDiscovery>();
-    const skillsByPlugin = new Map<string, string[]>();
-    // Pi's loader retains this array across reloads; keep the personal directory
-    // first and replace the enabled plugin paths in place.
-    const skillPaths: string[] = [dirs.skillsDir];
-    let skillRevision = 0;
-    // RPC contexts retain this array by reference. A package recovery must not
-    // erase independent component failures, or vice versa.
-    const clearIssues = (name: string, scope: "package" | "component") => {
-      for (let i = pluginIssues.length - 1; i >= 0; i--) {
-        const issue = pluginIssues[i];
-        if (issue?.name === name && (issue.component ? "component" : "package") === scope)
-          pluginIssues.splice(i, 1);
-      }
-    };
+    const components = createPluginComponents(dirs.skillsDir, pluginIssues, pluginHooks, mcpHost);
     pluginManager = createPluginManager({
       onRemove: connections?.remove,
-      onPackageIssueChanged: ({ name, version }, error) => {
-        clearIssues(name, "package");
-        if (error !== undefined)
-          pluginIssues.push({ name, version, reason: "load_error", message: error });
-      },
-      onComponentsChanged: async (name, plugin) => {
-        if (!pluginHooks || !mcpHost) return;
-        if (plugin?.manifest.discovery) pluginHints.set(name, plugin.manifest.discovery);
-        else pluginHints.delete(name);
-        pluginHooks.unregisterPlugin(name);
-        const closed = mcpHost.deactivatePlugin(name);
-        const previous = skillsByPlugin.delete(name);
-        clearIssues(name, "component");
-        const paths = plugin ? pluginSkillPaths(plugin.pluginDir, plugin.manifest) : [];
-        if (paths.length) skillsByPlugin.set(name, paths);
-        if (paths.length || previous) {
-          skillRevision++;
-          skillPaths.splice(1, skillPaths.length - 1, ...[...skillsByPlugin.values()].flat());
-        }
-        if (!plugin) {
-          await closed;
-          return;
-        }
-        const report = (component: "Hooks" | "MCP", error: unknown) => {
-          pluginIssues.push({
-            name,
-            component,
-            version: plugin.manifest.version,
-            reason: "load_error",
-            message: `Portable ${component}: ${error instanceof Error ? error.message : String(error)}`,
-          });
-        };
-        try {
-          pluginHooks.registerPlugin(name, plugin.pluginDir);
-        } catch (err) {
-          report("Hooks", err);
-        }
-        await Promise.all([
-          closed,
-          mcpHost.activatePlugin(name, plugin.pluginDir).catch((err) => report("MCP", err)),
-        ]);
-      },
+      ...components.callbacks,
       dataDir: config.dataDir,
       pluginsRootDir: dirs.pluginsDir,
       catalogDirs: [config.pluginCatalogDir ?? resolve(import.meta.dirname, "../../../packages")],
@@ -320,7 +347,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       host: pluginHost,
       loadDisabled: true,
     });
-    pluginIssues = discovered.issues;
+    pluginIssues.push(...discovered.issues);
     for (const plugin of discovered.pluginDirs) await pluginManager.syncComponents(plugin.name);
     for (const userServer of mcpUserConfig.listUserServers()) {
       try {
@@ -449,15 +476,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       mcpHost,
       mcpPolicy,
       pluginHooks,
-      additionalSkillPaths: skillPaths,
-      pluginHints,
-      skillOwner(filePath) {
-        for (const [owner, roots] of skillsByPlugin) {
-          if (roots.some((root) => isInsideRoot(root, filePath))) return owner;
-        }
-        return undefined;
-      },
-      getSkillRevision: () => skillRevision,
+      ...components.skills,
     });
 
     let started = false;
