@@ -18,6 +18,7 @@ export type TypedRendererPluginHost<
 /** Optional scope picker for a read-only resource table. Hints never grant access. */
 export interface ResourceTableOptions {
   scopeLabel: string;
+  scopeName?: string;
   initialScope?: string;
   /** Called only when the link has no scope. Return null to show the picker. */
   bindDefaultScope?(): Promise<{ label: string } | { error: string } | null>;

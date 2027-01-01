@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { loadAndStripEnv } from "../src/config.js";
 
 describe("loadAndStripEnv", () => {
+  it("leaves plugin trust to the distribution, including explicit empty overrides", () => {
+    for (const source of [{}, { COCO_PLUGIN_ALLOWED_COMMANDS: "", COCO_PLUGIN_ALLOWED_URLS: "" }]) {
+      expect(loadAndStripEnv({ DATA_DIR: ".", ...source }, {})).toMatchObject({
+        pluginAllowedCommands: [],
+        pluginAllowedUrls: [],
+      });
+    }
+    expect(
+      loadAndStripEnv({ DATA_DIR: ".", COCO_PLUGIN_ALLOWED_COMMANDS: "foo, bar" }, {})
+        .pluginAllowedCommands,
+    ).toEqual(["foo", "bar"]);
+  });
   it("loads only DEEPSEEK_API_KEY and strips all sensitive env vars from process.env", () => {
     const processEnv: NodeJS.ProcessEnv = {
       COCO_ACCESS_TOKEN: "top-secret",

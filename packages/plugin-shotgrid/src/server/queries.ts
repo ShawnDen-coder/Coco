@@ -375,7 +375,12 @@ export function declareQueries(builder: Builder, { getActiveEnv, runCli }: Clien
               operationId: OP_FIND,
               statusField: "sg_status_list",
               ...(input.entity === "Task"
-                ? { columnFormats: { task_assignees: "person", duration: "workMinutes" } }
+                ? {
+                    columnFormats: {
+                      task_assignees: "person",
+                      duration: { type: "duration", minutesPerWorkday: 480 },
+                    },
+                  }
                 : {}),
             },
           },

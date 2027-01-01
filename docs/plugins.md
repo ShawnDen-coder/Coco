@@ -45,6 +45,10 @@ const result = await invokeOperation(greet, { name: "Coco" });
 
 插件知道如何连接具体系统。宿主负责能力归属、调用策略和审批。分进程不能隔离恶意插件，只安装可信来源的代码。普通工具的预览可能进入模型请求，请在插件返回数据前去掉不必要的字段。敏感操作请先读[执行与恢复](/execution)。
 
+表格按字段声明显示时长。原值用分钟，例如 `columnFormats: { effort: { type: "duration", minutesPerWorkday: 360 } }` 将 720 分钟显示为 2 人天。省略换算比例时显示分钟。列名不触发换算；旧快照的 `workMinutes` 仍按每天 480 分钟回放。范围选择器可用 `scopeName` 指定业务名称。
+
+Runtime 默认不允许插件启动命令或访问外部地址。桌面发行配置预设 ShotGrid 命令和 Open-Meteo 地址。`COCO_PLUGIN_ALLOWED_COMMANDS` 和 `COCO_PLUGIN_ALLOWED_URLS` 分别替换相应列表，用逗号分隔，空字符串表示全部禁止。插件声明不能授予权限。
+
 ## 建立自己的插件目录
 
 1. 复制 `examples/plugin-hello-ts/` 到 `packages/plugin-<name>/`，跳过 `dist/` 和 `node_modules/`。更改包名、清单、共享标识及测试中的预期值。

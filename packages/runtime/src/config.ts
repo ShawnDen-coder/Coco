@@ -90,10 +90,6 @@ export function stripSecrets(env: NodeJS.ProcessEnv) {
     if (/^PI_/i.test(key) && key !== "PI_OFFLINE") delete env[key];
   for (const name of STRIP_SECRET_ENV_NAMES) delete env[name];
 }
-export const DEFAULT_LOCAL_PLUGIN_ALLOWED_URLS = [
-  "https://api.open-meteo.com/",
-  "https://geocoding-api.open-meteo.com/",
-] as const;
 
 export interface RuntimeConfig {
   /** Desktop control channel, never part of renderer RPC. */
@@ -135,11 +131,8 @@ export function loadAndStripEnv(
   return {
     dataDir: resolve(source.DATA_DIR),
     pluginCatalogDir: source.COCO_PLUGIN_CATALOG_DIR,
-    pluginAllowedCommands: list(source.COCO_PLUGIN_ALLOWED_COMMANDS ?? "shotgrid"),
-    pluginAllowedUrls:
-      source.COCO_PLUGIN_ALLOWED_URLS === undefined
-        ? [...DEFAULT_LOCAL_PLUGIN_ALLOWED_URLS]
-        : list(source.COCO_PLUGIN_ALLOWED_URLS),
+    pluginAllowedCommands: list(source.COCO_PLUGIN_ALLOWED_COMMANDS ?? ""),
+    pluginAllowedUrls: list(source.COCO_PLUGIN_ALLOWED_URLS ?? ""),
     approvalTimeoutMs:
       Number.isSafeInteger(timeout) && timeout > 0 && timeout <= 2147483647
         ? timeout

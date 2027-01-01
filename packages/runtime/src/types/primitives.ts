@@ -180,7 +180,20 @@ export const ToolUiHintSchema = z.object({
   valueFields: z.array(z.string()).optional(),
   unit: z.string().optional(),
   columns: z.array(ToolUiColumnSchema).optional(),
-  columnFormats: z.record(z.string(), z.enum(["person", "workMinutes"])).optional(),
+  columnFormats: z
+    .record(
+      z.string(),
+      z.union([
+        z.enum(["person", "workMinutes"]),
+        z
+          .object({
+            type: z.literal("duration"),
+            minutesPerWorkday: z.number().positive().finite().optional(),
+          })
+          .strict(),
+      ]),
+    )
+    .optional(),
   recoveryCommand: z.array(z.string()).optional(),
   retryReadParams: z.record(z.string(), z.unknown()).optional(),
 });

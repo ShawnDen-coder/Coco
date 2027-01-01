@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { orpc } from "@/lib/orpc";
-import { DataTableView, formatCell } from "@/renderers/data-views";
+import { DataTableView, formatCell, formatDuration } from "@/renderers/data-views";
 import type { TableRow } from "@/renderers/table-controls";
 
 type Props = {
@@ -31,9 +31,7 @@ function display(field: ResourceField, value: unknown): string {
   if (field.type === "enum")
     return field.options.find((option) => option.value === value)?.label ?? "—";
   if (field.type === "duration" && typeof value === "number")
-    return field.minutesPerWorkday
-      ? `${Number((value / field.minutesPerWorkday).toFixed(2))} 人天`
-      : `${value} 分钟`;
+    return formatDuration(value, field.minutesPerWorkday);
   return formatCell(value);
 }
 
@@ -78,13 +76,14 @@ export function ResourceBrowser({ options, onSettings, ...props }: Props) {
     return (
       <Records
         {...props}
+        options={initial}
         initialType={current?.type}
         scope={
           current && (
             <Button
               variant="ghost"
               size="sm"
-              title="切换项目"
+              title={`切换${initial?.scopeName ?? "范围"}`}
               onClick={() => {
                 setCurrent(undefined);
                 setRequest(undefined);
@@ -144,6 +143,7 @@ function Records({
   provider,
   initialType,
   scope,
+  options,
 }: Props & { initialType?: string; scope?: React.ReactNode }) {
   const viewId = useId();
   const api = useRef(orpc.resources).current;
@@ -180,7 +180,7 @@ function Records({
         choice = found.matches.find((item) => item.key === initialType);
         if (choice) result.matches.unshift(choice);
       }
-      if (initialType && !choice) setError("当前项目没有这个记录类型，请选择其他类型。");
+      if (initialType && !choice) setError("当前范围内没有这个记录类型，请选择其他类型。");
       if (!initialType && result.nextOffset === null && result.matches.length === 1)
         choice = result.matches[0];
       setDirectory(result);
@@ -188,7 +188,7 @@ function Records({
     };
     void discover()
       .catch(() => {
-        if (!cancelled) setError("无法读取记录类型，请检查项目和访问权限。");
+        if (!cancelled) setError("无法读取记录类型，请检查范围和访问权限。");
       })
       .finally(() => {
         if (!cancelled) setBusy(false);
@@ -212,7 +212,7 @@ function Records({
         setPage(undefined);
         setColumns(undefined);
         setType("");
-        setError("无法读取记录。请刷新表格，或重新选择项目。");
+        setError("无法读取记录。请刷新表格，或重新选择范围。");
       }
     } finally {
       if (request.current === id) setBusy(false);
@@ -244,7 +244,7 @@ function Records({
         setPage(result);
       })
       .catch(() => {
-        if (!cancelled) setError("无法读取记录。请检查项目和访问权限后刷新表格。");
+        if (!cancelled) setError("无法读取记录。请检查范围和访问权限后刷新表格。");
       })
       .finally(() => {
         if (!cancelled) setBusy(false);
@@ -413,7 +413,7 @@ function Records({
           <DataTableView
             key={page.dataRef}
             explore={{
-              label: "项目记录",
+              label: `${options?.scopeName ?? ""}记录`,
               toolbar,
               columns: picker,
               busy,

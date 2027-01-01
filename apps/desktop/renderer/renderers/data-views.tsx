@@ -153,23 +153,19 @@ export function SnapshotStatusNotice({
   );
 }
 
-const MINUTES_PER_WORKDAY = 8 * 60;
 type ColumnFormats = NonNullable<ToolCallView["uiHint"]>["columnFormats"];
 
-function workdays(value: unknown) {
+export function formatDuration(value: unknown, minutesPerWorkday?: number, legacy = false) {
   if (value == null || value === "") return "—";
   const minutes =
     typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value.trim()) ? Number(value) : value;
   if (typeof minutes !== "number" || !Number.isFinite(minutes)) return formatCell(value);
-  const days = minutes / MINUTES_PER_WORKDAY;
+  if (!minutesPerWorkday) return `${minutes} 分钟`;
+  const days = minutes / minutesPerWorkday;
   const rounded = Number(days.toFixed(2));
   const text =
     rounded === 0 && minutes !== 0 ? (minutes > 0 ? "<0.01" : ">-0.01") : String(rounded);
-  return (
-    <span className="tabular-nums" title={`${value} 分钟`}>
-      {text}
-    </span>
-  );
+  return legacy ? text : `${text} 人天`;
 }
 
 export function DataTableView({
@@ -204,12 +200,7 @@ export function DataTableView({
   rowKeyFor?: (row: Record<string, unknown>, rowIdx: number) => string;
 }) {
   const available = columns.map((col) => {
-    // Historical tables have only a label. Never infer minutes from "duration" alone.
-    const format =
-      columnFormats?.[col.key] ??
-      (/^工时\s*[(（]\s*分(?:钟)?\s*[)）]$/.test(col.label?.trim() ?? "")
-        ? "workMinutes"
-        : undefined);
+    const format = columnFormats?.[col.key];
     return { ...col, format, label: format === "workMinutes" ? "工时（天）" : col.label };
   });
   const [search, setSearch] = useState("");
@@ -217,7 +208,14 @@ export function DataTableView({
   const [snapshotRow, setSnapshotRow] = useState<TableRow>();
   const displayColumns = available.filter((col) => !hidden.includes(col.key));
   function cell(row: TableRow, col: (typeof available)[number], index: number) {
-    if (col.format === "workMinutes") return workdays(row[col.key]);
+    if (col.format === "workMinutes")
+      return (
+        <span className="tabular-nums" title={`${row[col.key]} 分钟`}>
+          {formatDuration(row[col.key], 480, true)}
+        </span>
+      );
+    if (typeof col.format === "object")
+      return formatDuration(row[col.key], col.format.minutesPerWorkday);
     return (
       renderPeople(row[col.key], col.format === "person") ??
       (renderCell ? renderCell(row, col, index) : formatCell(row[col.key]))
