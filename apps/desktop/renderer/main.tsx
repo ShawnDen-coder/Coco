@@ -17,6 +17,27 @@ if (import.meta.env.DEV) {
     import("react-dom"),
     import("react-dom/client"),
   ]).then(([devtools, React, ReactDOM, ReactDOMClient]) => {
+    // @openuidev/devtools@0.3.2 renders its Help modal inside the hidden tray and
+    // attaches a capture-phase Escape listener until helpSeen is true, swallowing
+    // the app's first Escape press. Seed helpSeen before mounting.
+    const configKey = "openui.devtools.config";
+    try {
+      const saved = localStorage.getItem(configKey);
+      const parsed = saved ? JSON.parse(saved) : {};
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !parsed.helpSeen) {
+        const next =
+          parsed && typeof parsed === "object" && !Array.isArray(parsed)
+            ? { ...parsed, helpSeen: true }
+            : { helpSeen: true };
+        localStorage.setItem(configKey, JSON.stringify(next));
+      }
+    } catch {
+      try {
+        localStorage.setItem(configKey, JSON.stringify({ helpSeen: true }));
+      } catch {
+        // Ignore restricted storage environments.
+      }
+    }
     devtools.mountOpenUIDevtools({
       React,
       ReactDOM,
