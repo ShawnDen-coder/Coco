@@ -194,7 +194,10 @@ export interface PlannerCalls {
     input: { startDate?: string; endDate?: string };
     output: { items: ScheduleItem[]; overlays: Overlays; syncedAt: string; mode: "demo_readonly" };
   };
-  [OP_SET_OVERLAY]: { input: { uri: PlannerUri; patch: OverlayPatch }; output: Overlay };
+  [OP_SET_OVERLAY]: {
+    input: { uri: PlannerUri; patch: OverlayPatch; legacy?: boolean };
+    output: Overlay;
+  };
   [OP_RESET_OVERLAYS]: { input: Record<string, never>; output: { cleared: boolean } };
 }
 
