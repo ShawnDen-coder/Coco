@@ -110,8 +110,7 @@ export const PLANNER_OPENUI_COMPONENTS = [
   {
     name: "PlannerBoard",
     group: "待办看板",
-    description:
-      "精简版单日待办看板（待开始 / 进行中 / 已完成），支持零 LLM 成本直接切换本地 Overlay 状态。用户问“今天要做什么任务”时使用。",
+    description: "展示本次查询的单日待办和状态。用户主动加载最新日程后，才可调整本地状态。",
     args: [
       { name: "title", type: "string", required: true, description: "卡片标题" },
       { name: "date", type: "string", description: "YYYY-MM-DD，默认今天" },
@@ -141,7 +140,7 @@ export const PLANNER_OPENUI_COMPONENTS = [
     name: "PlannerSlotPicker",
     group: "排期建议",
     description:
-      "专注时段候选选择器：为指定待办/任务推荐今日空闲时段，点选即写入本地 plannedSlot 并实时同步到工作台。",
+      "根据本次日程为指定任务推荐空闲时段。用户主动加载最新日程后才能选择时段，调整仅影响本地计划。",
     args: [
       { name: "title", type: "string", required: true, description: "卡片标题" },
       { name: "targetUri", type: "string", required: true, description: "目标任务 CanonicalUri" },

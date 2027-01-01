@@ -8,7 +8,17 @@ import type { z } from "zod/v4";
 import type { PlannerCalls } from "../contract.js";
 
 export type ReactApi = typeof import("react");
-type OpenUI = { z: typeof z; defineComponent: typeof defineComponent };
+type OpenUI = {
+  z: typeof z;
+  defineComponent: typeof defineComponent;
+  useDataSnapshot?: (
+    dataRef: string | undefined,
+    options: { limit: number },
+  ) => {
+    page?: { dataRef: string; data: unknown; hasMore: boolean } | null;
+    error?: string | null;
+  };
+};
 type Block = (props: { closed: boolean; code: string }) => React.ReactNode;
 type Nav = PluginSidebarNavItem<React.ComponentType<{ className?: string }>, React.ReactNode> & {
   ownerId?: string;

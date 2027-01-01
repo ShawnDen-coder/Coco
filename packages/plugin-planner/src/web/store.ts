@@ -102,12 +102,20 @@ export function resetPlannerOverlays(invokeOperation?: Invoke) {
     return readSnapshot(invoke);
   });
 }
+let refreshing:
+  | { invoke?: Invoke; result: Promise<ReturnType<typeof getPlannerSnapshot>> }
+  | undefined;
 export function refreshPlannerSnapshot(invokeOperation?: Invoke) {
-  return enqueue(async () => {
+  if (refreshing && refreshing.invoke === invokeOperation) return refreshing.result;
+  const result = enqueue(async () => {
     const invoke = requireInvoke(invokeOperation);
     await importLegacy(invoke);
     return readSnapshot(invoke);
+  }).finally(() => {
+    if (refreshing?.result === result) refreshing = undefined;
   });
+  refreshing = { invoke: invokeOperation, result };
+  return result;
 }
 function reportFailure(reason: unknown) {
   error = reason instanceof Error ? reason.message : "日程同步失败，请刷新。";
@@ -115,27 +123,55 @@ function reportFailure(reason: unknown) {
   return false as const;
 }
 
-/**
- * Shared reactive React hook used by BOTH the sidebar Workbench and inline OpenUI cards.
- * Updating a status or focus slot in a chat card immediately updates the Workbench!
- */
-export function usePlannerStore(React: ReactApi, invokeOperation?: Host["invokeOperation"]) {
+// One focus listener per activated host, shared by all live cards and the workbench.
+const focusSubscriptions = new Map<Invoke | undefined, { count: number; refresh: () => void }>();
+function subscribeFocus(invoke: Invoke | undefined) {
+  let subscription = focusSubscriptions.get(invoke);
+  if (!subscription) {
+    subscription = {
+      count: 0,
+      refresh: () => {
+        void refreshPlannerSnapshot(invoke).catch(reportFailure);
+      },
+    };
+    focusSubscriptions.set(invoke, subscription);
+    window.addEventListener("focus", subscription.refresh);
+  }
+  const current = subscription;
+  current.count++;
+  return () => {
+    if (--current.count === 0) {
+      window.removeEventListener("focus", current.refresh);
+      focusSubscriptions.delete(invoke);
+    }
+  };
+}
+
+export function usePlannerStore(
+  React: ReactApi,
+  invokeOperation?: Host["invokeOperation"],
+  live = true,
+  refreshOnMount = true,
+) {
   const [snap, setSnap] = React.useState(() => getPlannerSnapshot());
 
-  const refresh = React.useCallback(
-    () => refreshPlannerSnapshot(invokeOperation).catch(reportFailure),
-    [invokeOperation],
-  );
+  const refresh = React.useCallback(async () => {
+    const result = await refreshPlannerSnapshot(invokeOperation).catch(reportFailure);
+    setSnap(getPlannerSnapshot());
+    return result;
+  }, [invokeOperation]);
   React.useEffect(() => {
+    if (!live) return;
     const onChange = () => setSnap(getPlannerSnapshot());
     listeners.add(onChange);
-    void refresh();
-    window.addEventListener("focus", refresh);
+    if (refreshOnMount) void refresh();
+    else onChange();
+    const unsubscribe = subscribeFocus(invokeOperation);
     return () => {
       listeners.delete(onChange);
-      window.removeEventListener("focus", refresh);
+      unsubscribe();
     };
-  }, [refresh]);
+  }, [refresh, live, refreshOnMount, invokeOperation]);
   const updateOverlay = React.useCallback(
     (uri: PlannerUri, patch: OverlayPatch) =>
       patchPlannerOverlay(uri, patch, invokeOperation).catch(reportFailure),

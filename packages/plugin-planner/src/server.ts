@@ -1,6 +1,7 @@
 import type { RuntimePluginFacet } from "@coco/plugin-sdk/runtime";
 import {
   buildSeedItems,
+  formatDateKey,
   OP_RESET_OVERLAYS,
   OP_SET_OVERLAY,
   OP_SNAPSHOT,
@@ -67,7 +68,7 @@ function emptyPreview(uri: PlannerUri) {
 /**
  * Phase 1 server facet:
  * - Zero remote writeback (all sources are read-only snapshots).
- * - Maintains local overlays in-memory (ready to upgrade to SQLite in `builder.stateDir`).
+ * - Persists local overlays in the plugin state directory when available.
  */
 export function createPlannerServerFacet(options: { now?: () => Date } = {}): RuntimePluginFacet {
   const now = options.now ?? (() => new Date());
@@ -78,7 +79,7 @@ export function createPlannerServerFacet(options: { now?: () => Date } = {}): Ru
     declare(builder) {
       const overlays = createOverlayState(builder.stateDir);
       for (const spec of PLANNER_OPENUI_COMPONENTS) {
-        builder.openuiComponent?.(spec);
+        builder.openuiComponent?.({ ...spec, operations: [OP_SNAPSHOT] });
       }
 
       builder.operation({
@@ -92,13 +93,20 @@ export function createPlannerServerFacet(options: { now?: () => Date } = {}): Ru
           return emptyPreview("local:default:snapshot/planner");
         },
         async execute() {
-          const items = buildSeedItems(now());
+          const at = now();
+          const current = overlays.snapshot();
+          // The shared snapshot store projects items, not sibling properties.
+          const items = buildSeedItems(at).map((item) => ({
+            ...item,
+            snapshotDate: formatDateKey(at),
+            overlay: current[item.uri],
+          }));
           return {
             outcome: "confirmed",
             data: {
               items,
-              overlays: overlays.snapshot(),
-              syncedAt: now().toISOString(),
+              overlays: current,
+              syncedAt: at.toISOString(),
               mode: "demo_readonly",
             },
           };
