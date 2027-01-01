@@ -10,6 +10,24 @@ import "./index.css";
 
 if (import.meta.env.DEV) {
   void import("react-grab");
+  // Mount the local @openuidev/devtools bundle so dev mode does not depend on blocked CDN scripts.
+  void Promise.all([
+    import("@openuidev/devtools-browser"),
+    import("react"),
+    import("react-dom"),
+    import("react-dom/client"),
+  ]).then(([devtools, React, ReactDOM, ReactDOMClient]) => {
+    devtools.mountOpenUIDevtools({
+      React,
+      ReactDOM,
+      ReactDOMClient,
+      loadReactLang: () => import("@openuidev/react-lang"),
+      props: {
+        position: "bottom-right",
+        theme: resolveTheme(readThemePreference()),
+      },
+    });
+  });
 }
 
 installFocusModality();

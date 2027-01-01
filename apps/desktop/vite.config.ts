@@ -8,6 +8,9 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./renderer", import.meta.url)),
+      "@openuidev/devtools-browser": fileURLToPath(
+        new URL("./node_modules/@openuidev/devtools/dist/devtools.browser.js", import.meta.url),
+      ),
     },
   },
   server: {
