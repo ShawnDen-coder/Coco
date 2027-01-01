@@ -82,6 +82,8 @@ pnpm dev
 
 ## 文档
 
-- **中文**：[首页](docs/index.md) · [架构与边界](docs/architecture.md) · [安装与数据迁移](docs/deployment.md) · [测试与形式化验证](docs/verification.md)
-- **English**：[Home](docs/en/index.md) · [Architecture](docs/en/architecture.md) · [Installation & Data](docs/en/deployment.md) · [Verification](docs/en/verification.md)
+[中文文档站](https://shawnden-coder.github.io/Coco/) · [English documentation](https://shawnden-coder.github.io/Coco/en/)。以下链接对应当前检出版本。
+
+- **中文**：[使用指南](docs/workflows.md) · [插件开发](docs/plugins.md) · [资源接入](docs/resources.md) · [系统架构](docs/architecture.md) · [测试与形式化验证](docs/verification.md)
+- **English**：[User guide](docs/en/workflows.md) · [Plugins](docs/en/plugins.md) · [Resources](docs/en/resources.md) · [Architecture](docs/en/architecture.md) · [Verification](docs/en/verification.md)
 - **工程约定**：[AGENTS.md](AGENTS.md)（架构边界、安全基线、UI 与 GenUI 规范）

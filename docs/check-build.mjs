@@ -14,9 +14,14 @@ function resolveRouteFile(route) {
 }
 
 for (const language of languages) {
-  for (const { route } of localizedPages(language)) {
+  for (const { key, route } of localizedPages(language)) {
     const htmlPath = resolveRouteFile(route);
     assert.ok(existsSync(htmlPath), `Missing rendered page: ${route} (${htmlPath})`);
+    // Rspress's default homepage silently omits Markdown below the frontmatter.
+    if (key === "index") {
+      const html = readFileSync(htmlPath, "utf8");
+      assert.match(html, /<main\b[\s\S]*<blockquote\b/, `Missing walkthrough on ${route}`);
+    }
   }
 }
 

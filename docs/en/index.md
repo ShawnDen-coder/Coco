@@ -2,41 +2,43 @@
 pageType: home
 hero:
   name: Coco
-  text: Personal Desktop Assistant on Pi
-  tagline: One Electron desktop app hosting the local runtime, approval gates, plugin host, and scheduler with no standalone HTTP server.
+  text: Ask in chat. Review before you act.
+  tagline: Coco is a desktop AI assistant. Use plugins to check a forecast or find project records, then open a workbench. Sessions are stored locally. Models and services may use the network.
   image:
     src: /coco-icon.png
-    alt: Coco Logo
+    alt: Coco
   actions:
     - theme: brand
-      text: Download Releases
+      text: Download Coco
       link: https://github.com/ShawnDen-coder/Coco/releases/latest
     - theme: alt
-      text: Get Started
+      text: Install or migrate
       link: /en/deployment
     - theme: alt
       text: Architecture
       link: /en/architecture
 features:
-  - title: Pi-Native Runtime
-    details: Reuses @earendil-works/pi-coding-agent inside an embedded utility process independent of Electron and React.
-  - title: Security Baseline
-    details: Sandboxed, context-isolated renderer over oRPC MessagePort; safeStorage-encrypted keys stripped from subprocess environments.
-  - title: Trusted Plugins & OpenUI
-    details: Checksum-verified dual-facet plugins, schema-synced OpenUI catalog, and approval/ChangeSet gates for risky writes.
-  - title: Formal Verification
-    details: Six TLA+ and Lean 4 models verify event streaming, approvals, ChangeSets, scheduler leases, and plugin lifecycles.
+  - title: Try a read-only query
+    details: Check that your model can use Weather. Learn how to tell one page of results from the full set.
+    link: /en/workflows
+  - title: Build a plugin
+    details: Run Typed Hello, trace its button to the operation, and decide whether your plugin needs resources.
+    link: /en/plugins
+  - title: Trace a change
+    details: You submit a move from the 12th to the 17th, then edit the date to the 19th. Which date should survive the receipt?
+    link: /en/execution
 ---
 
-## First Launch
+## Start with a question
 
-1. To migrate existing data, read [Installation & Data](/en/deployment) before first launch.
-2. Download an installer from [GitHub Releases](https://github.com/ShawnDen-coder/Coco/releases/latest) or open `Coco.exe` in its complete unpacked folder.
-3. Configure [Models & Keys](/en/providers) in Settings and start a conversation.
+> Check the hourly rain forecast for Hangzhou tomorrow afternoon. Show the time, chance of rain and time zone.
 
-Closing the last window stops the app and scheduler. No server deployment, product login, or separate Node.js installation is required.
+[Connect a model](/en/providers), then enable Weather under Settings → Extensions. Send the question and expand the tool call to check the location, date and source. Weather needs no separate weather key. Your model provider may still charge for the request. [Follow the walkthrough](/en/workflows).
 
-## Developer Entry
+## What can I use today?
 
-- [Architecture](/en/architecture): process boundaries, MessagePort RPC, and plugins.
-- [Verification](/en/verification): local checks, CI release gating, and six formal specs.
+- **Desktop**: chat, attachments, tool results, app views and approvals. The installer includes Weather and ShotGrid. ShotGrid also requires a CLI and site access.
+- **Developer APIs**: the [resource protocol](/en/resources) supports column selection, drafts, proposals and governed single-record submissions. Dynamic resources have been tested offline in the current source tree. They are not part of v0.7.0.
+- **Not wired into the desktop yet**: a general editable resource table, shared drafts across views and automatic resource proposals. A result table in chat does not grant editing rights.
+
+[Back up your data](/en/deployment) before upgrading. For source builds, see [Development & packaging](/en/development).
