@@ -26,6 +26,11 @@
 - **OpenUI Lang prompts**: arguments are strictly positional (no `name=value` named args or single `{...}` object wrapper; pass `null` to skip optional slots). Keep `packages/openui-catalog` and `apps/desktop/renderer/genui/library.tsx` in sync (`scripts/check-openui-catalog.test.ts`).
 - **Draft sessions**: hide unsent empty sessions (`messageCount === 0 && status === "idle"`) from sidebar lists and `CommandSearchDialog` via `hasStartedSession`.
 
+## Database migrations
+
+- Maintain Drizzle schemas by domain in `packages/runtime/src/domain/storage/schema/` and export from `index.ts`. Generate with `pnpm db:generate --name=...`. Review and commit SQL and snapshot together. Do not edit published migrations, extend the legacy journal map or run `push` on user data.
+- Use `pnpm db:migrate` with an isolated `DATA_DIR` to exercise the desktop migration path. Keep Pi session JSONL authoritative.
+
 ## Verification
 
 Before committing or opening a PR, run:
@@ -33,6 +38,7 @@ Before committing or opening a PR, run:
 ```bash
 pnpm check
 pnpm check:boundaries
+pnpm db:check
 pnpm typecheck
 pnpm test
 pnpm build

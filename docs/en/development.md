@@ -24,6 +24,20 @@ pnpm dev
 
 When adding an OpenUI component, update the catalog and `apps/desktop/renderer/genui/library.tsx` together. Pass arguments by position, using `null` for skipped slots. Do not rewrite raw stored messages for rendering.
 
+## Database migrations
+
+Define tables by domain in `packages/runtime/src/domain/storage/schema/`. Export new modules from `index.ts`. Infer storage types with Drizzle’s `$inferSelect` and `$inferInsert`. Close any app using the same directory and point `DATA_DIR` to a dedicated test profile before running:
+
+```sh
+pnpm db:generate --name=describe_change
+pnpm db:check
+pnpm db:migrate
+```
+
+Review and commit new SQL and snapshots under `packages/runtime/drizzle/` together. Never edit published migrations. `db:check` checks migration history and detects schema changes without a migration. `db:migrate` uses the desktop startup migrator and defaults to `packages/runtime/.data/` when `DATA_DIR` is unset. Do not use `push` on a user database.
+
+Coco backs up an existing database before upgrading. It converts legacy migration records once and lets Drizzle apply only the pending migrations. If an upgrade fails, keep the backup and diagnostics. Do not delete migration records.
+
 ## Hot reload plugins
 
 `pnpm dev` already watches plugin source. Use `pnpm plugin:watch` on its own for plugin-only work. Do not run two watchers.
