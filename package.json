@@ -20,6 +20,9 @@
     "test:watch": "pnpm plugin:build && vitest",
     "test:release": "vitest run --project scripts",
     "check": "biome check .",
+    "db:generate": "pnpm --filter @coco/runtime db:generate",
+    "db:check": "pnpm --filter @coco/runtime db:check",
+    "db:migrate": "pnpm build:runtime && pnpm --filter @coco/runtime db:migrate",
     "format": "biome check --write .",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "plugin:build": "node scripts/build-plugins.mjs",
@@ -46,7 +49,7 @@
     "smoke": "node scripts/smoke.mjs",
     "hooks:install": "lefthook install",
     "release:preview": "cog bump --auto --dry-run",
-    "release": "pnpm check:commits && pnpm check && pnpm check:boundaries && pnpm docs:check && pnpm typecheck && pnpm test && pnpm build && pnpm plugin:check:all && pnpm plugin:test && pnpm smoke && cog bump --auto"
+    "release": "pnpm check:commits && pnpm check && pnpm check:boundaries && pnpm db:check && pnpm docs:check && pnpm typecheck && pnpm test && pnpm build && pnpm plugin:check:all && pnpm plugin:test && pnpm smoke && cog bump --auto"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",

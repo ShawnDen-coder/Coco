@@ -24,6 +24,20 @@ pnpm dev
 
 新增 OpenUI 组件时，同步组件目录与 `apps/desktop/renderer/genui/library.tsx`。参数严格按位置传递，省略中间参数用 `null`。不要修改保存的原始消息来适配界面。
 
+## 数据库迁移
+
+在 `packages/runtime/src/domain/storage/schema/` 按领域维护表，新增模块从 `index.ts` 导出。使用 Drizzle 的 `$inferSelect` 和 `$inferInsert` 推导存储类型。关闭使用同一目录的应用，确认 `DATA_DIR` 是专用测试目录，再运行：
+
+```sh
+pnpm db:generate --name=describe_change
+pnpm db:check
+pnpm db:migrate
+```
+
+审查并一并提交 `packages/runtime/drizzle/` 新增的 SQL 和快照，不改写已发布迁移。`db:check` 检查迁移历史和未生成的结构变更。`db:migrate` 与桌面启动共用 Drizzle 迁移入口，未设置 `DATA_DIR` 时只操作 `packages/runtime/.data/`。不要对用户库运行 `push`。
+
+旧库升级前先备份。Coco 会一次性转换旧迁移记录，保留已完成的版本，再由 Drizzle 执行后续迁移。升级失败时请保留备份和错误信息，不要手工删除迁移记录。
+
 ## 插件热重载
 
 `pnpm dev` 已经监听插件源码。只开发插件时才单独运行 `pnpm plugin:watch`，不要同时启动两个监听进程。
