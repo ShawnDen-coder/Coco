@@ -49,6 +49,38 @@ Declare durations in minutes. For example, `columnFormats: { effort: { type: "du
 
 The runtime allows no plugin commands or outbound URLs by default. The desktop distribution allows the ShotGrid command and Open-Meteo URLs. Set `COCO_PLUGIN_ALLOWED_COMMANDS` or `COCO_PLUGIN_ALLOWED_URLS` to replace the corresponding list. Separate entries with commas. An empty string denies all entries. Plugin declarations cannot grant permissions.
 
+## Answer component or app view?
+
+Choose based on what the user does next. One answer can contain both a result and an entry point. For example, show the filtered task snapshot in a `DataTable`. Open the live project table only when the user asks to browse. It does not inherit the previous query filters.
+
+- **Show results**: prefer host components. Use `builder.openuiComponent` for specialized content such as a forecast or agenda. Read your plugin’s results in the same answer with `host.useTurnPreviews` or `host.useTurnDataRef`. If data is missing, offer a load button. Do not query a service or change data on mount.
+- **Continue work**: register an alert manager, scheduler or creation form with `builder.appView`. Use `presentation` to choose placement: `inline` below the original answer, `dialog`, `panel` or `workspace`. Use an app link for navigation alone. `OpenView(uri)` navigates; it never submits.
+- **Parse special formats or replay old messages**: use `builder.blockRenderer`. The host routes `openui` through this layer too. Avoid a second model syntax for the same card. Legacy weather and creation fences now wait for a click before loading.
+
+Desktop waits for the answer to finish and the fence to close before mounting plugin answer components. The gallery shows plugin example source only. Plugins still run trusted code. These display rules do not replace runtime authorization.
+
+### Pass work context
+
+Keep drafts and records out of links. For a contextual view, register a parameterless inline target and specify the source in the third argument. These targets are absent from ordinary app link discovery.
+
+```ts
+builder.appView(
+  { id: "create", title: "Review and create", presentation: "inline" },
+  Create,
+  { requires: "draft" },
+);
+// Return this entry in the plugin answer component. Create gets draft on click.
+return host.renderViewLink?.("create", { title: "Example" });
+```
+
+Treat the draft as suggested values only (8 KiB maximum). Exclude credentials, tokens and confirmation flags. Reload the schema, validate the input and preview the change. For a single submission that requires approval, use `submission.submit(operationId, input)`. Check `submission.status(operationId)` before reopening the form. Closing discards unsent edits. ChangeSet retains recorded outcomes. Verify unknown outcomes before taking further action. Duplicate protection does not span separate answers.
+
+To review existing records, register with `{ requires: "selection" }` and set `selectionView` in the `renderResources` options to that view ID. The user selects up to 20 rows on the current page. The host checks ownership, access, record values and draft revisions, redeems the read-only selection once and releases the temporary workspace. Use `renderSelection?.()` to keep the table’s labels and formatting. A selection grants no write access.
+
+### Guide component selection
+
+Declare signatures and positional examples on the server and register matching names on desktop. The host selects up to 8 plugin components (4 KiB total) using the request, owner and client’s loaded components. Use `operations` to limit which tool receipts recommend a component. An empty array suppresses all receipt recommendations for that component. If a component is unavailable, keep the text or tool result instead of inventing a link.
+
 ## Create your own plugin directory
 
 1. Copy `examples/plugin-hello-ts/` to `packages/plugin-<name>/` without `dist/` or `node_modules/`. Update the package name, manifest, shared identity and test expectations.
