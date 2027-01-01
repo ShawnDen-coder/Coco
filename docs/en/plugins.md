@@ -73,7 +73,12 @@ builder.appView(
 return host.renderViewLink?.("create", { title: "Example" });
 ```
 
-Treat the draft as suggested values only (8 KiB maximum). Exclude credentials, tokens and confirmation flags. Reload the schema, validate the input and preview the change. For a single submission that requires approval, use `submission.submit(operationId, input)`. Check `submission.status(operationId)` before reopening the form. Closing discards unsent edits. ChangeSet retains recorded outcomes. Verify unknown outcomes before taking further action. Duplicate protection does not span separate answers.
+Treat the draft as suggested values only (8 KiB maximum). Exclude credentials, tokens and confirmation flags. Closing the view discards unsent edits. ChangeSet retains recorded outcomes. Each time the view opens, check `submission.status(operationId)` first:
+
+- `null`, `not_attempted` (not dispatched) or `rejected`: reload the schema, validate the input and preview the change. Only after the user confirms, call `submission.submit(operationId, input)` to request approval. Cancellation or timeout before approval leaves any prior execution record intact and sends no write.
+- `pending` or `confirmed`: show the status without resubmitting. For `unknown`, verify the outcome with a read-only check. Never retry automatically.
+
+Reloading the same answer entry preserves access to the operation record. Duplicate protection does not span separate answers.
 
 To review existing records, register with `{ requires: "selection" }` and set `selectionView` in the `renderResources` options to that view ID. The user selects up to 20 rows on the current page. The host checks ownership, access, record values and draft revisions, redeems the read-only selection once and releases the temporary workspace. Use `renderSelection?.()` to keep the table’s labels and formatting. A selection grants no write access.
 
