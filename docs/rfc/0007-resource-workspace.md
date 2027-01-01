@@ -1,6 +1,6 @@
 # RFC 0007：资源驱动界面、工作草稿与 AI 提案
 
-**状态：提案，待评审，尚未实现。** 基线 `66e5212`。面向插件作者、桌面端和 Runtime 维护者。本文的接口均为设计草案，不是可用的 SDK。先试 [离线交互示例](examples/0007-review.html)（下载后用浏览器打开，数据、AI、审批及回执均为模拟，刷新重置）。
+**状态：V1 底层设计与验证。** 初稿基线 `66e5212`，实施基线 `b5938c0`。面向插件作者、桌面端和 Runtime 维护者。界面描述是产品目标，非已交付界面。先试 [离线交互示例](examples/0007-review.html)（下载后用浏览器打开，数据、AI、审批及回执均为模拟，刷新重置）。
 
 **用户可以放心试方案。** 在对话表格中改一个日期，打开详情仍能看到草稿；请 AI 提议后可以只采纳其中两项，再撤销。只有用户明确选择要提交的动作、核对来源和差异、满足审批要求后，Coco 才能修改外部记录。采纳五条建议不等于批准五次写入。
 
@@ -97,20 +97,34 @@ builder.resource?.({
 
 ### 2.3 声明的默认值与边界
 
-| 声明                | V1 规则                                                                                                                                                                                                                               |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Resource / Record   | 类型由宿主认定的插件所有者与 `key` 共同标识；`label` 只用于显示。资源键不是外部实体类型，插件名也不必等于外部系统名。                                                                                                                 |
-| Field / View        | `fields` 的键对应行的自有字段。`titleField` 必须指向 `text`；`date` 是有效日历日 `YYYY-MM-DD`，不做时区转换。可选 `views.table` / `views.detail` 是字段名有序子集。模型可选列，不能改动作目标或确认区字段名。                         |
-| Query               | `list` 必填。`rowsKey` 省略时要求 `result.data` 本身是数组；设置时只取该对象指定的一个自有键。`get` 同理，默认单个对象，包装结果用 `recordKey`。不支持路径表达式和猜测。输入沿用 Operation 的 schema，不从字段名推导远端筛选或排序。  |
-| Binding             | `binding` 和 `get` 成对出现。`idField` 从真实行取规范字符串 ID，不靠显示列；数字等其他形式由插件无损规范化。宿主校验 URI 各段、范围和唯一性，按依赖字段提取原值，不要求插件逐行拼 URI 或复制原值。                                    |
-| Action              | 首版每个资源先支持一个独立的单记录动作。`inputs` 是非空的输入字段列表，首版只支持日期输入。`dependsOn` 默认等于 `inputs`，显式声明时必须覆盖它，允许增加需共同核对的字段。缺少必要原值时该行只读。不能根据类型自动生成任意 `update`。 |
-| AI Proposal         | `proposalFields` 默认空，只限制**本次提案新增的上下文**，不改变普通工具回执。模型只能提议已开放的动作，所需输入字段未获准时不能发起该提案。                                                                                           |
-| Relation / 专业视图 | 后续以同一所有者的资源键、基数和受控查询描述关联。展开另验权限，不自动级联修改。专业视图复用已有组件，按第 6 节交接，不要求每个资源都写 `appView`。                                                                                   |
+| 声明                | V1 规则                                                                                                                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Resource / Record   | 类型由宿主认定的插件所有者与 `key` 共同标识；`label` 只用于显示。资源键不是外部实体类型，插件名也不必等于外部系统名。                                                                                                                               |
+| Field / View        | `fields` 的键对应行的自有字段。`titleField` 必须指向 `text`；`date` 是有效日历日 `YYYY-MM-DD`，不做时区转换。可选 `views.table` / `views.detail` 是字段名有序子集。模型可选列，不能改动作目标或确认区字段名。                                       |
+| Query               | `list` 必填。`rowsKey` 省略时要求 `result.data` 本身是数组；设置时只取该对象指定的一个自有键。`get` 同理，默认单个对象，包装结果用 `recordKey`。不支持路径表达式和猜测。输入沿用 Operation 的 schema，不从字段名推导远端筛选或排序。                |
+| Binding             | `binding` 和 `get` 成对出现。`idField` 从真实行取规范字符串 ID，不靠显示列；数字等其他形式由插件无损规范化。宿主校验 URI 各段、范围和唯一性，按依赖字段提取原值，不要求插件逐行拼 URI 或复制原值。                                                  |
+| Action              | 首版每个资源先支持一个独立的单记录动作。`inputs` 是非空的输入字段列表，可编辑类型见下表，示例只修改日期。`dependsOn` 默认等于 `inputs`，显式声明时必须覆盖它，允许增加需共同核对的字段。缺少必要原值时该行只读。不能根据类型自动生成任意 `update`。 |
+| AI Proposal         | `proposalFields` 默认空，只限制**本次提案新增的上下文**，不改变普通工具回执。模型只能提议已开放的动作，所需输入字段未获准时不能发起该提案。                                                                                                         |
+| Relation / 专业视图 | 后续以同一所有者的资源键、基数和受控查询描述关联。展开另验权限，不自动级联修改。专业视图复用已有组件，按第 6 节交接，不要求每个资源都写 `appView`。                                                                                                 |
 
 **两个服务端适配点。** 不向 Renderer 或模型传函数、连接标识或操作定义。以下函数在 Runtime 内运行，不得写入业务系统。
 
 - `sourceFor({ principal, operationId, args })` 接收实际调用主体和该操作经 schema 校验的参数。插件用它确认唯一的连接、代次和已授权的业务范围，无法确认则返回 `null`。连接标识不含凭据，账号或连接切换必须推进代次。读取时插件须固定实际使用的连接；Runtime 在调用前后比对来源和激活代次。不能靠读完后查看「当前账号」推断来源。
 - `get.prepareInput(binding)` 和 `action.prepareInput(binding, input)` 从只读绑定及已校验的输入构造普通参数，不能改变操作 ID、风险或目标。Runtime 对返回值再走目标 Operation 的输入校验和来源复核。`get` 必须命中同一记录，预览必须核对实际目标、差异和原值；缺失字段不等于 `null`。若还使用后端版本，应在同一结果中绑定并由预览复核，不能用连接代次替代记录版本。
+
+### 字段值与编辑意图
+
+字段定义决定类型和约束，视图决定可见列，操作声明决定可改哪些值；三者独立。列表、get、手工编辑、提案和预览共用同一套字段比较规则。展示失败不得把错误值变成默认值。
+
+| 字段               | 规范值和默认表现                                                               | 首版输入                                 |
+| ------------------ | ------------------------------------------------------------------------------ | ---------------------------------------- |
+| text / date        | 有界纯文本或严格的公历日；日期不接受时间戳和自动进位                           | 文本或日期                               |
+| number / boolean   | 有限数值和布尔值；不把字符串隐式转型                                           | 数值或开关                               |
+| enum               | 唯一的字符串值和显示名；比较值而非标签                                         | 单选                                     |
+| duration           | 非负整数分钟；可声明每日工作分钟数以供视图换算，普通时长不推断人天             | 原始分钟                                 |
+| person / reference | 已授权的显示名和字符串标识，可声明多值；引用只声明同插件目标资源键，不转授权限 | 仅展示，不自动抓取头像、解引用或级联写入 |
+
+未提供的字段不参与修改；只接受动作规定的完整输入组。显式 null 必须声明 nullable；删除字段、删除记录不是赋 null，V1 不支持隐式删除。插件可用同步纯校验函数拒绝跨字段非法组合，仍须在实际操作里复核。用户与 AI 的编辑沿同一路径校验。字段不存在、重复、超出上限、仅可展示或不在白名单时不建立写入意图。禁止把绑定 ID 字段声明为提案字段；人员和关联字段即使获准分享，也只取显示名。
 
 ### 2.4 插件作者如何发现并修正错误
 
@@ -118,12 +132,12 @@ builder.resource?.({
 
 | 何时发现 | 例子                                                                     | 宿主处理与恢复                                                                                                                                                                 |
 | -------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 编写时   | `inputs: ["title"]`，或写操作需要日期而映射漏传                          | 新 SDK 宜从字段键和写操作输入推导类型；用字符串引用的查询仍须在激活时检查。JS 插件同样接受运行时校验。                                                                         |
+| 编写时   | 输入字段未声明，或写操作需要日期而映射漏传                               | 新 SDK 宜从字段键和写操作输入推导类型；用字符串引用的查询仍须在激活时检查。JS 插件同样接受运行时校验。                                                                         |
 | 激活时   | 有绑定却缺少 `queries.get`、列表属于其他插件、同一写操作又注册为普通操作 | 拒绝这次激活，给出插件名、资源键、属性路径和修正提示；例如 `example.items / item / queries.get：声明 binding 后必须提供只读 get`。更新失败保留或恢复上一可用版本，不开放裸写。 |
 | 查询时   | `rowsKey` 不存在、实际快照存了另一个数组、连接中途切换                   | 不签发操作引用。仅展示仍获准的普通结果；来源不明时要求重新查询。空数组是合法的零条结果。                                                                                       |
 | 使用时   | 详情返回另一条、用户换账号、权限撤回或插件被替换                         | 停止使用旧绑定，不返回无权查看的内容；重新查询和核对，不能只换一个 ID 重提。原值变化见第 5 节。                                                                                |
 
-TypeScript 插件使用新增了可选声明的新 SDK 编译，照常分发 JavaScript ESM。旧宿主没有 `builder.resource` 时，示例的可选调用会跳过声明，原只读查询照常工作。支持声明但尚无安全提交能力的宿主不得注册可调用的写操作。正式开放时必须把操作定义和强制绑定规则一起发布、撤回和回滚，不能先公开执行入口再补策略。
+TypeScript 插件可用新版 SDK 编译，仍分发 JavaScript ESM。旧宿主没有 `builder.resource` 时，示例的可选调用会跳过声明，原只读查询照常工作。支持声明但尚无安全提交能力的宿主不得注册可调用的写操作。正式开放时必须把操作定义和强制绑定规则一起发布、撤回和回滚，不能先公开执行入口再补策略。
 
 ## 3. 从一张表得到可信的工作范围
 
@@ -138,52 +152,54 @@ TypeScript 插件使用新增了可选声明的新 SDK 编译，照常分发 Jav
 
 **保留旧快照，另读资源页。** [工具适配层](../../packages/runtime/src/bridge/plugin-tools.ts)目前会从若干常用键中选出一个数组，也可能保存整个对象。资源接入不得改变原 `dataRef.getPage`、普通 Operation 输出或历史回放。落盘前用声明定位结果，再核对实际快照存的是否为**同一来源数组**或包含它的原对象，登记对应定位方式。不要用内容相等、行数或标题比对。快照与绑定要来自同一次不可变取样；任何一方失败不发布可操作页。
 
-宿主通过拟议的 `resources.readPage({ sessionId, dataRef, offset, limit })` 读取获准的字段投影；对于便签，从原对象的 `notes` 中切页；对于已保留的数组，直接切页，不能再取一次 `items`。分页范围按这次数组计算，不覆盖上游 `meta.sourcePage`。有绑定时才附加工作区所需的 `pageRef`、合格行的 `rowRef` 和动作提示。普通工具仍可能把查询预览发给模型；只允许接入本就适合该通道返回的字段，不能拿 `fields` 或 `proposalFields` 代替数据源脱敏。
+宿主通过`resources.readPage({ sessionId, dataRef, offset, limit })` 读取获准的字段投影；对于便签，从原对象的 `notes` 中切页；对于已保留的数组，直接切页，不能再取一次 `items`。分页范围按这次数组计算，不覆盖上游 `meta.sourcePage`。有绑定时才附加工作区所需的 `pageRef`、合格行的 `rowRef` 和动作提示。普通工具仍可能把查询预览发给模型；只允许接入本就适合该通道返回的字段，不能拿 `fields` 或 `proposalFields` 代替数据源脱敏。
 
 **区分查询者和操作者。** 工具以 `coco-agent` 身份读取，点击来自[当前用户](../../packages/runtime/src/domain/auth.ts)。两者的 `actorId` 可以不同；查询成功不授予点击者任何操作权限。Runtime 记录查询主体与所属会话。用户首次编辑某行、请求提案或交接前，Runtime 检查会话访问权，用当前用户的连接和受控 `get` 复查涉及的记录。只有来源、目标和相关原值一致，才允许该用户在工作区中操作这些记录。未涉及的行不主动重查；只读快照详情不触发此流程。若连接不同或无法核实，必须由用户重新查询。工具输入的 `scope` 不是已授权的业务范围。
 
-### 建议的调用方式
+### 宿主调用示例
 
-以下为宿主内部调用草图。桌面端按 [actions.ts](../../apps/desktop/renderer/lib/actions.ts) 分发；Runtime 从受信通道取得主体。`work` 代表宿主已绑定 `workspaceRef` 的窄接口，不能直接传给模型。示例中的 `row`、`review`、`draft` 来自宿主返回值。
+[资源路由](../../packages/runtime/src/rpc/routes/resources.ts) 位于现有 `AppRouterClient.resources`。宿主从 RPC 上下文取得用户，每次校验会话。以下示例处理「先改第一条，再请 AI 建议两条」；`sessionId` 来自当前会话，`dataRef` 来自成功工具回执。手动查询也可用 `resources.query({ sessionId, operationId, params })` 获取引用。
 
 ```ts
-const work = await resources.open({ sessionId, dataRef, pageRef });
-const draft = await work.edit({
+const page = await resources.readPage({ sessionId, dataRef, viewId: "answer" });
+const [first, second] = page.rows;
+if (!page.pageRef || !first?.rowRef || !second?.rowRef) throw new Error("请选择两条可操作记录");
+const state = await resources.open({ sessionId, dataRef, pageRef: page.pageRef });
+const work = { sessionId, workspaceRef: state.workspaceRef };
+const row = state.rows.find((item) => item.rowRef === first.rowRef);
+if (!row) throw new Error("请刷新列表");
+await resources.edit({
+  ...work,
   rowRef: row.rowRef,
   actionKey: "reschedule",
   input: { dueDate: "2027-06-14" },
   expectedRevision: row.revision,
 });
-const request = await work.requestProposal({
+const { proposalId, proposalRevision, projection } = await resources.requestProposal({
+  ...work,
   instruction: "建议把选中的事项各延期两天",
-  rowRefs: checkedRowRefs,
+  rowRefs: [first.rowRef, second.rowRef],
   fields: ["title", "dueDate"],
 });
-// 用户可以继续编辑。收到并审阅本次 request 对应的建议后：
-const result = await work.accept({
-  proposalId: review.proposalId,
-  proposalRevision: review.revision,
-  items: [{ itemId: review.itemId, expectedRevision: review.currentRevision }],
+// 只有 projection 可交给受限提案端。这里用固定候选模拟返回，不发起模型请求。
+const proposal = { ...work, proposalId, proposalRevision };
+const review = await resources.receiveProposal({
+  ...proposal,
+  items: [{ target: "r2", actionKey: "reschedule", input: { dueDate: "2027-06-18" } }],
 });
-// result: { accepted, unchanged, conflicts }；没有提交或批准任何 Operation。
-// 用户另点某条草稿的「预览」时，使用该条的最新版本：
-const preview = await work.preview({ draftId: latest.draftId, expectedRevision: latest.revision });
-// 仅当预览成功且用户核对后点击「确认提交」才调用：
-const state = await work.submit({ previewRef: preview.previewRef });
 ```
 
-| 接口族（拟议）                                            | 成功输出与约束                                                                                                                                  |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `open` / `read`                                           | `pageRef` 由宿主随真实页返回，绑定本次结果、分页范围与加载代次。返回工作区引用、到期时间、允许的记录投影及各动作组修订号。                      |
-| `edit` / `undo` / `redo`                                  | 返回变动的草稿和新修订号。以工作区、记录、动作组和预期修订号做条件更新；旧版本返回 `STALE_DRAFT`，保留本地输入供比较。                          |
-| `requestProposal` / `accept` / `dismiss`                  | 请求生成受限上下文；审阅以提案 ID、版本和项 ID 为准。弃用或中断后旧结果不可生效。                                                               |
-| `preview({draftId, expectedRevision})`                    | 只读预演。成功返回 `previewRef`、过期时间、目标和服务端差异。若原值变化，返回 `SOURCE_CHANGED` 和获准的最新值，保留草稿并要求重新核对。         |
-| `submit({previewRef})` / `resume({actionId, approvalId})` | 宿主绑定一次不可变提交，返回既有 `UiActionStateRecord` 的受限投影。只有真实用户确认入口能提交；续提从持久化请求恢复，禁止客户端重传目标和补丁。 |
-| `close` / `discard`                                       | 关闭视图不等于放弃工作。丢弃草稿须明确确认；已派发的提交及审计不能被删除或当作已取消。                                                          |
+三个按钮对应三个独立的宿主调用。不能把它们串成自动执行脚本：
 
-`rowRef`、`pageRef`、`workspaceRef`、`previewRef` 都是 Runtime 发放的不透明引用，按用途隔离，不能互换。表格重新加载后旧 `pageRef` 不能开启新工作区，已经打开的工作区按自身范围和期限独立校验。正式提交丢失首个响应时，允许用同一个 `previewRef` 找回已登记的动作，不能再创建另一份请求。
+| 用户意图     | 调用与结果                                                                                                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 采纳已勾选项 | `resources.accept({ ...proposal, items })`，每项只交 `{ itemId, expectedRevision: currentRevision }`。返回 `accepted / unchanged / conflicts` 和工作区。其他项不变。                       |
+| 预览某一条   | `resources.preview({ ...work, rowRef, expectedRevision })`，使用最新行版本。返回 `previewRef`、期限、目标和权威差异，无业务写入。                                                          |
+| 确认该预览   | `resources.submit({ sessionId, previewRef })`。若为 `needs_approval`，按现有 `approval.resolve` 另行授权；获批后 `resources.resume({ sessionId, actionId, approvalId })`，不重传业务参数。 |
 
-**失败形状示例：** `{ code: "STALE_DRAFT", currentRevision: 8, recovery: "review" }`。无访问权时只返回不可用，不泄露记录或版本。`STALE_PROPOSAL` 重新审阅，`SOURCE_CHANGED` 刷新后逐项重新决定，`CONTEXT_EXPIRED` 重新查询。网络中断先按动作 ID 查状态，不能自动生成新提交。错误码是领域草案，接入现有 RPC 时再映射，不改变旧客户端错误格式。
+其他入口：`list` 仅列允许公开的声明，`read / detail` 区分工作值与实时读取，`undo / redo` 校验整个工作区修订号，`review / dismiss` 校验提案版本。`handoff` 只生成同一插件指定视图的一次性交接引用，内部宿主验证目标后用 `takeContext` 取所选记录的当前投影。`discard` 丢弃工作区但不撤回已派发的请求。正式结果用 `status` 读取；`refresh` 只做回查。
+
+**失败恢复。** `STALE_DRAFT` 重新读取并比较输入，`STALE_PROPOSAL` 重新审阅，`SOURCE_CHANGED` 通过详情或重查核对原值。无权访问、过期或跨会话的引用只报告不可用。RPC 沿用现有错误分类。正式提交丢失首个响应时，使用原 `previewRef` 查找同一动作，不能生成新请求重试。用户确认按钮必须由宿主提供；RPC 能校验操作者和预览，无法证明人曾点击屏幕。
 
 ## 4. AI 如何提议，用户如何采纳
 
@@ -211,7 +227,7 @@ const state = await work.submit({ previewRef: preview.previewRef });
 
 ### 审阅规则
 
-令 B 为提案发起时的草稿值、C 为当前草稿、P 为候选值。比较插件规范化后的值，不比较显示标签；缺失、显式 `null`、删除和未改动必须区分。首版仅允许设置有效日期，其他输入拒绝。
+令 B 为提案发起时的草稿值、C 为当前草稿、P 为候选值。比较插件规范化后的值，不比较显示标签；缺失、显式 `null`、删除和未改动必须区分。日期示例仅允许设置有效日期。
 
 | 顺序 | 判断                     | 结果                                                 |
 | ---- | ------------------------ | ---------------------------------------------------- |
@@ -232,7 +248,7 @@ const state = await work.submit({ previewRef: preview.previewRef });
 3. **确认 → 派发。** 复用 [UI Action](../../packages/runtime/src/domain/ui-action-execution.ts)、Approval 与单步 [ChangeSet](../../packages/runtime/src/domain/changesets.ts)。对比预览和真实执行准备结果，重新检查版本、主体、有效风险、目标集合、`canonicalArgsHash`、`preimageHash` 和差异。需审批的操作只认绑定这份请求的有效批准；若确认界面同时满足既有审批策略，可一次呈现，不暗中代批。等待批准时改动同组要使旧预览和旧批准失效。实际派发前持久化 `in_flight`，不跨远端调用持有数据库事务。后端若支持条件写则传版本；不支持时须说明最后一次复核到写入之间仍有竞争窗口。
 4. **派发 → 回查。** 进入 `in_flight` 后允许继续编辑为新版本，但不允许同一来源目标再发第二次。按冻结的动作 ID 对账。成功回查只清除版本与提交一致的草稿；新版本保留，以核实后的值更新基线。回查与预期不同则标记待核对，不悄悄覆盖。禁止用回查结果改写历史快照。
 
-**阻止旁路是开放可写资源的前置条件。** 当前 [`plugin.invokeOperation`](../../packages/runtime/src/rpc/routes/governance.ts) 在归属和角色检查后直接执行；通用 `action.runUi` 也接收客户端参数。新资源写操作必须在 Runtime 注册表标记为受绑定的专用操作，缺少宿主已解析的内部请求时，拒绝原始 RPC、旧 `uiAction`、通用工具、调度及组合调用直接执行。不能用请求体布尔值声明可信。服务端适配器还须防止同一写能力以无保护别名暴露。不能保证时仅注册只读资源。既有独立操作不自动迁移，凭据与登录仍走专用入口；可信插件进程不是恶意代码沙箱。
+**阻止旁路是开放可写资源的前置条件。** 当前 [`plugin.invokeOperation`](../../packages/runtime/src/rpc/routes/governance.ts) 在归属和角色检查后直接执行；通用 `action.runUi` 也接收客户端参数。新资源写操作仅在 Runtime 的私有操作注册表中准备，与普通执行入口隔离，缺少宿主已解析的内部请求时，拒绝原始 RPC、旧 `uiAction`、通用工具、调度及组合调用直接执行。不能用请求体布尔值声明可信。服务端适配器还须防止同一写能力以无保护别名暴露。不能保证时仅注册只读资源。既有独立操作不自动迁移，凭据与登录仍走专用入口；可信插件进程不是恶意代码沙箱。
 
 ### 三条独立的状态线
 
@@ -249,10 +265,10 @@ const state = await work.submit({ previewRef: preview.previewRef });
 
 - **Runtime** 持有真实绑定、稀疏草稿、提案和提交映射。草稿更新使用工作区内单调递增的修订号，按动作组比较更新。首版编辑态驻留内存，明确提示重启丢弃未提交草稿，正常退出前提示；已确认的请求、审批、执行状态与审计必须落在现有 SQLite 治理边界。丢失绑定且未派发时不续发，重新查询并核对；已派发、已完成和未知结果仍可追踪。来源过期、退出账号或会话销毁清理临时数据。以后若增加草稿恢复，按主体隔离、最小字段、有限保留，重新授权后才能继续。
 - **查询入口。** [plugin-tools.ts](../../packages/runtime/src/bridge/plugin-tools.ts) 的直接只读工具、`cli_call` 只读分支和宿主手动查询共用来源登记。[operation-tools.ts](../../packages/runtime/src/domain/operation-tools.ts) 生成的执行回执不能当作列表查询签发引用。现有 [DataSnapshotStore](../../packages/runtime/src/domain/data-snapshots.ts) 和事件回退产生的普通快照缺少完整绑定，默认只读；`meta.sourcePage` 和 `dataRef` 的分页含义不变。
-- **Desktop** 复用 [DataTable](../../apps/desktop/renderer/genui/display-components.tsx)、`splitter.ts` 与 `BlockRegistry.tsx`，保持原始流和 JSONL。模型只选择呈现，宿主为匹配的可信结果添加操作，不解析模型手写的目标或按钮授权。Renderer 仍只从 `@coco/runtime/rpc` 导入类型，使用现有 MessagePort。首版不新增 OpenUI 位置参数。
+- **Desktop（后续）** 复用 [DataTable](../../apps/desktop/renderer/genui/display-components.tsx)、`splitter.ts` 与 `BlockRegistry.tsx`，保持原始流和 JSONL。模型只选择呈现，宿主为匹配的可信结果添加操作，不解析模型手写的目标或按钮授权。Renderer 仍只从 `@coco/runtime/rpc` 导入类型，使用现有 MessagePort。首版不新增 OpenUI 位置参数。
 - **专业视图** 沿用 [App Protocol](0004-open-view.md)。建议后续为 `AppViewProps` 增加可选的受限工作区接口，按插件和资源匹配。显式选择后由宿主另传短期上下文，不将记录列表、审批或权限写入 `coco://ui/…`。普通链接不附带最近选择。复用判断和组件 key 都要区分会话、URI 和上下文；关闭页面不代表提交成功。目标不支持选择时说明限制，不静默打开更大范围。
 - **存储选择**：同一 Runtime 管理表格与详情，无需多个协同副本。首版用稀疏补丁和小范围操作记录。只有富文本、树或多端离线独立编辑出现真实需求时再评估 Loro；不将 CRDT 类型、peer、二进制差异或撤销栈写进公共协议。Loro 1.21.4 离线实验中，并发的两个合法日期修改合成了倒置区间，Map 删除项经过普通 JSON 往返丢失；见 [Map 值比较](https://github.com/loro-dev/loro/blob/badd929d3f347a0866410958b75c784f5a7e85cf/crates/loro-internal/src/delta/map_delta.rs#L26-L31)与 [WASM 转换](https://github.com/loro-dev/loro/blob/badd929d3f347a0866410958b75c784f5a7e85cf/crates/loro-wasm/src/convert.rs#L332-L351)。
-- **兼容性**：本 RFC 不改 SDK、包版本、RPC、数据库或旧插件。实施时优先给 [Runtime SDK](../../packages/plugin-sdk/runtime.d.ts) 和 [Renderer SDK](../../packages/plugin-sdk/renderer.d.ts) 增加可选接口及能力探测，按兼容性增量评估次版本；旧宿主省略声明或只读，不能回退裸写。若改动旧操作执行权限或必填参数，必须另做迁移与破坏性版本评审。无新的服务、Agent 循环或路由协议。
+- **兼容性**：[Runtime SDK](../../packages/plugin-sdk/runtime.d.ts) 新增可选声明，RPC 增加 `resources` 命名空间。插件作者与桌面客户端是消费者。建议下次按兼容增量评估次版本；本次不改包版本、[Renderer SDK](../../packages/plugin-sdk/renderer.d.ts)、数据库结构或业务插件。旧宿主跳过声明，不能回退裸写。若改动旧操作执行权限或必填参数，必须另做迁移与破坏性版本评审。无新的服务、Agent 循环或路由协议。
 
 ## 7. 评审与验收
 
@@ -262,14 +278,30 @@ const state = await work.submit({ previewRef: preview.previewRef });
 
 ### 资源声明的验证记录
 
-以下是两类不同的证据。**现有 Runtime 没有 `builder.resource`**，实测旧行为用于确定约束，草案实验用于检查调用是否说得通。
+以下证据采自添加 `builder.resource` 之前的版本。旧入口用于确定约束，草案实验不代表正式实现。
 
 - **现有入口。** 基线 `66e5212`，Node 24.22.3，使用真实插件宿主、便签插件构建产物、直接只读工具、`cli_call`、独立 SQLite 与临时快照。旧宿主跳过可选声明，原三个操作仍在；两种工具都以 `coco-agent` 查询，注册表的本地用户读取使用 `local-user`。将模拟查询暂停，重新激活同一操作对象再放行，旧调用仍返回成功和 `dataRef`。仅比较对象引用不能识别这次替换。
 - **结果形状。** 各放 8 条合成记录，调用快照读取 `offset: 2, limit: 2`。`{ items: [...] }` 的预览为 5 条、读取为 2 条；`{ notes: [...] }` 的 `totalRows` 为 `null`，预览与读取都包含 8 条。若另有 `records`，当前工具优先快照它而非 `items`。因此不能把「看起来像列表」当作资源来源，也不能用展示列隐藏敏感数据。
 - **仓外声明草案。** 用 TypeScript 5.9.3 严格模式在现有 SDK 类型上叠加临时声明，第 2 节两例通过，8 个错误变体均编译失败（标题、提案字段、缺少 `get`、输入字段、遗漏参数、参数类型、缺少绑定、依赖字段）。缺少绑定时诊断可能指向回调参数，仍需激活期的属性路径提示。
 - **仓外行为实验。** 真实读取、快照及 Operation 预览配合模拟绑定层，便签只投影内容；两条同名事项倒序后定位 `items:june:Item/7`，预览 12 → 17 一次、写入零次。错误归属、操作冲突、重复或非法 ID、非法日期、直接传业务 ID、换连接、详情错行、原值漂移、额外输入与旧连接代次被实验逻辑拒绝。未实现正式注册、跨入口强制授权或线上写入。
 
-### 实施门槛
+### 底层实施边界与时序验证
+
+- SDK 增量提供可选声明；不增加包或独立进程。Runtime 维护只读目录、与快照同寿命的内存来源索引、有界页和工作区。每个工作区按组记录版本；本地修改串行比较和替换，异步读取回来后再次验证引用与版本。工作区不是全量数据副本。专业视图先提供按所有者和目标视图隔离的短期只读交接，不接线桌面界面。
+- 受限提案采用请求和候选结果分离的接口。首版只提供接收候选的协议及校验；不向普通 Pi 会话注入草稿或注册提案写工具。模型端只应收到明确选中的别名、动作输入说明和允许的值。替换提案、丢弃工作区或撤权后不复活旧请求。
+- 写入只允许单记录预览与显式确认。正式提交引用直接对应随机动作 ID；以所有者、稳定连接和规范 URI 标识互斥目标。用现有 UI Action 与 SQLite 记录占用，运行中和未知跨工作区阻止再次派发。审批绑定规范请求摘要而非保存适配器原始参数。重启不重建未派发的凭证，已派发记录按原机制恢复。首次成功后单独回查，失败只能重读；无可信核实机制的未知结果保留阻塞。
+- 设计前置实验：在 `b5938c0` 重跑声明实验；Node 有界枚举单目标、最多三次编辑、一次确认和一次回执，遍历 58 个可达状态。去掉提交版本检查、未知禁止重试、迟到回执保护分别重现旧版本派发、双写、新编辑丢失。这不是无界证明；尤其要另测跨会话与跨重启。合成万行中只改 20 条时，稀疏表 20 项，标题和日期的简化别名投影为 1,011 字节，不代表端到端性能。
+
+### 落地状态与验证入口
+
+底层代码为 [声明与字段](../../packages/runtime/src/domain/resource-contract.ts)、[可信目录与页](../../packages/runtime/src/domain/resource-catalog.ts)、[草稿与审阅](../../packages/runtime/src/domain/resource-workspace.ts)、[提交治理](../../packages/runtime/src/domain/resource-execution.ts) 和 [生命周期与交接](../../packages/runtime/src/domain/resources.ts)。保留现有通用工具和 UI Action。资源写操作不进入通用注册表；专用预览与提交共享 Operation 准备逻辑，确认后调用既有审批、单步 ChangeSet 和审计。审批保存请求摘要和允许的差异，不保存连接参数。失效通知使用会话和来源限定的 `invalidationUri`。同实体未消费回执合并时更换回执 ID，旧回合不会消费新结果。
+
+- 初始限额：单快照最多 10,000 条，资源页最多 20 条；128 个来源索引、128 个页入口、64 个工作区、每工作区 100 组撤销历史。索引满时只淘汰未被使用的来源。预览最多 5 分钟，交接最多 60 秒，两者都不超过快照期限。草稿、提案和未完成授权不会跨重启恢复。
+- 回归入口：`pnpm exec vitest run packages/runtime/tests/resource-workspace.test.ts`。覆盖真实路由、隔离 Runtime、模拟只读和写入适配器、并发编辑、卸载、审批、SQLite 重启和未知结果。针对回执前远端已可见、派发后丢弃工作区、部分记录远端漂移，先观察到失败，再修复并复测。
+- 性能探针：Windows、Node 24.22.3、构建后的 Runtime、内存 SQLite 和临时快照文件；8 字段合成万行，预热 2 次后 7 次中位数。查询、保存及建索引约 18.89 ms，读取末页和打开 20 条约 4.56 ms，生成投影、输入固定提案并采纳 20 条约 1.12 ms。投影 1,526 字节，不含真实网络、模型和界面，不作为 CI 阈值。
+- 后续接入方仍须实现受限模型通道、桌面呈现与确认、真实插件鉴权和远端条件写。当前没有自动向模型发送工作区的路径。没有可靠核实接口时由有权限的操作者通过原有 ChangeSet 核实流程处理未知结果，不能按当前字段值猜测成功。
+
+### 产品集成验收（不代表界面已交付）
 
 **建议评审决定：** 采纳只进草稿；首版可一次审阅多项、一次只提交一条独立动作；优先证明手工编辑和 AI 提议共用同一预览与提交路径。暂不做批量写入、跨插件关系编辑、通用 CRUD、自动保存到远端或多端同步。
 
