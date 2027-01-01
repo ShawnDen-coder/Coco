@@ -40,7 +40,7 @@ export function declareResources(builder: Builder, client: Client) {
     return active?.actorId === actor.actorId ? active : undefined;
   }
   async function readCli<T>(ctx: Context, args: string[], input?: object) {
-    const env = { ...client.getActiveEnv(ctx), SHOTGRID_READ_ONLY: "1" };
+    const env = { ...client.currentEnv(ctx), SHOTGRID_READ_ONLY: "1" };
     const result = await client.runCli(
       [...args, "--json"],
       { env, stdin: input && JSON.stringify(input) },
@@ -51,13 +51,14 @@ export function declareResources(builder: Builder, client: Client) {
     return { data: redactDeep(response.data, env), meta: response.meta };
   }
 
-  builder.operation({
+  builder.operation<{ project: string }, { projectId: number | null }>({
     operationId: OP_BIND_PROJECT,
     description: "为项目表格核对当前项目，不修改站点。",
     system: PLUGIN_NAME,
     declaredRiskLevel: "draft_write",
     hasWrites: false,
-    inputSchema: objectSchema(({ project }) => {
+    inputSchema: objectSchema(({ project, useDefault }) => {
+      if (useDefault === true && project === undefined) return { ok: true, data: { project: "" } };
       if (typeof project !== "string" || !project.trim() || project.length > 120)
         return { ok: false, message: "请输入项目名称或 ID" };
       return { ok: true, data: { project: project.trim() } };
@@ -67,6 +68,15 @@ export function declareResources(builder: Builder, client: Client) {
     },
     async execute({ project }, ctx) {
       const denied = (errorMessage: string) => ({ outcome: "rejected" as const, errorMessage });
+      try {
+        await client.restore(ctx);
+      } catch {
+        return denied("请在设置中重新连接 ShotGrid。");
+      }
+      if (!project) {
+        project = client.defaultProject(ctx) ?? "";
+        if (!project) return { outcome: "confirmed", data: { projectId: null } };
+      }
       const login = client.resourceLogin(ctx.principal);
       if (
         ctx.scope !== `plugin:${PLUGIN_NAME}` ||

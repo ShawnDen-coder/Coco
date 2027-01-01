@@ -16,6 +16,7 @@ import {
 } from "../contract.js";
 import type { CliOptions, RunCli } from "./cli.js";
 import { classifyError, isReadOnly, parseEnvelope, redactDeep, redactSecrets } from "./cli.js";
+import { credentialSchema, fromSaved, savedParts, validateBaseUrl } from "./connection.js";
 import { objectSchema } from "./input.js";
 
 export interface Principal {
@@ -54,22 +55,6 @@ function mergeShotGridEnv(baseEnv = process.env, overrideEnv?: NodeJS.ProcessEnv
   return merged;
 }
 
-function validateBaseUrl(
-  raw: unknown,
-): { ok: false; message: string } | { ok: true; value: string } {
-  const text = typeof raw === "string" ? raw.trim() : "";
-  if (!text) return { ok: false, message: "请输入 ShotGrid 站点地址" };
-  try {
-    const parsed = new URL(text);
-    if (!/^https:\/\/[^\s\\/@?#]+\/?$/i.test(text)) {
-      return { ok: false, message: "请输入 HTTPS 站点根地址，不含账号、路径或查询参数" };
-    }
-    return { ok: true, value: parsed.origin };
-  } catch {
-    return { ok: false, message: "站点地址格式不正确" };
-  }
-}
-
 function buildCredentialEnv(input: Credentials) {
   const env: NodeJS.ProcessEnv = { SHOTGRID_BASE_URL: input.baseUrl };
   if (input.method === "script") {
@@ -87,12 +72,16 @@ function buildCredentialEnv(input: Credentials) {
   return env;
 }
 
-export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessEnv) {
-  // In-memory only: keyed per actor in team mode so credentials never leak across users.
+export function createShotGridClient(
+  rawRunCli: RunCli,
+  baseEnv: NodeJS.ProcessEnv,
+  store?: Builder["connection"],
+) {
   const authEnvByActor = new Map<
     string,
     {
       credentials: NodeJS.ProcessEnv;
+      settings: ReturnType<typeof savedParts>["settings"];
       revision: number;
       resourceLogin: { site: string | undefined };
     }
@@ -103,15 +92,52 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
 
   let connectionRevision = 0;
   const connectionByEnv = new WeakMap<NodeJS.ProcessEnv, number>();
-  const getActiveEnv = (ctx?: Context) => {
+  const attempts = new Map<string, AbortController>();
+  const interactive = (ctx: Context) =>
+    ctx?.scope === `plugin:${PLUGIN_NAME}` &&
+    ctx.principal.kind === "user" &&
+    (ctx.principal.actorId === "local-user" || ctx.principal.actorId === "local-token-user") &&
+    ctx.principal.authMode === "local";
+  function install(actorKey: string, input: Credentials) {
+    const credentials = buildCredentialEnv(input);
+    delete credentials.SHOTGRID_AUTH_TOKEN;
+    authEnvByActor.set(actorKey, {
+      credentials,
+      settings: savedParts(input).settings,
+      resourceLogin: { site: input.baseUrl },
+      revision: ++connectionRevision,
+    });
+  }
+  let restoring: Promise<void> | undefined;
+  async function restore(ctx: Context) {
+    if (!store || resolveActorKey(ctx) !== "local" || authEnvByActor.has("local") || !store.has())
+      return;
+    restoring ??= store
+      .load()
+      .then((saved) => {
+        if (saved && !authEnvByActor.has("local")) install("local", fromSaved(saved));
+      })
+      .catch(() => {
+        throw Error("无法恢复 ShotGrid 连接，请在设置中解锁系统密钥环或重新连接。");
+      })
+      .finally(() => {
+        restoring = undefined;
+      });
+    await restoring;
+  }
+  const currentEnv = (ctx: Context) => {
     const connection = authEnvByActor.get(resolveActorKey(ctx));
     const env = mergeShotGridEnv(baseEnv, connection?.credentials);
     if (connection) connectionByEnv.set(env, connection.revision);
     return env;
   };
 
-  const runCli = (args: string[], runOpts: CliOptions = {}, ctx?: Context) => {
-    const env = runOpts.env ?? getActiveEnv(ctx);
+  const getActiveEnv = async (ctx: Context) => {
+    await restore(ctx);
+    return currentEnv(ctx);
+  };
+  const runCli = async (args: string[], runOpts: CliOptions, ctx: Context) => {
+    const env = runOpts.env ?? (await getActiveEnv(ctx));
     return rawRunCli(args, { ...runOpts, env, signal: runOpts.signal ?? ctx?.signal });
   };
 
@@ -134,6 +160,10 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
   }
 
   function declareAuth(builder: Builder) {
+    builder.onDispose?.(() => {
+      for (const attempt of attempts.values()) attempt.abort();
+      authEnvByActor.clear();
+    });
     builder.operation<Record<string, never>, CliStatus>({
       operationId: OP_CLI_STATUS,
       description: "离线检测本机 ShotGrid CLI 版本、契约兼容性与只读模式，不访问站点。",
@@ -149,7 +179,8 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
         affectedRows: 0,
       }),
       execute: async (_input, ctx) => {
-        const activeEnv = getActiveEnv(ctx);
+        const activeEnv = mergeShotGridEnv(baseEnv);
+        const persistence = interactive(ctx) && store ? { canSave: true, saved: store.has() } : {};
         const result = await runCli(
           ["--version", "--json"],
           { env: activeEnv, timeoutMs: 8000 },
@@ -166,13 +197,20 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
         if (ready)
           return {
             outcome: "confirmed",
-            data: { ready, readOnly, version: info.version, contractVersion: info.contractVersion },
+            data: {
+              ready,
+              readOnly,
+              ...persistence,
+              version: info.version,
+              contractVersion: info.contractVersion,
+            },
           };
         const unavailable = Boolean(result.spawnError || result.timedOut || result.aborted);
         return {
           outcome: "confirmed",
           data: {
             ready: false,
+            ...persistence,
             code: unavailable ? "CLI_UNAVAILABLE" : "CLI_INCOMPATIBLE",
             message: unavailable
               ? "无法启动 ShotGrid CLI。请安装 shotgrid-cli 并检查 PATH 或 SHOTGRID_BIN。"
@@ -196,19 +234,40 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
       }),
       execute: async (_input, ctx) => {
         const actorKey = resolveActorKey(ctx);
-        const hasMemoryAuth = authEnvByActor.has(actorKey);
-        const activeEnv = getActiveEnv(ctx);
+        let activeEnv: NodeJS.ProcessEnv;
+        try {
+          activeEnv = await getActiveEnv(ctx);
+        } catch {
+          return {
+            outcome: "confirmed",
+            data: {
+              authenticated: false,
+              code: "RESTORE_FAILED",
+              message: "无法恢复连接。请解锁系统密钥环后重试，或重新输入凭据。",
+            },
+          };
+        }
+        const connection = authEnvByActor.get(actorKey);
+        const localSettings =
+          connection && interactive(ctx) ? { settings: connection.settings } : {};
         const result = await runCli(["auth", "status", "--json"], { env: activeEnv }, ctx);
         const env =
           parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
         if (result.exitCode === 0 && env?.ok === true) {
-          const info = env.data ? redactDeep({ ...env.data }, activeEnv) : null;
-          if (info && hasMemoryAuth) {
-            info.source = "memory";
-          }
+          const info = connection
+            ? {
+                site: connection.settings.baseUrl,
+                method: env.data?.method,
+                verified: env.data?.verified,
+                accessExpiresAt: env.data?.accessExpiresAt,
+                source: store && actorKey === "local" ? "saved" : "memory",
+              }
+            : env.data
+              ? redactDeep({ ...env.data }, activeEnv)
+              : null;
           return {
             outcome: "confirmed",
-            data: { authenticated: true, info },
+            data: { authenticated: true, info, ...localSettings },
           };
         }
         const code =
@@ -224,7 +283,7 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
         );
         return {
           outcome: "confirmed",
-          data: { authenticated: false, code, message },
+          data: { authenticated: false, code, message, ...localSettings },
         };
       },
     });
@@ -235,99 +294,90 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
       system: PLUGIN_NAME,
       declaredRiskLevel: "draft_write",
       hasWrites: false,
-      inputSchema: objectSchema<Credentials>((raw) => {
-        const urlCheck = validateBaseUrl(raw.baseUrl);
-        if (!urlCheck.ok) return urlCheck;
-        const method = raw.method;
-        if (method === "script") {
-          const scriptName = typeof raw.scriptName === "string" ? raw.scriptName.trim() : "";
-          const scriptKey = typeof raw.scriptKey === "string" ? raw.scriptKey.trim() : "";
-          if (!scriptName || !scriptKey) {
-            return { ok: false, message: "请输入脚本名称和脚本密钥" };
-          }
-          return {
-            ok: true,
-            data: { method: "script", baseUrl: urlCheck.value, scriptName, scriptKey },
-          };
-        }
-        if (method === "password") {
-          const username = typeof raw.username === "string" ? raw.username.trim() : "";
-          const password = typeof raw.password === "string" ? raw.password : "";
-          const authToken = typeof raw.authToken === "string" ? raw.authToken.trim() : "";
-          if (!username || !password) {
-            return { ok: false, message: "请输入用户名和密码" };
-          }
-          return {
-            ok: true,
-            data: {
-              method: "password",
-              baseUrl: urlCheck.value,
-              username,
-              password,
-              authToken: authToken || undefined,
-            },
-          };
-        }
-        if (method === "session") {
-          const sessionToken = typeof raw.sessionToken === "string" ? raw.sessionToken.trim() : "";
-          if (!sessionToken) {
-            return { ok: false, message: "请输入会话令牌" };
-          }
-          return {
-            ok: true,
-            data: { method: "session", baseUrl: urlCheck.value, sessionToken },
-          };
-        }
-        return { ok: false, message: "不支持的认证方式" };
-      }),
+      inputSchema: credentialSchema,
       // The agent writes prepared arguments to a change set. Credentials must
-      // only enter via the settings card's direct in-memory invocation.
+      // only enter via the settings card's direct invocation.
       preview: async () => {
         throw Error("请在设置 → 扩展 → ShotGrid 登录，不要在对话中输入凭据");
       },
       execute: async (input, ctx) => {
         const actorKey = resolveActorKey(ctx);
-        const candidateCreds = buildCredentialEnv(input);
-        const candidateEnv = mergeShotGridEnv(baseEnv, candidateCreds);
-        const result = await rawRunCli(["auth", "status", "--json"], {
-          env: candidateEnv,
-          signal: ctx?.signal,
-        });
-        const env =
-          parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
-        if (result.exitCode === 0 && env?.ok === true) {
-          authEnvByActor.set(actorKey, {
-            credentials: candidateCreds,
-            resourceLogin: { site: candidateCreds.SHOTGRID_BASE_URL },
-            revision: ++connectionRevision,
+        const persist = actorKey === "local" && store;
+        const reject = (errorMessage: string) => ({ outcome: "rejected" as const, errorMessage });
+        if (persist && !interactive(ctx)) return reject("请在设置中连接 ShotGrid");
+        attempts.get(actorKey)?.abort();
+        const attempt = new AbortController();
+        attempts.set(actorKey, attempt);
+        const signal = ctx?.signal ? AbortSignal.any([ctx.signal, attempt.signal]) : attempt.signal;
+        const candidateEnv = mergeShotGridEnv(baseEnv, buildCredentialEnv(input));
+        try {
+          const result = await rawRunCli(["auth", "status", "--json"], {
+            env: candidateEnv,
+            signal,
           });
-          const info = env.data
-            ? { ...redactDeep(env.data, candidateEnv), source: "memory" }
-            : { source: "memory" };
+          const env =
+            parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
+          if (signal.aborted) return reject("连接已取消");
+          if (result.exitCode !== 0 || !env?.ok) return classifyError(result, false, candidateEnv);
+          if (persist) {
+            if (
+              env.data?.verified !== true ||
+              env.data.site !== input.baseUrl ||
+              env.data.method !== input.method
+            )
+              return reject("无法验证当前站点和登录方式，请检查凭据。");
+            const { settings, secret } = savedParts(input);
+            try {
+              await persist.save(settings, secret, signal);
+            } catch {
+              return reject("无法保存连接，请解锁系统密钥环后重试。");
+            }
+          }
+          if (signal.aborted) return reject("连接已取消");
+          install(actorKey, input);
           return {
             outcome: "confirmed",
-            data: { authenticated: true, info },
+            data: {
+              authenticated: true,
+              info: {
+                site: input.baseUrl,
+                method: input.method,
+                verified: env.data?.verified,
+                source: persist ? "saved" : "memory",
+              },
+            },
           };
+        } catch {
+          return reject("连接失败，请检查站点和凭据。");
+        } finally {
+          if (attempts.get(actorKey) === attempt) attempts.delete(actorKey);
         }
-        return classifyError(result, false, candidateEnv);
       },
     });
 
     builder.operation({
       operationId: OP_AUTH_DISCONNECT,
-      description: "清除当前进程内存中的 ShotGrid 凭据",
+      description: "仅限设置中断开 ShotGrid 并删除本机保存的连接",
       system: PLUGIN_NAME,
       declaredRiskLevel: "draft_write",
       hasWrites: false,
       inputSchema: objectSchema(() => ({ ok: true, data: {} })),
-      preview: async () => ({
-        targetUris: ["coco:plugin:studio.shotgrid/auth"],
-        preimageHash: "memory",
-        diffs: [],
-        affectedRows: 0,
-      }),
+      preview: async () => {
+        throw Error("请在设置中断开连接");
+      },
       execute: async (_input, ctx) => {
-        authEnvByActor.delete(resolveActorKey(ctx));
+        const actorKey = resolveActorKey(ctx);
+        if (store && actorKey === "local" && !interactive(ctx))
+          return { outcome: "rejected", errorMessage: "请在设置中断开连接" };
+        attempts.get(actorKey)?.abort();
+        if (store && actorKey === "local") {
+          try {
+            store.clear();
+          } catch {
+            return { outcome: "rejected", errorMessage: "无法删除连接，请重试。" };
+          }
+        }
+        authEnvByActor.delete(actorKey);
         return { outcome: "confirmed", data: { cleared: true } };
       },
     });
@@ -346,7 +396,7 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
         affectedRows: 0,
       }),
       execute: async (_input, ctx) => {
-        const activeEnv = getActiveEnv(ctx);
+        const activeEnv = mergeShotGridEnv(baseEnv);
         const result = await runCli(["auth", "list", "--json"], { env: activeEnv }, ctx);
         const env =
           parseEnvelope<Profiles>(result.stdout) ?? parseEnvelope<Profiles>(result.stderr);
@@ -393,7 +443,7 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
         affectedRows: 1,
       }),
       execute: async (input, ctx) => {
-        const activeEnv = getActiveEnv(ctx);
+        const activeEnv = await getActiveEnv(ctx);
         const result = await runCli(["auth", "use", input.name, "--json"], { env: activeEnv }, ctx);
         const env =
           parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
@@ -421,7 +471,7 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
         affectedRows: 1,
       }),
       execute: async (_input, ctx) => {
-        const activeEnv = getActiveEnv(ctx);
+        const activeEnv = await getActiveEnv(ctx);
         const result = await runCli(["auth", "logout", "--json"], { env: activeEnv }, ctx);
         const env =
           parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
@@ -441,5 +491,20 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
     if (principal.kind !== "user") return;
     return authEnvByActor.get(actorKeyFor(principal))?.resourceLogin;
   }
-  return { getActiveEnv, runCli, resolveActorKey, declareAuth, writeTarget, resourceLogin };
+  function defaultProject(ctx: Context) {
+    return interactive(ctx)
+      ? authEnvByActor.get(resolveActorKey(ctx))?.settings.defaultProject
+      : undefined;
+  }
+  return {
+    currentEnv,
+    getActiveEnv,
+    runCli,
+    resolveActorKey,
+    declareAuth,
+    writeTarget,
+    resourceLogin,
+    restore,
+    defaultProject,
+  };
 }

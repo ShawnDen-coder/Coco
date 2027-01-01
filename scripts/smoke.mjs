@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { _electron as electron } from "playwright";
 
 const desktop = resolve("apps/desktop");
@@ -43,7 +44,12 @@ try {
       `const args=process.argv.slice(2);
       const ok=(data,meta={})=>console.log(JSON.stringify({ok:true,data,meta}));
       if(args.join(" ")==="--version --json")ok({name:"shotgrid-cli",contractVersion:1,version:"0.3.2"});
-      else if(args.join(" ")==="auth status --json")ok({smoke:true,isolated:!process.env.DEEPSEEK_API_KEY&&!process.env.COCO_ACCESS_TOKEN});
+      else if(args.join(" ")==="auth status --json"){
+        if(process.env.SHOTGRID_BASE_URL){
+          if(process.env.SHOTGRID_SCRIPT_KEY!=="test-only-secret"||process.env.SHOTGRID_SCRIPT_NAME!=="reader")process.exit(3);
+          ok({site:process.env.SHOTGRID_BASE_URL,method:"script",verified:true});
+        } else ok({smoke:true,isolated:!process.env.DEEPSEEK_API_KEY&&!process.env.COCO_ACCESS_TOKEN});
+      }
       else if(process.env.SHOTGRID_READ_ONLY==="1" && process.env.SHOTGRID_BASE_URL==="https://fixture.example"){
         const simulate = ${projectCli.toString()};
         console.log(JSON.stringify(simulate(args,args[0]==="find"?require("node:fs").readFileSync(0,"utf8"):undefined,process.env)));
@@ -81,12 +87,14 @@ try {
     history,
     true,
   );
-  app = await electron.launch({
-    executablePath,
-    args: [...(packaged ? [] : [desktop]), `--user-data-dir=${profile}`],
-    env,
-    timeout: 20000,
-  });
+  const launch = () =>
+    electron.launch({
+      executablePath,
+      args: [...(packaged ? [] : [desktop]), `--user-data-dir=${profile}`],
+      env,
+      timeout: 20000,
+    });
+  app = await launch();
   app.process().stderr.on("data", (data) => console.error(String(data).slice(0, 480)));
   const page = await app.firstWindow({ timeout: 15000 });
   // Electron may resolve macOS /var to /private/var. Compare directory identity
@@ -304,8 +312,8 @@ try {
       },
     },
   });
-  const attachSmokeClient = () =>
-    page.evaluate(`${bundle[0].output[0].code};globalThis.smokeRpc=SmokeClient.orpc;void 0`);
+  const attachSmokeClient = (target = page) =>
+    target.evaluate(`${bundle[0].output[0].code};globalThis.smokeRpc=SmokeClient.orpc;void 0`);
   await attachSmokeClient();
   await page.evaluate(async (installShotGrid) => {
     const rpc = globalThis.smokeRpc;
@@ -367,6 +375,7 @@ try {
     await settingsDialog.getByLabel("ShotGrid 站点 HTTPS 根地址").fill("https://fixture.example");
     await settingsDialog.getByPlaceholder("Script Name").fill("reader");
     await settingsDialog.getByPlaceholder("Script Key").fill("test-only-secret");
+    await settingsDialog.getByPlaceholder("默认项目名称或 ID（可选）").fill("101");
     await settingsDialog.getByRole("button", { name: "连接", exact: true }).click();
     await settingsDialog.getByRole("button", { name: "断开", exact: true }).waitFor();
     await page.keyboard.press("Escape");
@@ -473,7 +482,17 @@ try {
     assert.equal(await composer.inputValue(), "保留表格旁的草稿");
     await composer.fill("");
     await connect.click();
+    await settingsDialog.getByText("已保存到本机").waitFor();
+    await settingsDialog.getByRole("button", { name: "更新凭据" }).click();
+    assert.equal(await settingsDialog.getByPlaceholder("Script Key").inputValue(), "");
+    assert.equal(await settingsDialog.getByPlaceholder("Script Name").inputValue(), "reader");
+    assert.equal(
+      await settingsDialog.getByPlaceholder("默认项目名称或 ID（可选）").inputValue(),
+      "101",
+    );
+    await settingsDialog.getByRole("button", { name: "取消", exact: true }).click();
     await settingsDialog.getByRole("button", { name: "断开", exact: true }).click();
+    await settingsDialog.getByRole("button", { name: "断开并删除本机连接" }).click();
     await settingsDialog.getByRole("button", { name: "退出登录", exact: true }).waitFor();
     await page.keyboard.press("Escape");
     await settingsDialog.waitFor({ state: "hidden" });
@@ -792,12 +811,75 @@ try {
     runtimePid,
     "reload replaced the runtime",
   );
+  if (process.platform === "win32") {
+    await attachSmokeClient();
+    const connected = await page.evaluate(() =>
+      globalThis.smokeRpc.plugin.invokeOperation({
+        pluginName: "studio.shotgrid",
+        operationId: "studio.shotgrid.authConnect",
+        input: {
+          method: "script",
+          baseUrl: "https://fixture.example",
+          scriptName: "reader",
+          scriptKey: "test-only-secret",
+          defaultProject: "101",
+        },
+      }),
+    );
+    assert.equal(connected.data?.info.source, "saved");
+  }
   const closed = app.waitForEvent("close", { timeout: 20000 });
   await page.evaluate(() => window.cocoDesktop.closeWindow());
   await closed;
   app = undefined;
   await assert.rejects(readFile(join(dataDir, ".coco.lock")), { code: "ENOENT" });
   assert.throws(() => process.kill(runtimePid, 0), { code: "ESRCH" });
+  if (process.platform === "win32") {
+    const file = join(dataDir, "coco.sqlite");
+    assert(!(await readFile(file)).includes("test-only-secret"));
+    const readConnection = () => {
+      const db = new DatabaseSync(file, { readOnly: true });
+      try {
+        return db
+          .prepare("SELECT settings, encrypted_secret FROM plugin_connections WHERE owner=?")
+          .get("studio.shotgrid");
+      } finally {
+        db.close();
+      }
+    };
+    const row = readConnection();
+    assert.equal(JSON.parse(row.settings).defaultProject, "101");
+    assert(
+      row.encrypted_secret &&
+        !Buffer.from(row.encrypted_secret, "base64").includes("test-only-secret"),
+    );
+    app = await launch();
+    const restarted = await app.firstWindow({ timeout: 15000 });
+    await restarted.locator('[aria-label="设置"]').first().waitFor({ timeout: 15000 });
+    await attachSmokeClient(restarted);
+    const restored = await restarted.evaluate(async () => {
+      const call = (name, input = {}) =>
+        globalThis.smokeRpc.plugin.invokeOperation({
+          pluginName: "studio.shotgrid",
+          operationId: `studio.shotgrid.${name}`,
+          input,
+        });
+      const project = await call("bindProject", { useDefault: true });
+      const status = await call("authStatus");
+      const removed = await call("authDisconnect");
+      return { project, status, removed };
+    });
+    assert(!JSON.stringify(restored).includes("test-only-secret"));
+    assert.equal(restored.project.data?.projectId, 101);
+    assert.equal(restored.status.data?.info?.source, "saved");
+    assert.equal(restored.removed.data?.cleared, true);
+    await app.close();
+    app = undefined;
+    assert.equal(readConnection(), undefined);
+    console.log(
+      "Encrypted plugin connection passed: process restart, default scope, status and deletion.",
+    );
+  }
   console.log("Desktop smoke passed: isolated renderer, runtime snapshot and reload.");
 } finally {
   if (app) {

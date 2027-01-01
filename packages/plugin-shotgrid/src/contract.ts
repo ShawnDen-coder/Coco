@@ -45,12 +45,15 @@ export interface AuthInfo extends Partial<Profile> {
   removed?: string;
 }
 export interface AuthState {
+  settings?: { baseUrl: string; method: string; account: string; defaultProject: string };
   authenticated: boolean;
   info?: AuthInfo | null;
   code?: string;
   message?: string;
 }
 export interface CliStatus {
+  canSave?: boolean;
+  saved?: boolean;
   ready: boolean;
   version?: string;
   contractVersion?: number;
@@ -95,7 +98,7 @@ export interface RecentCreate {
   summary: string;
   errorMessage?: string;
 }
-export type Credentials = { baseUrl: string } & (
+export type Credentials = { baseUrl: string; defaultProject?: string } & (
   | { method: "password"; username: string; password: string; authToken?: string }
   | { method: "script"; scriptName: string; scriptKey: string }
   | { method: "session"; sessionToken: string }
@@ -108,7 +111,7 @@ interface CreateInput {
 type Call<Output, Input = Record<string, never>> = { input: Input; output: Output };
 // Only calls made by the renderer. Agent-only mutations go through approval.
 export interface RendererCalls {
-  [OP_BIND_PROJECT]: Call<{ projectId: number }, { project: string }>;
+  [OP_BIND_PROJECT]: Call<{ projectId: number | null }, { project: string } | { useDefault: true }>;
   [OP_CLI_STATUS]: Call<CliStatus>;
   [OP_AUTH_STATUS]: Call<AuthState>;
   [OP_AUTH_CONNECT]: Call<AuthState, Credentials>;
