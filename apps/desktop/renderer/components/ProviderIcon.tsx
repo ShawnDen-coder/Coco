@@ -1,4 +1,4 @@
-import { Cpu } from "lucide-react";
+import { Cpu, Network } from "lucide-react";
 import type { SVGProps } from "react";
 import { cn } from "@/lib/utils";
 import {
@@ -32,6 +32,13 @@ export interface ProviderIconProps extends Omit<SVGProps<SVGSVGElement>, "childr
   size?: number | string;
 }
 
+const GATEWAY_ICON_KEYS = new Set(["gateway", "custom"]);
+
+function isGenericGatewayIcon(provider: string): boolean {
+  const normalized = provider.trim().toLowerCase();
+  return GATEWAY_ICON_KEYS.has(normalized) || normalized.startsWith("gw-");
+}
+
 export function ProviderIcon({
   provider,
   size = 16,
@@ -42,6 +49,17 @@ export function ProviderIcon({
   const key = resolveProviderIconKey(provider);
 
   if (!key) {
+    if (isGenericGatewayIcon(provider)) {
+      return (
+        <Network
+          size={size}
+          aria-label={ariaLabel}
+          aria-hidden={ariaLabel ? undefined : true}
+          className={cn("shrink-0", className)}
+          {...rest}
+        />
+      );
+    }
     return (
       <Cpu
         size={size}
@@ -75,6 +93,7 @@ export function ProviderIcon({
         <path
           key={segment.d}
           d={segment.d}
+          transform={"transform" in segment ? segment.transform : undefined}
           fillOpacity={"fillOpacity" in segment ? segment.fillOpacity : undefined}
           clipRule={"clipRule" in segment ? segment.clipRule : undefined}
         />

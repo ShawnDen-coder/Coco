@@ -1,6 +1,11 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type ApiProviderId, apiProviderIds, isApiProvider } from "@coco/runtime/environment";
+import {
+  type ApiProviderId,
+  apiProviderIds,
+  isApiProvider,
+  isGatewayProviderId,
+} from "@coco/runtime/environment";
 import { safeStorage } from "electron";
 
 async function requireEncryption() {
@@ -26,12 +31,13 @@ export async function transformPluginCredential(action: "seal" | "open", value: 
 
 export function createCredentialStore(dataDir: string) {
   const dir = join(dataDir, "secrets");
-  type StoredProvider = ApiProviderId | "chatgpt";
+  type StoredProvider = ApiProviderId | "chatgpt" | `gw-${string}`;
+  const isAllowedProvider = (providerId: string): providerId is StoredProvider =>
+    providerId === "chatgpt" || isApiProvider(providerId) || isGatewayProviderId(providerId);
   const pathFor = (providerId: StoredProvider) => join(dir, `${providerId}.enc`);
   let tail = Promise.resolve();
   async function save(providerId: string, key: string | null, connectionId: string) {
-    if (providerId !== "chatgpt" && !isApiProvider(providerId))
-      throw new Error("不支持该 Provider。");
+    if (!isAllowedProvider(providerId)) throw new Error("不支持该 Provider。");
     const path = pathFor(providerId);
     if (key === null) {
       await rm(path, { force: true });
@@ -67,9 +73,27 @@ export function createCredentialStore(dataDir: string) {
       throw new Error("无法识别已保存的连接。");
     return { providerId, key: parsed.key, connectionId: parsed.connectionId };
   }
+  async function listGatewayIds(): Promise<StoredProvider[]> {
+    try {
+      const files = await readdir(dir);
+      return files
+        .filter((name) => name.endsWith(".enc"))
+        .map((name) => name.slice(0, -4))
+        .filter((id): id is `gw-${string}` => isGatewayProviderId(id))
+        .sort();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+  }
   return {
     async load() {
-      const entries = await Promise.all([...apiProviderIds.map(loadOne), loadOne("chatgpt")]);
+      const gatewayIds = await listGatewayIds();
+      const entries = await Promise.all([
+        ...apiProviderIds.map(loadOne),
+        loadOne("chatgpt"),
+        ...gatewayIds.map(loadOne),
+      ]);
       return entries.filter((entry) => entry !== undefined);
     },
     save(providerId: string, key: string | null, connectionId: string) {

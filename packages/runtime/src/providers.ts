@@ -2,10 +2,34 @@ import { randomUUID } from "node:crypto";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/models";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ChatGPTAccess } from "./chatgpt.js";
-import { type ApiProviderId, apiProviderIds, isApiProvider, usesPlanKey } from "./config.js";
+import { apiProviderIds, isApiProvider, usesPlanKey } from "./config.js";
 import { AppError } from "./errors.js";
+import {
+  buildGatewayPiModels,
+  classifyGatewayHttpStatus,
+  probeGatewayModels,
+} from "./gateway-metadata.js";
+import {
+  GATEWAY_PRESETS,
+  type GatewayConnectionConfig,
+  type GatewayPresetId,
+  type GatewayProtocol,
+  gatewayBindingChanged,
+  getGatewayPreset,
+  isGatewayProviderId,
+  parseManualModelList,
+  resolveGatewayEndpoints,
+} from "./gateway-presets.js";
 import { type ProviderSnapshot, providerError, readProviderMetadata } from "./provider-metadata.js";
-import type { ActiveModel, ModelInfo, ProviderInfo } from "./rpc/types.js";
+import type {
+  ActiveModel,
+  BillingKind,
+  GatewayProbeResult,
+  ModelInfo,
+  ProbeGatewayInput,
+  ProviderInfo,
+  SaveGatewayInput,
+} from "./rpc/types.js";
 
 export type SaveKey = (
   providerId: string,
@@ -21,6 +45,7 @@ export function createProviderController(options: {
   chatgpt?: ChatGPTAccess;
   openAuthorizationUrl?: (url: string) => void;
   initialConnectionIds?: ReadonlyMap<string, string>;
+  gatewayConnections?: readonly GatewayConnectionConfig[];
   isInUse?: (id: string) => boolean;
   onProviderChanged?: (providerId: string) => Promise<void> | void;
 }) {
@@ -29,6 +54,7 @@ export function createProviderController(options: {
   let disposed = false;
   let login: { provider: string; id: string; controller: AbortController } | undefined;
   const connections = new Map<string, string>();
+  const gateways = new Map<string, GatewayConnectionConfig>();
   const changing = new Set<string>();
   const snapshots = new Map<string, ProviderSnapshot>();
   const refreshes = new Map<string, Promise<void>>();
@@ -40,6 +66,9 @@ export function createProviderController(options: {
   for (const [id, connection] of options.initialConnectionIds ?? []) {
     if (isApiProvider(id)) connections.set(id, connection);
   }
+  for (const config of options.gatewayConnections ?? []) {
+    if (isGatewayProviderId(config.providerId)) gateways.set(config.providerId, config);
+  }
   if (chatgpt?.active) {
     if (connections.has("openai")) throw new Error("OpenAI 连接冲突，停止加载。");
     connections.set("openai", chatgpt.active.connectionId);
@@ -47,16 +76,51 @@ export function createProviderController(options: {
   function isChatGPT(id: string) {
     return id === "openai" && !!chatgpt?.active;
   }
-  function billing(id: ApiProviderId): "usage" | "subscription" {
+  function billing(id: string): BillingKind {
+    if (isGatewayProviderId(id)) return "gateway";
+    if (!isApiProvider(id)) return "usage";
     return usesPlanKey(id) || isChatGPT(id) ? "subscription" : "usage";
   }
   function connectionId(id: string) {
-    return !changing.has(id) && (isChatGPT(id) || modelRuntime.hasConfiguredAuth(id))
-      ? connections.get(id)
-      : undefined;
+    if (changing.has(id)) return undefined;
+    if (isGatewayProviderId(id)) return gateways.get(id)?.connectionId;
+    return isChatGPT(id) || modelRuntime.hasConfiguredAuth(id) ? connections.get(id) : undefined;
+  }
+  function effectiveGatewayKey(config: { presetId: GatewayPresetId; apiKey?: string }) {
+    const trimmed = config.apiKey?.trim();
+    if (trimmed) return trimmed;
+    return getGatewayPreset(config.presetId)?.defaultToken || "coco-local";
+  }
+  async function registerGatewayInPi(config: GatewayConnectionConfig) {
+    const { runtimeBaseUrl } = resolveGatewayEndpoints({
+      baseUrl: config.baseUrl,
+      protocol: config.protocol,
+      modelsUrl: config.modelsUrl,
+      allowInsecureHttp: config.allowInsecureHttp,
+    });
+    const piModels = buildGatewayPiModels(
+      config.cachedModels ?? [],
+      config.manualModels ?? [],
+      config.protocol,
+      modelRuntime,
+    );
+    // Unregister first because Pi's registerProvider merges defined fields over the prior registration.
+    modelRuntime.unregisterProvider(config.providerId);
+    modelRuntime.registerProvider(config.providerId, {
+      name: config.name,
+      baseUrl: runtimeBaseUrl,
+      api: config.protocol,
+      models: piModels,
+    });
+    await modelRuntime.setRuntimeApiKey(config.providerId, effectiveGatewayKey(config));
+  }
+  async function initGateways() {
+    for (const config of gateways.values()) {
+      await registerGatewayInPi(config);
+    }
   }
   function listModels(): ModelInfo[] {
-    return apiProviderIds.flatMap((id) => {
+    const builtinModels = apiProviderIds.flatMap((id) => {
       const current = connectionId(id);
       if (!current) return [];
       const snapshot = current ? snapshots.get(current) : undefined;
@@ -87,10 +151,29 @@ export function createProviderController(options: {
           thinkingLevels: getSupportedThinkingLevels(model),
         }));
     });
+    const gatewayModels = Array.from(gateways.values()).flatMap((config) => {
+      const current = connectionId(config.providerId);
+      if (!current) return [];
+      const snapshot = snapshots.get(current);
+      return modelRuntime.getModels(config.providerId).map((model) => ({
+        unavailableReason: snapshot?.unavailableReason,
+        provider: config.providerId,
+        providerName: config.name,
+        modelId: model.id,
+        label: model.name || model.id,
+        billing: "gateway" as const,
+        presetId: config.presetId,
+        configured: true,
+        connectionId: current,
+        supportsThinking: Boolean(model.reasoning),
+        thinkingLevels: getSupportedThinkingLevels(model),
+      }));
+    });
+    return [...builtinModels, ...gatewayModels];
   }
   async function list(): Promise<ProviderInfo[]> {
     const models = listModels();
-    return apiProviderIds.map((id) => {
+    const builtin: ProviderInfo[] = apiProviderIds.map((id) => {
       const current = connectionId(id);
       const snapshot = current ? snapshots.get(current) : undefined;
       const pi = modelRuntime.getProvider(id);
@@ -99,6 +182,7 @@ export function createProviderController(options: {
         : modelRuntime.getModels(id).length;
       return {
         providerId: id,
+        kind: "builtin",
         subscriptionLogin: pi?.auth.oauth?.isSubscription ? pi.auth.oauth.name : undefined,
         browserLogin: (id === "openrouter" || (id === "openai" && !!chatgpt)) && !!pi?.auth.oauth,
         accounts: id === "openai" ? chatgpt?.accounts : undefined,
@@ -117,8 +201,190 @@ export function createProviderController(options: {
         modelCount,
       };
     });
+    const gatewayList: ProviderInfo[] = Array.from(gateways.values()).map((config) => {
+      const current = connectionId(config.providerId);
+      const snapshot = current ? snapshots.get(current) : undefined;
+      const modelCount = models.filter((m) => m.provider === config.providerId).length;
+      return {
+        providerId: config.providerId,
+        kind: "gateway",
+        presetId: config.presetId,
+        baseUrl: config.baseUrl,
+        protocol: config.protocol,
+        modelsUrl: config.modelsUrl,
+        allowInsecureHttp: config.allowInsecureHttp,
+        hasApiKey: Boolean(config.apiKey?.trim()),
+        manualModels: config.manualModels?.map((m) => m.id).join("\n") || undefined,
+        lastCheckedAt: config.cachedAt,
+        modelError: snapshot?.modelError,
+        unavailableReason: snapshot?.unavailableReason,
+        name: config.name,
+        billing: "gateway",
+        connectionId: current,
+        configured: !!current,
+        modelCount,
+      };
+    });
+    return [...builtin, ...gatewayList];
+  }
+  function resolveProbeApiKey(input: ProbeGatewayInput): string | undefined {
+    const typed = input.apiKey?.trim();
+    if (typed) return typed;
+    if (input.keepApiKey && input.providerId && isGatewayProviderId(input.providerId)) {
+      const existing = gateways.get(input.providerId);
+      if (existing?.apiKey?.trim()) return existing.apiKey.trim();
+    }
+    return getGatewayPreset(input.presetId)?.defaultToken;
+  }
+  async function probeGateway(input: ProbeGatewayInput): Promise<GatewayProbeResult> {
+    const { probeModelsUrl } = resolveGatewayEndpoints({
+      baseUrl: input.baseUrl,
+      protocol: input.protocol,
+      modelsUrl: input.modelsUrl || undefined,
+      allowInsecureHttp: input.allowInsecureHttp,
+    });
+    const discovered = await probeGatewayModels({
+      probeModelsUrl,
+      protocol: input.protocol,
+      apiKey: resolveProbeApiKey(input),
+      fetcher,
+    });
+    return {
+      ok: true,
+      modelCount: discovered.length,
+      sampleModels: discovered.slice(0, 6).map((m) => m.id),
+      probeModelsUrl,
+    };
+  }
+  async function saveGateway(input: SaveGatewayInput): Promise<ProviderInfo[]> {
+    const preset = getGatewayPreset(input.presetId);
+    if (!preset) throw new AppError("BAD_REQUEST", "不支持的网关预设。");
+    if (!preset.protocols.includes(input.protocol))
+      throw new AppError("BAD_REQUEST", "所选预设不支持该协议。");
+    const isEdit = Boolean(input.providerId);
+    const providerId = input.providerId ?? `gw-${randomUUID()}`;
+    if (!isGatewayProviderId(providerId)) throw new AppError("BAD_REQUEST", "无效的网关连接 ID。");
+    const existing = gateways.get(providerId);
+    if (isEdit && !existing) throw new AppError("NOT_FOUND", "未找到要编辑的网关连接。");
+    if (changing.has(providerId) || options.isInUse?.(providerId))
+      throw new AppError("CONFLICT", "连接正在使用，请先结束运行并处理队列。");
+    const modelsUrl = input.modelsUrl?.trim() || undefined;
+    const { normalizedBaseUrl, probeModelsUrl } = resolveGatewayEndpoints({
+      baseUrl: input.baseUrl,
+      protocol: input.protocol,
+      modelsUrl,
+      allowInsecureHttp: input.allowInsecureHttp,
+    });
+    const typedKey = input.apiKey?.trim();
+    const apiKey = typedKey
+      ? typedKey
+      : input.keepApiKey && existing?.apiKey?.trim()
+        ? existing.apiKey.trim()
+        : undefined;
+    const manualModels = input.manualModels ? parseManualModelList(input.manualModels) : [];
+    const probeKey = apiKey ?? preset.defaultToken;
+    let cachedModels = existing?.cachedModels ?? [];
+    let cachedAt = existing?.cachedAt;
+    let bindingChanged = true;
+    if (existing) {
+      bindingChanged = gatewayBindingChanged(existing, {
+        baseUrl: normalizedBaseUrl,
+        protocol: input.protocol,
+        apiKey,
+        modelsUrl,
+      });
+      if (bindingChanged) cachedModels = [];
+    }
+    if (input.verify) {
+      cachedModels = await probeGatewayModels({
+        probeModelsUrl,
+        protocol: input.protocol,
+        apiKey: probeKey,
+        fetcher,
+      });
+      cachedAt = Date.now();
+    }
+    if (disposed) throw new AppError("CONFLICT", "运行时已关闭。");
+    const nextConnectionId = !existing || bindingChanged ? randomUUID() : existing.connectionId;
+    const next: GatewayConnectionConfig = {
+      providerId,
+      presetId: input.presetId,
+      name: input.name.trim(),
+      baseUrl: normalizedBaseUrl,
+      protocol: input.protocol,
+      ...(modelsUrl ? { modelsUrl } : {}),
+      ...(input.allowInsecureHttp ? { allowInsecureHttp: true } : {}),
+      ...(apiKey ? { apiKey } : {}),
+      ...(manualModels.length ? { manualModels } : {}),
+      ...(cachedModels.length ? { cachedModels } : {}),
+      ...(cachedAt ? { cachedAt } : {}),
+      connectionId: nextConnectionId,
+    };
+    changing.add(providerId);
+    try {
+      await options.saveKey?.(providerId, JSON.stringify(next), nextConnectionId);
+      if (existing) snapshots.delete(existing.connectionId);
+      gateways.set(providerId, next);
+      await registerGatewayInPi(next);
+    } finally {
+      changing.delete(providerId);
+    }
+    await options.onProviderChanged?.(providerId);
+    return list();
   }
   async function refresh(id: string) {
+    if (isGatewayProviderId(id)) {
+      const existing = gateways.get(id);
+      if (!existing) throw new AppError("BAD_REQUEST", "请先连接网关。");
+      const current = connectionId(id);
+      if (!current) throw new AppError("CONFLICT", "连接正在更新，请稍后重试。");
+      let job = refreshes.get(current);
+      if (!job) {
+        job = (async () => {
+          const prior = snapshots.get(current);
+          try {
+            const { probeModelsUrl } = resolveGatewayEndpoints({
+              baseUrl: existing.baseUrl,
+              protocol: existing.protocol,
+              modelsUrl: existing.modelsUrl,
+              allowInsecureHttp: existing.allowInsecureHttp,
+            });
+            const discovered = await probeGatewayModels({
+              probeModelsUrl,
+              protocol: existing.protocol,
+              apiKey: existing.apiKey?.trim() || getGatewayPreset(existing.presetId)?.defaultToken,
+              fetcher,
+            });
+            if (disposed || current !== connectionId(id)) return;
+            const updated: GatewayConnectionConfig = {
+              ...existing,
+              cachedModels: discovered,
+              cachedAt: Date.now(),
+            };
+            await options.saveKey?.(id, JSON.stringify(updated), updated.connectionId);
+            if (disposed || current !== connectionId(id)) return;
+            gateways.set(id, updated);
+            await registerGatewayInPi(updated);
+            snapshots.delete(current);
+          } catch (err) {
+            if (current === connectionId(id) && snapshots.get(current) === prior) {
+              const message = err instanceof AppError ? err.message : "无法刷新网关模型列表。";
+              snapshots.set(current, {
+                ...prior,
+                modelError: message,
+                unavailableReason:
+                  err instanceof AppError && err.code === "UNAUTHORIZED"
+                    ? message
+                    : prior?.unavailableReason,
+              });
+            }
+          }
+        })().finally(() => refreshes.delete(current));
+        refreshes.set(current, job);
+      }
+      await job;
+      return list();
+    }
     const current = connectionId(id);
     if (!current || !isApiProvider(id)) throw new AppError("BAD_REQUEST", "请先连接提供方。");
     if (usesPlanKey(id)) throw new AppError("BAD_REQUEST", "套餐模型由 Pi 提供，不支持在线刷新。");
@@ -168,6 +434,24 @@ export function createProviderController(options: {
   }
 
   async function changeKey(id: string, key: string | null, verify = false) {
+    if (key === null && isGatewayProviderId(id)) {
+      const existing = gateways.get(id);
+      if (!existing) throw new AppError("NOT_FOUND", "未找到该网关连接。");
+      if (changing.has(id) || options.isInUse?.(id))
+        throw new AppError("CONFLICT", "连接正在使用，请先结束运行并处理队列。");
+      changing.add(id);
+      try {
+        await options.saveKey?.(id, null, existing.connectionId);
+        snapshots.delete(existing.connectionId);
+        gateways.delete(id);
+        await modelRuntime.removeRuntimeApiKey(id);
+        modelRuntime.unregisterProvider(id);
+      } finally {
+        changing.delete(id);
+      }
+      await options.onProviderChanged?.(id);
+      return list();
+    }
     if (!isApiProvider(id))
       throw new AppError("BAD_REQUEST", `仅支持 ${apiProviderIds.join("、")}`);
     if (key === "") throw new AppError("BAD_REQUEST", "请输入 API 密钥");
@@ -300,6 +584,22 @@ export function createProviderController(options: {
   return {
     list,
     listModels,
+    initGateways,
+    presets: () =>
+      GATEWAY_PRESETS.map((preset) => ({
+        presetId: preset.presetId,
+        name: preset.name,
+        description: preset.description,
+        defaultBaseUrl: preset.defaultBaseUrl,
+        protocols: [...preset.protocols] as GatewayProtocol[],
+        defaultProtocol: preset.defaultProtocol,
+        authMode: preset.authMode,
+        apiKeyPlaceholder: preset.apiKeyPlaceholder,
+        modelIdHint: preset.modelIdHint,
+        docsUrl: preset.docsUrl,
+      })),
+    probeGateway,
+    saveGateway,
     loginOpenRouter,
     loginChatGPT,
     resolveModel(id: string, modelId: string): ReturnType<ModelRuntime["getModel"]> {
@@ -328,7 +628,24 @@ export function createProviderController(options: {
       })),
     recordFailure(selection: ActiveModel | null, status?: number, providerMessage?: string) {
       const fallback = "模型请求失败。请检查连接和模型权限后重试。";
-      if (!selection?.connectionId || !isApiProvider(selection.provider)) return fallback;
+      if (!selection?.connectionId) return fallback;
+      if (isGatewayProviderId(selection.provider)) {
+        const issue = status
+          ? classifyGatewayHttpStatus(status)
+          : providerMessage && /ECONNREFUSED|ENOTFOUND|fetch failed/i.test(providerMessage)
+            ? new AppError("INTERNAL", "无法连接网关服务，请确认服务已启动且地址与端口正确。")
+            : undefined;
+        if (!issue) return fallback;
+        const id = selection.connectionId;
+        if (issue.code === "UNAUTHORIZED" && connectionId(selection.provider) === id) {
+          snapshots.set(id, {
+            ...snapshots.get(id),
+            unavailableReason: issue.message,
+          });
+        }
+        return issue.message;
+      }
+      if (!isApiProvider(selection.provider)) return fallback;
       // Pi can report a terminal response.failed inside a successful HTTP stream.
       // Only classify known codes; never forward upstream messages to the desktop.
       const subscription = isChatGPT(selection.provider);
@@ -368,6 +685,7 @@ export function createProviderController(options: {
       disposed = true;
       login?.controller.abort();
       connections.clear();
+      gateways.clear();
       snapshots.clear();
       return chatgpt?.flush();
     },

@@ -449,10 +449,12 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       modelRuntime,
       saveKey,
       initialConnectionIds,
+      gatewayConnections: config.gatewayConnections,
       chatgpt,
       openAuthorizationUrl: config.openAuthorizationUrl,
       isInUse: (id) => bridge?.isProviderInUse(id) ?? false,
     });
+    await providers.initGateways();
     bridge = await CocoBridge.create({
       providers,
       workspaceDir: dirs.brainDir,

@@ -80,7 +80,7 @@ function PurposeRow({
           }}
         >
           <SelectTrigger size="sm" aria-label={label} className="min-w-0 max-w-60 gap-2">
-            {current && <ProviderIcon provider={current.provider} />}
+            {current && <ProviderIcon provider={current.presetId ?? current.provider} />}
             <SelectValue>
               {value ? (current?.label ?? value.modelId) : localOptions[purpose]}
             </SelectValue>
@@ -93,7 +93,7 @@ function PurposeRow({
             {Array.from(byProvider, ([provider, group]) => (
               <SelectGroup key={provider}>
                 <SelectLabel className="flex items-center gap-2">
-                  <ProviderIcon provider={provider} />
+                  <ProviderIcon provider={group[0].presetId ?? provider} />
                   {group[0].providerName ?? provider} · {billing(group[0])}
                 </SelectLabel>
                 {group.map((model) => (
