@@ -1,8 +1,19 @@
 import { Renderer } from "@openuidev/react-lang";
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Copy, Search } from "lucide-react";
+import {
+  ArrowLeft,
+  Bug,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Search,
+  SlidersHorizontal,
+} from "lucide-react";
 import {
   Component,
+  lazy,
   type ReactNode,
+  Suspense,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -24,6 +35,10 @@ import { COPY_FEEDBACK_MS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 type GroupMode = "plugin" | "group";
+
+const DevWorkbenchOverlay = import.meta.env.DEV
+  ? lazy(() => import("./DevWorkbenchOverlay").then((m) => ({ default: m.DevWorkbenchOverlay })))
+  : null;
 
 function snippetFor(entry: OpenUICatalogEntryMeta): string {
   return entry.example ?? `root = Card("${entry.name}", null, [], null, null, [${entry.name}()])`;
@@ -248,7 +263,10 @@ export function GenUIGalleryPane() {
   const [query, setQuery] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [selectedName, setSelectedName] = useState<string | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const paneRef = useRef<HTMLDivElement>(null);
+  const filterRef = useRef<HTMLDivElement>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const returnTarget = useRef<{ id: string; scrollTop: number } | null>(null);
 
@@ -328,30 +346,77 @@ export function GenUIGalleryPane() {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [selected]);
 
+  useEffect(() => {
+    if (!filterOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!filterRef.current?.contains(e.target as Node)) setFilterOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setFilterOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [filterOpen]);
+
+  const activeFilterCount = (groupMode !== "plugin" ? 1 : 0) + (showBuiltins ? 1 : 0);
+
+  const debugFab = DevWorkbenchOverlay ? (
+    <div className="pointer-events-none sticky bottom-0 z-20 mt-auto flex justify-end pt-3">
+      <button
+        type="button"
+        onClick={() => setWorkbenchOpen(true)}
+        aria-label="打开组件调试画板"
+        title="UI Workbench (DEV)"
+        className="coco-glass-popover pointer-events-auto inline-flex h-10 w-10 items-center justify-center rounded-full border border-border/60 text-foreground transition-transform hover:scale-105 hover:bg-accent active:scale-95 cursor-pointer"
+      >
+        <Bug className="h-4 w-4" aria-hidden="true" />
+      </button>
+    </div>
+  ) : null;
+
   if (selected) {
     return (
-      <div ref={paneRef} className="w-full space-y-4">
-        <Button
-          ref={backButtonRef}
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="-ml-2 gap-1 text-muted-foreground"
-          onClick={() => setSelectedName(null)}
-        >
-          <ArrowLeft className="h-4 w-4" />
-          返回部件列表
-        </Button>
+      <div ref={paneRef} className="flex min-h-full w-full flex-col gap-4">
+        <div className="pr-10">
+          <Button
+            ref={backButtonRef}
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="-ml-2 gap-1 text-muted-foreground"
+            onClick={() => setSelectedName(null)}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            返回部件列表
+          </Button>
+        </div>
         <WidgetDetails entry={selected} library={activeLibrary} />
+        {debugFab}
+        {DevWorkbenchOverlay && workbenchOpen && (
+          <Suspense fallback={null}>
+            <DevWorkbenchOverlay
+              initialComponentName={selected.name}
+              onClose={() => setWorkbenchOpen(false)}
+            />
+          </Suspense>
+        )}
       </div>
     );
   }
 
   return (
-    <div ref={paneRef} className="w-full space-y-5">
+    <div ref={paneRef} className="flex min-h-full w-full flex-col gap-5">
       <h2 className="pr-10 text-title font-semibold">生成式 UI</h2>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-2">
         <div className="relative min-w-[180px] flex-1">
           <Search
             className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
@@ -367,57 +432,88 @@ export function GenUIGalleryPane() {
           />
         </div>
 
-        <fieldset
-          aria-label="分组方式"
-          className="inline-flex items-center rounded-lg border border-border/70 bg-muted/30 p-0.5 text-footnote"
-        >
+        <div ref={filterRef} className="relative shrink-0">
           <button
             type="button"
-            aria-pressed={groupMode === "plugin"}
-            onClick={() => setGroupMode("plugin")}
+            aria-expanded={filterOpen}
+            aria-haspopup="true"
+            onClick={() => setFilterOpen((prev) => !prev)}
             className={cn(
-              "rounded-md px-2.5 py-1 transition-colors cursor-pointer",
-              groupMode === "plugin"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground",
+              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-footnote transition-colors cursor-pointer",
+              filterOpen || activeFilterCount > 0
+                ? "border-border bg-accent text-foreground"
+                : "border-border/70 bg-background/60 text-muted-foreground hover:text-foreground",
             )}
           >
-            按插件
-          </button>
-          <button
-            type="button"
-            aria-pressed={groupMode === "group"}
-            onClick={() => setGroupMode("group")}
-            className={cn(
-              "rounded-md px-2.5 py-1 transition-colors cursor-pointer",
-              groupMode === "group"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground",
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>筛选</span>
+            {activeFilterCount > 0 && (
+              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-caption text-primary-foreground tabular-nums">
+                {activeFilterCount}
+              </span>
             )}
-          >
-            按功能组
           </button>
-        </fieldset>
 
-        <button
-          type="button"
-          onClick={() => setShowBuiltins((prev) => !prev)}
-          aria-pressed={showBuiltins}
-          className={cn(
-            "h-8 rounded-lg border px-2.5 text-footnote transition-colors cursor-pointer",
-            showBuiltins
-              ? "border-primary/40 bg-primary/10 text-foreground"
-              : "border-border/70 bg-background/60 text-muted-foreground hover:text-foreground",
+          {filterOpen && (
+            <div className="coco-glass-popover absolute right-0 top-full z-30 mt-1.5 w-56 space-y-3 rounded-xl p-3">
+              <fieldset aria-label="分组方式" className="space-y-1.5">
+                <legend className="text-caption font-medium text-muted-foreground">分组方式</legend>
+                <div className="grid grid-cols-2 rounded-lg bg-muted/55 p-0.5 text-footnote">
+                  <button
+                    type="button"
+                    aria-pressed={groupMode === "plugin"}
+                    onClick={() => setGroupMode("plugin")}
+                    className={cn(
+                      "rounded-md py-1 transition-colors cursor-pointer",
+                      groupMode === "plugin"
+                        ? "coco-glass-active-pill text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    按插件
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={groupMode === "group"}
+                    onClick={() => setGroupMode("group")}
+                    className={cn(
+                      "rounded-md py-1 transition-colors cursor-pointer",
+                      groupMode === "group"
+                        ? "coco-glass-active-pill text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    按功能组
+                  </button>
+                </div>
+              </fieldset>
+
+              <div className="space-y-1.5">
+                <div className="text-caption font-medium text-muted-foreground">显示范围</div>
+                <button
+                  type="button"
+                  onClick={() => setShowBuiltins((prev) => !prev)}
+                  aria-pressed={showBuiltins}
+                  className={cn(
+                    "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-footnote transition-colors cursor-pointer",
+                    showBuiltins
+                      ? "coco-glass-active-pill text-foreground"
+                      : "bg-muted/40 text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                  )}
+                >
+                  <span>基础组件</span>
+                  {showBuiltins && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                </button>
+              </div>
+            </div>
           )}
-        >
-          基础组件
-        </button>
+        </div>
       </div>
 
       {groupedSections.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border/70 bg-muted/15 px-4 py-10 text-center text-balance text-subheadline text-muted-foreground">
           {!showBuiltins && allEntries.every((entry) => entry.isBuiltin)
-            ? "当前没有已启用的插件声明 OpenUI 部件，可点击「基础组件」查看内置组件。"
+            ? "当前没有已启用的插件声明 OpenUI 部件，可点击「筛选」开启「基础组件」查看内置组件。"
             : "没有匹配的生成式 UI 部件。"}
         </div>
       ) : (
@@ -494,6 +590,15 @@ export function GenUIGalleryPane() {
             );
           })}
         </div>
+      )}
+      {debugFab}
+      {DevWorkbenchOverlay && workbenchOpen && (
+        <Suspense fallback={null}>
+          <DevWorkbenchOverlay
+            initialComponentName={selectedName}
+            onClose={() => setWorkbenchOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -9,6 +9,7 @@ export const {
   getAppViewsVersion,
   unregisterAppViewsByOwner,
   listAppViewRoutes,
+  listAllAppViews,
   preparePluginViews,
   resolveAppView,
   isCurrentView,

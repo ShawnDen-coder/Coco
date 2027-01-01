@@ -56,6 +56,13 @@ export function getBlockRenderer(lang: string): BlockRendererComponent | undefin
   return blockRegistry.get(lang);
 }
 
+export function listBlockRenderers(): Array<{ lang: string; ownerId: string }> {
+  return blockRegistry.entries().map(({ key, ownerId }) => ({
+    lang: key,
+    ownerId: ownerId ?? "plugin",
+  }));
+}
+
 export function subscribeBlockRegistry(listener: () => void): () => void {
   return blockRegistry.subscribe(listener);
 }

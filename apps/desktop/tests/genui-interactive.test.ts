@@ -870,16 +870,17 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
       expect(screen.getByText("GalleryOtherChip")).toBeTruthy();
       expect(screen.getByText("GalleryDemoChip")).toBeTruthy();
 
-      // Switch grouping mode to by-group.
+      // Open filter popover, switch grouping mode to by-group, and toggle built-in components on.
+      fireEvent.click(screen.getByRole("button", { name: /筛选/ }));
       fireEvent.click(screen.getByRole("button", { name: "按功能组" }));
       expect(screen.getByText("测试部件")).toBeTruthy();
 
-      // Toggle built-in components on and filter with search.
       const builtinsToggle = screen.getByRole("button", { name: "基础组件" });
       expect(builtinsToggle.getAttribute("aria-pressed")).toBe("false");
       fireEvent.click(builtinsToggle);
       expect(builtinsToggle.getAttribute("aria-pressed")).toBe("true");
       expect(screen.getByText("SummaryChart")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /筛选/ }));
 
       const search = screen.getByPlaceholderText("搜索部件名、插件或功能组...");
       fireEvent.change(search, { target: { value: "GalleryDemoChip" } });
