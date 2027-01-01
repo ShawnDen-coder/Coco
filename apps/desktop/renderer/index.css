@@ -305,6 +305,13 @@
   --ui-font-size: 1rem;
 }
 
+/* CJK glyphs fill the full em box; avoid negative tracking on zh/ja/ko UI and prose. */
+:root:is(:lang(zh), :lang(ja), :lang(ko)) {
+  --tracking-ui: 0em;
+  --tracking-reading: 0em;
+  --tracking-heading: 0em;
+}
+
 body {
   @apply text-body font-normal tracking-ui;
 }
