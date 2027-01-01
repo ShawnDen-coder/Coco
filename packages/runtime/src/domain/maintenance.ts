@@ -12,7 +12,13 @@ import { diagnosticErrorCode, logDiagnostic } from "../logger.js";
 import type { PersistentApprovalStore } from "./approvals.js";
 import type { DataSnapshotStore } from "./data-snapshots.js";
 import type { DomainDb } from "./storage/db.js";
-import { auditLogs, dataSnapshots, datasetSnapshots, datasets, jobRuns } from "./storage/schema.js";
+import {
+  auditLogs,
+  dataSnapshots,
+  datasetSnapshots,
+  datasets,
+  jobRuns,
+} from "./storage/schema/index.js";
 
 const DEFAULT_AUDIT_RETENTION_MS = 90 * DAY_MS;
 const DEFAULT_KEEP_BACKUPS = 10;

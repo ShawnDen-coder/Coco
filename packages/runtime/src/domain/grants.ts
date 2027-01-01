@@ -7,7 +7,7 @@ import type { AuditLogger } from "./audit.js";
 import { hasRole, type UserPrincipal } from "./auth.js";
 import { isRiskAtMost } from "./canonical.js";
 import type { DomainDb } from "./storage/db.js";
-import { standingGrants } from "./storage/schema.js";
+import { standingGrants } from "./storage/schema/index.js";
 
 export interface StandingGrantRecord {
   grantId: string;

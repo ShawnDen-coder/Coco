@@ -4,10 +4,7 @@ export interface Migration {
   sql: string;
 }
 
-/**
- * Portable, versioned SQL migrations for the L2 domain kernel database.
- * Keep column types standard (TEXT / INTEGER) so a future Postgres port shares the same contract.
- */
+// Frozen pre-Drizzle SQL for upgrade tests only. Never shipped or used to create new profiles.
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -326,5 +323,3 @@ export const MIGRATIONS: readonly Migration[] = [
     `,
   },
 ];
-
-export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

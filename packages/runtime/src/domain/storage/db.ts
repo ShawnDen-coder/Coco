@@ -1,12 +1,12 @@
-import { existsSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { backup, DatabaseSync } from "node:sqlite";
-import { eq, max } from "drizzle-orm";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { eq } from "drizzle-orm";
 import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
 import { DEFAULT_BUSY_TIMEOUT_MS } from "../../constants.js";
 import { nowIso } from "../../utils.js";
-import { MIGRATIONS } from "./migrations.js";
-import { schemaMigrations, serverState } from "./schema.js";
+import { migrateDomainDb } from "./migrate.js";
+import { serverState } from "./schema/index.js";
 
 const SERVER_EPOCH_KEY = "server_epoch";
 
@@ -26,18 +26,6 @@ export interface DomainDb {
   getSchemaVersion(): number;
   checkpoint(): void;
   close(): void;
-}
-
-function readCurrentSchemaVersion(db: DatabaseSync, orm: DomainOrm): number {
-  const tableRow = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'")
-    .get() as { name?: string } | undefined;
-  if (!tableRow?.name) return 0;
-  const row = orm
-    .select({ version: max(schemaMigrations.version) })
-    .from(schemaMigrations)
-    .get();
-  return Number(row?.version ?? 0);
 }
 
 function runImmediateTransaction<T>(db: DatabaseSync, fn: () => T): T {
@@ -66,7 +54,6 @@ function runImmediateTransaction<T>(db: DatabaseSync, fn: () => T): T {
  */
 export async function openDomainDb(options: DomainDbOptions): Promise<DomainDb> {
   const isMemory = options.dbPath === ":memory:";
-  const hadExistingFile = !isMemory && existsSync(options.dbPath);
   if (!isMemory) {
     mkdirSync(dirname(options.dbPath), { recursive: true });
   }
@@ -87,39 +74,7 @@ export async function openDomainDb(options: DomainDbOptions): Promise<DomainDb> 
 
     const orm: DomainOrm = drizzle({ client: db });
 
-    const currentVersion = readCurrentSchemaVersion(db, orm);
-    const pending = MIGRATIONS.filter((migration) => migration.version > currentVersion);
-
-    if (hadExistingFile && currentVersion > 0 && pending.length > 0) {
-      const backupDir = options.backupDir ?? join(dirname(options.dbPath), "backups");
-      mkdirSync(backupDir, { recursive: true });
-      const stamp = nowIso().replaceAll(":", "-").replaceAll(".", "-");
-      const backupPath = join(backupDir, `coco-v${currentVersion}-${stamp}.sqlite`);
-      await backup(db, backupPath);
-    }
-
-    if (pending.length > 0) {
-      runImmediateTransaction(db, () => {
-        db.exec(`
-        CREATE TABLE IF NOT EXISTS schema_migrations (
-          version INTEGER PRIMARY KEY,
-          name TEXT NOT NULL,
-          applied_at TEXT NOT NULL
-        );
-      `);
-        for (const migration of pending) {
-          db.exec(migration.sql);
-          orm
-            .insert(schemaMigrations)
-            .values({
-              version: migration.version,
-              name: migration.name,
-              appliedAt: nowIso(),
-            })
-            .run();
-        }
-      });
-    }
+    const version = await migrateDomainDb(orm, options);
 
     let closed = false;
 
@@ -137,7 +92,7 @@ export async function openDomainDb(options: DomainDbOptions): Promise<DomainDb> 
       db,
       orm,
       runTransaction: <T>(fn: () => T): T => runImmediateTransaction(db, fn),
-      getSchemaVersion: () => readCurrentSchemaVersion(db, orm),
+      getSchemaVersion: () => version,
       checkpoint,
       close: () => {
         if (closed) return;

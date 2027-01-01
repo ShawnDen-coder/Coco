@@ -5,7 +5,7 @@ import type { CanonicalUri, FindingSeverity, FindingStatus } from "../types/prim
 import { clampLimit, nowIso, parseJsonOrNull } from "../utils.js";
 import type { AuditLogger } from "./audit.js";
 import type { DomainDb } from "./storage/db.js";
-import { findings } from "./storage/schema.js";
+import { findings } from "./storage/schema/index.js";
 
 export interface FindingRecord {
   findingId: string;

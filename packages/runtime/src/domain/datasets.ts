@@ -15,7 +15,12 @@ import {
   type QualityReport,
 } from "./dataset-quality.js";
 import type { DomainDb } from "./storage/db.js";
-import { datasetPayloads, datasetSnapshots, datasets, syncCursors } from "./storage/schema.js";
+import {
+  datasetPayloads,
+  datasetSnapshots,
+  datasets,
+  syncCursors,
+} from "./storage/schema/index.js";
 
 export const DEFAULT_MAX_SNAPSHOT_ROWS = DEFAULT_DATASET_MAX_ROWS;
 export const DEFAULT_MAX_SNAPSHOT_BYTES = DEFAULT_DATASET_MAX_BYTES;

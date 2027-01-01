@@ -10,7 +10,7 @@ import {
 import { AppError } from "../errors.js";
 import { clampLimit, clampOffset, nowIso } from "../utils.js";
 import type { DomainDb } from "./storage/db.js";
-import { dataSnapshots } from "./storage/schema.js";
+import { dataSnapshots } from "./storage/schema/index.js";
 
 export interface DataSnapshotRecord {
   dataRef: string;

@@ -1,6 +1,7 @@
+import { getTableName } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { openDomainDb } from "../src/domain/storage/db.js";
-import * as schema from "../src/domain/storage/schema.js";
+import * as schema from "../src/domain/storage/schema/index.js";
 import {
   clampLimit,
   clampOffset,
@@ -10,32 +11,16 @@ import {
 } from "../src/utils.js";
 
 describe("Drizzle schema parity with SQLite migrations", () => {
-  it("can query every table declared in schema.ts against a migrated database", async () => {
+  it("can query every table declared in the schema against a migrated database", async () => {
     const domainDb = await openDomainDb({ dbPath: ":memory:" });
     try {
-      const tables = [
-        schema.schemaMigrations,
-        schema.serverState,
-        schema.sessionMeta,
-        schema.auditLogs,
-        schema.entityLinks,
-        schema.datasets,
-        schema.datasetSnapshots,
-        schema.datasetPayloads,
-        schema.syncCursors,
-        schema.jobs,
-        schema.jobRuns,
-        schema.standingGrants,
-        schema.approvals,
-        schema.changesets,
-        schema.changesetSteps,
-        schema.findings,
-        schema.dataSnapshots,
-        schema.extensionRevisions,
-        schema.uiActionStates,
-        schema.sessionContextReceipts,
-      ];
-
+      const tables = Object.values(schema);
+      const migrated = domainDb.db
+        .prepare(
+          "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='__drizzle_migrations' ORDER BY name",
+        )
+        .all();
+      expect(migrated.map((row) => row.name)).toEqual(tables.map((t) => getTableName(t)).sort());
       for (const table of tables) {
         expect(() => domainDb.orm.select().from(table).limit(1).all()).not.toThrow();
       }

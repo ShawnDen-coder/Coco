@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { nowIso } from "../utils.js";
 import { sanitizeInline } from "./canonical.js";
 import type { DomainDb } from "./storage/db.js";
-import { sessionContextReceipts } from "./storage/schema.js";
+import { sessionContextReceipts } from "./storage/schema/index.js";
 
 export type ContextReceiptOutcome = "applied" | "conflict" | "rejected" | "unknown";
 
