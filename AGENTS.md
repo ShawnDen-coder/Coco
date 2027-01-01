@@ -19,6 +19,9 @@
 
 ## UI & GenUI Conventions
 
+- **Project design skills**: for desktop and plugin UI changes, read the relevant `.agents/skills/<name>/SKILL.md` before editing. Use `ia` and `layout` for flow and placement, `typography` and `wording` for text, `controls` and `motion` for interaction, and `empty-states` for setup, loading and recovery. See `.agents/skills/README.md` for provenance. Use `code-review` for requested code reviews.
+- **One Coco experience**: show query results in the answer, reuse host components and design tokens, and keep credentials in Settings. Check narrow and regular layouts, keyboard focus, loading, empty and error states. Do not create a plugin-specific shell for a table.
+
 - **Panel toggle icons**: use `SquarePaddingLeft` for left sidebar collapse/expand and `SquarePaddingRight` for right inspector open/close (`lucide-react`); do not reintroduce `PanelLeftOpen/Close` or `PanelRightOpen/Close`.
 - **OpenUI Lang prompts**: arguments are strictly positional (no `name=value` named args or single `{...}` object wrapper; pass `null` to skip optional slots). Keep `packages/openui-catalog` and `apps/desktop/renderer/genui/library.tsx` in sync (`scripts/check-openui-catalog.test.ts`).
 - **Draft sessions**: hide unsent empty sessions (`messageCount === 0 && status === "idle"`) from sidebar lists and `CommandSearchDialog` via `hasStartedSession`.
