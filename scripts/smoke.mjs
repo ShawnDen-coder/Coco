@@ -50,6 +50,14 @@ try {
           ok({site:process.env.SHOTGRID_BASE_URL,method:"script",verified:true});
         } else ok({smoke:true,isolated:!process.env.DEEPSEEK_API_KEY&&!process.env.COCO_ACCESS_TOKEN});
       }
+      else if(process.env.SHOTGRID_BASE_URL==="https://fixture.example" && args.join(" ")==="explain Task -p 101 --editable --limit 100 --offset 0 --json"){
+        ok({entity:"Task",fields:[{name:"content",label:"名称",type:"text",required:true},{name:"project",label:"项目",type:"entity",required:true}]});
+      }
+      else if(process.env.SHOTGRID_BASE_URL==="https://fixture.example" && args.join(" ")==="create -f - -n --no-input --json"){
+        const draft=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+        if(draft.entity!=="Task" || draft.data.project?.id!==101 || !draft.data.content)process.exit(2);
+        ok({dryRun:true,action:"create",target:{type:"Task"}});
+      }
       else if(process.env.SHOTGRID_READ_ONLY==="1" && process.env.SHOTGRID_BASE_URL==="https://fixture.example"){
         const simulate = ${projectCli.toString()};
         console.log(JSON.stringify(simulate(args,args[0]==="find"?require("node:fs").readFileSync(0,"utf8"):undefined,process.env)));
@@ -77,7 +85,20 @@ try {
       viewCard("coco://ui/settings/extensions/mcp"),
       "[AI Provider](coco://ui/settings/providers)",
       ...(process.platform === "win32"
-        ? ["[表格](coco://ui/plugins/studio.shotgrid/workbench?project=101&entity=Task)"]
+        ? [
+            "[表格](coco://ui/plugins/studio.shotgrid/workbench?project=101&entity=Task)",
+            [
+              "```openui",
+              'root = Card("新建记录", null, [], null, null, [entry])',
+              'entry = ShotGridCreate("Task", 101, {content:"示例新任务"})',
+              "```",
+            ].join("\n"),
+            [
+              "```shotgrid-form",
+              '{"entity":"Task","projectId":101,"defaults":{"content":"历史候选"}}',
+              "```",
+            ].join("\n"),
+          ]
         : []),
       history,
       `[拒绝写操作](${preferences}?save=1)`,
@@ -441,6 +462,54 @@ try {
     assert(await inline.getByRole("button", { name: "下一页", exact: true }).isDisabled());
     await inline.getByRole("button", { name: "上一页", exact: true }).click();
     await table.getByText("示例任务 1", { exact: true }).waitFor();
+    const selectRecord = (name) =>
+      table.getByRole("checkbox", { name: `选择记录：${name}`, exact: true });
+    await selectRecord("Task #1").check();
+    await selectRecord("Task #2").check();
+    await inline.getByRole("button", { name: "核对所选记录（2）" }).press("Enter");
+    const review = page.getByRole("region", { name: "核对所选记录" });
+    await review.getByText(/已核对 2 条记录/).waitFor({ timeout: 12000 });
+    assert.equal(await review.getByText("示例任务 3", { exact: true }).count(), 0);
+    await review.getByText("示例任务 2", { exact: true }).waitFor();
+    await review.getByRole("button", { name: "收起核对所选记录" }).press("Escape");
+    assert(await entry.evaluate((el) => el === document.activeElement));
+    const createLinks = page.getByRole("button", { name: "打开核对并创建" });
+    assert.equal(await createLinks.count(), 2);
+    const form = page.getByRole("region", { name: "核对并创建" });
+    assert.equal(await form.count(), 0);
+    for (const [index, expected] of ["示例新任务", "历史候选"].entries()) {
+      await createLinks.nth(index).press("Enter");
+      await form.locator("input").first().waitFor({ timeout: 6000 });
+      await form.locator("input").evaluateAll((inputs, expected) => {
+        if (!inputs.some((input) => input.value === expected))
+          throw Error("Missing candidate field");
+      }, expected);
+      assert(await form.getByRole("button", { name: "确认创建" }).isDisabled());
+      const refresh = form.getByRole("button", { name: "刷新字段" });
+      const closeForm = form.getByRole("button", { name: "收起核对并创建" });
+      for (const width of ["320px", "375px", ""]) {
+        await form.evaluate((el, width) => {
+          el.style.width = width;
+        }, width);
+        const [a, b] = await Promise.all([refresh.boundingBox(), closeForm.boundingBox()]);
+        assert(
+          a && b && a.height >= 24 && (b.x - a.x - a.width >= 8 || a.y >= b.y + b.height + 8),
+          "Create form controls overlap",
+        );
+      }
+      const title = form.getByRole("textbox", { name: /名称.*content/ });
+      await form.getByRole("button", { name: "预览变更" }).click();
+      await form.getByText(/预览创建 Task/).waitFor({ timeout: 6000 });
+      assert(await form.getByRole("button", { name: "确认创建" }).isEnabled());
+      assert.deepEqual(await form.locator("dd").allTextContents(), [expected, "Project/101"]);
+      await title.fill("");
+      await title.fill(expected);
+      assert.equal(await form.getByText(/预览创建 Task/).count(), 0);
+      assert(await form.getByRole("button", { name: "确认创建" }).isDisabled());
+      await form.getByRole("button", { name: "收起核对并创建" }).press("Escape");
+    }
+    await open();
+    await table.getByText("示例任务 1", { exact: true }).waitFor();
     await inline.getByRole("button", { name: "项目 #101" }).click();
     const project = inline.getByLabel("项目名称或 ID");
     const submit = inline.getByRole("button", { name: "查看记录" });
@@ -497,7 +566,7 @@ try {
     await page.keyboard.press("Escape");
     await settingsDialog.waitFor({ state: "hidden" });
     console.log(
-      "ShotGrid inline table passed: settings-only login, scope, rows, columns, details, paging, draft and disconnect.",
+      "ShotGrid inline views passed: settings-only login, scope, rows, columns, details, paging, selection, create entries, draft and disconnect.",
     );
   }
   await attachSmokeClient();
