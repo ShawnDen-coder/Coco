@@ -40,6 +40,7 @@ export interface OperationToolInvocationResult {
  *   untrusted text before sending summaries back to the LLM.
  */
 interface Invocation {
+  idempotencyKey?: string;
   operations: OperationRegistry;
   approvals: PersistentApprovalStore;
   grants?: StandingGrantStore;
@@ -158,6 +159,7 @@ export async function executeGuardedOperation(
       actor: options.principal,
       targetScope: options.scope,
       targetUri: primaryUri,
+      idempotencyKey: options.idempotencyKey,
       preimageHash: preview.preimageHash,
       args: prepared.args,
     }),

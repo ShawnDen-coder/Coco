@@ -45,6 +45,7 @@ async function setup() {
     { ownerId: "demo.test" },
   );
   return {
+    db,
     changesets,
     approvals,
     operations,
@@ -138,6 +139,63 @@ it.each(["no engine", "boolean only", "missing id", "different session", "differ
     });
     expect(execute).not.toHaveBeenCalled();
     expect(result.outcome).toBe("rejected");
+  },
+);
+
+it.each(["confirmed", "unknown"] as const)(
+  "preserves %s across view remount and engine recreation",
+  async (outcome) => {
+    const { operations, approvals, changesets, execute, db } = await setup();
+    const uiBridge = decidingBridge(approvals);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const confirm = uiBridge.confirmWithId;
+    if (!confirm) throw Error("Expected approval bridge");
+    uiBridge.confirmWithId = async (request) => {
+      await gate;
+      return confirm(request);
+    };
+    if (outcome === "unknown") execute.mockRejectedValueOnce(Error("disconnected"));
+    function client(engine: typeof changesets) {
+      return createRouterClient(appRouter, {
+        context: {
+          operations,
+          approvals,
+          changesets: engine,
+          principal: actor,
+          pluginHost: { ownsOperation: () => true },
+          bridge: {
+            assertSessionAccess: () => {},
+            pluginApprovalContext: () => ({ sessionId: "s", uiBridge }),
+          },
+        } as unknown as RpcContext,
+      }).plugin;
+    }
+    const rpc = client(changesets);
+    const call = {
+      pluginName: "demo.test",
+      operationId,
+      entry: { sessionId: "s", viewId: "create", sourceHash: "a".repeat(64) },
+    };
+    await expect(
+      rpc.invokeOperation({ ...call, entry: { ...call.entry, sessionId: "other" } }),
+    ).rejects.toThrow();
+    expect(await rpc.submissionStatus(call)).toBeNull();
+    const pending = rpc.invokeOperation(call);
+    await vi.waitFor(async () => expect(await rpc.submissionStatus(call)).toBe("pending"));
+    await expect(rpc.invokeOperation(call)).rejects.toThrow();
+    release();
+    await pending;
+    const reopened = client(createChangeSetEngine(db, { approvals }));
+    expect(await reopened.submissionStatus(call)).toBe(outcome);
+    await expect(reopened.invokeOperation(call)).rejects.toThrow();
+    expect(
+      await reopened.submissionStatus({ ...call, entry: { ...call.entry, viewId: "different" } }),
+    ).toBeNull();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(approvals.list()).toHaveLength(1);
   },
 );
 
