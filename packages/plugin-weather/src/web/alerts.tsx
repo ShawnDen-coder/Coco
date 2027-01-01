@@ -16,6 +16,11 @@ export function createWeatherAlerts(React: ReactApi, invokeOperation: Host["invo
     const [maxTempC, setMaxTempC] = React.useState("35");
     const [rainThresholdPct, setRainThresholdPct] = React.useState("70");
     const [preview, setPreview] = React.useState<AlertPreview | null>(null);
+    const draftRevision = React.useRef(0);
+    const invalidatePreview = () => {
+      draftRevision.current++;
+      setPreview(null);
+    };
     const [statusMsg, setStatusMsg] = React.useState("");
     const [errorMsg, setErrorMsg] = React.useState("");
     const [busy, setBusy] = React.useState(false);
@@ -39,6 +44,8 @@ export function createWeatherAlerts(React: ReactApi, invokeOperation: Host["invo
       void loadAlerts();
     }, [loadAlerts]);
     const handlePreview = async () => {
+      const revision = draftRevision.current;
+      setPreview(null);
       setBusy(true);
       setErrorMsg("");
       setStatusMsg("");
@@ -49,13 +56,15 @@ export function createWeatherAlerts(React: ReactApi, invokeOperation: Host["invo
           maxTempC: Number(maxTempC),
           rainThresholdPct: Number(rainThresholdPct),
         });
+        if (revision !== draftRevision.current) return;
         if (res?.outcome === "confirmed") {
           setPreview(res.data ?? null);
         } else {
           setErrorMsg(res?.errorMessage || "预览失败");
         }
       } catch (err) {
-        setErrorMsg((err instanceof Error && err.message) || "预览失败");
+        if (revision === draftRevision.current)
+          setErrorMsg((err instanceof Error && err.message) || "预览失败");
       } finally {
         setBusy(false);
       }
@@ -162,7 +171,7 @@ export function createWeatherAlerts(React: ReactApi, invokeOperation: Host["invo
                 value={alertCity}
                 onChange={(e) => {
                   setAlertCity(e.target.value);
-                  setPreview(null);
+                  invalidatePreview();
                 }}
                 className="w-full rounded-xl px-2.5 py-1 text-footnote outline-none"
                 style={GLASS_INPUT_STYLE}
@@ -175,7 +184,7 @@ export function createWeatherAlerts(React: ReactApi, invokeOperation: Host["invo
                 value={rainThresholdPct}
                 onChange={(e) => {
                   setRainThresholdPct(e.target.value);
-                  setPreview(null);
+                  invalidatePreview();
                 }}
                 className="w-full rounded-xl px-2.5 py-1 text-footnote outline-none"
                 style={GLASS_INPUT_STYLE}
@@ -188,7 +197,7 @@ export function createWeatherAlerts(React: ReactApi, invokeOperation: Host["invo
                 value={minTempC}
                 onChange={(e) => {
                   setMinTempC(e.target.value);
-                  setPreview(null);
+                  invalidatePreview();
                 }}
                 className="w-full rounded-xl px-2.5 py-1 text-footnote outline-none"
                 style={GLASS_INPUT_STYLE}
@@ -201,7 +210,7 @@ export function createWeatherAlerts(React: ReactApi, invokeOperation: Host["invo
                 value={maxTempC}
                 onChange={(e) => {
                   setMaxTempC(e.target.value);
-                  setPreview(null);
+                  invalidatePreview();
                 }}
                 className="w-full rounded-xl px-2.5 py-1 text-footnote outline-none"
                 style={GLASS_INPUT_STYLE}

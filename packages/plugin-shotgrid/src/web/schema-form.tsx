@@ -61,6 +61,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
     const defaultsRef = React.useRef(defaults);
     defaultsRef.current = defaults;
     const schemaReqSeqRef = React.useRef(0);
+    const draftRevision = React.useRef(0);
     const compact = Boolean(props.compact);
 
     const [entity, setEntity] = React.useState(initialEntity);
@@ -117,6 +118,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
     const loadSchema = React.useCallback(async () => {
       const targetEntity = entity.trim();
       const reqSeq = ++schemaReqSeqRef.current;
+      draftRevision.current++;
       if (!targetEntity || (projectId && !parsedProjectId)) {
         setPreview(null);
         setSchemaLoading(false);
@@ -224,6 +226,8 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
     };
 
     const handlePreview = async () => {
+      const revision = draftRevision.current;
+      setPreview(null);
       setBusy(true);
       setError("");
       setCreated(null);
@@ -234,6 +238,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
           entity: entity.trim(),
           data,
         });
+        if (revision !== draftRevision.current) return;
         if (res?.outcome !== "confirmed") {
           setPreview(null);
           setError(res?.errorMessage || "预览失败");
@@ -241,7 +246,8 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
         }
         setPreview(res.data ?? null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        if (revision === draftRevision.current)
+          setError(err instanceof Error ? err.message : String(err));
       } finally {
         setBusy(false);
       }
@@ -277,6 +283,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
     };
 
     const setField = (name: string, val: unknown) => {
+      draftRevision.current++;
       setPreview(null);
       setValues((prev) => ({ ...prev, [name]: val }));
     };

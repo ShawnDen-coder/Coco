@@ -151,6 +151,129 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
       refresh,
     };
   }
+  function useConnectionForm(props: AuthProps) {
+    const status = useConnectionStatus(props);
+    const {
+      method,
+      baseUrl,
+      defaultProject,
+      scriptName,
+      username,
+      setMethod,
+      setBaseUrl,
+      setDefaultProject,
+      setUsername,
+      setScriptName,
+      cli,
+      auth,
+      setBusy,
+      setActionError,
+      refresh,
+    } = status;
+    const [confirmingLogout, setConfirmingLogout] = React.useState(false);
+    const [editing, setEditing] = React.useState(false);
+    const [scriptKey, setScriptKey] = React.useState("");
+
+    const [password, setPassword] = React.useState("");
+    const [authToken, setAuthToken] = React.useState("");
+    const [sessionToken, setSessionToken] = React.useState("");
+    const clearSecrets = () => {
+      setScriptKey("");
+      setPassword("");
+      setAuthToken("");
+      setSessionToken("");
+    };
+
+    async function changeConnection(change: () => Promise<void>) {
+      setBusy(true);
+      setActionError("");
+      try {
+        await change();
+        await refresh();
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    function finishEditing() {
+      clearSecrets();
+      setEditing(false);
+      setConfirmingLogout(false);
+    }
+
+    const handleConnect = async (e: React.FormEvent) => {
+      e.preventDefault();
+      const payload: Credentials =
+        method === "script"
+          ? { method: "script", baseUrl: baseUrl.trim(), scriptName: scriptName.trim(), scriptKey }
+          : method === "password"
+            ? {
+                method: "password",
+                baseUrl: baseUrl.trim(),
+                username: username.trim(),
+                password,
+                authToken: authToken.trim() || undefined,
+              }
+            : { method: "session", baseUrl: baseUrl.trim(), sessionToken: sessionToken.trim() };
+
+      return changeConnection(async () => {
+        const res = await invokeOperation(OP_AUTH_CONNECT, {
+          ...payload,
+          defaultProject: defaultProject.trim(),
+        });
+        if (res?.outcome !== "confirmed")
+          throw Error(res?.errorMessage || "连接失败，请检查站点地址与凭据");
+        finishEditing();
+      });
+    };
+
+    const handleUseProfile = (name: string) => {
+      if (!name) return;
+      return changeConnection(async () => {
+        const res = await invokeOperation(OP_AUTH_USE, { name });
+        if (res?.outcome !== "confirmed") throw Error(res?.errorMessage || "切换档案失败");
+      });
+    };
+
+    const handleDisconnect = () =>
+      changeConnection(async () => {
+        if (cli?.saved || auth?.info?.source === "memory" || auth?.info?.source === "saved") {
+          const result = await invokeOperation(OP_AUTH_DISCONNECT, {});
+          if (result?.outcome !== "confirmed") throw Error("无法删除本机连接，请重试。");
+          setBaseUrl("");
+          setDefaultProject("");
+          setScriptName("");
+          setUsername("");
+          setMethod("script");
+        } else {
+          const res = await invokeOperation(OP_AUTH_LOGOUT, {});
+          if (res?.outcome !== "confirmed") throw Error(res?.errorMessage || "退出登录失败");
+        }
+        finishEditing();
+      });
+
+    return {
+      ...status,
+      confirmingLogout,
+      setConfirmingLogout,
+      editing,
+      setEditing,
+      scriptKey,
+      setScriptKey,
+      password,
+      setPassword,
+      authToken,
+      setAuthToken,
+      sessionToken,
+      setSessionToken,
+      clearSecrets,
+      handleConnect,
+      handleUseProfile,
+      handleDisconnect,
+    };
+  }
   return function ShotGridAuthCard(props: AuthProps) {
     const compact = Boolean(props.compact);
     const embedded = Boolean(props.embedded);
@@ -171,112 +294,26 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
       currentProfile,
       initialLoading,
       busy,
-      setBusy,
       actionError,
       setActionError,
       refresh,
-    } = useConnectionStatus(props);
-    const [confirmingLogout, setConfirmingLogout] = React.useState(false);
-    const [editing, setEditing] = React.useState(false);
-    const [scriptKey, setScriptKey] = React.useState("");
-
-    const [password, setPassword] = React.useState("");
-    const [authToken, setAuthToken] = React.useState("");
-    const [sessionToken, setSessionToken] = React.useState("");
-    const clearSecrets = () => {
-      setScriptKey("");
-      setPassword("");
-      setAuthToken("");
-      setSessionToken("");
-    };
-
-    const handleConnect = async (e: React.FormEvent) => {
-      e.preventDefault();
-      setBusy(true);
-      setActionError("");
-      const payload: Credentials =
-        method === "script"
-          ? { method: "script", baseUrl: baseUrl.trim(), scriptName: scriptName.trim(), scriptKey }
-          : method === "password"
-            ? {
-                method: "password",
-                baseUrl: baseUrl.trim(),
-                username: username.trim(),
-                password,
-                authToken: authToken.trim() || undefined,
-              }
-            : { method: "session", baseUrl: baseUrl.trim(), sessionToken: sessionToken.trim() };
-
-      try {
-        const res = await invokeOperation(OP_AUTH_CONNECT, {
-          ...payload,
-          defaultProject: defaultProject.trim(),
-        });
-        if (res?.outcome !== "confirmed") {
-          setActionError(res?.errorMessage || "连接失败，请检查站点地址与凭据");
-          return;
-        }
-        clearSecrets();
-        setEditing(false);
-        setConfirmingLogout(false);
-        await refresh();
-      } catch (err) {
-        setActionError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setBusy(false);
-      }
-    };
-
-    const handleUseProfile = async (name: string) => {
-      if (!name) return;
-      setBusy(true);
-      setActionError("");
-      try {
-        const res = await invokeOperation(OP_AUTH_USE, { name });
-        if (res?.outcome !== "confirmed") {
-          setActionError(res?.errorMessage || "切换档案失败");
-          return;
-        }
-        await refresh();
-      } catch (err) {
-        setActionError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setBusy(false);
-      }
-    };
-
-    const handleDisconnect = async () => {
-      setBusy(true);
-      setActionError("");
-      try {
-        if (cli?.saved || auth?.info?.source === "memory" || auth?.info?.source === "saved") {
-          const result = await invokeOperation(OP_AUTH_DISCONNECT, {});
-          if (result?.outcome !== "confirmed") {
-            setActionError("无法删除本机连接，请重试。");
-            return;
-          }
-          setBaseUrl("");
-          setDefaultProject("");
-          setScriptName("");
-          setUsername("");
-          setMethod("script");
-        } else {
-          const res = await invokeOperation(OP_AUTH_LOGOUT, {});
-          if (res?.outcome !== "confirmed") {
-            setActionError(res?.errorMessage || "退出登录失败");
-            return;
-          }
-        }
-        clearSecrets();
-        setEditing(false);
-        setConfirmingLogout(false);
-        await refresh();
-      } catch (err) {
-        setActionError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setBusy(false);
-      }
-    };
+      confirmingLogout,
+      setConfirmingLogout,
+      editing,
+      setEditing,
+      scriptKey,
+      setScriptKey,
+      password,
+      setPassword,
+      authToken,
+      setAuthToken,
+      sessionToken,
+      setSessionToken,
+      clearSecrets,
+      handleConnect,
+      handleUseProfile,
+      handleDisconnect,
+    } = useConnectionForm(props);
 
     const isAuthed = Boolean(auth?.authenticated);
     const info = auth?.info ?? null;

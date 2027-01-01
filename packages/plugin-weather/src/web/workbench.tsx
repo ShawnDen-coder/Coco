@@ -100,11 +100,9 @@ export function createWeatherWorkbench(
     }, []);
 
     React.useEffect(() => {
-      if (initialTab !== "alerts") void loadCurrent(queryCity);
-    }, []);
-
-    React.useEffect(() => {
-      if (tab === "forecast" && forecastRows.length === 0) {
+      if (tab === "current" && !widget) {
+        void loadCurrent(queryCity);
+      } else if (tab === "forecast" && forecastRows.length === 0) {
         void loadForecast(forecastCity);
       } else if (tab === "compare" && chartRows.length === 0) {
         void loadCompare(metric);
