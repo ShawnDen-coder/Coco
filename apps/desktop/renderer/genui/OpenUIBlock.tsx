@@ -25,6 +25,7 @@ interface ParsedCardMeta {
 
 interface PendingApprovalPayload {
   approvalId: string;
+  expiresAt?: string;
   targetScope: string;
   riskLevel: string;
   requiredRole: string;
@@ -147,19 +148,15 @@ export function OpenUIBlock({
   const submittedParamsRef = useRef<Map<string, Record<string, unknown>>>(new Map());
   const resolvedApprovalsRef = useRef<Set<string>>(new Set());
 
-  const stale = useMemo(() => {
-    for (const uri of meta.entityUris) {
-      const info = invalidatedEntities[uri];
-      if (!info) continue;
-      if (!info.newPreimageHash || !meta.expectedPreimageHash) {
-        return true;
-      }
-      if (info.newPreimageHash !== meta.expectedPreimageHash) {
-        return true;
-      }
-    }
-    return false;
-  }, [meta.entityUris, meta.expectedPreimageHash, invalidatedEntities]);
+  const isTargetStale = useCallback(
+    (uris: string[], expected?: string) =>
+      uris.some((uri) => {
+        const info = invalidatedEntities[uri];
+        return !!info && (!expected || info.newPreimageHash !== expected);
+      }),
+    [invalidatedEntities],
+  );
+  const stale = isTargetStale(meta.entityUris, meta.expectedPreimageHash);
 
   const markExpired = useCallback(() => {
     setExpired(true);
@@ -237,6 +234,7 @@ export function OpenUIBlock({
           {
             cardId,
             closed,
+            isTargetStale,
             stale,
             expired,
             entityUris: meta.entityUris,
@@ -264,6 +262,7 @@ export function OpenUIBlock({
       cardId,
       closed,
       expired,
+      isTargetStale,
       meta.entityUris,
       meta.expectedPreimageHash,
       onAction,
@@ -291,6 +290,14 @@ export function OpenUIBlock({
     payload: PendingApprovalPayload,
     decision: "approve" | "deny",
   ) => {
+    if (
+      decision === "approve" &&
+      payload.expiresAt &&
+      Date.parse(payload.expiresAt) <= Date.now()
+    ) {
+      setPanelError("审批已过期，请重新提交。");
+      return;
+    }
     setPanelError(null);
     setBusyActionId(actionState.actionId);
     try {
@@ -365,6 +372,7 @@ export function OpenUIBlock({
       sourceDataRef: meta.sourceDataRef,
       expectedPreimageHash: meta.expectedPreimageHash,
       stale,
+      isTargetStale,
       expired,
       actionStates,
       markExpired,
@@ -383,6 +391,7 @@ export function OpenUIBlock({
       getDirtyFields,
       getField,
       isTurnStreaming,
+      isTargetStale,
       markExpired,
       meta.entityUris,
       meta.expectedPreimageHash,
@@ -424,6 +433,13 @@ export function OpenUIBlock({
         {approvalActions.map((item) => {
           const payload = item.result as PendingApprovalPayload;
           const busy = busyActionId === item.actionId;
+          const invalid =
+            stale ||
+            expired ||
+            isTargetStale(
+              [...(item.entityUris ?? []), ...(payload.request?.entityUris ?? [])],
+              item.expectedPreimageHash ?? payload.preimageHash ?? undefined,
+            );
           return (
             <div
               key={item.actionId}
@@ -467,7 +483,7 @@ export function OpenUIBlock({
                     type="button"
                     size="sm"
                     variant="primary"
-                    disabled={busy}
+                    disabled={busy || invalid}
                     onClick={() => void handleResolveApproval(item, payload, "approve")}
                     className="h-7 px-2.5 text-footnote"
                   >

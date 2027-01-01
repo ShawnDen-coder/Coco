@@ -5,14 +5,14 @@ import {
   useRenderNode,
 } from "@openuidev/react-lang";
 import { Loader2 } from "lucide-react";
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useState } from "react";
 import { z } from "zod/v4";
 import { AppViewButton } from "@/components/AppViewButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NON_REENTRANT_STATUSES } from "@/lib/actions";
 import { cn } from "@/lib/utils";
-import { buildAgentAction, buildRpcAction, cardActionId } from "./action-builders";
+import { buildAgentAction, buildRpcAction, cardActionId, isActionStale } from "./action-builders";
 import { useOpenUICardContext } from "./card-context";
 
 const STATUS_BADGE_MAP: Record<string, { label: string; className: string }> = {
@@ -159,6 +159,52 @@ export const OpenView = defineComponent({
   },
 });
 
+function useActionFeedback(fields: Parameters<typeof cardActionId>[1], write = true) {
+  const ctx = useOpenUICardContext();
+  const state = ctx.actionStates[cardActionId(ctx.cardId, fields)];
+  const status = state?.status;
+  const result = state?.result;
+  const deadline =
+    status === "needs_approval" && result && typeof result === "object" && "expiresAt" in result
+      ? Date.parse(String(result.expiresAt))
+      : Number.NaN;
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const remaining = deadline - Date.now();
+    if (!(remaining > 0)) return;
+    const timer = setTimeout(() => refresh((n) => n + 1), remaining + 1);
+    return () => clearTimeout(timer);
+  }, [deadline]);
+  const timedOut = deadline <= Date.now();
+  const stale = write && isActionStale(ctx, fields);
+  const locked =
+    write &&
+    (stale ||
+      ctx.expired ||
+      (status && NON_REENTRANT_STATUSES.has(status)) ||
+      (status === "needs_approval" && !timedOut));
+  const badge = status ? STATUS_BADGE_MAP[status] : undefined;
+  const label =
+    stale && !ctx.stale ? "数据已更新，请刷新" : timedOut ? "审批已过期，请重新提交" : badge?.label;
+  return {
+    locked,
+    feedback: label && (
+      <span
+        role="status"
+        className={cn(
+          "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-caption",
+          badge?.className,
+        )}
+      >
+        {(status === "pending" || status === "in_flight") && (
+          <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+        )}
+        {label}
+      </span>
+    ),
+  };
+}
+
 export const ActionButton = defineComponent({
   name: "ActionButton",
   description:
@@ -181,15 +227,8 @@ export const ActionButton = defineComponent({
     const isStreaming = useIsStreaming();
     const layer = props.layer ?? "rpc";
     const isWrite = layer === "rpc" && props.isWrite !== false;
-    const actionId = cardActionId(ctx.cardId, props);
-    const currentState = ctx.actionStates[actionId];
-    const blockedByState = Boolean(
-      isWrite && currentState && NON_REENTRANT_STATUSES.has(currentState.status),
-    );
-    const disabled =
-      (layer !== "local" && (isStreaming || !ctx.closed)) ||
-      (isWrite && (ctx.stale || ctx.expired || blockedByState));
-    const badge = currentState ? STATUS_BADGE_MAP[currentState.status] : undefined;
+    const { locked, feedback } = useActionFeedback(props, isWrite);
+    const disabled = (layer !== "local" && (isStreaming || !ctx.closed)) || locked;
 
     const handleClick = () => {
       if (disabled) return;
@@ -227,15 +266,8 @@ export const ActionButton = defineComponent({
         onClick={handleClick}
         className="text-footnote"
       >
-        {(currentState?.status === "pending" || currentState?.status === "in_flight") && (
-          <Loader2 className="h-3 w-3 animate-spin" />
-        )}
         <span>{props.label}</span>
-        {badge && (
-          <span className={cn("rounded px-1.5 py-0.5 text-caption", badge.className)}>
-            {badge.label}
-          </span>
-        )}
+        {feedback}
       </Button>
     );
   },
@@ -265,7 +297,22 @@ export const SchemaForm = defineComponent({
   component: ({ props }) => {
     const ctx = useOpenUICardContext();
     const isStreaming = useIsStreaming();
-    const locked = isStreaming || !ctx.closed || ctx.stale || ctx.expired;
+    const action = {
+      operationId: props.operationId,
+      actionType: props.operationId,
+      targetScope: props.targetScope,
+      label: props.submitLabel ?? "提交变更",
+      entityUri: props.entityUri,
+    };
+    const { locked: blocked, feedback } = useActionFeedback(action);
+    const locked = isStreaming || !ctx.closed || blocked;
+    function formValues() {
+      const fields = { ...ctx.getDirtyFields() };
+      // Clearing a numeric input means absent, not zero or an implicit null write.
+      for (const field of props.fields)
+        if (field.type === "number" && fields[field.name] === "") delete fields[field.name];
+      return fields;
+    }
 
     const handlePreview = () => {
       if (isStreaming || !ctx.closed) return;
@@ -275,25 +322,13 @@ export const SchemaForm = defineComponent({
         actionType: "cli_preview_form",
         label: props.previewLabel ?? "预览 Diff",
         params: { operationId: props.operationId, entityUri: props.entityUri },
-        formState: ctx.getDirtyFields(),
+        formState: formValues(),
       });
     };
 
     const handleSubmit = () => {
       if (locked) return;
-      ctx.dispatchAction(
-        buildRpcAction(
-          ctx,
-          {
-            operationId: props.operationId,
-            actionType: props.operationId,
-            targetScope: props.targetScope,
-            label: props.submitLabel ?? "提交变更",
-            entityUri: props.entityUri,
-          },
-          ctx.getDirtyFields(),
-        ),
-      );
+      ctx.dispatchAction(buildRpcAction(ctx, action, formValues()));
     };
 
     return (
@@ -365,7 +400,9 @@ export const SchemaForm = defineComponent({
                   onChange={(e) =>
                     ctx.setField(
                       field.name,
-                      field.type === "number" ? Number(e.target.value) : e.target.value,
+                      field.type === "number" && e.target.value !== ""
+                        ? e.target.valueAsNumber
+                        : e.target.value,
                     )
                   }
                   className="h-8 text-footnote"
@@ -393,7 +430,8 @@ export const SchemaForm = defineComponent({
             onClick={handleSubmit}
             className="text-footnote"
           >
-            {props.submitLabel ?? "提交变更"}
+            {action.label}
+            {feedback}
           </Button>
         </div>
       </div>
