@@ -125,7 +125,7 @@ export function createPluginDevelopment(options: {
             options.installed(name)?.checksum !== installed.checksum
           )
             return;
-          host.registerLoaded(manifest, facet);
+          host.registerLoaded(manifest, facet, { checksum });
           serverDir = entry.dir;
         }
       } else {

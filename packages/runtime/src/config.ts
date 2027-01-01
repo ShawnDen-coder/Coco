@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "./constants.js";
+import type { PluginCipher } from "./domain/plugin-connections.js";
 
 // Shared allowlist for encrypted credentials and Pi API-key connections.
 const usageProviders = ["deepseek", "openai", "anthropic", "mistral", "openrouter"] as const;
@@ -95,6 +96,8 @@ export const DEFAULT_LOCAL_PLUGIN_ALLOWED_URLS = [
 ] as const;
 
 export interface RuntimeConfig {
+  /** Desktop control channel, never part of renderer RPC. */
+  pluginCipher?: PluginCipher;
   dataDir: string;
   pluginCatalogDir?: string;
   onDevelopmentPluginsChanged?: (error?: string) => void;

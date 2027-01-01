@@ -293,6 +293,7 @@ export async function discoverAndActivatePlugins(options: {
       const result = options.host.registerLoaded(manifest, facet, {
         allowReserved: options.allowReserved,
         enabled: entry.enabled,
+        checksum: entry.checksum,
       });
       if (result.activated) {
         loaded.push(result.activated);

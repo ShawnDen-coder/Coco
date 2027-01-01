@@ -223,7 +223,17 @@ export interface ResourceProvider<Principal = Actor, A = unknown> {
     validate?(values: Readonly<Record<string, unknown>>): boolean;
   };
 }
+/** One local connection per installed plugin. Only put non-sensitive values in settings. */
+export interface PluginConnectionStore {
+  has(): boolean;
+  load(): Promise<{ settings: Record<string, string>; secret: string } | undefined>;
+  save(settings: Record<string, string>, secret: string, signal?: AbortSignal): Promise<void>;
+  clear(): void;
+}
+
 export interface RuntimePluginDeclarationBuilder<Principal = Actor, User = Actor> {
+  /** Desktop only. Never return the secret in tool results, errors or renderer responses. */
+  readonly connection?: PluginConnectionStore;
   resourceProvider?<A>(provider: ResourceProvider<Principal, A>): void;
   /** Writable state directory outside the checksum-verified plugin directory, when provided by host. */
   readonly stateDir?: string;
