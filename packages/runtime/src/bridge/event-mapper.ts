@@ -117,6 +117,115 @@ export interface SessionEventHost {
   finishTitle(slot: SessionSlot, succeeded: boolean): void;
 }
 
+function settleTurn(
+  host: SessionEventHost,
+  slot: SessionSlot,
+  event: Extract<AgentSessionEvent, { type: "agent_settled" }>,
+) {
+  const { sessionId } = slot;
+  host.clearStartTimer(slot);
+  const finishedTurnId = slot.activeTurnId;
+  const last = slot.session.messages.at(-1);
+  // Pi can resolve prompt() with a terminal assistant error rather than rejecting.
+  const failed = !event.aborted && last?.role === "assistant" && last.stopReason === "error";
+  if (failed) {
+    const message = host.providers.recordFailure(
+      slot.selection,
+      slot.lastProviderStatus,
+      last.errorMessage,
+    );
+    slot.lastError = message;
+    slot.lastTurnFailure = { reason: "prompt_failed", message, at: nowIso() };
+  }
+  host.resetSlotTurn(slot);
+  slot.approval.denyAll("deny");
+  slot.uiBridge?.denyAllPending();
+  if (!event.aborted && !failed && slot.inFlightReceiptIds.length > 0 && host.contextReceipts) {
+    host.contextReceipts.markConsumed(slot.inFlightReceiptIds);
+  }
+  slot.inFlightReceiptIds = [];
+  slot.updatedAt = nowIso();
+  slot.messageCount = slot.session.messages.length;
+  slot.diskPath = slot.sessionManager.getSessionFile() ?? slot.diskPath;
+  // The renderer marks the active session read only while its window is visible.
+  host.meta.set(sessionId, {
+    unread: true,
+    inFlightTurn: undefined,
+    lastTurnFailure: slot.lastTurnFailure,
+  });
+
+  // Failed and aborted turns leave undelivered messages paused.
+  if ((event.aborted || failed) && slot.queuedMessages.some((item) => !item.paused)) {
+    for (const item of slot.queuedMessages) {
+      item.paused = true;
+    }
+    host.emitQueueUpdated(slot);
+  }
+
+  host.setSlotStatus(slot, "idle");
+  host.emit({
+    type: "turn_end",
+    sessionId,
+    turnId: finishedTurnId,
+    stopReason: event.aborted ? "aborted" : failed ? "error" : "completed",
+  });
+  if (failed && slot.lastTurnFailure)
+    host.emit({ type: "turn_failure", sessionId, failure: slot.lastTurnFailure });
+  host.emitSessionUpdated(slot);
+  host.finishTitle(
+    slot,
+    !!finishedTurnId &&
+      !event.aborted &&
+      !failed &&
+      last?.role === "assistant" &&
+      last.stopReason === "stop",
+  );
+}
+
+function finishTool(
+  host: SessionEventHost,
+  slot: SessionSlot,
+  event: Extract<AgentSessionEvent, { type: "tool_execution_end" }>,
+) {
+  const { sessionId } = slot;
+  const summary = extractTextContent(event.result?.content ?? event.result).slice(
+    0,
+    MAX_TOOL_OUTPUT_LEN,
+  );
+  const rawDetails = (event.result as { details?: Record<string, unknown> } | undefined)?.details;
+  const meta = extractToolResultMetadata(rawDetails);
+  if (!meta.dataRef && rawDetails?.data !== undefined && host.dataSnapshots) {
+    try {
+      const { dataRef, hasMore } = host.dataSnapshots.put({
+        sessionId,
+        toolCallId: event.toolCallId,
+        data: rawDetails.data,
+      });
+      meta.dataRef = dataRef;
+      meta.hasMore = hasMore;
+    } catch {
+      // A missing snapshot must not prevent the terminal tool event.
+    }
+  }
+  const toolView = slot.activeTools.get(event.toolCallId);
+  if (toolView) {
+    toolView.output = summary;
+    toolView.status = event.isError ? "error" : "completed";
+    toolView.durationMs = event.durationMs;
+    Object.assign(toolView, meta);
+  }
+  host.emit({
+    type: "tool_end",
+    sessionId,
+    turnId: slot.activeTurnId,
+    toolCallId: event.toolCallId,
+    isError: event.isError,
+    resultSummary: summary,
+    durationMs: event.durationMs,
+    ...meta,
+  });
+}
+
 /**
  * Translates raw Pi `AgentSessionEvent` callbacks into Coco's monotonic event stream
  * and keeps session metadata/snapshots synchronized.
@@ -234,126 +343,12 @@ export function handlePiSessionEvent(
       break;
     }
 
-    case "tool_execution_end": {
-      const summary = extractTextContent(event.result?.content ?? event.result).slice(
-        0,
-        MAX_TOOL_OUTPUT_LEN,
-      );
-      const rawDetails = (event.result as { details?: Record<string, unknown> } | undefined)
-        ?.details;
-      const meta = extractToolResultMetadata(rawDetails);
-      let dataRef = meta.dataRef;
-      let hasMore = meta.hasMore;
-      const outcome = meta.outcome;
-      const recoveryHint = meta.recoveryHint;
-      const uiHint = meta.uiHint;
-      if (
-        !dataRef &&
-        rawDetails &&
-        typeof rawDetails === "object" &&
-        rawDetails.data !== undefined &&
-        host.dataSnapshots
-      ) {
-        try {
-          const snap = host.dataSnapshots.put({
-            sessionId,
-            toolCallId: event.toolCallId,
-            data: rawDetails.data,
-          });
-          dataRef = snap.dataRef;
-          hasMore = snap.hasMore;
-        } catch {
-          // Oversized details must not crash the session event loop.
-        }
-      }
-      const toolView = slot.activeTools.get(event.toolCallId);
-      if (toolView) {
-        toolView.output = summary;
-        toolView.status = event.isError ? "error" : "completed";
-        toolView.durationMs = event.durationMs;
-        if (dataRef) toolView.dataRef = dataRef;
-        if (hasMore !== undefined) toolView.hasMore = hasMore;
-        if (outcome) toolView.outcome = outcome;
-        if (recoveryHint) toolView.recoveryHint = recoveryHint;
-        if (uiHint) toolView.uiHint = uiHint;
-      }
-      host.emit({
-        type: "tool_end",
-        sessionId,
-        turnId: slot.activeTurnId,
-        toolCallId: event.toolCallId,
-        isError: event.isError,
-        resultSummary: summary,
-        durationMs: event.durationMs,
-        ...(dataRef ? { dataRef } : {}),
-        ...(hasMore !== undefined ? { hasMore } : {}),
-        ...(outcome ? { outcome } : {}),
-        ...(recoveryHint ? { recoveryHint } : {}),
-        ...(uiHint ? { uiHint } : {}),
-      });
+    case "tool_execution_end":
+      finishTool(host, slot, event);
       break;
-    }
-
-    case "agent_settled": {
-      host.clearStartTimer(slot);
-      const finishedTurnId = slot.activeTurnId;
-      const last = slot.session.messages.at(-1);
-      // Pi can resolve prompt() with a terminal assistant error rather than rejecting.
-      const failed = !event.aborted && last?.role === "assistant" && last.stopReason === "error";
-      if (failed) {
-        const message = host.providers.recordFailure(
-          slot.selection,
-          slot.lastProviderStatus,
-          last.errorMessage,
-        );
-        slot.lastError = message;
-        slot.lastTurnFailure = { reason: "prompt_failed", message, at: nowIso() };
-      }
-      host.resetSlotTurn(slot);
-      slot.approval.denyAll("deny");
-      slot.uiBridge?.denyAllPending();
-      if (!event.aborted && !failed && slot.inFlightReceiptIds.length > 0 && host.contextReceipts) {
-        host.contextReceipts.markConsumed(slot.inFlightReceiptIds);
-      }
-      slot.inFlightReceiptIds = [];
-      slot.updatedAt = nowIso();
-      slot.messageCount = slot.session.messages.length;
-      slot.diskPath = slot.sessionManager.getSessionFile() ?? slot.diskPath;
-      // The renderer marks the active session read only while its window is visible.
-      host.meta.set(sessionId, {
-        unread: true,
-        inFlightTurn: undefined,
-        lastTurnFailure: slot.lastTurnFailure,
-      });
-
-      // Failed and aborted turns leave undelivered messages paused.
-      if ((event.aborted || failed) && slot.queuedMessages.some((item) => !item.paused)) {
-        for (const item of slot.queuedMessages) {
-          item.paused = true;
-        }
-        host.emitQueueUpdated(slot);
-      }
-
-      host.setSlotStatus(slot, "idle");
-      host.emit({
-        type: "turn_end",
-        sessionId,
-        turnId: finishedTurnId,
-        stopReason: event.aborted ? "aborted" : failed ? "error" : "completed",
-      });
-      if (failed && slot.lastTurnFailure)
-        host.emit({ type: "turn_failure", sessionId, failure: slot.lastTurnFailure });
-      host.emitSessionUpdated(slot);
-      host.finishTitle(
-        slot,
-        !!finishedTurnId &&
-          !event.aborted &&
-          !failed &&
-          last?.role === "assistant" &&
-          last.stopReason === "stop",
-      );
+    case "agent_settled":
+      settleTurn(host, slot, event);
       break;
-    }
 
     // setModel can emit an intermediate thinking level. Only the bridge publishes
     // the final selection, after checking and binding the connection.
