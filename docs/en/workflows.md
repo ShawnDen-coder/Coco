@@ -22,7 +22,9 @@ This example requires a compatible ShotGrid CLI and site read access. **Never pa
 2. Ask for a specific result, for example “Show the tasks in my project that are due this week, with their owners and due dates.” Specify the project. If names collide, confirm the ID.
 3. In a table backed by a query snapshot, filter the current page, choose visible columns or expand a row. These controls use the returned records without running the query again.
 
-For a **live, unfiltered project table**, ask to browse a project's tasks. Select Project table (项目表格) in the answer. Coco checks the project and loads the requested type inline. Supply a project or type only if needed. This table requires a direct connection through Settings, not a switchable CLI profile.
+After verification, Coco stores the site, account and optional default project in the local database. It uses system encryption before storing the script key, password or session token. It never saves one-time codes. The first use after restart restores the connection. Reconnect in Settings if the plugin package changes, a token expires or the site requires verification again. Confirming Disconnect removes the active connection, not historical backups or the key on the site.
+
+For a **live, unfiltered project table**, ask to browse a project's tasks. Select Project table (项目表格) in the answer. Coco checks the project and loads the requested type inline. When the link omits a project, the table checks your default project or asks you to choose one. This table requires a direct connection through Settings, not a switchable CLI profile.
 
 Expanding a live row reads it again. Changing the selected columns and applying the change fetches a new page. Check next page (检查下一页) means the site has not confirmed whether another page exists. This read-only view does not inherit a previous query's filters or send its rows to the model automatically.
 
