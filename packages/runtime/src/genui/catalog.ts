@@ -92,6 +92,7 @@ export function selectAnswerWidgets(
   installed?: readonly { ownerId: string; name: string }[],
 ) {
   const selected: OpenUIComponentCatalogEntry[] = [];
+  let lines: string[] = [];
   const available = installed && new Set(installed.map((w) => `${w.ownerId}:${w.name}`));
   for (const entry of entries) {
     if (
@@ -100,12 +101,13 @@ export function selectAnswerWidgets(
       (available && !available.has(`${entry.ownerId}:${entry.name}`))
     )
       continue;
-    if (Buffer.byteLength(formatPluginComponentGroups([...selected, entry]).join("\n")) > 4096)
-      continue;
+    const candidate = formatPluginComponentGroups([...selected, entry]);
+    if (Buffer.byteLength(candidate.join("\n")) > 4096) continue;
+    lines = candidate;
     selected.push(entry);
     if (selected.length === 8) break;
   }
-  return selected;
+  return { entries: selected, lines };
 }
 
 export function formatCoreOpenUIPrompt(
@@ -113,6 +115,13 @@ export function formatCoreOpenUIPrompt(
   extensionComponents: readonly OpenUIComponentCatalogEntry[] = [],
   relevantOwners?: ReadonlySet<string | undefined>,
 ): string {
+  const pluginLines = relevantOwners
+    ? selectAnswerWidgets(extensionComponents, relevantOwners).lines
+    : formatPluginComponentGroups(extensionComponents);
+  return formatAnswerPrompt(skillNote, pluginLines);
+}
+
+export function formatAnswerPrompt(skillNote: string, pluginLines: readonly string[]) {
   const coreGroupLines = OPENUI_CORE_COMPONENT_GROUPS.map((group) => {
     const sigs = group.components.map(
       (name) =>
@@ -121,9 +130,6 @@ export function formatCoreOpenUIPrompt(
     const note = group.notes?.join(" ") ?? "";
     return `${group.name}: ${sigs.join("; ")}.${note ? ` (${note})` : ""}`;
   });
-  const pluginLines = formatPluginComponentGroups(
-    relevantOwners ? selectAnswerWidgets(extensionComponents, relevantOwners) : extensionComponents,
-  );
   return [
     "[Client Capability] This client renders OpenUI Lang inside ```openui fenced blocks.",
     `Use Markdown for prose and \`\`\`openui when structured cards, tables, charts, diffs, schemas, forms, recovery cards, or plugin composable widgets add clear value.`,
