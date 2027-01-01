@@ -14,20 +14,23 @@ Start with Weather. This read-only example needs no business account. Use it to 
 
 No tool call? Ask “Use Weather to check current conditions in Hangzhou.” Check the plugin switch and your network. Weather supports up to 48 hourly forecasts from the current hour and a seven-day forecast. It does not provide historical weather archives. A reply alone does not prove the model checked the forecast.
 
-## Open the ShotGrid workbench from chat
+## Explore ShotGrid records in chat
 
-This optional example requires a compatible ShotGrid CLI, a reachable site and read access. **Never paste site passwords, script keys or tokens into chat.**
+This example requires a compatible ShotGrid CLI and site read access. **Never paste passwords, script keys or tokens into chat.**
 
-1. Enable ShotGrid under Settings → Extensions. Check the CLI version, connection profile and read-only indicator. Sign in through the plugin's connection form.
-2. Ask “Open the ShotGrid workbench.” Follow the app link and check the active connection in the workbench.
-3. Select Query (查询). Enter an entity API name such as `Task` and a project ID you can access. Replace the example `101` with your own ID. Select Query.
-4. Check the record IDs and project. If you only need to read records, stop here. You do not need the Create tab.
+1. Connect your account under Settings → Extensions → ShotGrid. If a connection is missing, use the settings shortcut in the answer.
+2. Ask for a specific result, for example “Show the tasks in my project that are due this week, with their owners and due dates.” Specify the project. If names collide, confirm the ID.
+3. In a table backed by a query snapshot, filter the current page, choose visible columns or expand a row. These controls use the returned records without running the query again.
+
+For a **live, unfiltered project table**, ask to browse a project's tasks. Select Project table (项目表格) in the answer. Coco checks the project and loads the requested type inline. Supply a project or type only if needed. This table requires a direct connection through Settings, not a switchable CLI profile.
+
+Expanding a live row reads it again. Changing the selected columns and applying the change fetches a new page. Check next page (检查下一页) means the site has not confirmed whether another page exists. This read-only view does not inherit a previous query's filters or send its rows to the model automatically.
 
 **Why are there only a few rows?** A tool preview, the current query page and the full remote result have different scopes. Expand a tool call to inspect its intermediate table. Paging through downloaded rows does not fetch another remote page. For a total, ask for a count with the same project and filters. If the tool cannot determine whether more pages exist, the result is not known to be complete.
 
 ## What to check before submitting
 
-Opening a workbench does not create a record. Ask for a preview without submitting. Only an actual preview or approval request gives you an operation to inspect. Check four things:
+Opening a table does not create a record. Ask for a preview without submitting. Only an actual preview or approval request gives you an operation to inspect. Check four things:
 
 - **Connection**: Is this the right site, account and project?
 - **Target**: Do the entity type and record ID match? Titles can repeat.

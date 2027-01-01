@@ -53,6 +53,8 @@ Return these objects in the successful operation's `data`. An `identity` tracks 
 
 ## Select two columns from the directory
 
+An app view can mount the host's read-only browser with `props.renderResources?.("project")`. Pass the plugin's provider key, not a project ID. The optional second argument, `ResourceTableOptions`, configures scope selection and an initial type. Its `bindScope` callback must verify scope on the server. The host binds the owner and session. The provider still checks project access on the server. Hide this entry on older hosts without the optional callback. See `packages/plugin-shotgrid/src/server/resources.ts` and `packages/plugin-shotgrid/src/web.tsx`.
+
 This is **host-side** code. A trusted RPC client provides `resources`, and the active session supplies `sessionId`. Web plugins do not receive this client directly. Call `resources.providers({ sessionId })` to find connected providers. This example uses names from the offline fixture.
 
 ```ts

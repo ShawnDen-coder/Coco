@@ -32,7 +32,7 @@ Local transport does not mean local inference. Models, plugins and external comm
 
 ## How a reply becomes an interface
 
-Weather illustrates the first three steps. The final step uses the ShotGrid workbench as an example.
+Weather illustrates the first three steps. The final step uses the inline ShotGrid project table as an example.
 
 1. **Discover**. The host collects read operations, MCP tools, skills and views supported by the current client. It exposes up to eight plugin reads and eight MCP tools directly by default. `capability_search` returns up to eight matches per page. Discovery is not authorization.
 2. **Read**. The plugin validates arguments and queries the source. Ordinary structured results can become `dataRef` snapshots. The model gets a summary and preview. Expanding a tool card can load the data. Weather can reuse a forecast within the turn rather than query separately for the answer and card.
