@@ -4,6 +4,21 @@ import { hasStartedSession, initialCocoState, reduceCocoEvent } from "../rendere
 const ts = "2026-12-27T15:00:00.000Z";
 
 describe("reduceCocoEvent", () => {
+  it("keeps the current turn intact when old tools and completion events arrive", () => {
+    const state = {
+      ...initialCocoState,
+      sessionId: "s",
+      activeTurnId: "current",
+      activeTurnText: "keep",
+    };
+    const base = { seq: 1, ts, sessionId: "s", turnId: "old" };
+    for (const event of [
+      { ...base, type: "tool_start", toolName: "read", toolCallId: "a", argsSummary: "" },
+      { ...base, type: "turn_end", stopReason: "completed" },
+      { ...base, type: "text_delta", delta: "discard" },
+    ] as const)
+      expect(reduceCocoEvent(state, event)).toBe(state);
+  });
   it("drives a complete turn lifecycle with tool and approval deduplication", () => {
     let state = { ...initialCocoState, sessionId: "s-1" };
 

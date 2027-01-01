@@ -1,6 +1,6 @@
 import { desc } from "drizzle-orm";
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { AuditOutcome } from "../../audit.js";
+export type AuditOutcome = "ok" | "denied" | "error" | "unknown";
 
 export const auditLogs = sqliteTable(
   "audit_logs",

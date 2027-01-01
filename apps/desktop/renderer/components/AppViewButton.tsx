@@ -1,7 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { getAppViewsVersion, resolveAppView, subscribeAppViews } from "@/lib/app-views";
-import type { CocoUIAction } from "@/renderers/BlockRegistry";
+import type { CocoUIAction } from "@/renderers/block-types";
 
 /** Live conversations opt in. Previews and read-only surfaces never navigate. */
 export const AppViewLinksEnabled = createContext(false);

@@ -11,7 +11,7 @@ import type {
   TurnFailure,
   UiActionStateDto,
 } from "@/lib/orpc";
-import type { InvalidatedEntityInfo } from "@/renderers/BlockRegistry";
+import type { InvalidatedEntityInfo } from "@/renderers/block-types";
 
 export interface CocoState {
   startup: "loading" | "ready" | "failed";
@@ -87,6 +87,85 @@ export function upsertSession(
   const next = [...sessions];
   next[idx] = incoming;
   return sortSessions(next);
+}
+
+function reduceToolEvent(
+  prev: CocoState,
+  event: Extract<CocoEvent, { type: "tool_start" | "tool_update" | "tool_end" }>,
+): CocoState {
+  switch (event.type) {
+    case "tool_start": {
+      if (prev.activeTools.some((t) => t.toolCallId === event.toolCallId)) return prev;
+      const nextTool: ToolCallView = {
+        toolCallId: event.toolCallId,
+        toolName: event.toolName,
+        argsSummary: event.argsSummary,
+        output: "",
+        status: "running",
+      };
+      return {
+        ...prev,
+        activeTools: [...prev.activeTools, nextTool],
+      };
+    }
+
+    case "tool_update":
+      return {
+        ...prev,
+        activeTools: prev.activeTools.map((t) =>
+          t.toolCallId === event.toolCallId ? { ...t, output: event.outputDelta } : t,
+        ),
+      };
+
+    case "tool_end":
+      return {
+        ...prev,
+        activeTools: prev.activeTools.map((t) =>
+          t.toolCallId === event.toolCallId
+            ? {
+                ...t,
+                output: event.resultSummary,
+                status: event.isError ? "error" : "completed",
+                durationMs: event.durationMs,
+                ...(event.dataRef ? { dataRef: event.dataRef } : {}),
+                ...(event.hasMore !== undefined ? { hasMore: event.hasMore } : {}),
+                ...(event.outcome ? { outcome: event.outcome } : {}),
+                ...(event.recoveryHint ? { recoveryHint: event.recoveryHint } : {}),
+                ...(event.uiHint ? { uiHint: event.uiHint } : {}),
+              }
+            : t,
+        ),
+      };
+  }
+}
+
+function finishTurn(prev: CocoState, event: Extract<CocoEvent, { type: "turn_end" }>): CocoState {
+  const nextMessages =
+    prev.activeTurnText || prev.activeTurnThinking || prev.activeTools.length > 0
+      ? [
+          ...prev.messages,
+          {
+            id: `turn-${event.turnId || event.seq}`,
+            role: "assistant" as const,
+            text: prev.activeTurnText,
+            thinking: prev.activeTurnThinking || undefined,
+            toolCalls: prev.activeTools.length > 0 ? prev.activeTools : undefined,
+            timestamp: event.ts,
+          },
+        ]
+      : prev.messages;
+
+  return {
+    ...prev,
+    status: "idle",
+    messages: nextMessages,
+    activeTurnId: "",
+    activeTurnText: "",
+    activeTurnThinking: "",
+    activeTools: [],
+    pendingApprovals: [],
+    startingSince: null,
+  };
 }
 
 /**
@@ -178,6 +257,14 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
     return prev;
   }
 
+  if (
+    event.type !== "turn_start" &&
+    "turnId" in event &&
+    event.turnId &&
+    prev.activeTurnId &&
+    event.turnId !== prev.activeTurnId
+  )
+    return prev;
   switch (event.type) {
     case "model_changed":
       return {
@@ -211,7 +298,6 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       };
 
     case "text_delta":
-      if (prev.activeTurnId && event.turnId && event.turnId !== prev.activeTurnId) return prev;
       return {
         ...prev,
         startingSince: null,
@@ -219,54 +305,15 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       };
 
     case "thinking_delta":
-      if (prev.activeTurnId && event.turnId && event.turnId !== prev.activeTurnId) return prev;
       return {
         ...prev,
         activeTurnThinking: prev.activeTurnThinking + event.delta,
       };
 
-    case "tool_start": {
-      if (prev.activeTools.some((t) => t.toolCallId === event.toolCallId)) return prev;
-      const nextTool: ToolCallView = {
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-        argsSummary: event.argsSummary,
-        output: "",
-        status: "running",
-      };
-      return {
-        ...prev,
-        activeTools: [...prev.activeTools, nextTool],
-      };
-    }
-
+    case "tool_start":
     case "tool_update":
-      return {
-        ...prev,
-        activeTools: prev.activeTools.map((t) =>
-          t.toolCallId === event.toolCallId ? { ...t, output: event.outputDelta } : t,
-        ),
-      };
-
     case "tool_end":
-      return {
-        ...prev,
-        activeTools: prev.activeTools.map((t) =>
-          t.toolCallId === event.toolCallId
-            ? {
-                ...t,
-                output: event.resultSummary,
-                status: event.isError ? "error" : "completed",
-                durationMs: event.durationMs,
-                ...(event.dataRef ? { dataRef: event.dataRef } : {}),
-                ...(event.hasMore !== undefined ? { hasMore: event.hasMore } : {}),
-                ...(event.outcome ? { outcome: event.outcome } : {}),
-                ...(event.recoveryHint ? { recoveryHint: event.recoveryHint } : {}),
-                ...(event.uiHint ? { uiHint: event.uiHint } : {}),
-              }
-            : t,
-        ),
-      };
+      return reduceToolEvent(prev, event);
 
     case "approval_required":
       if (prev.pendingApprovals.some((a) => a.approvalId === event.approval.approvalId)) {
@@ -284,34 +331,8 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
         pendingApprovals: prev.pendingApprovals.filter((a) => a.approvalId !== event.approvalId),
       };
 
-    case "turn_end": {
-      const nextMessages =
-        prev.activeTurnText || prev.activeTurnThinking || prev.activeTools.length > 0
-          ? [
-              ...prev.messages,
-              {
-                id: `turn-${event.turnId || event.seq}`,
-                role: "assistant" as const,
-                text: prev.activeTurnText,
-                thinking: prev.activeTurnThinking || undefined,
-                toolCalls: prev.activeTools.length > 0 ? prev.activeTools : undefined,
-                timestamp: event.ts,
-              },
-            ]
-          : prev.messages;
-
-      return {
-        ...prev,
-        status: "idle",
-        messages: nextMessages,
-        activeTurnId: "",
-        activeTurnText: "",
-        activeTurnThinking: "",
-        activeTools: [],
-        pendingApprovals: [],
-        startingSince: null,
-      };
-    }
+    case "turn_end":
+      return finishTurn(prev, event);
 
     case "queue_updated":
       return {

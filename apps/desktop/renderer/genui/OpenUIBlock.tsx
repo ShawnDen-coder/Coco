@@ -10,7 +10,7 @@ import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "re
 import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import { orpc, type UiActionStateDto } from "@/lib/orpc";
-import type { BlockRendererProps } from "@/renderers/BlockRegistry";
+import type { BlockRendererProps } from "@/renderers/block-types";
 import { DiffListView } from "@/renderers/data-views";
 import { sharedSurfaceState } from "@/renderers/surface-state";
 import { buildAgentAction, buildRpcAction } from "./action-builders";

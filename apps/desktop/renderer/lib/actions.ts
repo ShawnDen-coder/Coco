@@ -1,6 +1,6 @@
 import { type ResolvedAppView, resolveAppView } from "@/lib/app-views";
 import type { UiActionStateDto } from "@/lib/orpc";
-import type { CocoUIAction } from "@/renderers/BlockRegistry";
+import type { CocoUIAction } from "@/renderers/block-types";
 import { isExternalHttpUrl } from "../../shared/external-url";
 
 export type RpcActionHandler = (

@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type { SidebarPreferences } from "@/sidebar/types";
 import { AboutPane } from "./AboutPane";
 import { AuditPane } from "./AuditPane";
+import type { SettingsDestination } from "./destination";
 import { GenUIGalleryPane } from "./GenUIGalleryPane";
 import { PreferencesPane } from "./PreferencesPane";
 import { ProvidersSettingsPane } from "./ProvidersPane";
@@ -15,10 +16,7 @@ const ExtensionsPanel = lazy(() =>
   import("@/components/panels/ExtensionsPanel").then((m) => ({ default: m.ExtensionsPanel })),
 );
 
-export type SettingsTabId =
-  "preferences" | "providers" | "extensions" | "genui" | "audit" | "about";
-
-export type SettingsDestination = SettingsTabId | "mcp" | { pluginName: string };
+export type { SettingsDestination, SettingsTabId } from "./destination";
 
 export function SettingsDialog({
   open,

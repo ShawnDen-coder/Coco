@@ -16,7 +16,7 @@ import { hasStartedSession } from "@/hooks/coco-state";
 import type { SessionSummary } from "@/lib/orpc";
 import { formatRelativeTime } from "@/lib/presentation";
 import { cn } from "@/lib/utils";
-import type { SettingsTabId } from "@/settings/SettingsDialog";
+import type { SettingsTabId } from "@/settings/destination";
 import type { WorkspaceView } from "@/sidebar/types";
 
 interface CommandItem {

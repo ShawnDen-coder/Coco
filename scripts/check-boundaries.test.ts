@@ -19,6 +19,31 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
 }
 
 describe("checkBoundaries", () => {
+  it("includes delivery plugins and Electron in the source graph", () => {
+    const files = {
+      "examples/plugin-sample/src/plugin.json": "{}",
+      "examples/plugin-sample/src/web.ts":
+        'import type {Host} from "@coco/plugin-sdk/renderer";export type {A} from "./contract.js"',
+      "examples/plugin-sample/src/contract.ts": "export type A = number",
+      "apps/desktop/main/a.ts": 'import type {B} from "./b.js";export type A=B',
+      "apps/desktop/main/b.ts": "export type B = number",
+    };
+    withTempRepo(files, (root) => expect(checkBoundaries(root)).toEqual([]));
+    withTempRepo(
+      {
+        ...files,
+        "examples/plugin-sample/src/contract.ts":
+          'import type {B} from "@coco/runtime/rpc";export type {A} from "./web.js"',
+        "apps/desktop/main/b.ts": 'export type {A as B} from "./a.js"',
+      },
+      (root) => {
+        const issues = checkBoundaries(root).join("\n");
+        expect(issues).toContain("public SDK");
+        expect(issues).toContain("circular dependency in plugin");
+        expect(issues).toContain("circular dependency in electron");
+      },
+    );
+  });
   it("keeps resource rules free of storage and drafts independent of adapters", () => {
     withTempRepo(
       {
@@ -50,6 +75,27 @@ describe("checkBoundaries", () => {
     );
   });
 
+  it("rejects isolated type cycles via aliases, reexports and import expressions", () => {
+    withTempRepo(
+      {
+        "apps/desktop/tsconfig.json": JSON.stringify({
+          compilerOptions: { paths: { "@/*": ["./renderer/*"] } },
+        }),
+        "apps/desktop/renderer/alone.ts": 'export type { B } from "@/nested";',
+        "apps/desktop/renderer/nested/index.ts": 'export type B=import("../alone").B;',
+        "packages/runtime/src/left.ts": 'import type { B } from "./right.js";export type A=B',
+        "packages/runtime/src/right.ts": 'export type {A as B} from "./left.js";',
+      },
+      (root) => {
+        const cycles = checkBoundaries(root).filter((issue) =>
+          issue.includes("circular dependency"),
+        );
+        expect(cycles).toHaveLength(2);
+        expect(cycles.join(" ")).toContain("renderer/alone");
+        expect(cycles.join(" ")).toContain("runtime/src/left");
+      },
+    );
+  });
   it("resolves configured aliases for cycles and runtime edges without treating types as values", () => {
     const config = JSON.stringify({
       compilerOptions: {

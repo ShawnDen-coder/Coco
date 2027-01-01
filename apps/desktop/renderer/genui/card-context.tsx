@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import type { UiActionStateDto } from "@/lib/orpc";
-import type { CocoUIAction } from "@/renderers/BlockRegistry";
+import type { CocoUIAction } from "@/renderers/block-types";
 
 export interface OpenUICardContextValue {
   cardId: string;

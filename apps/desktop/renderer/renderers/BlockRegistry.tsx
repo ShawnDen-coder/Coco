@@ -1,8 +1,6 @@
 import { APP_LINK_PREFIX } from "@coco/app-protocol";
 import { Check, Copy } from "lucide-react";
 import {
-  Component,
-  type ErrorInfo,
   lazy,
   type ReactNode,
   Suspense,
@@ -17,60 +15,13 @@ import { AppViewButton } from "@/components/AppViewButton";
 import { COPY_FEEDBACK_MS } from "@/lib/constants";
 import type { UiActionStateDto } from "@/lib/orpc";
 import { createOwnerMapRegistry } from "@/lib/owner-registry";
+import type { BlockRendererProps, CocoUIAction, InvalidatedEntityInfo } from "./block-types";
+import { RenderBoundary } from "./RenderBoundary";
 import type { MessageSegment } from "./splitter";
 
 const REMARK_PLUGINS = [remarkGfm];
 
-export interface InvalidatedEntityInfo {
-  at: string;
-  newPreimageHash?: string;
-  reason: string;
-}
-
-export interface BlockRendererProps {
-  lang: string;
-  code: string;
-  closed: boolean;
-  messageId: string;
-  blockIndex: number;
-  sessionId?: string;
-  isTurnStreaming?: boolean;
-  actionStates?: Record<string, UiActionStateDto>;
-  invalidatedEntities?: Record<string, InvalidatedEntityInfo>;
-  onAction: (action: CocoUIAction) => void;
-}
-
-export type CocoUIAction =
-  | { layer: "local"; type: "open_view"; uri: string; messageId?: string }
-  | { layer: "local"; type: "open_plugin_settings"; pluginName?: string }
-  | { layer: "local"; type: "copy"; text: string }
-  | { layer: "local"; type: "open_url"; url: string }
-  | { layer: "local"; type: "prefill_input"; text: string }
-  | {
-      layer: "rpc";
-      type: string;
-      actionId?: string;
-      cardId?: string;
-      operationId?: string;
-      targetScope?: string;
-      entityUris?: string[];
-      expectedPreimageHash?: string;
-      approvalId?: string;
-      label?: string;
-      isWrite?: boolean;
-      cardClosed?: boolean;
-      cardStale?: boolean;
-      cardExpired?: boolean;
-      params?: Record<string, unknown>;
-    }
-  | {
-      layer: "agent";
-      id: string;
-      actionType: string;
-      label?: string;
-      params?: Record<string, unknown>;
-      formState?: Record<string, unknown>;
-    };
+export type { BlockRendererProps, CocoUIAction, InvalidatedEntityInfo } from "./block-types";
 
 export type BlockRendererComponent = (props: BlockRendererProps) => ReactNode;
 
@@ -110,37 +61,6 @@ export function subscribeBlockRegistry(listener: () => void): () => void {
 
 export function getBlockRegistryVersion(): number {
   return blockRegistry.getVersion();
-}
-
-class BlockErrorBoundary extends Component<
-  { fallbackCode: string; lang: string; children: ReactNode },
-  { hasError: boolean; message: string }
-> {
-  state = { hasError: false, message: "" };
-
-  static getDerivedStateFromError(error: Error) {
-    return { hasError: true, message: error.message };
-  }
-
-  componentDidCatch(_error: Error, _info: ErrorInfo) {
-    // Kept silent in MVP; hook error reporting here when needed.
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div className="my-2 rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-footnote">
-          <div className="mb-1.5 font-medium text-red-600 dark:text-red-400">
-            渲染块 `{this.props.lang || "code"}` 失败：{this.state.message}
-          </div>
-          <pre className="overflow-x-auto rounded bg-muted/60 p-2 font-mono text-footnote">
-            {this.props.fallbackCode}
-          </pre>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
 }
 
 function DefaultCodeBlock({ lang, code, closed }: { lang: string; code: string; closed: boolean }) {
@@ -276,10 +196,18 @@ export function MessageSegmentsView({
           }
 
           return (
-            <BlockErrorBoundary
+            <RenderBoundary
               key={`${messageId}-${segment.id}`}
-              lang={segment.lang}
-              fallbackCode={segment.code}
+              fallback={(message) => (
+                <div className="my-2 rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-footnote">
+                  <div className="mb-1.5 font-medium text-red-600 dark:text-red-400">
+                    渲染块 `{segment.lang || "code"}` 失败：{message}
+                  </div>
+                  <pre className="overflow-x-auto rounded bg-muted/60 p-2 font-mono text-footnote">
+                    {segment.code}
+                  </pre>
+                </div>
+              )}
             >
               <Suspense
                 fallback={
@@ -301,7 +229,7 @@ export function MessageSegmentsView({
                   onAction={onAction}
                 />
               </Suspense>
-            </BlockErrorBoundary>
+            </RenderBoundary>
           );
         })}
         {pinned}
