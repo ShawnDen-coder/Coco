@@ -30,6 +30,7 @@ import {
   isAgentPluginManifest,
   isPluginDiscovery,
   isReservedPluginName,
+  MANIFEST_LIMITS,
   PLUGIN_NAME_RE,
   SEMVER_RE,
 } from "./index.js";
@@ -255,14 +256,33 @@ function readJson(filePath, findings, label, required) {
   }
 }
 
+function validateDisplayFields(fields, findings, legacy = false) {
+  for (const key of legacy ? ["title", "description"] : ["title"]) {
+    const value = fields[key];
+    if (!legacy && value === undefined) continue;
+    if (typeof value !== "string" || !value.trim() || value.trim().length > MANIFEST_LIMITS[key])
+      findings.push(`plugin.json "${key}" must contain 1-${MANIFEST_LIMITS[key]} characters`);
+  }
+  if (
+    fields.icon !== undefined &&
+    (typeof fields.icon !== "string" ||
+      !/^[a-z0-9-]+$/.test(fields.icon.trim()) ||
+      fields.icon.trim().length > MANIFEST_LIMITS.icon)
+  )
+    findings.push("Invalid plugin.json icon");
+}
 function validateCapabilities(rootDir, capabilities, findings, prefix) {
-  if (!capabilities || typeof capabilities !== "object" || Array.isArray(capabilities)) return;
+  if (capabilities === undefined) return;
+  if (!capabilities || typeof capabilities !== "object" || Array.isArray(capabilities)) {
+    findings.push(`${prefix} capabilities must be an object`);
+    return;
+  }
   for (const [key, val] of Object.entries(capabilities)) {
     if (!ALLOWED_CAPABILITY_KEYS.has(key)) {
       findings.push(`${prefix} capabilities contains disallowed key "${key}"`);
       continue;
     }
-    if (typeof val !== "string" || !val.trim()) {
+    if (typeof val !== "string" || !val.trim() || val.trim().length > MANIFEST_LIMITS.capability) {
       findings.push(`${prefix} capabilities.${key} must be a non-empty relative path`);
       continue;
     }
@@ -277,13 +297,23 @@ function validateCapabilities(rootDir, capabilities, findings, prefix) {
 }
 
 function validatePermissions(permissions, findings, prefix) {
-  if (!permissions || typeof permissions !== "object" || Array.isArray(permissions)) return;
+  if (permissions === undefined) return;
+  if (!permissions || typeof permissions !== "object" || Array.isArray(permissions)) {
+    findings.push(`${prefix} permissions must be an object`);
+    return;
+  }
   for (const [key, val] of Object.entries(permissions)) {
     if (!ALLOWED_PERMISSION_KEYS.has(key)) {
       findings.push(`${prefix} permissions contains disallowed key "${key}"`);
       continue;
     }
-    if (!Array.isArray(val) || val.some((entry) => typeof entry !== "string" || !entry.trim())) {
+    if (
+      !Array.isArray(val) ||
+      val.some(
+        (entry) =>
+          typeof entry !== "string" || !entry.trim() || entry.trim().length > MANIFEST_LIMITS[key],
+      )
+    ) {
       findings.push(`${prefix} permissions.${key} must be an array of non-empty strings`);
     }
   }
@@ -376,6 +406,7 @@ export function checkPluginDirectory(pluginDir, options = {}) {
             findings.push("plugin.json extension values must be objects");
           const cocoExt = manifest.extensions[COCO_EXTENSION_NAMESPACE];
           if (cocoExt && typeof cocoExt === "object" && !Array.isArray(cocoExt)) {
+            validateDisplayFields(cocoExt, findings);
             if (cocoExt.discovery !== undefined && !isPluginDiscovery(cocoExt.discovery))
               findings.push("Invalid plugin.json Coco extension discovery");
             for (const key of Object.keys(cocoExt)) {
@@ -405,7 +436,11 @@ export function checkPluginDirectory(pluginDir, options = {}) {
           findings.push(`plugin.json contains disallowed key "${key}"`);
         }
       }
-      if (typeof manifest.name !== "string" || !PLUGIN_NAME_RE.test(manifest.name)) {
+      if (
+        typeof manifest.name !== "string" ||
+        manifest.name.length > MANIFEST_LIMITS.name ||
+        !PLUGIN_NAME_RE.test(manifest.name)
+      ) {
         findings.push('plugin.json "name" must be dot-separated kebab-case');
       } else if (!options.allowReserved && isReservedPluginName(manifest.name)) {
         findings.push(`plugin.json "name" "${manifest.name}" uses a reserved prefix`);
@@ -413,12 +448,7 @@ export function checkPluginDirectory(pluginDir, options = {}) {
       if (typeof manifest.version !== "string" || !SEMVER_RE.test(manifest.version)) {
         findings.push('plugin.json "version" must be valid semver');
       }
-      if (typeof manifest.title !== "string" || !manifest.title.trim()) {
-        findings.push('plugin.json "title" is required');
-      }
-      if (typeof manifest.description !== "string" || !manifest.description.trim()) {
-        findings.push('plugin.json "description" is required');
-      }
+      validateDisplayFields(manifest, findings, true);
       if (manifest.discovery !== undefined && !isPluginDiscovery(manifest.discovery))
         findings.push("Invalid plugin.json discovery");
       validateCapabilities(rootDir, manifest.capabilities, findings, "plugin.json");

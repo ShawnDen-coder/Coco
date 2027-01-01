@@ -12,11 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkPluginDirectory } from "@coco/plugin-sdk/node";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createConnectorRegistry } from "../src/domain/connector-registry.js";
 import { createOperationRegistry } from "../src/domain/operations.js";
 import { discoverAndActivatePlugins } from "../src/domain/plugin-discovery.js";
 import { createPluginHost } from "../src/domain/plugin-loader.js";
 import { createPluginManager } from "../src/domain/plugin-manager.js";
+import { signal } from "./resource-fixture.js";
 
 function writeSamplePlugin(dir: string) {
   mkdirSync(join(dir, "skills", "demo"), { recursive: true });
@@ -454,5 +457,88 @@ describe("PluginManager & skillPaths discovery", () => {
     expect(v2.requiresRestart).toBe(true);
     expect(v2.hotLoadError).toBeTruthy();
     expect(host.ownsOperation("acme.demo", "acme.demo.ping")).toBe(true);
+    expect(manager.listInstalled()[0]?.checksum).toBe(v1.entry.checksum);
+    expect(manager.resolvePluginAsset(v1.entry.name, "web.js", v1.entry.checksum)).not.toBeNull();
+  });
+
+  it("upgrades transitive imports and preserves the live revision while a connector is busy", async () => {
+    const root = mkdtempSync(join(tmpdir(), "coco-revision-"));
+    tempDirs.push(root);
+    const catalog = join(root, "packages");
+    const source = join(catalog, "plugin-demo");
+    const dataDir = join(root, "data");
+    writeSamplePlugin(source);
+    const server = join(source, "server.js");
+    const helper = join(source, "server", "helper.js");
+    mkdirSync(join(source, "server"));
+    writeFileSync(helper, 'export const label = "installed"');
+    writeFileSync(
+      server,
+      'import { label } from "./server/helper.js";\n' +
+        readFileSync(server, "utf8").replace('description: "ping"', "description: label"),
+    );
+    const operations = createOperationRegistry();
+    const connectors = createConnectorRegistry({
+      credentialPort: {
+        isAvailable: () => true,
+        resolve: async ({ system, scope, mode }) => ({ system, scope, mode, value: "fixture" }),
+      },
+    });
+    const host = createPluginHost({ operations, connectors });
+    const manager = createPluginManager({ dataDir, host });
+    const first = await manager.hotInstallFromDir(source);
+    const name = first.entry.name;
+    writeFileSync(helper, 'export const label = "next"');
+    const next = await manager.hotInstallFromDir(source);
+    expect(next.hotLoaded).toBe(true);
+    expect(operations.get("acme.demo.ping")?.description).toBe("next");
+    connectors.register(
+      {
+        system: "fixture",
+        credentialMode: "server_secret",
+        supportedScopes: ["*"],
+        maxConcurrency: 1,
+        rateLimitPerMinute: 60,
+        requestTimeoutMs: 5000,
+      },
+      { ownerId: name },
+    );
+    const ready = signal(),
+      done = signal();
+    const read = connectors.runRead("fixture", "demo", async () => {
+      ready.resolve();
+      await done.promise;
+    });
+    await ready.promise;
+    try {
+      for (const change of [() => manager.setEnabled(name, false), () => manager.remove(name)]) {
+        expect(change).toThrow(/in-flight/);
+        expect(manager.isPluginEnabled(name)).toBe(true);
+        expect(host.ownsOperation(name, "acme.demo.ping")).toBe(true);
+      }
+    } finally {
+      done.resolve();
+      await read;
+    }
+    manager.setEnabled(name, false);
+    expect(manager.isPluginEnabled(name)).toBe(false);
+    expect(host.ownsOperation(name, "acme.demo.ping")).toBe(false);
+  });
+  it.each([120, 121])("checks title length %i consistently before activation", (length) => {
+    const root = mkdtempSync(join(tmpdir(), "coco-title-"));
+    tempDirs.push(root);
+    writeSamplePlugin(root);
+    const path = join(root, "plugin.json");
+    writeFileSync(
+      path,
+      JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), title: "a".repeat(length) }),
+    );
+    const host = createPluginHost({ operations: createOperationRegistry() });
+    const load = () => host.loadManifestFromDir(root);
+    if (length === 120) expect(load).not.toThrow();
+    else expect(load).toThrow();
+    expect(
+      checkPluginDirectory(root, { manifestOnly: true, requirePackageJson: false }).length === 0,
+    ).toBe(length === 120);
   });
 });
