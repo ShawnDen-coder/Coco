@@ -28,6 +28,7 @@ import {
 import { createMcpHost, type McpHost } from "./domain/mcp-host.js";
 import { createMcpPolicyStore, type McpPolicyStore } from "./domain/mcp-policy.js";
 import { createOperationRegistry } from "./domain/operations.js";
+import { createPluginConnections } from "./domain/plugin-connections.js";
 import {
   discoverAndActivatePlugins,
   type PluginDiscoveryIssue,
@@ -234,7 +235,11 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       stripEnv: stripSecrets,
     });
     pluginHooks.setUserRules(mcpUserConfig.listUserHooks());
+    const connections = config.pluginCipher
+      ? createPluginConnections(domainDb, config.pluginCipher)
+      : undefined;
     pluginHost = createPluginHost({
+      connections,
       operations,
       resources,
       connectors,
@@ -260,6 +265,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       }
     };
     pluginManager = createPluginManager({
+      onRemove: connections?.remove,
       onPackageIssueChanged: ({ name, version }, error) => {
         clearIssues(name, "package");
         if (error !== undefined)

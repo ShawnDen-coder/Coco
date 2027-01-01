@@ -13,6 +13,7 @@ import type { AuditLogger } from "./audit.js";
 import type { Principal, UserPrincipal } from "./auth.js";
 import type { ConnectorRegistry } from "./connector-registry.js";
 import type { OperationDefinition, OperationRegistry } from "./operations.js";
+import type { createPluginConnections } from "./plugin-connections.js";
 import {
   evaluateRunPolicy,
   isReservedPluginName,
@@ -50,6 +51,7 @@ export interface ActivatedPluginRecord {
 }
 
 export interface PluginHostOptions {
+  connections?: ReturnType<typeof createPluginConnections>;
   operations: OperationRegistry;
   resources?: Pick<ResourceRuntime, "registry" | "unregister">;
   connectors?: ConnectorRegistry;
@@ -70,7 +72,7 @@ export interface PluginHost {
   registerLoaded(
     manifest: PluginManifest,
     facet: ServerPluginFacet,
-    options?: { allowReserved?: boolean; enabled?: boolean },
+    options?: { allowReserved?: boolean; enabled?: boolean; checksum?: string },
   ): { loaded: true; activated: ActivatedPluginRecord | null };
   setEnabled(pluginName: string, enabled: boolean): boolean;
   unload(pluginName: string): boolean;
@@ -84,10 +86,12 @@ export interface PluginHost {
 interface LoadedPluginEntry {
   manifest: PluginManifest;
   facet: ServerPluginFacet;
+  checksum?: string;
   allowReserved?: boolean;
 }
 
 interface DeclaredFacetItems {
+  activation: symbol;
   resources: unknown[];
   providers: unknown[];
   operations: OperationDefinition[];
@@ -104,6 +108,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     string,
     {
       record: ActivatedPluginRecord;
+      activation: symbol;
       openuiComponents: OpenUIComponentCatalogEntry[];
       disposers: Array<() => void>;
     }
@@ -127,7 +132,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
   const validateAndCollect = (
     manifestInput: PluginManifest,
     facet: ServerPluginFacet,
-    actOpts?: { allowReserved?: boolean },
+    actOpts?: { allowReserved?: boolean; checksum?: string },
   ): { manifest: PluginManifest; declared: DeclaredFacetItems } => {
     const parsed = PluginManifestSchema.safeParse(manifestInput);
     if (!parsed.success) {
@@ -145,6 +150,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     }
 
     const declared: DeclaredFacetItems = {
+      activation: Symbol(manifest.name),
       resources: [],
       providers: [],
       operations: [],
@@ -171,6 +177,13 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     }
 
     facet.declare({
+      connection: actOpts?.checksum
+        ? options.connections?.forActivation(
+            manifest.name,
+            actOpts.checksum,
+            () => active.get(manifest.name)?.activation === declared.activation,
+          )
+        : undefined,
       stateDir: pluginStateDir,
       resourceProvider: options.resources
         ? (spec) => {
@@ -287,6 +300,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     };
     active.set(manifest.name, {
       record,
+      activation: declared.activation,
       openuiComponents: declared.openuiComponents,
       disposers: declared.disposers,
     });
@@ -354,17 +368,24 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       const shouldEnable = regOpts?.enabled !== false;
       const { manifest, declared } = validateAndCollect(manifestInput, facet, {
         allowReserved: regOpts?.allowReserved,
+        checksum: regOpts?.checksum,
       });
       const previous = loaded.get(manifest.name);
       const wasActive = deactivateLive(manifest.name);
       try {
         const activated = shouldEnable ? activateDeclared(manifest, declared) : null;
-        loaded.set(manifest.name, { manifest, facet, allowReserved: regOpts?.allowReserved });
+        loaded.set(manifest.name, {
+          manifest,
+          facet,
+          allowReserved: regOpts?.allowReserved,
+          checksum: regOpts?.checksum,
+        });
         return { loaded: true, activated };
       } catch (error) {
         if (wasActive && previous) {
           const restore = validateAndCollect(previous.manifest, previous.facet, {
             allowReserved: previous.allowReserved,
+            checksum: previous.checksum,
           });
           activateDeclared(restore.manifest, restore.declared);
         }
@@ -385,6 +406,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       if (!cached) return false;
       const { manifest, declared } = validateAndCollect(cached.manifest, cached.facet, {
         allowReserved: cached.allowReserved,
+        checksum: cached.checksum,
       });
       activateDeclared(manifest, declared);
       return true;

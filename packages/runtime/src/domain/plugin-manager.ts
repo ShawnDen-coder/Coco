@@ -127,6 +127,7 @@ export function createPluginManager(options: {
   lockPath?: string;
   pluginsRootDir?: string;
   catalogDirs?: string[];
+  onRemove?: (name: string) => void;
   audit?: AuditLogger;
   allowReserved?: boolean;
   /** Clear the previous package issue on recovery or removal; replace it on failure. */
@@ -448,6 +449,7 @@ export function createPluginManager(options: {
           options.host.registerLoaded(manifest, facet, {
             allowReserved: installOpts?.allowReserved ?? options.allowReserved,
             enabled: current.enabled,
+            checksum: entry.checksum,
           });
         } catch (err) {
           hotLoaded = false;
@@ -528,6 +530,7 @@ export function createPluginManager(options: {
           ? hasSkillsAt(loadEntryManifest(removed), resolve(pluginsRootDir, removed.dir))
           : false;
       options.host.unload(name);
+      options.onRemove?.(name);
       development?.forget(name);
       development?.schedule();
       savePluginLock(lockPath, lock);
