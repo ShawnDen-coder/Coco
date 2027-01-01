@@ -1,6 +1,6 @@
-import type { ResourceTableOptions } from "@coco/plugin-sdk/renderer";
+import type { AppViewSelection, ResourceTableOptions } from "@coco/plugin-sdk/renderer";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { orpc } from "@/lib/orpc";
@@ -13,6 +13,13 @@ type Props = {
   provider: string;
   options?: ResourceTableOptions;
   onSettings?: () => void;
+  prepareSelection?: () => {
+    title: string;
+    open(
+      selection: AppViewSelection,
+      displayRows: { id: string; items: { label: string; value: string }[] }[],
+    ): void;
+  } | null;
 };
 type BrowserPage = Awaited<ReturnType<typeof orpc.resources.readPage>> & {
   offset: number;
@@ -144,6 +151,7 @@ function Records({
   initialType,
   scope,
   options,
+  prepareSelection,
 }: Props & { initialType?: string; scope?: React.ReactNode }) {
   const viewId = useId();
   const api = useRef(orpc.resources).current;
@@ -152,11 +160,20 @@ function Records({
   const [columns, setColumns] = useState<Columns>();
   const [selected, setSelected] = useState<string[]>([]);
   const [page, setPage] = useState<BrowserPage>();
+  const [checked, setChecked] = useState<{ page: BrowserPage; refs: string[] }>();
+  const refs = checked && checked.page === page ? checked.refs : [];
+  const destination = prepareSelection?.();
   const [detail, setDetail] = useState<{ row: TableRow; values: TableRow }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const request = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      request.current++;
+    },
+    [],
+  );
   useEffect(() => {
     let cancelled = false;
     setBusy(true);
@@ -273,7 +290,7 @@ function Records({
     if (!rowRef || !page?.pageRef) return;
     const { pageRef, dataRef } = page;
     void run(async () => {
-      const { workspaceRef } = await api.open({ sessionId, pageRef, dataRef });
+      const { workspaceRef } = await api.open({ sessionId, pageRef, dataRef, exclusive: true });
       const workspace = { sessionId, workspaceRef };
       try {
         return { row, values: (await api.detail({ ...workspace, rowRef })).remote };
@@ -282,9 +299,62 @@ function Records({
       }
     }, setDetail);
   }
+  async function openSelection() {
+    const target = prepareSelection?.();
+    const viewId = options?.selectionView;
+    if (!target || !page?.pageRef || !viewId || !refs.length || busy) return;
+    const id = ++request.current;
+    setBusy(true);
+    setError("");
+    try {
+      const { workspaceRef } = await api.open({
+        sessionId,
+        dataRef: page.dataRef,
+        pageRef: page.pageRef,
+        exclusive: true,
+      });
+      const work = { sessionId, workspaceRef };
+      let selection: AppViewSelection;
+      try {
+        if (id !== request.current) return;
+        const handoff = await api.handoff({ ...work, viewId, rowRefs: [...refs] });
+        if (id !== request.current) return;
+        if (handoff.owner !== owner || handoff.viewId !== viewId)
+          throw Error("Invalid destination");
+        selection = await api.takeContext({
+          sessionId,
+          owner,
+          viewId,
+          contextRef: handoff.contextRef,
+        });
+      } finally {
+        await api.discard(work);
+      }
+      if (id === request.current)
+        target.open(
+          selection,
+          selection.records.map((record, index) => ({
+            id: refs[index] ?? "",
+            items: Object.entries(page.resource.fields).map(([key, field]) => ({
+              label: field.label,
+              value: display(field, record[key]),
+            })),
+          })),
+        );
+    } catch {
+      if (id === request.current) setError("无法核对所选记录。请刷新表格，重新选择后再试。");
+    } finally {
+      if (id === request.current) setBusy(false);
+    }
+  }
   const toolbar = (
     <>
       {scope}
+      {destination && refs.length > 0 && (
+        <Button size="sm" disabled={busy} onClick={() => void openSelection()}>
+          {destination.title}（{refs.length}）
+        </Button>
+      )}
       {directory &&
         (directory.matches.length ? (
           <select
@@ -431,7 +501,32 @@ function Records({
             }))}
             renderCell={(row, { key }) => {
               const field = page.resource.fields[key];
-              return field ? display(field, row[key]) : "—";
+              const value = field ? display(field, row[key]) : "—";
+              if (!destination || key !== Object.keys(page.resource.fields)[0]) return value;
+              const ref = page.rows.find((item) => item.values === row)?.rowRef;
+              if (!ref) return value;
+              return (
+                <>
+                  <label className="inline-flex min-h-6 min-w-6 items-center justify-center align-middle">
+                    <input
+                      type="checkbox"
+                      aria-label={`选择记录：${value}`}
+                      checked={refs.includes(ref)}
+                      disabled={busy}
+                      className="size-4 cursor-pointer"
+                      onChange={(event) =>
+                        setChecked({
+                          page,
+                          refs: event.currentTarget.checked
+                            ? [...refs, ref]
+                            : refs.filter((r) => r !== ref),
+                        })
+                      }
+                    />
+                  </label>
+                  <span>{value}</span>
+                </>
+              );
             }}
             page={null}
             limit={limit}

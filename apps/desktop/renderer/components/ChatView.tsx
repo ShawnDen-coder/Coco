@@ -37,6 +37,7 @@ import { createRpcActionHandlers } from "@/lib/rpc-action-handlers";
 import { readSessionMcpSelection, writeSessionMcpSelection } from "@/lib/session-mcp";
 import { applyThemePreference, readThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import type { ViewEntry } from "@/renderers/block-types";
 import type { SettingsDestination } from "@/settings/destination";
 import {
   getSidebarNavItem,
@@ -95,22 +96,30 @@ function useAppViewNavigation(state: CocoState, activeView: WorkspaceView) {
     }
   }, [opened, pluginView]);
   const openView = useCallback(
-    ({ view, intent, messageId }: ResolvedAppView & { messageId?: string }) => {
+    ({
+      view,
+      intent,
+      messageId,
+      entry,
+    }: ResolvedAppView & { messageId?: string; entry?: ViewEntry }) => {
       if (view.kind === "builtin") {
         view.open({ openSettings });
         return;
       }
       if (view.presentation !== "inline") setInspectorOpen(false);
-      viewTrigger.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (!entry?.selection)
+        viewTrigger.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
       const uri = buildAppLink(view.route, intent.params);
       setOpened((current) =>
         current?.view === view &&
         current.sessionId === state.sessionId &&
         current.uri === uri &&
-        current.messageId === messageId
+        current.messageId === messageId &&
+        current.entry?.source === entry?.source &&
+        !entry?.selection
           ? current
-          : { view, intent, uri, messageId, sessionId: state.sessionId },
+          : { view, intent, uri, messageId, entry, sessionId: state.sessionId },
       );
     },
     [openSettings, state.sessionId],

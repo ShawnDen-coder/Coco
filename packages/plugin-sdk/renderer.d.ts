@@ -19,6 +19,8 @@ export type TypedRendererPluginHost<
 export interface ResourceTableOptions {
   scopeLabel: string;
   scopeName?: string;
+  /** Optional same-owner, inline destination for records explicitly selected on this page. */
+  selectionView?: string;
   initialScope?: string;
   /** Called only when the link has no scope. Return null to show the picker. */
   bindDefaultScope?(): Promise<{ label: string } | { error: string } | null>;
@@ -26,7 +28,25 @@ export interface ResourceTableOptions {
   bindScope(value: string): Promise<{ label: string } | { error: string }>;
 }
 
+export interface AppViewSelection {
+  readonly key: string;
+  readonly records: readonly Readonly<Record<string, unknown>>[];
+}
+
+/** One approved write per answer entry. No credentials or authorization in the key. */
+export interface ViewSubmission {
+  status(operationId: string): Promise<"pending" | "confirmed" | "unknown" | "rejected" | null>;
+  submit(operationId: string, input: unknown): Promise<StepExecutionResult>;
+}
+
 export interface AppViewProps {
+  /** Untrusted candidate fields, never an existing record identity or a permission. */
+  readonly draft?: Readonly<Record<string, unknown>>;
+  /** Separate from draft: host-redeemed, read-only values; never a write capability. */
+  readonly selection?: AppViewSelection;
+  /** Labels and values formatted by the same host that rendered the source table. */
+  renderSelection?(): unknown;
+  readonly submission?: ViewSubmission;
   /** Host-owned, read-only browser scoped to this view's owner and active session. */
   renderResources?(provider: string, options?: ResourceTableOptions): unknown;
   readonly params: AppViewIntent["params"];
@@ -36,6 +56,9 @@ export interface AppViewProps {
 /** The host supplies React and all native capabilities; plugins need no runtime imports. */
 export interface RendererPluginHost<ReactApi = unknown, OpenUI = unknown> {
   readonly React: ReactApi;
+  /** Render a click-only link to this plugin's parameterless inline view inside an answer. */
+  renderViewLink?(viewId: string, draft?: Record<string, unknown>): unknown;
+  useTurnDataRef?(operationId: string): string | undefined;
   invokeOperation(operationId: string, input?: unknown): Promise<unknown>;
   readSnapshotPage?(dataRef: string, opts?: { offset?: number; limit?: number }): Promise<unknown>;
   copyText?(text: string): Promise<void>;
@@ -77,16 +100,23 @@ export interface RendererPluginBuilder<
 > {
   /** Register a navigation target, never an operation. The host binds the plugin name.
    * Set spec.description to share its purpose with the model. The display title stays local.
+   * Context-only targets require a parameterless inline view and are excluded from plain links.
    */
-  appView(spec: PluginViewSpec, component: View): void;
+  appView(
+    spec: PluginViewSpec,
+    component: View,
+    options?: { requires: "draft" | "selection" },
+  ): void;
   sidebarNavItem(item: Nav): void;
   sidebarSection(section: Section): void;
+  /** Dedicated content syntax and historical formats only. Prefer openuiComponent for answers. */
   blockRenderer(lang: string, renderer: Block): void;
   toolCardRenderer(
     toolName: string,
     renderer: Tool,
     options?: { responseLayout?: ResponseLayout },
   ): void;
+  /** Compose answer content from existing data; never start a workflow on mount. */
   openuiComponent(
     component: Component,
     options?: {

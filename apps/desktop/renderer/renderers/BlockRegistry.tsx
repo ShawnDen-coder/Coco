@@ -11,7 +11,7 @@ import {
 } from "react";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { AppViewButton } from "@/components/AppViewButton";
+import { AnswerEntry, AppViewButton } from "@/components/AppViewButton";
 import { COPY_FEEDBACK_MS } from "@/lib/constants";
 import type { UiActionStateDto } from "@/lib/orpc";
 import { createOwnerMapRegistry } from "@/lib/owner-registry";
@@ -39,6 +39,7 @@ const blockRegistry = createOwnerMapRegistry<BlockRendererComponent>({
   initialEntries: [["openui", (props) => <LazyOpenUIBlock {...props} />, "builtin"]],
 });
 
+export const checkBlockNames = blockRegistry.checkNames;
 export function registerBlockRenderer(
   lang: string,
   renderer: BlockRendererComponent,
@@ -120,6 +121,7 @@ function DefaultCodeBlock({ lang, code, closed }: { lang: string; code: string; 
 
 export function MessageSegmentsView({
   pinned,
+  occurrence = 0,
   messageId,
   segments,
   sessionId,
@@ -131,6 +133,7 @@ export function MessageSegmentsView({
   messageId: string;
   segments: MessageSegment[];
   pinned?: ReactNode;
+  occurrence?: number;
   sessionId?: string;
   isTurnStreaming?: boolean;
   actionStates?: Record<string, UiActionStateDto>;
@@ -184,6 +187,17 @@ export function MessageSegmentsView({
           }
 
           const CustomRenderer = getBlockRenderer(segment.lang);
+          if (
+            CustomRenderer &&
+            segment.lang.toLowerCase() !== "openui" &&
+            (!segment.closed || isTurnStreaming)
+          ) {
+            return (
+              <span role="status" key={segment.id}>
+                正在生成内容…
+              </span>
+            );
+          }
           if (!CustomRenderer) {
             return (
               <DefaultCodeBlock
@@ -216,18 +230,31 @@ export function MessageSegmentsView({
                   </div>
                 }
               >
-                <CustomRenderer
-                  lang={segment.lang}
-                  code={segment.code}
-                  closed={segment.closed}
-                  messageId={messageId}
-                  blockIndex={index}
-                  sessionId={sessionId}
-                  isTurnStreaming={isTurnStreaming}
-                  actionStates={actionStates}
-                  invalidatedEntities={invalidatedEntities}
-                  onAction={onAction}
-                />
+                <AnswerEntry.Provider
+                  value={{
+                    source: () =>
+                      JSON.stringify([
+                        occurrence,
+                        index,
+                        segments.map((s) => (s.type === "block" ? [s.lang, s.code] : s.text)),
+                      ]),
+                    pending: !segment.closed || Boolean(isTurnStreaming),
+                    onAction,
+                  }}
+                >
+                  <CustomRenderer
+                    lang={segment.lang}
+                    code={segment.code}
+                    closed={segment.closed}
+                    messageId={messageId}
+                    blockIndex={index}
+                    sessionId={sessionId}
+                    isTurnStreaming={isTurnStreaming}
+                    actionStates={actionStates}
+                    invalidatedEntities={invalidatedEntities}
+                    onAction={onAction}
+                  />
+                </AnswerEntry.Provider>
               </Suspense>
             </RenderBoundary>
           );

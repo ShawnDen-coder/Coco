@@ -13,6 +13,8 @@ const sidebarNotifier = createVersionedNotifier();
 const navRegistry = createOwnerMapRegistry<SidebarNavItemDefinition>();
 const sectionRegistry = createOwnerMapRegistry<SidebarSectionDefinition>();
 
+export const checkNavNames = navRegistry.checkNames;
+export const checkSectionNames = sectionRegistry.checkNames;
 navRegistry.subscribe(sidebarNotifier.notify);
 sectionRegistry.subscribe(sidebarNotifier.notify);
 

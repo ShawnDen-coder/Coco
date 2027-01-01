@@ -65,6 +65,7 @@ const toolCardRegistry = createOwnerMapRegistry<{
   responseLayout?: ResponseLayout;
 }>();
 
+export const checkToolCardNames = toolCardRegistry.checkNames;
 export function registerToolCardRenderer(
   toolName: string,
   renderer: ToolCardRenderer,

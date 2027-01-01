@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { installedWidgets } from "@/genui/library";
 import {
   type CocoState,
   initialCocoState,
@@ -20,7 +21,6 @@ import {
   type UiActionPayload,
   type UiActionStateDto,
 } from "@/lib/orpc";
-
 import { readSessionMcpSelection, writeSessionMcpSelection } from "@/lib/session-mcp";
 
 export type { CocoState } from "@/hooks/coco-state";
@@ -28,7 +28,12 @@ export type { CocoState } from "@/hooks/coco-state";
 export const DEFAULT_CAPABILITIES: ClientCapabilities = { genui: "openui" };
 
 function sessionCapabilities(enabledMcpServers?: string[]): ClientCapabilities {
-  return { ...DEFAULT_CAPABILITIES, appViews: listAppViewRoutes(), enabledMcpServers };
+  return {
+    ...DEFAULT_CAPABILITIES,
+    widgets: installedWidgets(),
+    appViews: listAppViewRoutes(),
+    enabledMcpServers,
+  };
 }
 
 function useCocoConnection() {

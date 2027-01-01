@@ -16,6 +16,7 @@ import { createOwnerMapRegistry } from "./owner-registry";
 
 export type PluginView = {
   kind: "plugin";
+  requires?: "draft" | "selection";
   route: AppViewRoute;
   title: string;
   presentation: ViewPresentation;
@@ -49,13 +50,20 @@ export function createAppViewRegistry<Host>(builtins: readonly BuiltinViewSpec<H
   }
 
   function listAppViewRoutes(): AppViewRoute[] {
-    return views.values().map((view) => view.route);
+    return views
+      .values()
+      .filter((view) => view.kind !== "plugin" || !view.requires)
+      .map((view) => view.route);
   }
 
   /** Validate the complete replacement before removing any live views. */
   function preparePluginViews(
     owner: string,
-    declarations: readonly { spec: PluginViewSpec; component: PluginView["component"] }[],
+    declarations: readonly {
+      spec: PluginViewSpec;
+      component: PluginView["component"];
+      requires?: PluginView["requires"];
+    }[],
   ) {
     const otherViews = views
       .values()
@@ -63,23 +71,38 @@ export function createAppViewRegistry<Host>(builtins: readonly BuiltinViewSpec<H
     if (otherViews.length + declarations.length > MAX_APP_VIEWS)
       throw new Error("Too many registered app views");
     const pending = new Map<string, PluginView>();
-    for (const { spec, component } of declarations) {
+    for (const { spec, component, requires } of declarations) {
       const definition = pluginViewDefinition(owner, spec);
       const { path } = definition.route;
       if (pending.has(path)) throw new Error(`Duplicate app view: ${path}`);
       if (typeof component !== "function") throw new Error(`Invalid view component: ${path}`);
-      pending.set(path, { kind: "plugin", ...definition, component });
+      if (
+        requires !== undefined &&
+        (!["selection", "draft"].includes(requires) ||
+          definition.presentation !== "inline" ||
+          Object.keys(definition.route.parameters).length)
+      )
+        throw Error("Invalid contextual view");
+      pending.set(path, { kind: "plugin", ...definition, component, requires });
     }
     return () => {
       for (const [path, view] of pending) views.set(path, view, owner);
     };
   }
 
-  function resolveAppView(uri: string): { view: AppView; intent: AppViewIntent } | null {
+  function resolveAppView(
+    uri: string,
+    context?: PluginView["requires"],
+  ): { view: AppView; intent: AppViewIntent } | null {
     const intent = parseAppLink(uri);
     if (!intent) return null;
     const view = views.get(intent.path);
-    if (!view || !matchesAppView(view.route, intent)) return null;
+    if (
+      !view ||
+      (view.kind === "plugin" && view.requires !== context) ||
+      !matchesAppView(view.route, intent)
+    )
+      return null;
     Object.freeze(intent.params);
     return { view, intent: Object.freeze(intent) };
   }

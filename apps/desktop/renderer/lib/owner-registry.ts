@@ -27,12 +27,27 @@ export function createVersionedNotifier(): VersionedNotifier {
   };
 }
 
+/** Check the whole declaration before deactivating an existing revision. */
+export function checkOwnedNames(
+  keys: string[],
+  owner: string,
+  entries: ReadonlyMap<string, { ownerId?: string }>,
+) {
+  const seen = new Set<string>();
+  for (const key of keys) {
+    if (!key.trim() || seen.has(key) || (entries.has(key) && entries.get(key)?.ownerId !== owner)) {
+      throw new Error(`Invalid or duplicate UI registration: ${key}`);
+    }
+    seen.add(key);
+  }
+}
 export interface OwnedEntry<T> {
   value: T;
   ownerId?: string;
 }
 
 export interface OwnerMapRegistry<T> {
+  checkNames(keys: string[], owner: string): void;
   set(key: string, value: T, ownerId?: string): void;
   get(key: string): T | undefined;
   unregisterByOwner(ownerId: string): number;
@@ -58,6 +73,7 @@ export function createOwnerMapRegistry<T>(options?: {
   }
 
   return {
+    checkNames: (keys, owner) => checkOwnedNames(keys.map(normalize), owner, map),
     set: (key, value, ownerId) => {
       map.set(normalize(key), { value, ownerId });
       notifier.notify();
