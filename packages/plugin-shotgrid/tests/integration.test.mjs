@@ -59,7 +59,7 @@ it("declares presentation units only for tasks and preserves the source minutes"
   const result = await run("find", { entity: "Task" });
   assert.deepEqual(result.details.uiHint.columnFormats, {
     task_assignees: "person",
-    duration: "workMinutes",
+    duration: { type: "duration", minutesPerWorkday: 480 },
   });
   assert.equal(result.data.records[0].duration, 7200);
   assert.equal((await run("find", { entity: "Version" })).details.uiHint.columnFormats, undefined);

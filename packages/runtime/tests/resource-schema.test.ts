@@ -128,6 +128,19 @@ async function dynamic() {
     open,
   };
 }
+it("ranks an exact type before multiple pages of partial matches", async () => {
+  const h = await dynamic();
+  h.entities.unshift(
+    ...Array.from({ length: 17 }, (_, i) => ({
+      key: `Item${i}`,
+      label: "variant",
+      identity: `id${i}`,
+    })),
+  );
+  const result = await h.api.discover({ ...session, refresh: true, query: "Item" });
+  expect(result.matches[0]?.key).toBe("Item");
+  expect(result.nextOffset).toBe(8);
+});
 it("reads selected columns only, separates snapshots, and discovers additions without reactivation", async () => {
   const h = await dynamic();
   const { api, c, fields, typeRef, schemaRef } = h;

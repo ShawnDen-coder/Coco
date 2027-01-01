@@ -34,6 +34,7 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
       ({ renderResources, params }) =>
         renderResources?.(RESOURCE_PROVIDER, {
           scopeLabel: "项目名称或 ID",
+          scopeName: "项目",
           initialScope: params.project,
           initialType: params.entity,
           async bindDefaultScope() {

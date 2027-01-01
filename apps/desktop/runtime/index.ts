@@ -47,6 +47,9 @@ async function start(command: Extract<RuntimeCommand, { type: "start" }>) {
   }
   send({ type: "initializing", stage: "configure" });
   const config = loadAndStripEnv({
+    // Distribution policy, not permissions granted by a plugin manifest. Empty overrides deny all.
+    COCO_PLUGIN_ALLOWED_COMMANDS: "shotgrid",
+    COCO_PLUGIN_ALLOWED_URLS: "https://api.open-meteo.com/,https://geocoding-api.open-meteo.com/",
     ...process.env,
     DATA_DIR: command.dataDir,
     COCO_PLUGIN_CATALOG_DIR: command.catalogDir,

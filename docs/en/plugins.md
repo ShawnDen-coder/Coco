@@ -45,6 +45,10 @@ The host combines the plugin name and view ID into `coco://ui/plugins/example.ty
 
 Plugins know how to reach specific systems. The host checks capability ownership, invocation policy and approvals. Separate processes do not isolate malicious plugins. Install trusted code only. Ordinary tool previews may enter model requests, so remove unnecessary fields before returning data. For sensitive actions, read [Drafts, approvals & recovery](/en/execution).
 
+Declare durations in minutes. For example, `columnFormats: { effort: { type: "duration", minutesPerWorkday: 360 } }` displays 720 minutes as two workdays. Omit the conversion factor to display minutes. Labels do not trigger conversions. Historical `workMinutes` snapshots still use 480 minutes per day. Use `scopeName` to label the scope selector.
+
+The runtime allows no plugin commands or outbound URLs by default. The desktop distribution allows the ShotGrid command and Open-Meteo URLs. Set `COCO_PLUGIN_ALLOWED_COMMANDS` or `COCO_PLUGIN_ALLOWED_URLS` to replace the corresponding list. Separate entries with commas. An empty string denies all entries. Plugin declarations cannot grant permissions.
+
 ## Create your own plugin directory
 
 1. Copy `examples/plugin-hello-ts/` to `packages/plugin-<name>/` without `dist/` or `node_modules/`. Update the package name, manifest, shared identity and test expectations.

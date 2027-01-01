@@ -249,6 +249,9 @@ export class ResourceSchemas {
           matchesList.push({ ctx, entity });
       }
     }
+    // Resolve a linked type before paginating fuzzy results. Preserve provider order within ties.
+    if (query)
+      matchesList.sort((a, b) => Number(b.entity.key === query) - Number(a.entity.key === query));
     const result = slice(matchesList, offset);
     return {
       ...result,

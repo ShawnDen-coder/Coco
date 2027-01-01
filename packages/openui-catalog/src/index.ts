@@ -80,7 +80,7 @@ export const OPENUI_CORE_COMPONENT_GROUPS: readonly OpenUIComponentGroup[] = [
     components: ["KvList", "Person", "DataTable", "SummaryChart"],
     notes: [
       "Use `KvList` for single records, `DataTable` for multi-row tabular snapshots, and `SummaryChart` for numeric comparisons.",
-      "Use `Person(name, login)` for a person with a known account identifier. Never invent an account or supply an avatar URL. DataTable renders person references and converts `workMinutes` columns to days (480 minutes/day). Pass the original snapshot, never pre-convert its values.",
+      "Use `Person(name, login)` for a person with a known account identifier. Never invent an account or supply an avatar URL. DataTable renders person references and formats durations according to explicit column metadata. Pass the original snapshot, never pre-convert its values.",
       "Never pass `null, null` for both `items` and `dataRef` in `SummaryChart`.",
     ],
   },
@@ -89,7 +89,7 @@ export const OPENUI_CORE_COMPONENT_GROUPS: readonly OpenUIComponentGroup[] = [
     components: ["DiffCard", "RecoveryCard"],
     notes: [
       "Use `DiffCard` for dry-run field diffs locked by `preimageHash`.",
-      "Use `RecoveryCard` for exit-7 unknown write outcomes — never auto-retry writes.",
+      "Use `RecoveryCard` for unknown write outcomes — never auto-retry writes.",
     ],
   },
   {

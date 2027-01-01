@@ -57,7 +57,7 @@ function mockPage() {
   });
 }
 
-it("renders an existing OpenUI snapshot with person identities and eight-hour workdays without touching raw rows", async () => {
+it("renders an existing OpenUI snapshot with person identities and no label-based unit conversion without touching raw rows", async () => {
   mockPage();
   const original = structuredClone(rows);
   render(
@@ -71,13 +71,13 @@ it("renders an existing OpenUI snapshot with person identities and eight-hour wo
     ),
   );
   const table = await screen.findByRole("table");
-  await within(table).findByText("15");
-  expect(within(table).getByRole("columnheader", { name: "工时（天）" })).toBeTruthy();
+  await within(table).findByText("7200");
+  expect(within(table).getByRole("columnheader", { name: "工时(分)" })).toBeTruthy();
   const cells = within(table).getAllByRole("cell");
   expect(cells.filter((_, i) => i % 2).map((c) => c.textContent)).toEqual([
-    "15",
-    "3",
-    "0.5",
+    "7200",
+    "1440",
+    "240",
     "—",
     "0",
   ]);
@@ -152,6 +152,21 @@ it("uses only the matching receipt's formats for explicit and process tables", a
   view.rerender(createElement(PinnedToolOutputCard, { tool, onAction: vi.fn() }));
   expect(await screen.findByText("15")).toBeTruthy();
   expect(screen.getByText("工时（天）")).toBeTruthy();
+  for (const [format, text] of [
+    [{ type: "duration", minutesPerWorkday: 360 }, "20 人天"],
+    [{ type: "duration" }, "7200 分钟"],
+  ] as const) {
+    view.rerender(
+      createElement(PinnedToolOutputCard, {
+        tool: {
+          ...tool,
+          uiHint: { ...tool.uiHint, view: "table", columnFormats: { duration: format } },
+        },
+        onAction: vi.fn(),
+      }),
+    );
+    expect(await screen.findByText(text)).toBeTruthy();
+  }
 });
 
 it("renders standalone Person with initials by default and ignores invalid logins or non-https URLs", async () => {

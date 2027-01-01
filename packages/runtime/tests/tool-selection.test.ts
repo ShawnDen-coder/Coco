@@ -11,7 +11,15 @@ import { createCocoRuntime } from "../src/runtime.js";
 it("refreshes domain tools alongside MCP in an existing session and returns the requested hours", async () => {
   const dir = mkdtempSync(join(tmpdir(), "coco-selection-"));
   const runtime = await createCocoRuntime(
-    loadAndStripEnv({ DATA_DIR: dir, DEEPSEEK_API_KEY: "fixture-only" }, {}),
+    loadAndStripEnv(
+      {
+        DATA_DIR: dir,
+        COCO_PLUGIN_ALLOWED_URLS:
+          "https://api.open-meteo.com/,https://geocoding-api.open-meteo.com/",
+        DEEPSEEK_API_KEY: "fixture-only",
+      },
+      {},
+    ),
   );
   const { bridge, pluginHost, mcpHost } = runtime.services;
   const generic = "mcp_user_web_fetch";
