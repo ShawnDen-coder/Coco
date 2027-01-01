@@ -1,52 +1,66 @@
-# Installation & Data
+# Installation & data
 
-GitHub Releases provide Windows (`.exe`), macOS (`.dmg`), and Linux (`.AppImage`) installers alongside `SHA256SUMS.txt`. All builds bundle Electron and the local runtime. When using an unpacked directory, keep all files alongside the executable. Configure a model provider in Settings on first launch. The optional ShotGrid plugin requires a separate CLI and account.
+**New installation?** Download the app. **Upgrading in place?** Quit and back up the original data directory first. **Importing a backup?** Follow the import steps before the first launch. Once Coco creates the destination, it cannot import into it.
 
-Builds produced without signing and notarization credentials trigger OS warnings: on Windows SmartScreen, choose "Run anyway"; on macOS, allow the app in Privacy & Security or run `xattr -cr /Applications/Coco.app`; on Linux, mark the AppImage executable first (`chmod +x Coco-*.AppImage`).
+## Install the desktop app
 
-## Import an old personal profile
+Choose the file for your system and processor from [GitHub Releases](https://github.com/ShawnDen-coder/Coco/releases/latest). Compare its checksum with `SHA256SUMS.txt` on the release page. The app includes Electron and the local runtime. You do not need Node.js or a separate server.
 
-Import before the destination `data` directory exists. Only use trusted backups: the app loads their plugins and starts their scheduled jobs.
+| System  | File        | How to run it                                                                 |
+| ------- | ----------- | ----------------------------------------------------------------------------- |
+| Windows | `.exe`      | Run the installer. For an unpacked build, keep every file next to `Coco.exe`. |
+| macOS   | `.dmg`      | Mount the image and drag Coco into Applications.                              |
+| Linux   | `.AppImage` | Make the downloaded file executable and run it directly.                      |
 
-1. Quit the old app. Back up its entire data directory, including `coco.sqlite`, `brain`, `workspaces` and plugin state. Keep the original.
-2. In PowerShell, run `.\Coco.exe --import-data` from the app directory. Choose the backup folder containing `coco.sqlite`, such as a copy of the old `.data` directory.
-3. Coco validates and migrates a temporary copy before moving it into place. It refuses active locks, symbolic links, team or mixed owners, and existing destinations. It does not merge profiles.
-4. Configure credentials again and check your sessions, plugins and schedules. Import excludes `secrets/` and old browser preferences. It does not rewrite absolute paths in historical messages. Keep your backup.
-
-New installations use `~/.coco/` (`%USERPROFILE%\.coco` on Windows). Existing installations keep their original `data/` folder under Electron's user data directory, such as `%APPDATA%\Coco\data` on Windows. This preserves absolute paths and credentials. Set `DATA_DIR` to select a separate root. If both locations contain profiles, explicitly choose one. Coco never merges them. Never share a writable directory between builds.
-
-Before upgrading, close Coco and back up the whole data directory. On first start Coco holds the profile lock and moves only its own `brain/.pi/` to `agent/` in the same profile. If both agent directories exist, startup stops without overwriting either. Check your backup before resolving the conflict. Coco does not migrate the standalone Pi CLI profile. To roll back, restore the complete pre-upgrade backup.
-
-- Use `AGENTS.md` for personal instructions. Existing `brain/AGENTS.md` files still apply. The working directory and memory stay in `brain/`.
-- Sessions live in `agent/sessions/`. Coco loads personal skills from `agent/skills/` and enabled plugin skills. It does not automatically load shared home or ancestor skills, instructions, CLI extensions or prompt templates. Manage plugins and MCP servers in Settings → Extensions.
-- The desktop app still uses OS-backed secure storage for credentials under `secrets/`, separate from instructions and sessions. Profile isolation is not a filesystem sandbox.
-
-## Build from source
-
-Install Node.js 24 and pnpm 10.30.3. Run the following from the repository root:
+For example, in your Linux downloads directory, substitute the actual filename:
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm dev
+sha256sum Coco-*.AppImage
+chmod +x Coco-*.AppImage
 ```
 
-### TypeScript plugins
+Unsigned or unnotarized builds may trigger system warnings. Verify the source, version and checksum first. Do not allow an unverified app to run. Follow your organization's policy on managed devices.
 
-Copy `examples/plugin-hello-ts/` to `packages/plugin-<name>/` without `dist/` or `node_modules/`. Update the package name and the identities in `src/plugin.json` and `src/contract.ts`. Register the directory in `pnpm-workspace.yaml` and run `pnpm install`. All plugins and examples in the repository use this build process.
+[Connect a model](/en/providers) and [try a query](/en/workflows). Closing the last window quits the app and stops scheduled work. For a source build, see [Development](/en/development).
 
-- Share operation IDs, inputs and result types in `src/contract.ts`. Declare operations with the SDK in `src/server.ts` and validate all inputs at runtime. Use host-provided React and `TypedRendererPluginHost` in `src/web.tsx`. Do not import a React runtime or server modules.
-- For a plugin with only MCP and hooks, see `examples/plugin-mcp-hooks-demo/`. The build compiles `src/hook-guard.mts` to `dist/hook-guard.mjs` and copies `mcp.json`, `hooks.json` and `skills/`. Reference the emitted file name in the hook configuration.
-- Run `pnpm typecheck` to check types, `pnpm plugin:build` to compile plugins and `pnpm plugin:test` to rebuild and test the artifacts. Put tests in `tests/*.test.mjs`. Import the emitted entry points from `dist/` and test both a successful call and invalid input.
-- For manual installation or distribution, use only the plugin's `dist/` directory. It contains native ESM entry points, metadata and assets. It needs no TypeScript runtime. Existing JavaScript plugins still load from their original directories.
+## Find the active data directory
 
-### Plugin hot reload
+Identify the directory you need to back up. Coco chooses in this order:
 
-`pnpm dev` builds TypeScript plugins and watches `src/`. On compilation or static check failure, the previous `dist/` stays active. Fix the error and save again. Use `pnpm plugin:watch` for plugin-only development. Do not run both watchers at once.
+1. An explicit `DATA_DIR` selects a dedicated directory. Do not point it at your home directory, Pi's `.pi` or a directory another instance is writing to.
+2. An existing nonempty `data/` under Electron's user data directory stays in use. On Windows this is usually `%APPDATA%\Coco\data`.
+3. New installations use `~/.coco/` by default, or `%USERPROFILE%\.coco` on Windows.
 
-Run `pnpm dev` and turn on the plugin in Settings → Extensions. Coco installs it the first time you turn it on. For each installed, enabled plugin, Coco loads a temporary copy from the matching trusted workspace directory under `packages/plugin-*/`. After you edit the UI, server, contract or manifest under `src/`, Coco loads the next successful build without reloading the window. For legacy JavaScript plugins, Coco still watches the original directory. UI-only edits keep the plugin backend running. Check the development terminal for backend errors, then fix the source and save again.
+If the old directory is nonempty and the new location contains `coco.sqlite`, startup stops. Back up both copies and set `DATA_DIR` to the one you want. Coco does not merge them.
 
-Reloads leave the installed copy and lockfile intact. Persistent plugin state still uses the current data directory, so use a separate `DATA_DIR` for development. Restart the development process for new plugin directories. Skill files still require a plugin reinstall and restart. Run `pnpm build && pnpm test:plugin-dev` to test reloads in a temporary profile.
+| Location                           | Contents and precautions                                                                              |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `coco.sqlite`                      | Local state, approvals and audit records. Copying only the database misses sessions and plugin files. |
+| `AGENTS.md`, `brain/`              | Personal instructions, working files and memory. The older `brain/AGENTS.md` still works.             |
+| `agent/sessions/`, `agent/skills/` | Sessions and personal skills. Enabled plugins can provide skills too.                                 |
+| `secrets/`                         | Credentials protected by the desktop app. Do not share this directory or commit backups.              |
 
-### Compile and package
+Coco does not automatically load standalone Pi CLI settings, ancestor instructions, shared skills, extensions or prompt templates. Separate directories prevent accidental loading. They do not sandbox file access by authorized tools.
 
-Use `pnpm build && pnpm start` for a compiled build. Use `pnpm package` for an unpacked app or `pnpm dist` for an installer under `release/`. The release workflow automatically enables signing and notarization when `CSC_LINK` / `WIN_CSC_LINK` and Apple notarization secrets are configured; a local build without credentials does not establish signing or installation on a clean machine.
+## Upgrade in place
+
+Close all Coco windows, wait for tasks to finish and back up the entire directory, including `workspaces/` and plugin state. Install the new version and start it with the original data location.
+
+On the first applicable upgrade, Coco locks the directory and moves its own `brain/.pi/` to `agent/`. If both exist, compare the sessions and backups before making changes. Do not delete one just to get past startup. To roll back, restore the complete pre-upgrade backup with the older app. Do not open the upgraded database with an old version.
+
+## Import a backup into a new location
+
+Import only a trusted personal backup. **Plugins load and scheduled jobs may resume after import.** The destination must not exist. Do not create an empty folder first.
+
+1. Quit the old app and copy its entire data directory. Keep the original.
+2. Run the following from the new app's directory. This Windows PowerShell example uses a new destination.
+
+```powershell
+$env:DATA_DIR = Join-Path $HOME "Coco-Imported"
+.\Coco.exe --import-data
+```
+
+3. In the system picker, select the backup folder directly containing `coco.sqlite`. Coco checks and upgrades a temporary copy. A runtime lock, symbolic links, team ownership or mixed identities stop the import.
+4. Reconnect models and plugins. Check sessions, plugin state and schedules. Import excludes `secrets/` and old browser preferences. It does not rewrite absolute paths in old messages.
+
+This example sets `DATA_DIR` for the current terminal only. Specify the same path on subsequent launches or Coco will use its normal directory selection rules.
