@@ -10,13 +10,12 @@ import type { ResponseLayout } from "@coco/plugin-sdk/renderer";
 import {
   createLibrary,
   type DefinedAction,
-  type DefinedComponent,
   defineAction,
   type Library,
 } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { listAppViewRoutes } from "@/lib/app-views";
-import { createVersionedNotifier } from "@/lib/owner-registry";
+import { checkOwnedNames, createVersionedNotifier } from "@/lib/owner-registry";
 import {
   ActionBar,
   Callout,
@@ -95,8 +94,9 @@ const CORE_COMPONENT_NAMES = new Set(Object.keys(cocoOpenUILibrary.components));
 const CORE_ACTION_NAMES = new Set(Object.keys(cocoOpenUILibrary.actions ?? {}));
 
 type ExtensionAction = DefinedAction<never, string>;
+export type ExtensionComponent = Library["components"][string];
 type ExtensionEntry = {
-  component: DefinedComponent;
+  component: ExtensionComponent;
   slots?: string[];
   ownerId?: string;
   selfFramed?: boolean;
@@ -130,6 +130,20 @@ const CORE_GROUP_BY_NAME = new Map<string, string>(
 );
 
 const extraActions = new Map<string, { action: ExtensionAction; ownerId?: string }>();
+export function checkOpenUINames(owner: string, components: string[], actions: string[]) {
+  if (
+    components.some((name) => CORE_COMPONENT_NAMES.has(name)) ||
+    actions.some((name) => CORE_ACTION_NAMES.has(name))
+  )
+    throw new Error("Cannot override a built-in OpenUI name");
+  checkOwnedNames(components, owner, extraComponents);
+  checkOwnedNames(actions, owner, extraActions);
+}
+export function installedWidgets() {
+  return Array.from(extraComponents, ([name, entry]) => ({ name, ownerId: entry.ownerId ?? "" }))
+    .filter((item) => item.ownerId && item.name.length <= 64)
+    .slice(0, 512);
+}
 const libraryNotifier = createVersionedNotifier();
 let activeLibrary: Library = cocoOpenUILibrary;
 
@@ -149,7 +163,7 @@ function rebuildActiveLibrary(): void {
 }
 
 export function registerOpenUIComponent(
-  component: DefinedComponent,
+  component: ExtensionComponent,
   options?: {
     ownerId?: string;
     slots?: string[];
@@ -239,7 +253,7 @@ export function listOpenUIComponentCatalog(): OpenUICatalogEntryMeta[] {
     >;
   };
   const defs = jsonSchema.$defs ?? {};
-  const toArgs = (comp: DefinedComponent): OpenUICatalogArgMeta[] => {
+  const toArgs = (comp: ExtensionComponent): OpenUICatalogArgMeta[] => {
     const def = defs[comp.name];
     const requiredSet = new Set(def?.required ?? []);
     const zodShape = (

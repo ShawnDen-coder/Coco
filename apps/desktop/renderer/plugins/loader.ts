@@ -5,29 +5,36 @@ import type {
   RendererPluginHost,
   ResponseLayout,
 } from "@coco/plugin-sdk/renderer";
-import { type DefinedComponent, defineComponent, useIsStreaming } from "@openuidev/react-lang";
+import { defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import * as React from "react";
 import { z } from "zod/v4";
+import { PluginAnswerLink } from "@/components/AppViewButton";
 import { useOpenUICardContext } from "@/genui/card-context";
 import {
+  checkOpenUINames,
+  type ExtensionComponent,
   registerOpenUIAction,
   registerOpenUIComponent,
   unregisterOpenUIByOwner,
 } from "@/genui/library";
-import { useTurnPreviews } from "@/genui/turn-previews";
+import { useTurnDataRef, useTurnPreviews } from "@/genui/turn-previews";
 import { type PluginView, preparePluginViews, unregisterAppViewsByOwner } from "@/lib/app-views";
 import {
   type BlockRendererComponent,
+  checkBlockNames,
   registerBlockRenderer,
   unregisterBlockRenderersByOwner,
 } from "@/renderers/BlockRegistry";
 import { useDataSnapshot } from "@/renderers/data-views";
 import {
+  checkToolCardNames,
   registerToolCardRenderer,
   type ToolCardRenderer,
   unregisterToolCardsByOwner,
 } from "@/renderers/ToolCardRegistry";
 import {
+  checkNavNames,
+  checkSectionNames,
   registerSidebarNavItem,
   registerSidebarSection,
   unregisterSidebarByOwner,
@@ -51,7 +58,7 @@ export type WebPluginDeclarationBuilder = RendererPluginBuilder<
   Omit<SidebarSectionDefinition, "ownerId">,
   BlockRendererComponent,
   ToolCardRenderer,
-  DefinedComponent,
+  ExtensionComponent,
   OpenUIExtensionAction,
   PluginSettingsCardRenderer,
   PluginView["component"]
@@ -120,7 +127,7 @@ export function activateWebPlugin(
     responseLayout?: ResponseLayout;
   }> = [];
   const openuiComponents: Array<{
-    component: DefinedComponent;
+    component: ExtensionComponent;
     slots?: string[];
     selfFramed?: boolean;
     responseLayout?: ResponseLayout;
@@ -129,7 +136,11 @@ export function activateWebPlugin(
   }> = [];
   const openuiActions: OpenUIExtensionAction[] = [];
   const settingsCards: PluginSettingsCardRenderer[] = [];
-  const appViews: Array<{ spec: PluginViewSpec; component: PluginView["component"] }> = [];
+  const appViews: Array<{
+    spec: PluginViewSpec;
+    component: PluginView["component"];
+    requires?: PluginView["requires"];
+  }> = [];
 
   const resolvedHost: WebPluginHostApi = host ?? {
     React,
@@ -163,14 +174,41 @@ export function activateWebPlugin(
         }),
       openuiAction: (action) => openuiActions.push(action),
       settingsCard: (renderer) => settingsCards.push(renderer),
-      appView: (spec, component) => appViews.push({ spec, component }),
+      appView: (spec, component, opts) =>
+        appViews.push({ spec, component, requires: opts?.requires }),
     },
-    { ...resolvedHost, useTurnPreviews: useTurnPreviews.bind(null, owner) },
+    {
+      ...resolvedHost,
+      renderViewLink: (id, draft) => React.createElement(PluginAnswerLink, { owner, id, draft }),
+      useTurnDataRef: useTurnDataRef.bind(null, owner),
+      useTurnPreviews: useTurnPreviews.bind(null, owner),
+    },
   );
 
   // Collect first: syntax and declaration failures must leave the live UI mounted.
   if (facet.name !== owner || facet.version !== version)
     throw new Error("Plugin identity changed during declaration");
+  checkNavNames(
+    navItems.map((i) => i.id),
+    owner,
+  );
+  checkSectionNames(
+    sections.map((i) => i.id),
+    owner,
+  );
+  checkBlockNames(
+    blocks.map((b) => b.lang),
+    owner,
+  );
+  checkToolCardNames(
+    toolCards.map((c) => c.toolName),
+    owner,
+  );
+  checkOpenUINames(
+    owner,
+    openuiComponents.map((c) => c.component.name),
+    openuiActions.map((a) => a.name),
+  );
   const registerViews = preparePluginViews(owner, appViews);
   if (previous) deactivateWebPlugin(owner);
   try {
@@ -190,14 +228,26 @@ export function activateWebPlugin(
       });
     }
     for (const comp of openuiComponents) {
-      registerOpenUIComponent(comp.component, {
-        ownerId: owner,
-        slots: comp.slots,
-        selfFramed: comp.selfFramed,
-        responseLayout: comp.responseLayout,
-        group: comp.group,
-        example: comp.example,
-      });
+      const Component = comp.component.component;
+      registerOpenUIComponent(
+        {
+          ...comp.component,
+          component: function AnswerWidget(props) {
+            const ctx = useOpenUICardContext();
+            if (ctx.isStreaming || !ctx.closed)
+              return React.createElement("span", { role: "status" }, "正在生成内容…");
+            return React.createElement(Component, props);
+          },
+        },
+        {
+          ownerId: owner,
+          slots: comp.slots,
+          selfFramed: comp.selfFramed,
+          responseLayout: comp.responseLayout,
+          group: comp.group,
+          example: comp.example,
+        },
+      );
     }
     for (const action of openuiActions) {
       registerOpenUIAction(action, { ownerId: owner });

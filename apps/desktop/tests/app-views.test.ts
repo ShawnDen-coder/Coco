@@ -61,6 +61,60 @@ afterEach(() => {
 });
 
 describe("app view entry points", () => {
+  it("keeps draft entries out of links and discovery and never mounts a streaming plugin widget", async () => {
+    const mounted = vi.fn();
+    activateWebPlugin({
+      name: owner,
+      version: "1",
+      declare(b, host) {
+        b.appView({ id: "create", title: "核对并创建", presentation: "inline" }, () => null, {
+          requires: "draft",
+        });
+        if (!host.openui) throw Error("Expected OpenUI");
+        const { z, defineComponent } = host.openui;
+        b.openuiComponent(
+          defineComponent({
+            name: "DraftEntry",
+            description: "demo",
+            props: z.object({ title: z.string() }),
+            component: ({ props }) => {
+              mounted();
+              return host.renderViewLink?.("create", { title: props.title }) as React.ReactNode;
+            },
+          }),
+        );
+      },
+    });
+    const link = "coco://ui/plugins/example.tools/create";
+    expect(listAppViewRoutes().some((r) => r.path.endsWith("/create"))).toBe(false);
+    expect(resolveAppView(link)).toBeNull();
+    const onAction = vi.fn();
+    const markup = card(settings).replace(`OpenView("${settings}")`, 'DraftEntry("Demo")');
+    const view = render(message(markup, onAction, true));
+    await screen.findByText("正在生成内容…");
+    expect(mounted).not.toHaveBeenCalled();
+    view.rerender(message(markup, onAction));
+    const button = await screen.findByRole("button", { name: "打开核对并创建" });
+    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(onAction.mock.calls[0]?.[0]).toMatchObject({
+      uri: link,
+      entry: { draft: { title: "Demo" } },
+    });
+    const onOpenView = vi.fn();
+    const dispatch = createActionDispatcher({
+      onOpenView,
+      onPrefillInput: vi.fn(),
+      onAgentAction: vi.fn(),
+      rpcHandlers: {},
+    });
+    await dispatch({ ...onAction.mock.calls[0]?.[0], messageId: "m" });
+    expect(onOpenView).toHaveBeenCalledOnce();
+    act(() => {
+      deactivateWebPlugin(owner);
+    });
+    await expect(dispatch({ ...onAction.mock.calls[0]?.[0], messageId: "m" })).rejects.toThrow();
+  });
   it("routes only explicit clicks on live, complete Markdown and OpenUI through the same local action", async () => {
     const onAction = vi.fn();
     const text = `[不可信标题](${settings})\n\n${card(settings)}`;

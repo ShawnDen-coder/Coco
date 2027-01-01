@@ -200,7 +200,8 @@ describe("OpenUI helpers and collision safety", () => {
           uiHint: {
             view: "record",
             pinned: true,
-            system: "studio.weather",
+            ownerId: "studio.weather",
+            system: "forecast",
             operationId: "studio.weather.current",
           },
         },
@@ -251,6 +252,7 @@ describe("OpenUI helpers and collision safety", () => {
           uiHint: {
             view: "table",
             pinned: true,
+            ownerId: "studio.weather",
             system: "studio.weather",
             operationId: "studio.weather.forecast",
           },

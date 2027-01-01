@@ -18,8 +18,16 @@ export interface BlockRendererProps {
   onAction: (action: CocoUIAction) => void;
 }
 
+export interface ViewEntry {
+  displayRows?: { id: string; items: { label: string; value: string }[] }[];
+  linkId?: string;
+  draft?: Record<string, unknown>;
+  selection?: import("@coco/plugin-sdk/renderer").AppViewSelection;
+  source?: string;
+}
+
 export type CocoUIAction =
-  | { layer: "local"; type: "open_view"; uri: string; messageId?: string }
+  | { layer: "local"; type: "open_view"; uri: string; messageId?: string; entry?: ViewEntry }
   | { layer: "local"; type: "open_plugin_settings"; pluginName?: string }
   | { layer: "local"; type: "copy"; text: string }
   | { layer: "local"; type: "open_url"; url: string }

@@ -8,12 +8,15 @@ import {
   useContext,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
 } from "react";
 import { AppViewLinksEnabled } from "@/components/AppViewButton";
 import { ResourceBrowser } from "@/components/ResourceBrowser";
-import type { PluginView } from "@/lib/app-views";
-import type { CocoUIAction } from "@/renderers/block-types";
+import { isCurrentView, type PluginView, resolveAppView } from "@/lib/app-views";
+import { viewSubmission } from "@/lib/view-submission";
+import type { CocoUIAction, ViewEntry } from "@/renderers/block-types";
+import { KvListView } from "@/renderers/data-views";
 
 export interface OpenPluginView {
   view: PluginView;
@@ -21,6 +24,7 @@ export interface OpenPluginView {
   uri: string;
   sessionId: string;
   messageId?: string;
+  entry?: ViewEntry;
 }
 
 const InlineTarget = createContext<{ target: OpenPluginView; close(): void } | null>(null);
@@ -34,7 +38,13 @@ export function InlinePluginView({
 }) {
   const active = useContext(InlineTarget);
   if (!active || active.target.messageId !== messageId) return null;
-  return <PluginViewHost key={active.target.uri} {...active} onAction={onAction} />;
+  return (
+    <PluginViewHost
+      key={JSON.stringify([active.target.uri, active.target.entry?.linkId])}
+      {...active}
+      onAction={onAction}
+    />
+  );
 }
 
 class ViewErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -96,6 +106,18 @@ export function PluginViewHost({
   const { view, intent } = target;
   const View = view.component;
   const owner = pluginViewOwner(view.route.path);
+  const submission = useMemo(
+    () =>
+      owner && target.entry?.source
+        ? viewSubmission(
+            owner,
+            target.sessionId,
+            view.route.path.slice(view.route.path.lastIndexOf("/") + 1),
+            target.entry.source,
+          )
+        : undefined,
+    [owner, target, view],
+  );
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -140,6 +162,17 @@ export function PluginViewHost({
           <Suspense fallback={<p className="p-4">正在加载…</p>}>
             <View
               params={intent.params}
+              submission={submission}
+              draft={target.entry?.draft}
+              selection={target.entry?.selection}
+              renderSelection={
+                target.entry?.displayRows
+                  ? () =>
+                      target.entry?.displayRows?.map((row) => (
+                        <KvListView key={row.id} items={row.items} />
+                      ))
+                  : undefined
+              }
               close={close}
               renderResources={
                 owner
@@ -150,6 +183,35 @@ export function PluginViewHost({
                         sessionId={target.sessionId}
                         provider={provider}
                         options={options}
+                        prepareSelection={
+                          onAction && target.messageId && options?.selectionView
+                            ? () => {
+                                const uri = `coco://ui/plugins/${owner}/${options.selectionView}`;
+                                const next = resolveAppView(uri, "selection")?.view;
+                                if (
+                                  next?.kind !== "plugin" ||
+                                  next.presentation !== "inline" ||
+                                  pluginViewOwner(next.route.path) !== owner ||
+                                  next === view
+                                )
+                                  return null;
+                                return {
+                                  title: next.title,
+                                  open(selection, displayRows) {
+                                    if (!isCurrentView(view) || !isCurrentView(next))
+                                      throw new Error("View replaced");
+                                    onAction({
+                                      layer: "local",
+                                      type: "open_view",
+                                      uri,
+                                      messageId: target.messageId,
+                                      entry: { selection, displayRows },
+                                    });
+                                  },
+                                };
+                              }
+                            : undefined
+                        }
                         onSettings={
                           onAction
                             ? () => {

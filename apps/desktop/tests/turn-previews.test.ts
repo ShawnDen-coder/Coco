@@ -6,7 +6,7 @@ import type { ToolCallView } from "../renderer/lib/orpc";
 
 const owner = "example.weather";
 const operationId = "example.weather.current";
-const meta = { system: owner, operationId };
+const meta = { ownerId: owner, system: "weather", operationId };
 function tool(id: string, overrides: Partial<ToolCallView> = {}): ToolCallView {
   return {
     toolCallId: id,
@@ -31,9 +31,10 @@ it("returns only successful previews in this answer, newest first, checking both
   expect(
     render([
       tool("earlier"),
-      tool("wrong owner", { uiHint: { view: "record", ...meta, system: "other" } }),
+      tool("wrong owner", { uiHint: { view: "record", ...meta, ownerId: "other" } }),
+      tool("unbound", { uiHint: { view: "record", system: owner, operationId } }),
       tool("wrong operation", { uiHint: { view: "record", ...meta, operationId: "other" } }),
-      tool("failed", { outcome: "failed" }),
+      tool("failed", { outcome: "rejected" }),
       tool("truncated", { output: '{"ok":true,' }),
       tool("bad receipt", { output: JSON.stringify({ ok: false, meta, preview: 3 }) }),
       tool("mismatched source", {

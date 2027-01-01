@@ -96,6 +96,14 @@ function WidgetLivePreview({
     [entry.ownerId, entry.name],
   );
 
+  // A plugin can capture invokeOperation in its factory. Never mount it just to preview syntax.
+  if (!entry.isBuiltin && entry.example) {
+    return (
+      <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted/25 p-3 font-mono text-caption">
+        {entry.example}
+      </pre>
+    );
+  }
   if (!entry.example) {
     return (
       <div className="flex h-full min-h-[88px] items-center justify-center rounded-lg border border-dashed border-border/70 bg-muted/25 px-3 text-center font-mono text-caption text-muted-foreground">

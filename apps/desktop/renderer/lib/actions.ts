@@ -1,6 +1,6 @@
 import { type ResolvedAppView, resolveAppView } from "@/lib/app-views";
 import type { UiActionStateDto } from "@/lib/orpc";
-import type { CocoUIAction } from "@/renderers/block-types";
+import type { CocoUIAction, ViewEntry } from "@/renderers/block-types";
 import { isExternalHttpUrl } from "../../shared/external-url";
 
 export type RpcActionHandler = (
@@ -9,7 +9,7 @@ export type RpcActionHandler = (
 ) => Promise<UiActionStateDto | undefined> | Promise<void> | UiActionStateDto | undefined;
 
 export interface ActionDispatcherDeps {
-  onOpenView?: (target: ResolvedAppView & { messageId?: string }) => void;
+  onOpenView?: (target: ResolvedAppView & { messageId?: string; entry?: ViewEntry }) => void;
   onOpenPluginSettings?: (pluginName?: string) => void;
   onPrefillInput: (text: string) => void;
   onAgentAction: (action: Extract<CocoUIAction, { layer: "agent" }>) => Promise<void> | void;
@@ -36,11 +36,18 @@ export function createActionDispatcher(deps: ActionDispatcherDeps) {
           return undefined;
         }
         case "open_view": {
-          const target = resolveAppView(action.uri);
+          const target = resolveAppView(
+            action.uri,
+            action.entry?.selection ? "selection" : action.entry?.draft ? "draft" : undefined,
+          );
           if (!target || !deps.onOpenView) throw new Error("此入口不可用");
           if (target.view.presentation === "inline") {
             if (!action.messageId) throw new Error("请在原回答中打开");
-            deps.onOpenView({ ...target, messageId: action.messageId });
+            deps.onOpenView({
+              ...target,
+              messageId: action.messageId,
+              ...(action.entry ? { entry: action.entry } : {}),
+            });
           } else deps.onOpenView(target);
           return undefined;
         }

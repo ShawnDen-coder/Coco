@@ -65,9 +65,9 @@ export function filterUnreferencedPinnedTools(
     const escaped = dataRef.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`(?:^|[^A-Za-z0-9_-])${escaped}(?:$|[^A-Za-z0-9_-])`).test(openuiCode);
   };
-  const usesPluginOpenUIComponent = (system: string | undefined): boolean => {
-    if (!system || !openuiCode) return false;
-    const names = getOwnerOpenUIComponents(system);
+  const usesPluginOpenUIComponent = (ownerId: string | undefined): boolean => {
+    if (!ownerId || !openuiCode) return false;
+    const names = getOwnerOpenUIComponents(ownerId);
     return names.some((name) => new RegExp(`\\b${name}\\s*\\(`).test(openuiCode));
   };
 
@@ -76,12 +76,12 @@ export function filterUnreferencedPinnedTools(
     if (!hint?.pinned || isProcessTable(tool, hasCustomRenderer)) return false;
     if (hint.view === "recovery" || hint.view === "auth") return true;
     // If the Agent explicitly composed bespoke OpenUI component(s) from this plugin, avoid duplicating the fallback card.
-    if (usesPluginOpenUIComponent(hint.system)) return false;
+    if (usesPluginOpenUIComponent(hint.ownerId)) return false;
     // While streaming, defer fallback cards for plugins that own composable OpenUI widgets so they never flash and disappear.
     if (
       options?.deferPluginFallback &&
-      hint.system &&
-      getOwnerOpenUIComponents(hint.system).length > 0
+      hint.ownerId &&
+      getOwnerOpenUIComponents(hint.ownerId).length > 0
     ) {
       return false;
     }
@@ -245,6 +245,7 @@ function Answer({
 
 const CompletedMessageRow = memo(function CompletedMessageRow({
   msg,
+  occurrence,
   sessionId,
   foldCompletedTurns,
   actionStates,
@@ -252,6 +253,7 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
   onAction,
 }: {
   msg: ChatMessage;
+  occurrence: number;
   sessionId: string;
   foldCompletedTurns: boolean;
   actionStates: Record<string, UiActionStateDto>;
@@ -317,6 +319,7 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
         tools={msg.toolCalls}
         pinnedTools={pinnedTools}
         messageId={msg.id}
+        occurrence={occurrence}
         segments={segments}
         sessionId={sessionId}
         actionStates={actionStates}
@@ -362,6 +365,17 @@ export function MessageTranscript({
     getOpenUILibraryVersion,
     getOpenUILibraryVersion,
   );
+  // Pi reloads can replace ephemeral turn ids. Distinguish repeated identical answers
+  // without deriving identity from a mutable table row or user edits.
+  const occurrences = useMemo(() => {
+    const counts = new Map<string, number>();
+    return state.messages.map((msg) => {
+      if (msg.role !== "assistant") return 0;
+      const occurrence = counts.get(msg.text) ?? 0;
+      counts.set(msg.text, occurrence + 1);
+      return occurrence;
+    });
+  }, [state.messages]);
   const activeSegments = useMemo(
     () => (state.activeTurnText ? splitMessageSegments(state.activeTurnText) : []),
     [state.activeTurnText],
@@ -406,10 +420,11 @@ export function MessageTranscript({
           </div>
         )}
 
-        {state.messages.map((msg) => (
+        {state.messages.map((msg, index) => (
           <CompletedMessageRow
             key={msg.id}
             msg={msg}
+            occurrence={occurrences[index] ?? 0}
             sessionId={state.sessionId}
             foldCompletedTurns={foldCompletedTurns}
             actionStates={state.uiActionStates}

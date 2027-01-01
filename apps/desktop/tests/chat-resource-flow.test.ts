@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   open: vi.fn(),
   discard: vi.fn(),
   detail: vi.fn(),
+  handoff: vi.fn(),
+  takeContext: vi.fn(),
 }));
 vi.mock("../renderer/lib/orpc", () => ({
   orpc: { resources: api, mcp: { status: async () => ({ servers: [] }) } },
@@ -29,10 +31,12 @@ afterEach(() => {
 });
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 const source = { sessionId: "one", owner: "example.items", provider: "records" };
 it("does not bind a discarded scope, and lets users correct an invalid value", async () => {
@@ -109,6 +113,75 @@ it("loads declared units, pages by remote offset and discards the workspace on d
   await screen.findByRole("alert");
   expect(api.discard).toHaveBeenCalledWith({ sessionId: "one", workspaceRef: "w" });
 });
+it.each(["ok", "wrong owner", "unmount", "stale"] as const)(
+  "hands only explicit selections to a live view: %s",
+  async (mode) => {
+    api.discover.mockResolvedValue({
+      matches: [{ key: "Item", typeRef: "t", label: "事项" }],
+      nextOffset: null,
+    });
+    api.describe.mockResolvedValue({
+      matches: [{ key: "title", field: { label: "标题" } }],
+      schemaRef: "s",
+      nextOffset: null,
+    });
+    api.query.mockResolvedValue({ dataRef: "d", sourceHasMore: false });
+    api.readPage.mockResolvedValue({
+      dataRef: "d",
+      pageRef: "p",
+      resource: { fields: { title: { label: "标题", type: "text" } } },
+      rows: [
+        { rowRef: "r1", values: { title: "First" } },
+        { rowRef: "r2", values: { title: "Second" } },
+      ],
+    });
+    api.open.mockResolvedValue({ workspaceRef: "w" });
+    api.handoff.mockResolvedValue({
+      owner: mode === "wrong owner" ? "other" : source.owner,
+      viewId: "review",
+      contextRef: "once",
+    });
+    const wait = deferred<unknown>();
+    api.takeContext.mockReturnValue(wait.promise);
+    const open = vi.fn();
+    const view = render(
+      h(ResourceBrowser, {
+        ...source,
+        options: {
+          scopeLabel: "范围",
+          initialScope: "A",
+          bindScope: async () => ({ label: "A" }),
+          selectionView: "review",
+        },
+        prepareSelection: () => ({ title: "核对", open }),
+      }),
+    );
+    fireEvent.click(await screen.findByLabelText("选择记录：Second"));
+    expect(api.open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /核对/ }));
+    await waitFor(() =>
+      expect(api.handoff).toHaveBeenCalledWith({
+        workspaceRef: "w",
+        sessionId: "one",
+        viewId: "review",
+        rowRefs: ["r2"],
+      }),
+    );
+    if (mode === "unmount") view.unmount();
+    const result = { key: "Item", records: [{ title: "Second" }] };
+    if (mode === "stale") wait.reject(Error("stale"));
+    else wait.resolve(result);
+    await waitFor(() => expect(api.discard).toHaveBeenCalledOnce());
+    if (mode === "ok")
+      await waitFor(() =>
+        expect(open).toHaveBeenCalledWith(result, [
+          { id: "r2", items: [{ label: "标题", value: "Second" }] },
+        ]),
+      );
+    else expect(open).not.toHaveBeenCalled();
+    if (mode === "wrong owner") expect(api.takeContext).not.toHaveBeenCalled();
+  },
+);
 function chatFixture() {
   HTMLElement.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal(
