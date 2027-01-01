@@ -39,6 +39,26 @@ export interface OperationMetadata {
   parameterSchema?: Record<string, unknown>;
 }
 
+// A provider's state hash alone cannot bind the chosen target, scope of impact or arguments.
+export function sameWritePreview(previous: OperationPreview, current: OperationPreview) {
+  const evidence = ({
+    canonicalArgsHash,
+    preimageHash,
+    effectiveRiskLevel,
+    targetUris,
+    affectedRows,
+    diffs,
+  }: OperationPreview) =>
+    computeCanonicalArgsHash([
+      canonicalArgsHash,
+      preimageHash,
+      effectiveRiskLevel,
+      targetUris,
+      affectedRows,
+      diffs,
+    ]);
+  return evidence(previous) === evidence(current);
+}
 export interface PreparedOperation {
   args: unknown;
   preview(): Promise<OperationPreview>;

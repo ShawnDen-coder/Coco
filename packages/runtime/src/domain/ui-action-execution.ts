@@ -4,7 +4,11 @@ import { assertApprovalUsable } from "./approvals.js";
 import { computeCanonicalArgsHash } from "./canonical.js";
 import { singleWriteDraft } from "./changesets.js";
 import { operationPolicy } from "./operation-policy.js";
-import type { PreparedOperation, StepExecutionResult } from "./operations.js";
+import {
+  type PreparedOperation,
+  type StepExecutionResult,
+  sameWritePreview,
+} from "./operations.js";
 import { rowToState, shouldReuseAction, type UiActionStateStore } from "./ui-action-state.js";
 import type {
   ExecuteUiActionInput,
@@ -259,7 +263,8 @@ export async function executeUiOperation(
       changesetId: draft.changesetId,
       actor: input.actor,
       approvalId,
-      readPreimage: async () => (await prepared.preview()).preimageHash,
+      readPreimage: async () =>
+        sameWritePreview(preview, await prepared.preview()) ? preview.preimageHash : null,
       runStep: async () => {
         if (bound) {
           try {

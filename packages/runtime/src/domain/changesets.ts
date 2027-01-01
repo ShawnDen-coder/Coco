@@ -99,7 +99,7 @@ export interface ChangeSetEngine {
     changesetId: string;
     actor: Principal;
     approvalId?: string;
-    readPreimage?: (step: ChangeSetStepRecord) => Promise<string>;
+    readPreimage?: (step: ChangeSetStepRecord) => Promise<string | null>;
     runStep: (step: ChangeSetStepRecord) => Promise<StepExecutionResult>;
   }): Promise<ChangeSetRecord & { preimageConflicts: string[] }>;
   settleUnknownStep(input: {
@@ -451,8 +451,8 @@ export function createChangeSetEngine(
           continue;
         }
 
-        if (readPreimage && step.expectedPreimageHash) {
-          let liveHash: string;
+        if (readPreimage && step.expectedPreimageHash !== null) {
+          let liveHash: string | null;
           try {
             liveHash = await readPreimage(step);
           } catch (err) {
