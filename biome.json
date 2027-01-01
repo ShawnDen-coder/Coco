@@ -42,7 +42,15 @@
   },
   "overrides": [
     {
-      "includes": ["CHANGELOG.md", "docs/index.md", "docs/en/index.md"],
+      "includes": [
+        "CHANGELOG.md",
+        "docs/index.md",
+        "docs/en/index.md",
+        ".agents/skills/code-review/**/*.md",
+        ".agents/skills/controls/**/*.md",
+        ".agents/skills/typography/**/*.md",
+        ".agents/skills/wording/**/*.md"
+      ],
       "formatter": {
         "enabled": false
       }
