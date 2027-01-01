@@ -1,14 +1,40 @@
-import type { AppViewIntent } from "@coco/app-protocol";
+import { type AppViewIntent, pluginViewOwner } from "@coco/app-protocol";
 import { X } from "lucide-react";
-import { Component, type ReactNode, Suspense, useId, useLayoutEffect, useRef } from "react";
+import {
+  Component,
+  createContext,
+  type ReactNode,
+  Suspense,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { AppViewLinksEnabled } from "@/components/AppViewButton";
+import { ResourceBrowser } from "@/components/ResourceBrowser";
 import type { PluginView } from "@/lib/app-views";
+import type { CocoUIAction } from "@/renderers/BlockRegistry";
 
 export interface OpenPluginView {
   view: PluginView;
   intent: AppViewIntent;
   uri: string;
   sessionId: string;
+  messageId?: string;
+}
+
+const InlineTarget = createContext<{ target: OpenPluginView; close(): void } | null>(null);
+
+export function InlinePluginView({
+  messageId,
+  onAction,
+}: {
+  messageId: string;
+  onAction: (action: CocoUIAction) => void;
+}) {
+  const active = useContext(InlineTarget);
+  if (!active || active.target.messageId !== messageId) return null;
+  return <PluginViewHost key={active.target.uri} {...active} onAction={onAction} />;
 }
 
 class ViewErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -47,16 +73,29 @@ export function ChatViewLayout({
   return (
     <div className={placement === "panel" ? "flex min-h-0 flex-1" : "contents"}>
       <div className={chatClass}>
-        <AppViewLinksEnabled.Provider value={true}>{children}</AppViewLinksEnabled.Provider>
+        <InlineTarget.Provider value={target && placement === "inline" ? { target, close } : null}>
+          <AppViewLinksEnabled.Provider value={true}>{children}</AppViewLinksEnabled.Provider>
+        </InlineTarget.Provider>
       </div>
-      {target && <PluginViewHost key={target.uri} target={target} close={close} />}
+      {target && placement !== "inline" && (
+        <PluginViewHost key={target.uri} target={target} close={close} />
+      )}
     </div>
   );
 }
 
-export function PluginViewHost({ target, close }: { target: OpenPluginView; close: () => void }) {
+export function PluginViewHost({
+  target,
+  close,
+  onAction,
+}: {
+  target: OpenPluginView;
+  close: () => void;
+  onAction?: (action: CocoUIAction) => void;
+}) {
   const { view, intent } = target;
   const View = view.component;
+  const owner = pluginViewOwner(view.route.path);
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -71,14 +110,25 @@ export function PluginViewHost({ target, close }: { target: OpenPluginView; clos
 
   const content = (
     <>
-      <header className="flex items-center justify-between gap-3 border-b px-4 py-2">
-        <h2 className="truncate text-body font-semibold" id={titleId}>
+      <header
+        className={
+          view.presentation === "inline"
+            ? "absolute right-2 top-3 z-10"
+            : "flex items-center justify-between gap-3 border-b px-4 py-2"
+        }
+      >
+        <h2
+          className={
+            view.presentation === "inline" ? "sr-only" : "truncate text-body font-semibold"
+          }
+          id={titleId}
+        >
           {view.title}
         </h2>
         <button
           ref={closeButton}
           type="button"
-          aria-label="关闭插件界面"
+          aria-label={view.presentation === "inline" ? `收起${view.title}` : "关闭插件界面"}
           onClick={close}
           className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-accent"
         >
@@ -88,13 +138,62 @@ export function PluginViewHost({ target, close }: { target: OpenPluginView; clos
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         <ViewErrorBoundary>
           <Suspense fallback={<p className="p-4">正在加载…</p>}>
-            <View params={intent.params} close={close} />
+            <View
+              params={intent.params}
+              close={close}
+              renderResources={
+                owner
+                  ? (provider, options) => (
+                      <ResourceBrowser
+                        key={JSON.stringify([target.sessionId, owner, provider])}
+                        owner={owner}
+                        sessionId={target.sessionId}
+                        provider={provider}
+                        options={options}
+                        onSettings={
+                          onAction
+                            ? () => {
+                                close();
+                                onAction({
+                                  layer: "local",
+                                  type: "open_plugin_settings",
+                                  pluginName: owner,
+                                });
+                              }
+                            : undefined
+                        }
+                      />
+                    )
+                  : undefined
+              }
+            />
           </Suspense>
         </ViewErrorBoundary>
       </div>
     </>
   );
 
+  if (view.presentation === "inline")
+    return (
+      <section
+        aria-labelledby={titleId}
+        className="coco-surface-card relative mt-3 min-w-0 overflow-hidden rounded-xl [&_[data-table-toolbar]]:mr-9"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+            if (
+              event.target instanceof HTMLInputElement &&
+              event.target.type === "search" &&
+              event.target.value
+            )
+              return;
+            event.stopPropagation();
+            close();
+          }
+        }}
+      >
+        {content}
+      </section>
+    );
   if (view.presentation === "dialog") {
     return (
       <dialog

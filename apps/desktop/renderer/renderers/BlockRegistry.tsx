@@ -41,7 +41,7 @@ export interface BlockRendererProps {
 }
 
 export type CocoUIAction =
-  | { layer: "local"; type: "open_view"; uri: string }
+  | { layer: "local"; type: "open_view"; uri: string; messageId?: string }
   | { layer: "local"; type: "open_plugin_settings"; pluginName?: string }
   | { layer: "local"; type: "copy"; text: string }
   | { layer: "local"; type: "open_url"; url: string }

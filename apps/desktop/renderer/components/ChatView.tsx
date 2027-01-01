@@ -187,6 +187,10 @@ export function ChatView({
   useSyncExternalStore(subscribeAppViews, getAppViewsVersion);
   const pluginView =
     opened &&
+    (opened.view.presentation !== "inline" ||
+      (!settingsOpen &&
+        (state.messages.some((m) => m.id === opened.messageId) ||
+          state.activeTurnId === opened.messageId))) &&
     activeView === "chat" &&
     opened.sessionId === state.sessionId &&
     isCurrentView(opened.view)
@@ -205,19 +209,22 @@ export function ChatView({
     }
   }, [opened, pluginView]);
   const openView = useCallback(
-    ({ view, intent }: ResolvedAppView) => {
+    ({ view, intent, messageId }: ResolvedAppView & { messageId?: string }) => {
       if (view.kind === "builtin") {
         view.open({ openSettings });
         return;
       }
-      setInspectorOpen(false);
+      if (view.presentation !== "inline") setInspectorOpen(false);
       viewTrigger.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
       const uri = buildAppLink(view.route, intent.params);
       setOpened((current) =>
-        current?.view === view && current.sessionId === state.sessionId && current.uri === uri
+        current?.view === view &&
+        current.sessionId === state.sessionId &&
+        current.uri === uri &&
+        current.messageId === messageId
           ? current
-          : { view, intent, uri, sessionId: state.sessionId },
+          : { view, intent, uri, messageId, sessionId: state.sessionId },
       );
     },
     [openSettings, state.sessionId],
@@ -461,7 +468,10 @@ export function ChatView({
     state.activeTools.length > 0 ||
     state.pendingApprovals.length > 0 ||
     isRunning;
-  const showInspectorToggle = activeView === "chat" && hasSessionContent && !pluginView;
+  const showInspectorToggle =
+    activeView === "chat" &&
+    hasSessionContent &&
+    (!pluginView || pluginView.view.presentation === "inline");
   const isInspectorVisible = inspectorOpen && activeView === "chat";
   const bannerError = state.error || uploadError || actionError;
 

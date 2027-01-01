@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
-import { memo, type RefObject, useMemo, useState, useSyncExternalStore } from "react";
+import { memo, type RefObject, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { CocoLogo } from "@/components/CocoLogo";
+import { InlinePluginView } from "@/components/PluginViewHost";
 import {
   getOpenUILibraryVersion,
   listOpenUIComponentNamesByOwner,
@@ -213,12 +214,21 @@ function Answer({
   tools?: ToolCallView[];
   pinnedTools: ToolCallView[];
 }) {
+  const { messageId, onAction } = props;
+  const dispatch = useCallback(
+    (action: CocoUIAction) =>
+      onAction(
+        action.layer === "local" && action.type === "open_view" ? { ...action, messageId } : action,
+      ),
+    [onAction, messageId],
+  );
   if (!props.segments.length && !pinnedTools.length) return null;
   return (
     <TurnTools.Provider value={tools}>
       <div data-text-selectable>
         <MessageSegmentsView
           {...props}
+          onAction={dispatch}
           pinned={pinnedTools.map((tool) => (
             <PinnedToolOutputCard
               key={`pin-${tool.toolCallId}`}
@@ -227,6 +237,7 @@ function Answer({
             />
           ))}
         />
+        <InlinePluginView messageId={props.messageId} onAction={props.onAction} />
       </div>
     </TurnTools.Provider>
   );

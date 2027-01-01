@@ -1,0 +1,485 @@
+import type { ResourceTableOptions } from "@coco/plugin-sdk/renderer";
+import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { orpc } from "@/lib/orpc";
+import { DataTableView, formatCell } from "@/renderers/data-views";
+import type { TableRow } from "@/renderers/table-controls";
+
+type Props = {
+  sessionId: string;
+  owner: string;
+  provider: string;
+  options?: ResourceTableOptions;
+  onSettings?: () => void;
+};
+type BrowserPage = Awaited<ReturnType<typeof orpc.resources.readPage>> & {
+  offset: number;
+  sourceHasMore: boolean | null;
+};
+type ResourceField = BrowserPage["resource"]["fields"][string];
+type Directory = Awaited<ReturnType<typeof orpc.resources.discover>>;
+type Columns = Awaited<ReturnType<typeof orpc.resources.describe>>;
+const limit = 20;
+
+function display(field: ResourceField, value: unknown): string {
+  if (value === undefined) return "—";
+  if (value === null) return "空";
+  if (Array.isArray(value)) return value.map((item) => display(field, item)).join("、") || "无";
+  if (typeof value === "object" && "label" in value) return String(value.label);
+  if (field.type === "enum")
+    return field.options.find((option) => option.value === value)?.label ?? "—";
+  if (field.type === "duration" && typeof value === "number")
+    return field.minutesPerWorkday
+      ? `${Number((value / field.minutesPerWorkday).toFixed(2))} 人天`
+      : `${value} 分钟`;
+  return formatCell(value);
+}
+
+export function ResourceBrowser({ options, onSettings, ...props }: Props) {
+  const errorId = useId();
+  const [scope, setScope] = useState(options?.initialScope ?? "");
+  const [current, setCurrent] = useState<{ label: string; type?: string }>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const initial = useRef(options).current;
+  const [request, setRequest] = useState(() =>
+    initial?.initialScope ? { value: initial.initialScope, type: initial.initialType } : undefined,
+  );
+  useEffect(() => {
+    if (!initial || !request) return;
+    let cancelled = false;
+    setBusy(true);
+    setError("");
+    // Defer until commit so a discarded Strict Mode mount cannot bind a project.
+    void Promise.resolve().then(async () => {
+      if (cancelled) return;
+      try {
+        const result = await initial.bindScope(request.value);
+        if (cancelled) return;
+        if ("error" in result) setError(result.error);
+        else setCurrent({ label: result.label, type: request.type });
+      } catch {
+        if (!cancelled) setError("连接不可用，请检查账号和访问权限。");
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initial, request]);
+  if (!initial || current)
+    return (
+      <Records
+        {...props}
+        initialType={current?.type}
+        scope={
+          current && (
+            <Button
+              variant="ghost"
+              size="sm"
+              title="切换项目"
+              onClick={() => {
+                setCurrent(undefined);
+                setRequest(undefined);
+              }}
+            >
+              {current.label}
+            </Button>
+          )
+        }
+      />
+    );
+  return (
+    <form
+      data-table-toolbar=""
+      className="flex flex-wrap items-center gap-2 p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (scope.trim() && !busy) setRequest({ value: scope.trim(), type: initial.initialType });
+      }}
+    >
+      <Input
+        aria-label={initial.scopeLabel}
+        aria-describedby={error ? errorId : undefined}
+        placeholder={initial.scopeLabel}
+        className="h-8 min-w-28 flex-1"
+        value={scope}
+        disabled={busy}
+        onChange={(e) => {
+          setScope(e.target.value);
+          setError("");
+        }}
+      />
+      <Button className="min-w-20" type="submit" disabled={busy || !scope.trim()}>
+        {busy ? "读取中…" : "查看记录"}
+      </Button>
+      {error && (
+        <div
+          id={errorId}
+          role="alert"
+          className="flex w-full flex-wrap items-center gap-2 text-footnote text-muted-foreground"
+        >
+          {error}
+          {onSettings && (
+            <Button variant="secondary" size="sm" onClick={onSettings}>
+              前往设置
+            </Button>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}
+
+function Records({
+  sessionId,
+  owner,
+  provider,
+  initialType,
+  scope,
+}: Props & { initialType?: string; scope?: React.ReactNode }) {
+  const viewId = useId();
+  const api = useRef(orpc.resources).current;
+  const [directory, setDirectory] = useState<Directory>();
+  const [typeRef, setType] = useState("");
+  const [columns, setColumns] = useState<Columns>();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [page, setPage] = useState<BrowserPage>();
+  const [detail, setDetail] = useState<{ row: TableRow; values: TableRow }>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
+  const request = useRef(0);
+  useEffect(() => {
+    let cancelled = false;
+    setBusy(true);
+    setError("");
+    setPage(undefined);
+    setColumns(undefined);
+    setDirectory(undefined);
+    setType("");
+    const discover = async () => {
+      // Explicit reload bypasses the cached directory.
+      const refresh = reload > 0 || Boolean(initialType);
+      const input = { sessionId, owner, provider };
+      const result = await api.discover({ ...input, refresh });
+      if (cancelled) return;
+      let choice = initialType
+        ? result.matches.find((item) => item.key === initialType)
+        : undefined;
+      if (initialType && !choice && result.nextOffset !== null) {
+        const found = await api.discover({ ...input, query: initialType });
+        if (cancelled) return;
+        choice = found.matches.find((item) => item.key === initialType);
+        if (choice) result.matches.unshift(choice);
+      }
+      if (initialType && !choice) setError("当前项目没有这个记录类型，请选择其他类型。");
+      if (!initialType && result.nextOffset === null && result.matches.length === 1)
+        choice = result.matches[0];
+      setDirectory(result);
+      setType(choice?.typeRef ?? "");
+    };
+    void discover()
+      .catch(() => {
+        if (!cancelled) setError("无法读取记录类型，请检查项目和访问权限。");
+      })
+      .finally(() => {
+        if (!cancelled) setBusy(false);
+      });
+    return () => {
+      cancelled = true;
+      request.current++;
+    };
+  }, [api, sessionId, owner, provider, initialType, reload]);
+
+  async function run<T>(load: () => Promise<T>, apply: (result: T) => void) {
+    const id = ++request.current;
+    setBusy(true);
+    setError("");
+    setDetail(undefined);
+    try {
+      const result = await load();
+      if (request.current === id) apply(result);
+    } catch {
+      if (request.current === id) {
+        setPage(undefined);
+        setColumns(undefined);
+        setType("");
+        setError("无法读取记录。请刷新表格，或重新选择项目。");
+      }
+    } finally {
+      if (request.current === id) setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!typeRef) return;
+    let cancelled = false;
+    setBusy(true);
+    setError("");
+    setColumns(undefined);
+    setPage(undefined);
+    setDetail(undefined);
+    void api
+      .describe({ sessionId, typeRef, refresh: true })
+      .then(async (schema) => {
+        if (cancelled) return;
+        const fields = [
+          ...new Set([
+            ...(schema.titleField ? [schema.titleField] : []),
+            ...schema.matches.map((f) => f.key),
+          ]),
+        ];
+        const result = await fetchPage(sessionId, schema.schemaRef, fields, 0, viewId);
+        if (cancelled) return;
+        setColumns(schema);
+        setSelected(fields);
+        setPage(result);
+      })
+      .catch(() => {
+        if (!cancelled) setError("无法读取记录。请检查项目和访问权限后刷新表格。");
+      })
+      .finally(() => {
+        if (!cancelled) setBusy(false);
+      });
+    return () => {
+      cancelled = true;
+      request.current++;
+    };
+  }, [typeRef, api, sessionId, viewId]);
+  function query(offset: number, fields = Object.keys(page?.resource.fields ?? {})) {
+    if (columns)
+      void run(
+        () => fetchPage(sessionId, columns.schemaRef, fields, offset, viewId),
+        (result) => {
+          setSelected(fields);
+          setPage(result);
+        },
+      );
+  }
+  function inspect(row: TableRow | null) {
+    if (!row) {
+      setDetail(undefined);
+      return;
+    }
+    const rowRef = page?.rows.find((item) => item.values === row)?.rowRef;
+    if (!rowRef || !page?.pageRef) return;
+    const { pageRef, dataRef } = page;
+    void run(async () => {
+      const { workspaceRef } = await api.open({ sessionId, pageRef, dataRef });
+      const workspace = { sessionId, workspaceRef };
+      try {
+        return { row, values: (await api.detail({ ...workspace, rowRef })).remote };
+      } finally {
+        await api.discard(workspace);
+      }
+    }, setDetail);
+  }
+  const toolbar = (
+    <>
+      {scope}
+      {directory &&
+        (directory.matches.length ? (
+          <select
+            aria-label="记录类型"
+            value={typeRef}
+            disabled={busy}
+            className="coco-field-well h-8 max-w-full rounded-lg px-2 text-footnote"
+            onChange={(e) => {
+              setPage(undefined);
+              setType(e.target.value);
+            }}
+          >
+            <option value="" disabled>
+              选择记录类型
+            </option>
+            {directory.matches.map((type) => (
+              <option key={type.typeRef} value={type.typeRef}>
+                {type.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span>没有可浏览的记录类型</span>
+        ))}
+      {directory?.nextOffset != null && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() =>
+            void run(
+              () => api.discover({ sessionId, owner, provider, offset: directory.nextOffset ?? 0 }),
+              (next) =>
+                setDirectory({
+                  ...next,
+                  matches: directory.matches.concat(
+                    next.matches.filter(
+                      (t) => !directory.matches.some((prev) => prev.key === t.key),
+                    ),
+                  ),
+                }),
+            )
+          }
+        >
+          更多类型
+        </Button>
+      )}
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label="刷新表格"
+        disabled={busy}
+        onClick={() => (page ? query(page.offset) : setReload((n) => n + 1))}
+      >
+        <RefreshCw
+          aria-hidden
+          className={busy ? "size-3.5 motion-safe:animate-spin" : "size-3.5"}
+        />
+      </Button>
+    </>
+  );
+  const picker = columns && (
+    <fieldset
+      disabled={busy}
+      className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-muted/40 px-3 py-2"
+    >
+      <legend className="sr-only">显示列</legend>
+      {columns.matches.map(({ key, field }) => (
+        <label key={key} className="inline-flex min-h-7 items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={selected.includes(key)}
+            disabled={
+              key === columns.titleField || (!selected.includes(key) && selected.length >= 64)
+            }
+            onChange={(e) =>
+              setSelected(e.target.checked ? [...selected, key] : selected.filter((k) => k !== key))
+            }
+          />
+          {field.label}
+        </label>
+      ))}
+      {columns.nextOffset !== null && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() =>
+            void run(async () => {
+              const next = await api.describe({
+                sessionId,
+                typeRef,
+                offset: columns.nextOffset ?? 0,
+              });
+              if (next.schemaRef !== columns.schemaRef) throw Error("Schema changed");
+              return { ...next, matches: columns.matches.concat(next.matches) };
+            }, setColumns)
+          }
+        >
+          更多字段
+        </Button>
+      )}
+      <Button size="sm" onClick={() => query(page?.offset ?? 0, selected)}>
+        更新表格
+      </Button>
+    </fieldset>
+  );
+  return (
+    <div aria-busy={busy} className="min-w-0 space-y-2 p-3 text-footnote">
+      {!page && (
+        <div data-table-toolbar="" className="flex min-h-8 flex-wrap items-center gap-2">
+          {toolbar}
+        </div>
+      )}
+      {busy && (
+        <p role="status" className={page ? "sr-only" : "text-muted-foreground"}>
+          读取中…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-muted-foreground">
+          {error}
+        </p>
+      )}
+      {page && (
+        <>
+          <DataTableView
+            key={page.dataRef}
+            explore={{
+              label: "项目记录",
+              toolbar,
+              columns: picker,
+              busy,
+              detail,
+              onInspect: inspect,
+              cellText: (row, key) => {
+                const field = page.resource.fields[key];
+                return field ? display(field, row[key]) : "—";
+              },
+            }}
+            rows={page.rows.map((row) => row.values)}
+            columns={Object.entries(page.resource.fields).map(([key, f]) => ({
+              key,
+              label: f.label,
+            }))}
+            renderCell={(row, { key }) => {
+              const field = page.resource.fields[key];
+              return field ? display(field, row[key]) : "—";
+            }}
+            page={null}
+            limit={limit}
+            offset={page.offset}
+            onOffsetChange={query}
+            loading={false}
+            error={null}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-1 text-footnote tabular-nums text-muted-foreground">
+            <span>
+              第 {page.offset / limit + 1} 页 · {page.rows.length} 条
+            </span>
+            <div className="flex gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy || !page.offset}
+                onClick={() => query(page.offset - limit)}
+              >
+                <ChevronLeft className="size-3.5" aria-hidden />
+                上一页
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy || page.sourceHasMore === false || !page.rows.length}
+                onClick={() => query(page.offset + limit)}
+              >
+                {page.sourceHasMore === null ? "检查下一页" : "下一页"}
+                <ChevronRight className="size-3.5" aria-hidden />
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+async function fetchPage(
+  sessionId: string,
+  schemaRef: string,
+  fields: string[],
+  offset: number,
+  viewId: string,
+): Promise<BrowserPage> {
+  const api = orpc.resources;
+  const result = await api.query({ sessionId, schemaRef, fields, offset, limit });
+  const local = await api.readPage({ sessionId, dataRef: result.dataRef, viewId });
+  const sourceHasMore =
+    "sourceHasMore" in result && typeof result.sourceHasMore === "boolean"
+      ? result.sourceHasMore
+      : null;
+  return { ...local, offset, sourceHasMore };
+}
