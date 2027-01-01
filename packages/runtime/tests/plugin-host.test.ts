@@ -225,6 +225,20 @@ describe("PluginHost server facet lifecycle", () => {
       expect(uiActions.has("acme.demo.ping")).toBe(true);
       expect(host.listOpenUIComponents()).toHaveLength(1);
       const prompt = formatCoreOpenUIPrompt("", host.listOpenUIComponents());
+      const first = host.listOpenUIComponents()[0];
+      if (!first) throw Error("Missing test component");
+      const many = Array.from({ length: 100 }, (_, i) => ({
+        ...first,
+        ownerId: "example.widgets",
+        name: `Widget${i}`,
+      }));
+      expect(formatCoreOpenUIPrompt("", many, new Set())).toBe(formatCoreOpenUIPrompt(""));
+      const selected = formatCoreOpenUIPrompt("", many, new Set(["example.widgets"]));
+      expect(selected).toContain("Widget0(");
+      expect(selected).not.toContain("Widget99(");
+      expect(
+        Buffer.byteLength(selected) - Buffer.byteLength(formatCoreOpenUIPrompt("")),
+      ).toBeLessThanOrEqual(4097);
       expect(prompt).toContain("Group [acme.demo · 状态徽标]:");
       expect(prompt).toContain("AcmeBadge(itemId*: string, compact: boolean)");
       expect(prompt).toContain("itemId=Target entity ID");

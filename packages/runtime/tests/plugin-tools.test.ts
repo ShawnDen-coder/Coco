@@ -16,6 +16,64 @@ import { createPluginHost } from "../src/domain/plugin-loader.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
 
 describe("buildReadOnlyPluginTools", () => {
+  it.each(["row", "nested", "error", "no-store"])(
+    "bounds UTF-8 model and history projections for %s",
+    async (mode) => {
+      const operations = createOperationRegistry();
+      const host = createPluginHost({ operations });
+      const huge = "文🗂".repeat(10000);
+      const manifest = {
+        name: "example.size",
+        title: "Size",
+        version: "1.0.0",
+        description: "Fixture",
+      };
+      host.activate(manifest, {
+        ...manifest,
+        declare(builder) {
+          builder.operation({
+            operationId: "example.size.read",
+            description: "Size",
+            system: "items",
+            declaredRiskLevel: "read",
+            hasWrites: false,
+            inputSchema: z.object({}),
+            preview: async () => ({
+              targetUris: [],
+              preimageHash: "0",
+              diffs: [],
+              affectedRows: 0,
+            }),
+            execute: async () => ({
+              outcome: mode === "error" ? "unknown" : "confirmed",
+              data: mode === "row" ? [{ text: huge }] : { nested: { value: huge } },
+              details: { extra: huge },
+              errorMessage: mode === "error" ? huge : undefined,
+            }),
+          });
+        },
+      });
+      const tool = buildReadOnlyPluginTools(operations, host, {
+        dataSnapshots:
+          mode === "no-store"
+            ? undefined
+            : ({
+                put() {
+                  throw Error("disk full");
+                },
+              } as never),
+      })[0];
+      if (!tool) throw Error("No tool");
+      const result = await tool.execute("id", {}, undefined, undefined, {} as never);
+      const body = (result.content[0] as { text: string }).text;
+      expect(Buffer.byteLength(body)).toBeLessThanOrEqual(8192);
+      expect(JSON.parse(body)).toMatchObject({
+        truncated: true,
+        outcome: mode === "error" ? "unknown" : "confirmed",
+      });
+      expect(Buffer.byteLength(JSON.stringify(result.details))).toBeLessThanOrEqual(16384);
+    },
+  );
   it("sanitizes dotted operation IDs into valid tool names", () => {
     expect(sanitizePluginToolName("studio.shotgrid.entities")).toBe("studio_shotgrid_entities");
     expect(sanitizePluginToolName("acme.demo/list-items")).toBe("acme_demo_list-items");
@@ -34,7 +92,7 @@ describe("buildReadOnlyPluginTools", () => {
       hasWrites: false,
       inputSchema: z.object({}),
       preview: async () => ({ targetUris: [], preimageHash: "0", diffs: [], affectedRows: 0 }),
-      execute: async () => ({ outcome: "applied", data: { secret: true } }),
+      execute: async () => ({ outcome: "confirmed", data: { secret: true } }),
     });
 
     const manifest = {
@@ -67,11 +125,11 @@ describe("buildReadOnlyPluginTools", () => {
           preview: async () => ({ targetUris: [], preimageHash: "0", diffs: [], affectedRows: 0 }),
           execute: async (input, ctx) => {
             observedPrincipal = {
-              authMode: ctx.principal.authMode,
+              authMode: ctx.principal.kind === "user" ? ctx.principal.authMode : undefined,
               scopes: ctx.principal.scopes,
             };
             return {
-              outcome: "applied",
+              outcome: "confirmed",
               data: { hasToken: Boolean(token), filter: input.filter ?? null },
             };
           },
@@ -86,7 +144,7 @@ describe("buildReadOnlyPluginTools", () => {
           preview: async () => ({ targetUris: [], preimageHash: "0", diffs: [], affectedRows: 0 }),
           execute: async () => {
             token = "changed";
-            return { outcome: "applied" };
+            return { outcome: "confirmed" };
           },
         });
         builder.operation({
@@ -97,7 +155,7 @@ describe("buildReadOnlyPluginTools", () => {
           hasWrites: true,
           inputSchema: z.object({}),
           preview: async () => ({ targetUris: [], preimageHash: "0", diffs: [], affectedRows: 0 }),
-          execute: async () => ({ outcome: "applied" }),
+          execute: async () => ({ outcome: "confirmed" }),
         });
       },
     });
@@ -113,7 +171,7 @@ describe("buildReadOnlyPluginTools", () => {
     const res = await tool.execute("call-1", { filter: "Shot" }, undefined, undefined, {} as never);
     const parsed = JSON.parse((res.content[0] as { type: "text"; text: string }).text);
     expect(parsed).toEqual({
-      outcome: "applied",
+      outcome: "confirmed",
       data: { hasToken: true, filter: "Shot" },
     });
     expect(observedPrincipal).toEqual({ authMode: "local", scopes: ["plugin:read"] });
@@ -179,7 +237,7 @@ describe("buildReadOnlyPluginTools", () => {
     expect(stale.details).toMatchObject({ outcome: "failed" });
     const fresh = buildReadOnlyPluginTools(operations, host)[0];
     const refreshed = await fresh?.execute("new", {}, undefined, undefined, {} as never);
-    expect(refreshed?.details).toMatchObject({ outcome: "applied" });
+    expect(refreshed?.details).toMatchObject({ outcome: "confirmed" });
   });
 
   it("does not shadow built-in, MCP or catalog tools, and suffixes long names within Pi limits", () => {
@@ -443,7 +501,14 @@ describe("buildReadOnlyPluginTools", () => {
               preview: async (input) => ({
                 targetUris: [`coco:studio.weather-test:alert/${input.city}`],
                 preimageHash: "h1",
-                diffs: [{ targetUri: "alert", field: "max", before: 35, after: 36 }],
+                diffs: [
+                  {
+                    targetUri: `coco:studio.weather-test:alert/${input.city}`,
+                    field: "max",
+                    before: 35,
+                    after: 36,
+                  },
+                ],
                 affectedRows: 1,
               }),
               execute: async (input) => ({
