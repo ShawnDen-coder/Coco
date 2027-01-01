@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 import { type Diagnostic, diagnosticErrorCode } from "@coco/runtime/diagnostics";
 import { MessageChannelMain, shell, utilityProcess, type WebContents } from "electron";
 import type { RuntimeCommand, RuntimeEvent } from "../shared/runtime-messages.js";
-import { createCredentialStore } from "./credentials.js";
+import { createCredentialStore, transformPluginCredential } from "./credentials.js";
 import { isChatGPTAuthorization, isOpenRouterAuthorization } from "./provider-authorization.js";
 import { createRuntimeDiagnostics, type DiagnosticOptions } from "./runtime-diagnostics.js";
 
@@ -88,6 +88,12 @@ export async function startRuntime(options: {
       case "asset":
         assets.get(message.id)?.(message.file);
         break;
+      case "plugin-credential": {
+        const reply = (value?: string) =>
+          send({ type: "plugin-credential-result", id: message.id, value });
+        void transformPluginCredential(message.action, message.value).then(reply, () => reply());
+        break;
+      }
       case "save": {
         const reply = (ok: boolean) => send({ type: "saved", id: message.id, ok });
         void credentials.save(message.providerId, message.key, message.connectionId).then(

@@ -12,6 +12,7 @@ export type RuntimeCommand =
   | { type: "connect" }
   | { type: "allow-plugin"; dir: string }
   | { type: "asset"; id: number; name: string; checksum: string; path: string }
+  | { type: "plugin-credential-result"; id: number; value?: string }
   | { type: "saved"; id: number; ok: boolean }
   | { type: "stop" };
 export type RuntimeEvent =
@@ -22,4 +23,5 @@ export type RuntimeEvent =
   | { type: "initializing"; stage: "import" | "configure" | "create" }
   | { type: "failed"; message: string; errorCode?: string }
   | { type: "asset"; id: number; file: string | null }
+  | { type: "plugin-credential"; id: number; action: "seal" | "open"; value: string }
   | { type: "save"; id: number; providerId: string; connectionId: string; key: string | null };

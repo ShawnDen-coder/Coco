@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { createCredentialStore } from "../main/credentials";
+import { createCredentialStore, transformPluginCredential } from "../main/credentials";
 import { isChatGPTAuthorization, isOpenRouterAuthorization } from "../main/provider-authorization";
 
 vi.mock("electron", () => ({
@@ -13,6 +13,17 @@ vi.mock("electron", () => ({
     decryptStringAsync: async (buffer: Buffer) => ({ result: buffer.toString() }),
   },
 }));
+
+it("does not open encrypted model credentials through the plugin channel", async () => {
+  const encoded = await transformPluginCredential("seal", "sample");
+  expect(await transformPluginCredential("open", encoded)).toBe("sample");
+  await expect(
+    transformPluginCredential(
+      "open",
+      Buffer.from('{"providerId":"deepseek","key":"fixture"}').toString("base64"),
+    ),
+  ).rejects.toThrow("连接数据无效");
+});
 
 it("accepts only the exact ChatGPT grant, including on reauthorization", () => {
   const url = new URL("https://auth.openai.com/api/accounts/authorize");
