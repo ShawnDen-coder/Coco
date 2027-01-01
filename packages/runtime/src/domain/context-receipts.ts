@@ -87,10 +87,13 @@ export function createContextReceiptStore(
             )
             .get();
 
+          const receiptId = randomUUID();
           if (existing) {
+            // A turn acknowledges only the version it actually read, even within one clock tick.
             domainDb.orm
               .update(sessionContextReceipts)
               .set({
+                receiptId,
                 actionId: input.actionId,
                 summary: safeSummary,
                 outcome: input.outcome,
@@ -100,7 +103,7 @@ export function createContextReceiptStore(
               .where(eq(sessionContextReceipts.receiptId, existing.receiptId))
               .run();
             stored.push({
-              receiptId: existing.receiptId,
+              receiptId,
               sessionId: input.sessionId,
               actionId: input.actionId,
               entityUri,
@@ -111,7 +114,6 @@ export function createContextReceiptStore(
               consumedAt: null,
             });
           } else {
-            const receiptId = randomUUID();
             domainDb.orm
               .insert(sessionContextReceipts)
               .values({
