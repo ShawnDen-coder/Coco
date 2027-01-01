@@ -51,7 +51,7 @@ function validFilter(item: unknown, depth: number): boolean {
     ? item.length >= 3 && validPath(item[0]) && typeof item[1] === "string" && item[1].length > 0
     : validGroup(item, depth);
 }
-function scopedQuery(raw: RawInput): Validation<{ entity: string; filters: unknown[] }> {
+export function scopedQuery(raw: RawInput): Validation<{ entity: string; filters: unknown[] }> {
   const entity = typeof raw.entity === "string" ? raw.entity.trim() : "";
   if (!ENTITY_NAME_RE.test(entity)) return { ok: false, message: "非法实体名" };
   if (raw.projectId !== undefined && !isPositiveInt(raw.projectId))

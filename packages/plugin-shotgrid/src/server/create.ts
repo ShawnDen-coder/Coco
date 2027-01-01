@@ -261,7 +261,7 @@ export function createWriteOperations({
             after: target.profile,
           });
         if (diffs.length > 20 || JSON.stringify(diffs).length > 1150)
-          throw Error("变更过长，请在工作台核对并创建");
+          throw Error("变更过长，请减少字段后重新预览");
         return {
           targetUris: [targetUri],
           preimageHash: canonicalizeCreatePayload(

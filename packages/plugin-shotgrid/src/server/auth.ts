@@ -89,9 +89,17 @@ function buildCredentialEnv(input: Credentials) {
 
 export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessEnv) {
   // In-memory only: keyed per actor in team mode so credentials never leak across users.
-  const authEnvByActor = new Map<string, { credentials: NodeJS.ProcessEnv; revision: number }>();
-  const resolveActorKey = (ctx?: Context) =>
-    ctx?.principal?.authMode === "team" ? `team:${ctx.principal.actorId ?? ""}` : "local";
+  const authEnvByActor = new Map<
+    string,
+    {
+      credentials: NodeJS.ProcessEnv;
+      revision: number;
+      resourceLogin: { site: string | undefined };
+    }
+  >();
+  const actorKeyFor = (actor?: Principal) =>
+    actor?.authMode === "team" ? `team:${actor.actorId ?? ""}` : "local";
+  const resolveActorKey = (ctx?: Context) => actorKeyFor(ctx?.principal);
 
   let connectionRevision = 0;
   const connectionByEnv = new WeakMap<NodeJS.ProcessEnv, number>();
@@ -223,7 +231,7 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
 
     builder.operation({
       operationId: OP_AUTH_CONNECT,
-      description: "仅限用户在 ShotGrid 工作台直接登录，禁止在对话中索取或传递凭据。",
+      description: "仅限用户在设置中连接 ShotGrid，禁止在对话中索取或传递凭据。",
       system: PLUGIN_NAME,
       declaredRiskLevel: "draft_write",
       hasWrites: false,
@@ -275,7 +283,7 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
       // The agent writes prepared arguments to a change set. Credentials must
       // only enter via the settings card's direct in-memory invocation.
       preview: async () => {
-        throw Error("请在 ShotGrid 工作台登录，不要在对话中输入凭据");
+        throw Error("请在设置 → 扩展 → ShotGrid 登录，不要在对话中输入凭据");
       },
       execute: async (input, ctx) => {
         const actorKey = resolveActorKey(ctx);
@@ -290,6 +298,7 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
         if (result.exitCode === 0 && env?.ok === true) {
           authEnvByActor.set(actorKey, {
             credentials: candidateCreds,
+            resourceLogin: { site: candidateCreds.SHOTGRID_BASE_URL },
             revision: ++connectionRevision,
           });
           const info = env.data
@@ -426,5 +435,11 @@ export function createShotGridClient(rawRunCli: RunCli, baseEnv: NodeJS.ProcessE
       },
     });
   }
-  return { getActiveEnv, runCli, resolveActorKey, declareAuth, writeTarget };
+  // Ambient CLI profiles can change outside Coco. Only an authenticated, pinned
+  // connection can own a resource scope across several independent reads.
+  function resourceLogin(principal: Principal) {
+    if (principal.kind !== "user") return;
+    return authEnvByActor.get(actorKeyFor(principal))?.resourceLogin;
+  }
+  return { getActiveEnv, runCli, resolveActorKey, declareAuth, writeTarget, resourceLogin };
 }

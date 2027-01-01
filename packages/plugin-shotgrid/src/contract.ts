@@ -9,6 +9,9 @@ export const OP_AUTH_DISCONNECT = "studio.shotgrid.authDisconnect";
 export const OP_AUTH_LIST = "studio.shotgrid.authList";
 export const OP_AUTH_USE = "studio.shotgrid.authUse";
 export const OP_AUTH_LOGOUT = "studio.shotgrid.authLogout";
+export const OP_BIND_PROJECT = "studio.shotgrid.bindProject";
+export const RESOURCE_PROVIDER = "project";
+
 export const OP_ENTITIES = "studio.shotgrid.entities";
 export const OP_EXPLAIN = "studio.shotgrid.explain";
 export const OP_FIND = "studio.shotgrid.find";

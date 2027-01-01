@@ -7,6 +7,7 @@ import { defaultRunCli } from "./server/cli.js";
 import { createWriteOperations } from "./server/create.js";
 import { declareMutations } from "./server/mutations.js";
 import { declareQueries } from "./server/queries.js";
+import { declareResources } from "./server/resources.js";
 
 export { defaultRunCli };
 export function createShotGridServerFacet(
@@ -20,6 +21,7 @@ export function createShotGridServerFacet(
     declare(builder) {
       client.declareAuth(builder);
       declareQueries(builder, client);
+      if (builder.resourceProvider) declareResources(builder, client);
       declareWrites(builder);
       declareMutations(builder, client);
     },

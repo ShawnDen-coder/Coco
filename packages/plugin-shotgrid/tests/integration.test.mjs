@@ -151,7 +151,7 @@ it("rejects changed preview targets, read-only writes and repeated create tokens
   assert.equal((await run("create", await request())).outcome, "rejected");
   delete env.SHOTGRID_READ_ONLY;
   const login = { method: "session", baseUrl: env.SHOTGRID_BASE_URL, sessionToken: "test-only" };
-  await assert.rejects(ops.get("authConnect").preview(login), /工作台/);
+  await assert.rejects(ops.get("authConnect").preview(login), /设置 → 扩展 → ShotGrid/);
   await run("authConnect", login);
   const old = await request();
   await run("authConnect", { ...login, sessionToken: "test-changed" });

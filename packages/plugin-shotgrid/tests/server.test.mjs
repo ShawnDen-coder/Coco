@@ -7,6 +7,7 @@ import {
   OP_AUTH_LOGOUT,
   OP_AUTH_STATUS,
   OP_AUTH_USE,
+  OP_BIND_PROJECT,
   OP_CREATE,
   OP_EXPLAIN,
   OP_FIND,
@@ -16,9 +17,12 @@ import {
 } from "../dist/contract.js";
 import { createShotGridServerFacet } from "../dist/server.js";
 
-function collectOps(facet) {
+import { projectCli } from "./fixtures/project-cli.mjs";
+
+function collectOps(facet, resourceProvider) {
   const ops = new Map();
   facet.declare({
+    resourceProvider,
     operation: (def) => ops.set(def.operationId, def),
     connector: () => {},
     uiAction: () => {},
@@ -174,6 +178,54 @@ describe("studio.shotgrid serverFacet", () => {
     assert.equal(items.length, 1);
     assert.equal(items[0].summary, "Private");
     assert.equal("actorKey" in items[0], false);
+  });
+
+  it("isolates team resource bindings even on the same site and project", async () => {
+    let provider;
+    const ops = collectOps(
+      createShotGridServerFacet({
+        env: {},
+        runCli: async (args, { stdin, env }) => ({
+          exitCode: 0,
+          stderr: "",
+          stdout: JSON.stringify(projectCli(args, stdin, env)),
+        }),
+      }),
+      (p) => {
+        provider = p;
+      },
+    );
+    const context = (actorId) => ({
+      scope: "plugin:studio.shotgrid",
+      principal: { kind: "user", actorId, authMode: "team" },
+    });
+    const first = context("first");
+    const second = context("second");
+    const connect = async (ctx) => {
+      const login = await ops.get(OP_AUTH_CONNECT).execute(
+        {
+          method: "session",
+          baseUrl: "https://fixture.example",
+          sessionToken: "synthetic-token",
+        },
+        ctx,
+      );
+      assert.equal(login.outcome, "confirmed");
+      assert.equal(
+        (await ops.get(OP_BIND_PROJECT).execute({ project: "Example" }, ctx)).outcome,
+        "confirmed",
+      );
+      return provider.source(ctx.principal);
+    };
+    const one = await connect(first);
+    assert.equal(one.scope, "101");
+    assert.equal(provider.source(second.principal), null);
+    const two = await connect(second);
+    assert.notEqual(two.connectionRevision, one.connectionRevision);
+    assert.deepEqual(provider.source(first.principal), one);
+    await ops.get(OP_AUTH_DISCONNECT).execute({}, second);
+    assert.equal(provider.source(second.principal), null);
+    assert.deepEqual(provider.source(first.principal), one);
   });
 
   it("isolates team-mode in-memory credentials per actor and keeps filters immutable", async () => {
