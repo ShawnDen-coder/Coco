@@ -642,6 +642,7 @@ export class CocoBridge {
       if (filePath && existsSync(filePath)) {
         await unlink(filePath).catch(() => {});
       }
+      this.options.resources?.sweep(sessionId);
       this.access.rememberDeletion(this.emit({ type: "session_deleted", sessionId }));
       this.meta.delete(sessionId);
       if (this.activeSessionId === sessionId || !this.access.canRead(this.activeSessionId, actor)) {

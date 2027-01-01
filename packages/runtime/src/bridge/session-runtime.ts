@@ -195,6 +195,7 @@ export async function mountPiSession(
     : undefined;
 
   const pluginToolOpts = {
+    resources: options.resources?.catalog,
     dataSnapshots: options.dataSnapshots,
     audit: options.audit,
     approvals: options.approvals,

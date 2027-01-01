@@ -17,6 +17,7 @@ import {
   pluginRouter,
 } from "./routes/governance.js";
 import { modelRouter, providerRouter } from "./routes/model.js";
+import { resourceRouter } from "./routes/resources.js";
 import { sessionRouter } from "./routes/session.js";
 
 export type { RpcContext } from "./routes/shared.js";
@@ -39,6 +40,7 @@ export const appRouter = {
   plugin: pluginRouter,
   mcp: mcpRouter,
   dataRef: dataRefRouter,
+  resources: resourceRouter,
 };
 
 export type AppRouter = typeof appRouter;
