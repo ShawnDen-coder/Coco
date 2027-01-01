@@ -1,3 +1,4 @@
+import { isPluginViewId } from "@coco/app-protocol";
 import { z } from "zod";
 import {
   DEFAULT_MAX_GRANT_TTL_MS,
@@ -230,7 +231,7 @@ export const extensionRouter = {
 
 const viewEntry = z.strictObject({
   sessionId: z.string().min(1).max(200),
-  viewId: z.string().regex(/^[a-z][a-z0-9-]{0,47}$/),
+  viewId: z.custom<string>(isPluginViewId),
   sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
 });
 type ViewCall = { pluginName: string; operationId: string; entry: z.infer<typeof viewEntry> };
@@ -260,9 +261,27 @@ function pendingFor(engine: ChangeSetEngine) {
 }
 function entryStatus(engine: ChangeSetEngine, key: string) {
   if (pendingFor(engine).has(key)) return "pending" as const;
-  const outcome = engine.outcomeForKey(key);
-  if (outcome === "in_flight") return "pending" as const;
-  return outcome === "not_attempted" ? ("unknown" as const) : outcome;
+  const attempt = engine.latestAttempt(key);
+  if (attempt?.outcome === "in_flight" || attempt?.status === "running") return "pending" as const;
+  return attempt?.outcome ?? null;
+}
+
+// Only the host can advance an entry. Rejected attempts remain auditable;
+// an unresolved write cannot be bypassed with a new token or edited input.
+function reserveAttempt(engine: ChangeSetEngine, key: string) {
+  const status = entryStatus(engine, key);
+  if (status && status !== "rejected" && status !== "not_attempted")
+    throw new AppError("CONFLICT", "This submission already has an execution record");
+  const previous = engine.latestAttempt(key)?.key;
+  let next = key;
+  if (previous) {
+    const ordinal = previous === key ? 1 : Number(previous.slice(key.length + 1)) + 1;
+    if (!Number.isSafeInteger(ordinal) || ordinal > 999999999)
+      throw new AppError("CONFLICT", "Invalid submission attempt");
+    next = `${key}:${String(ordinal).padStart(9, "0")}`;
+  }
+  pendingFor(engine).add(key);
+  return next;
 }
 
 export const pluginRouter = {
@@ -373,23 +392,20 @@ export const pluginRouter = {
       const key = input.entry
         ? entryKey(context.principal.actorId, { ...input, entry: input.entry })
         : undefined;
+      let attemptKey: string | undefined;
       if (key) {
         if (!approval || approval.sessionId !== input.entry?.sessionId)
           throw new AppError(
             "CONFLICT",
             "View session changed or operation does not require approval",
           );
-        const engine = requireDep(context.changesets, "ChangeSet engine");
-        const status = entryStatus(engine, key);
-        if (status)
-          throw new AppError("CONFLICT", "This submission already has an execution record");
-        pendingFor(engine).add(key);
+        attemptKey = reserveAttempt(requireDep(context.changesets, "ChangeSet engine"), key);
       }
       try {
         if (approval) {
           const guarded = await executeGuardedOperation({
             ...approval,
-            idempotencyKey: key,
+            idempotencyKey: attemptKey,
             operations,
             principal: context.principal,
             scope,
@@ -400,7 +416,13 @@ export const pluginRouter = {
           });
           result =
             "summaryText" in guarded
-              ? { outcome: guarded.outcome, errorMessage: guarded.summaryText }
+              ? {
+                  outcome: guarded.outcome,
+                  errorMessage:
+                    key && guarded.approvalId && guarded.outcome === "rejected"
+                      ? "审批已取消或超时，未执行变更。请核对后重新预览。"
+                      : guarded.summaryText,
+                }
               : guarded;
         } else {
           result = await operations.execute(input.operationId, input.input ?? {}, {
@@ -410,11 +432,17 @@ export const pluginRouter = {
         }
       } catch (err) {
         if (!isReadOnly) {
+          // A preflight exception cannot be settled as an unknown dispatch.
+          // Only claim non-execution when backed by the durable reservation.
+          const attempt =
+            key && context.changesets ? context.changesets.latestAttempt(key) : undefined;
+          const notSent =
+            attemptKey && (attempt?.key !== attemptKey || attempt.outcome === "not_attempted");
           context.audit?.record({
             actorId: context.principal.actorId,
             action: "plugin.invoke_operation",
             targetUri: `coco:${input.pluginName}:op/${input.operationId}`,
-            outcome: "unknown",
+            outcome: notSent ? "denied" : "unknown",
             cliName: input.pluginName,
             commandPath: input.operationId,
             mode: "execute",
@@ -424,6 +452,11 @@ export const pluginRouter = {
               error: err instanceof Error ? err.message : String(err),
             },
           });
+          if (notSent)
+            return {
+              outcome: "rejected" as const,
+              errorMessage: "提交前核验失败，未执行变更。请检查连接和输入后重新预览。",
+            };
           return {
             outcome: "unknown" as const,
             errorMessage: err instanceof Error ? err.message : String(err),

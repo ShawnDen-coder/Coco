@@ -129,6 +129,7 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
       const targetEntity = entity.trim();
       const reqSeq = ++schemaReqSeqRef.current;
       draftRevision.current++;
+      setValidValuesByField({});
       if (!targetEntity || (projectId && !parsedProjectId)) {
         setPreview(null);
         setSchemaLoading(false);
@@ -194,7 +195,6 @@ export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invo
       } catch (err) {
         if (reqSeq !== schemaReqSeqRef.current) return;
         setFields([]);
-        setValidValuesByField({});
         setError(err instanceof Error ? err.message : String(err));
       } finally {
         if (reqSeq === schemaReqSeqRef.current) {

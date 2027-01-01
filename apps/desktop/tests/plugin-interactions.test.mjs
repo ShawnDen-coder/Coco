@@ -332,6 +332,14 @@ test("creation entry checks the execution record before loading fields after rem
   await click("刷新结果");
   screen.getByText(/已创建，无需重复提交/);
   assert.deepEqual(calls, [OP_EXPLAIN, OP_PREVIEW_CREATE, OP_CREATE]);
+  for (const previous of ["not_attempted", "rejected"]) {
+    cleanup();
+    status = previous;
+    await mount(Create, props);
+    screen.getByText(/重新预览/);
+    assert.equal(screen.getByText("确认创建").disabled, true);
+    assert.equal(screen.getByText("预览变更").disabled, false);
+  }
 });
 for (const outcome of ["unknown", "confirmed", "disconnected"]) {
   test(`creation form does not repeat a submitted write (${outcome})`, async () => {
