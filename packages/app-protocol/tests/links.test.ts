@@ -5,6 +5,7 @@ import {
   isAppViewRoute,
   matchesAppView,
   parseAppLink,
+  pluginViewLink,
   pluginViewRoute,
 } from "../src/index.js";
 
@@ -17,6 +18,12 @@ const route = pluginViewRoute("example.tools", {
 const base = "coco://ui/plugins/example.tools/calendar";
 
 describe("app links", () => {
+  it("builds only valid parameterless plugin addresses", () => {
+    expect(pluginViewLink("example.tools", "calendar")).toBe(base);
+    expect(pluginViewLink("example.tools", "../calendar")).toBeNull();
+    expect(pluginViewLink("other/path", "calendar")).toBeNull();
+    expect(pluginViewLink("example.tools", "page?execute=1")).toBeNull();
+  });
   it("keeps the built-in namespace separate and sorts query keys on output", () => {
     expect(buildAppLink({ path: "library/recent", parameters: {} })).toBe(
       "coco://ui/library/recent",
