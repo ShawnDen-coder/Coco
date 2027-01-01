@@ -306,6 +306,13 @@ export class CocoBridge {
     return this.access.canRead(sessionId, actor);
   }
 
+  pluginApprovalContext(actor: Principal) {
+    const { sessionId, uiBridge } = this.getActiveSlot();
+    this.assertSessionAccess(sessionId, actor);
+    if (!uiBridge?.confirmWithId) throw new AppError("UNAUTHORIZED", "Approval bridge unavailable");
+    return { sessionId, uiBridge };
+  }
+
   private evictIdleSlotsIfNeeded(): void {
     const limit = this.options.maxLoadedSlots ?? 24;
     if (this.slots.size <= limit) return;
@@ -313,6 +320,7 @@ export class CocoBridge {
       .filter(
         (s) =>
           s.sessionId !== this.activeSessionId &&
+          !this.loadingSlots.has(s.sessionId) &&
           s.status === "idle" &&
           !s.session.isStreaming &&
           getPendingApprovals(s).length === 0 &&
@@ -492,6 +500,7 @@ export class CocoBridge {
     }
 
     this.activeSessionId = slot.sessionId;
+    this.evictIdleSlotsIfNeeded();
     return { slot, summary: buildSummaryFromSlot(slot, this.meta) };
   }
 
@@ -544,6 +553,7 @@ export class CocoBridge {
     this.assertSessionAccess(sessionId, actor);
     const slot = await this.ensureSlot(sessionId);
     this.activeSessionId = slot.sessionId;
+    this.evictIdleSlotsIfNeeded();
     if (this.meta.get(slot.sessionId).unread) {
       this.meta.set(slot.sessionId, { unread: false });
       this.emitSessionUpdated(slot);

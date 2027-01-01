@@ -2,6 +2,7 @@ import { AppError, toErrorMessage } from "../errors.js";
 import type { CanonicalUri } from "../types/primitives.js";
 import { assertApprovalUsable } from "./approvals.js";
 import { computeCanonicalArgsHash } from "./canonical.js";
+import { singleWriteDraft } from "./changesets.js";
 import { operationPolicy } from "./operation-policy.js";
 import type { PreparedOperation, StepExecutionResult } from "./operations.js";
 import { rowToState, shouldReuseAction, type UiActionStateStore } from "./ui-action-state.js";
@@ -241,23 +242,17 @@ export async function executeUiOperation(
       throw new AppError("INTERNAL", "ChangeSet engine is required for write UI actions");
     const primaryUri =
       preview.targetUris[0] ?? toCanonicalUri(resolvedEntityUris[0] ?? actionId, def.system);
-    const draft = options.changesets.createDraft({
-      operationId: opId,
-      requesterActorId: input.actor.actorId,
-      targetScope,
-      preimageHash: expectedHashForCas,
-      steps: [
-        {
-          stepId: "apply",
-          operationId: opId,
-          targetUri: primaryUri,
-          idempotencyKey: `${sessionId}:${actionId}`,
-          args: prepared.args,
-          expectedPreimageHash: expectedHashForCas,
-          after: prepared.args,
-        },
-      ],
-    });
+    const draft = options.changesets.createDraft(
+      singleWriteDraft({
+        operationId: opId,
+        actor: input.actor,
+        targetScope,
+        targetUri: primaryUri,
+        preimageHash: expectedHashForCas,
+        idempotencyKey: `${sessionId}:${actionId}`,
+        args: prepared.args,
+      }),
+    );
     const executing = { ...previewed, changesetId: draft.changesetId };
     let capturedResult: StepExecutionResult | undefined;
     const executed = await options.changesets.execute({
