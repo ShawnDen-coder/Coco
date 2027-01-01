@@ -121,7 +121,6 @@ function DefaultCodeBlock({ lang, code, closed }: { lang: string; code: string; 
 
 export function MessageSegmentsView({
   pinned,
-  occurrence = 0,
   messageId,
   segments,
   sessionId,
@@ -133,7 +132,6 @@ export function MessageSegmentsView({
   messageId: string;
   segments: MessageSegment[];
   pinned?: ReactNode;
-  occurrence?: number;
   sessionId?: string;
   isTurnStreaming?: boolean;
   actionStates?: Record<string, UiActionStateDto>;
@@ -232,12 +230,7 @@ export function MessageSegmentsView({
               >
                 <AnswerEntry.Provider
                   value={{
-                    source: () =>
-                      JSON.stringify([
-                        occurrence,
-                        index,
-                        segments.map((s) => (s.type === "block" ? [s.lang, s.code] : s.text)),
-                      ]),
+                    source: () => JSON.stringify([messageId, index]),
                     pending: !segment.closed || Boolean(isTurnStreaming),
                     onAction,
                   }}

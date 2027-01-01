@@ -3,7 +3,11 @@ import { MAX_APP_VIEWS } from "@coco/app-protocol";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement as h } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AppViewLinksEnabled } from "../renderer/components/AppViewButton";
+import {
+  AnswerEntry,
+  AppViewLinksEnabled,
+  PluginAnswerLink,
+} from "../renderer/components/AppViewButton";
 import { PluginViewHost } from "../renderer/components/PluginViewHost";
 import { createActionDispatcher } from "../renderer/lib/actions";
 import { isCurrentView, listAppViewRoutes, resolveAppView } from "../renderer/lib/app-views";
@@ -61,6 +65,35 @@ afterEach(() => {
 });
 
 describe("app view entry points", () => {
+  it("restores a previously unavailable contextual link after registration", () => {
+    render(
+      h(
+        AppViewLinksEnabled.Provider,
+        { value: true },
+        h(
+          AnswerEntry.Provider,
+          { value: { source: () => "pi", pending: false, onAction: vi.fn() } },
+          h(PluginAnswerLink, { owner, id: "create", draft: {} }),
+        ),
+      ),
+    );
+    expect(screen.getByText("此入口不可用")).toBeTruthy();
+    act(() => {
+      activateWebPlugin({
+        ...plugin,
+        declare(b) {
+          b.appView({ id: "create", title: "新建", presentation: "inline" }, () => null, {
+            requires: "draft",
+          });
+        },
+      });
+    });
+    expect(screen.getByRole("button", { name: "打开新建" })).toBeTruthy();
+    act(() => {
+      deactivateWebPlugin(owner);
+    });
+    expect(screen.getByText("此入口不可用")).toBeTruthy();
+  });
   it("keeps draft entries out of links and discovery and never mounts a streaming plugin widget", async () => {
     const mounted = vi.fn();
     activateWebPlugin({
@@ -110,6 +143,27 @@ describe("app view entry points", () => {
     });
     await dispatch({ ...onAction.mock.calls[0]?.[0], messageId: "m" });
     expect(onOpenView).toHaveBeenCalledOnce();
+    const twins = markup
+      .replace("[entry]", "[entry,second]")
+      .replace(
+        'entry = DraftEntry("Demo")',
+        'entry = DraftEntry("Demo")\nsecond = DraftEntry("Demo")',
+      );
+    view.unmount();
+    const sources = async () => {
+      const click = vi.fn();
+      const current = render(message(twins, click));
+      await waitFor(() =>
+        expect(screen.getAllByRole("button", { name: "打开核对并创建" })).toHaveLength(2),
+      );
+      for (const button of screen.getAllByRole("button", { name: "打开核对并创建" }))
+        fireEvent.click(button);
+      current.unmount();
+      return click.mock.calls.map(([action]) => action.entry.source);
+    };
+    const entries = await sources();
+    expect(new Set(entries).size).toBe(2);
+    expect(await sources()).toEqual(entries);
     act(() => {
       deactivateWebPlugin(owner);
     });

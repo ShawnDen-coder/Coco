@@ -58,6 +58,71 @@ describe("explicit model selection", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("settles queued prompts with persistent Pi ids and never replays a running answer as history", async () => {
+    await bridge.selectModel(selection());
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    let calls = 0;
+    const stream = runtime.streamSimple.bind(runtime);
+    vi.spyOn(runtime, "streamSimple").mockImplementation((m, c, options) =>
+      stream(m, c, {
+        ...options,
+        maxRetries: 0,
+        fetch: async () => {
+          if (++calls === 1) {
+            first.resolve();
+            await release.promise;
+          } else {
+            second.resolve();
+            await finish.promise;
+          }
+          const choices = [{ index: 0, delta: { content: "identical" }, finish_reason: "stop" }];
+          return new Response(`data: ${JSON.stringify({ choices })}\n\ndata: [DONE]\n\n`, {
+            headers: { "content-type": "text/event-stream" },
+          });
+        },
+      }),
+    );
+    const sessionId = current().sessionId;
+    const controller = new AbortController();
+    const settled = (async () => {
+      for await (const event of bridge.subscribe(
+        bridge.getSnapshot().lastSeq,
+        controller.signal,
+        sessionId,
+      ))
+        if (event.type === "turn_end") return event.transcript;
+    })();
+    try {
+      await bridge.send(request);
+      await first.promise;
+      await bridge.send({ ...request, mode: "follow_up" });
+      release.resolve();
+      await second.promise;
+      const running = bridge.getSnapshot();
+      expect(running.activeTurnText).toBe("identical");
+      expect(running.messages.map((m) => m.role)).toEqual(["user", "user"]);
+      finish.resolve();
+      const transcript = await settled;
+      expect(transcript?.optimisticIds).toEqual(running.messages.map((m) => m.id));
+      const messages = bridge.getSnapshot().messages;
+      expect(transcript?.messages).toEqual(messages);
+      expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+      expect(messages[1]?.id).not.toEqual(messages[3]?.id);
+      await bridge.dispose();
+      await start();
+      expect((await bridge.getSnapshotOrLoad(sessionId)).messages.map((m) => m.id)).toEqual(
+        messages.map((m) => m.id),
+      );
+    } finally {
+      release.resolve();
+      finish.resolve();
+      controller.abort();
+    }
+  });
+
   it("never dispatches Pi's implicit fallback or inherits the last chat", async () => {
     const prompt = vi.spyOn(current().session, "prompt").mockResolvedValue();
     expect(bridge.getSnapshot().activeModel).toBeNull();

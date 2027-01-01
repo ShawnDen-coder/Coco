@@ -1,8 +1,7 @@
 import type { ViewSubmission } from "@coco/plugin-sdk/renderer";
 import { orpc } from "./orpc";
 
-// Live turn ids and Pi's history ids can differ. Hash only the immutable answer
-// entry, never the user's edits or a preview token. Runtime supplies actor scope.
+// Use the settled Pi answer entry, never a streaming turn id, edits or preview token.
 export function viewSubmission(
   pluginName: string,
   sessionId: string,

@@ -1,4 +1,4 @@
-import { type AppViewIntent, pluginViewOwner } from "@coco/app-protocol";
+import { type AppViewIntent, pluginViewLink, pluginViewOwner } from "@coco/app-protocol";
 import { X } from "lucide-react";
 import {
   Component,
@@ -116,7 +116,7 @@ export function PluginViewHost({
             target.entry.source,
           )
         : undefined,
-    [owner, target, view],
+    [owner, target.sessionId, target.entry?.source, view.route.path],
   );
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -186,7 +186,8 @@ export function PluginViewHost({
                         prepareSelection={
                           onAction && target.messageId && options?.selectionView
                             ? () => {
-                                const uri = `coco://ui/plugins/${owner}/${options.selectionView}`;
+                                const uri = pluginViewLink(owner, options.selectionView ?? "");
+                                if (!uri) return null;
                                 const next = resolveAppView(uri, "selection")?.view;
                                 if (
                                   next?.kind !== "plugin" ||
@@ -205,7 +206,11 @@ export function PluginViewHost({
                                       type: "open_view",
                                       uri,
                                       messageId: target.messageId,
-                                      entry: { selection, displayRows },
+                                      entry: {
+                                        selection,
+                                        displayRows,
+                                        linkId: crypto.randomUUID(),
+                                      },
                                     });
                                   },
                                 };

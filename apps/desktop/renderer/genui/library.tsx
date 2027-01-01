@@ -4,7 +4,6 @@ import {
   OPENUI_CORE_ACTIONS,
   OPENUI_CORE_COMPONENT_GROUPS,
   OPENUI_CORE_ROOT,
-  OPENUI_TOOL_RESULT_GUIDANCE,
 } from "@coco/openui-catalog";
 import type { ResponseLayout } from "@coco/plugin-sdk/renderer";
 import {
@@ -316,20 +315,3 @@ export function subscribeOpenUILibrary(listener: () => void): () => void {
 export function getOpenUILibraryVersion(): number {
   return libraryNotifier.getVersion();
 }
-
-export const COCO_OPENUI_SYSTEM_PROMPT = cocoOpenUILibrary.prompt({
-  preamble:
-    "Emit structured UI inside ```openui fenced blocks (put ```openui alone on its own line, one statement per line, closing ``` alone on its own line) when tables, charts, schemas, diffs, forms, recovery cards, or plugin composable widgets add clear value over Markdown. When a tool receipt lists `availableWidgets`, compose ONLY the minimal plugin widget(s) matching the user's question inside `Card(..., [...])` and keep Markdown to 1–3 concise takeaway sentences without duplicating a Markdown table or bullet list. " +
-    OPENUI_TOOL_RESULT_GUIDANCE,
-  examples: [
-    'root = Card("趋势", null, [], null, null, [chart])\nchart = SummaryChart("逐时气温", [{ label: "09:00", value: 14 }, { label: "12:00", value: 20 }], null, null, null, "℃")',
-  ],
-  additionalRules: [
-    "Always assign the top-level card to `root = Card(...)`.",
-    "Never copy large row arrays or invent `expectedPreimageHash`, `sourceDataRef`, or entity URIs; pass only authoritative `dataRef` / `operationId` values returned by tools.",
-    "Arguments are STRICTLY POSITIONAL (never use `name=value` named arguments); pass `null` to skip optional slots and `[]` or `null` for empty arrays like `entityUris`.",
-    'For grouped aggregations use `SummaryChart("title", null, "ref_...", "label", "value", "%")` (or pass inline `[{ label: "09:00", value: 14 }]` when no `dataRef` exists — never pass `null, null` for both `items` and `dataRef`); for single records use `KvList(null, "ref_...")`; for diffs use `DiffCard(...)`; for unknown write outcomes (exit 7) use `RecoveryCard(...)` and NEVER suggest auto-retrying the write.',
-    "Use `SchemaForm` for write inputs so edits follow a two-step preview (`-n --diff`) -> server-checked commit flow.",
-    "All write actions are previewed, diffed, and CAS-checked on the server before committing.",
-  ],
-});

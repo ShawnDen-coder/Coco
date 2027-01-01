@@ -8,12 +8,7 @@ import { DEFAULT_START_TIMEOUT_MS } from "../constants.js";
 import type { Principal } from "../domain/auth.js";
 import { type DomainDb, nextServerEpoch, openDomainDb } from "../domain/storage/db.js";
 import { AppError, toErrorMessage } from "../errors.js";
-import {
-  encodeUiActionMarker,
-  normalizeMessages,
-  sanitizeAttachmentName,
-  stripUiActionMarker,
-} from "../messages.js";
+import { encodeUiActionMarker, sanitizeAttachmentName, stripUiActionMarker } from "../messages.js";
 import { createProviderController, type ProviderController } from "../providers.js";
 import type {
   ActionInput,
@@ -43,6 +38,7 @@ import {
   deriveSessionTitle,
   getPendingApprovals,
   getSlotActiveModel,
+  snapshotMessages,
   toQueuedDto,
 } from "./event-mapper.js";
 import {
@@ -175,6 +171,8 @@ export class CocoBridge {
     return {
       meta: this.meta,
       providers: this.providers,
+      operations: this.options.operations,
+      pluginHost: this.options.pluginHost,
       dataSnapshots: this.options.dataSnapshots,
       contextReceipts: this.options.contextReceipts,
       emit: (payload: RawEventPayload) => this.emit(payload),
@@ -285,6 +283,7 @@ export class CocoBridge {
   }
 
   private resetSlotTurn(slot: SessionSlot): void {
+    slot.run = undefined;
     slot.activeTurnId = "";
     slot.activeTurnText = "";
     slot.activeTurnThinking = "";
@@ -437,7 +436,7 @@ export class CocoBridge {
       sessionId: slot.sessionId,
       title: deriveSessionTitle(slot.customTitle, slot.firstMessage),
       status: slot.status,
-      messages: normalizeMessages(slot.session.messages, this.options.operations),
+      messages: snapshotMessages(slot, this.options),
       activeTurnId: slot.activeTurnId || undefined,
       activeTurnText: slot.activeTurnText,
       activeTurnThinking: slot.activeTurnThinking,
@@ -679,6 +678,7 @@ export class CocoBridge {
       inFlightTurn: { startedAt: userMessage.timestamp },
       lastTurnFailure: undefined,
     });
+    slot.run = { previousLeaf: slot.sessionManager.getLeafId(), users: [userMessage] };
     this.emit({ type: "user_message", sessionId: slot.sessionId, message: userMessage });
     this.emit({ type: "turn_failure", sessionId: slot.sessionId, failure: null });
     this.setSlotStatus(slot, "running");

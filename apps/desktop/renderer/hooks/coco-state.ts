@@ -140,8 +140,11 @@ function reduceToolEvent(
 }
 
 function finishTurn(prev: CocoState, event: Extract<CocoEvent, { type: "turn_end" }>): CocoState {
-  const nextMessages =
-    prev.activeTurnText || prev.activeTurnThinking || prev.activeTools.length > 0
+  const transcript = event.transcript;
+  const optimistic = new Set(transcript?.optimisticIds);
+  const nextMessages = transcript
+    ? [...prev.messages.filter((message) => !optimistic.has(message.id)), ...transcript.messages]
+    : prev.activeTurnText || prev.activeTurnThinking || prev.activeTools.length > 0
       ? [
           ...prev.messages,
           {

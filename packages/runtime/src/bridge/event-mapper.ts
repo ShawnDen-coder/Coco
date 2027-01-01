@@ -6,6 +6,7 @@ import type { DataSnapshotStore } from "../domain/data-snapshots.js";
 import {
   extractTextContent,
   extractToolResultMetadata,
+  normalizeMessages,
   stripUiActionMarker,
   summarizeToolArgs,
 } from "../messages.js";
@@ -20,7 +21,12 @@ import type {
 } from "../rpc/types.js";
 import type { SessionMetaStore } from "../session-meta.js";
 import { nowIso } from "../utils.js";
-import type { RawEventPayload, SessionSlot, TrackedQueuedMessage } from "./types.js";
+import type {
+  CocoBridgeOptions,
+  RawEventPayload,
+  SessionSlot,
+  TrackedQueuedMessage,
+} from "./types.js";
 
 const MAX_TOOL_OUTPUT_LEN = 4_000;
 
@@ -103,7 +109,8 @@ export function buildSummaryFromDisk(info: SessionInfo, meta: SessionMetaStore):
   };
 }
 
-export interface SessionEventHost {
+type ReceiptSources = Pick<CocoBridgeOptions, "operations" | "pluginHost">;
+export interface SessionEventHost extends ReceiptSources {
   meta: SessionMetaStore;
   providers: import("../providers.js").ProviderController;
   dataSnapshots?: DataSnapshotStore;
@@ -117,6 +124,38 @@ export interface SessionEventHost {
   finishTitle(slot: SessionSlot, succeeded: boolean): void;
 }
 
+// A live run is rendered from deltas only. At settlement replace its optimistic
+// rows with the same Pi entries used on reload, not a concatenated turn string.
+type Entry = ReturnType<SessionSlot["sessionManager"]["getBranch"]>[number];
+function project(entries: Entry[], sources: ReceiptSources) {
+  return normalizeMessages(
+    entries.flatMap((entry) =>
+      entry.type === "message" ? [{ ...entry.message, id: entry.id }] : [],
+    ),
+    sources.operations,
+    sources.pluginHost?.listOpenUIComponents(),
+  );
+}
+
+function runEntries(slot: SessionSlot) {
+  const entries: Entry[] = [];
+  if (!slot.run) return entries;
+  let entry = slot.sessionManager.getLeafEntry();
+  while (entry && entry.id !== slot.run.previousLeaf) {
+    entries.push(entry);
+    entry = entry.parentId ? slot.sessionManager.getEntry(entry.parentId) : undefined;
+  }
+  return entries.reverse();
+}
+
+export function snapshotMessages(slot: SessionSlot, sources: ReceiptSources) {
+  const active = new Set(runEntries(slot).map((entry) => entry.id));
+  const history = slot.sessionManager
+    .buildContextEntries()
+    .filter((entry) => !active.has(entry.id));
+  return project(history, sources).concat(slot.run?.users ?? []);
+}
+
 function settleTurn(
   host: SessionEventHost,
   slot: SessionSlot,
@@ -125,6 +164,10 @@ function settleTurn(
   const { sessionId } = slot;
   host.clearStartTimer(slot);
   const finishedTurnId = slot.activeTurnId;
+  const transcript = slot.run && {
+    optimisticIds: slot.run.users.map((user) => user.id),
+    messages: project(runEntries(slot), host),
+  };
   const last = slot.session.messages.at(-1);
   // Pi can resolve prompt() with a terminal assistant error rather than rejecting.
   const failed = !event.aborted && last?.role === "assistant" && last.stopReason === "error";
@@ -167,6 +210,7 @@ function settleTurn(
     type: "turn_end",
     sessionId,
     turnId: finishedTurnId,
+    transcript,
     stopReason: event.aborted ? "aborted" : failed ? "error" : "completed",
   });
   if (failed && slot.lastTurnFailure)
@@ -239,7 +283,9 @@ export function handlePiSessionEvent(
   switch (event.type) {
     case "agent_start": {
       host.clearStartTimer(slot);
+      const run = slot.run ?? { previousLeaf: slot.sessionManager.getLeafId(), users: [] };
       host.resetSlotTurn(slot);
+      slot.run = run;
       slot.activeTurnId = randomUUID();
       slot.lastProviderStatus = undefined;
       slot.lastError = undefined;
@@ -279,6 +325,7 @@ export function handlePiSessionEvent(
           };
           slot.updatedAt = userMessage.timestamp;
           slot.messageCount += 1;
+          slot.run?.users.push(userMessage);
           host.emit({ type: "user_message", sessionId, message: userMessage });
           host.emitQueueUpdated(slot);
           host.emitSessionUpdated(slot);

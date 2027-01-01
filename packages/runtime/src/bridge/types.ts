@@ -17,6 +17,7 @@ import type { DomainDb } from "../domain/storage/db.js";
 import type {
   ActiveModel,
   ApprovalRecord,
+  ChatMessage,
   ClientCapabilities,
   CocoEvent,
   QueuedMessage,
@@ -49,6 +50,8 @@ export interface SessionSlot {
   unsubscribe: () => void;
   status: SessionStatus;
   activeTurnId: string;
+  // The whole Pi run, including any queued user messages delivered before settlement.
+  run?: { previousLeaf: string | null; users: ChatMessage[] };
   lastProviderStatus?: number;
   activeTurnText: string;
   activeTurnThinking: string;

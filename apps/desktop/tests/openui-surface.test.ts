@@ -6,7 +6,6 @@ import { z } from "zod/v4";
 import { filterUnreferencedPinnedTools } from "../renderer/components/chat/MessageTranscript";
 import { deriveCardActionId } from "../renderer/genui/card-context";
 import {
-  COCO_OPENUI_SYSTEM_PROMPT,
   cocoOpenUILibrary,
   getActiveOpenUILibrary,
   listOpenUIComponentNamesByOwner,
@@ -52,9 +51,6 @@ describe("SurfaceStateStore", () => {
 
 describe("cocoOpenUILibrary", () => {
   it("parses built-in components cleanly using strict positional OpenUI Lang", () => {
-    expect(COCO_OPENUI_SYSTEM_PROMPT).toContain("Card");
-    expect(COCO_OPENUI_SYSTEM_PROMPT).toContain("expectedPreimageHash");
-
     const parser = createParser(cocoOpenUILibrary.toJSONSchema(), cocoOpenUILibrary.root);
     const program = [
       'root = Card("Item #101", "Ready for review", ["sys-a:scope-a:Item/101"], "ref_abc", "hash123", [notice, kv, tbl, chart, diff, rec, sf, form, bar])',
@@ -167,6 +163,7 @@ describe("OpenUI helpers and collision safety", () => {
       argsSummary: "{}",
       output: "{}",
       status: "completed",
+      outcome: "confirmed",
       dataRef,
       uiHint: { view, pinned: true, operationId },
     });
@@ -189,7 +186,7 @@ describe("OpenUI helpers and collision safety", () => {
     );
     expect(filtered.map((t) => t.toolCallId)).toEqual(["t2", "custom", "t3", "t4", "t5"]);
 
-    // When the Agent composes bespoke OpenUI widget(s) owned by `hint.system`, hide the monolithic fallback card.
+    // Only an associated answer widget can replace this operation’s fallback.
     const composedSegments = splitMessageSegments(
       '```openui\nroot = Card("深圳天气", null, [], null, null, [hero])\nhero = WeatherHero("深圳", false)\n```',
     );
@@ -202,7 +199,18 @@ describe("OpenUI helpers and collision safety", () => {
             pinned: true,
             ownerId: "studio.weather",
             system: "forecast",
+            answerWidgets: ["WeatherHero"],
             operationId: "studio.weather.current",
+          },
+        },
+        {
+          ...makeTool("unrelated", "record", "ref_other", "studio.weather.other"),
+          uiHint: {
+            view: "record",
+            pinned: true,
+            ownerId: "studio.weather",
+            operationId: "studio.weather.other",
+            answerWidgets: ["WeatherHourly"],
           },
         },
       ],
@@ -210,7 +218,7 @@ describe("OpenUI helpers and collision safety", () => {
       (opId) => opId === "studio.weather.current",
       (owner) => (owner === "studio.weather" ? ["WeatherHero", "WeatherHourly"] : []),
     );
-    expect(composedFiltered).toEqual([]);
+    expect(composedFiltered.map((t) => t.toolCallId)).toEqual(["unrelated"]);
 
     // Deduplicate repeated identical read-only pinned calls (keep latest), never dropping recovery/auth.
     const dupes = filterUnreferencedPinnedTools(

@@ -1,4 +1,4 @@
-import { pluginViewOwner } from "@coco/app-protocol";
+import { pluginViewLink, pluginViewOwner } from "@coco/app-protocol";
 import { ArrowUpRight } from "lucide-react";
 import { createContext, useContext, useId, useSyncExternalStore } from "react";
 import { getAppViewsVersion, resolveAppView, subscribeAppViews } from "@/lib/app-views";
@@ -13,6 +13,9 @@ export const AnswerEntry = createContext<{
   onAction: (action: CocoUIAction) => void;
 } | null>(null);
 
+// One block can contain several identical drafts in different OpenUI statements.
+export const AnswerStatement = createContext<string | undefined>(undefined);
+
 export function PluginAnswerLink({
   owner,
   id,
@@ -23,9 +26,11 @@ export function PluginAnswerLink({
   draft?: Record<string, unknown>;
 }) {
   const answer = useContext(AnswerEntry);
+  const statement = useContext(AnswerStatement);
   const linkId = useId();
-  if (!answer || !/^[a-z][a-z0-9-]{0,47}$/.test(id)) return null;
-  const uri = `coco://ui/plugins/${owner}/${id}`;
+  useSyncExternalStore(subscribeAppViews, getAppViewsVersion, getAppViewsVersion);
+  const uri = pluginViewLink(owner, id);
+  if (!answer || !uri) return null;
   const view = resolveAppView(uri, draft ? "draft" : undefined)?.view;
   if (view?.presentation !== "inline" || pluginViewOwner(view.route.path) !== owner)
     return <span>此入口不可用</span>;
@@ -48,7 +53,7 @@ export function PluginAnswerLink({
         if (action.layer === "local" && action.type === "open_view")
           answer.onAction({
             ...action,
-            entry: { draft: seed, linkId, source: JSON.stringify([answer.source(), seed]) },
+            entry: { draft: seed, linkId, source: JSON.stringify([answer.source(), statement]) },
           });
       }}
     />

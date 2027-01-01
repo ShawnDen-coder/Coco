@@ -4,6 +4,28 @@ import { hasStartedSession, initialCocoState, reduceCocoEvent } from "../rendere
 const ts = "2026-12-27T15:00:00.000Z";
 
 describe("reduceCocoEvent", () => {
+  it("replaces only optimistic rows with the settled Pi message sequence", () => {
+    const user = { id: "u", role: "user" as const, text: "Hi", timestamp: ts };
+    const old = { ...user, id: "old" };
+    const answer = { ...user, id: "a1", role: "assistant" as const, text: "reply" };
+    const messages = [user, answer, { ...user, id: "u2" }, { ...answer, id: "a2" }];
+    const prev = {
+      ...initialCocoState,
+      messages: [old, { ...user, id: "local1" }, { ...user, id: "local2" }],
+      activeTurnId: "run",
+      activeTurnText: "replyreply",
+    };
+    const next = reduceCocoEvent(prev, {
+      type: "turn_end",
+      turnId: "run",
+      stopReason: "completed",
+      seq: 4,
+      ts,
+      transcript: { optimisticIds: ["local1", "local2"], messages },
+    });
+    expect(next.messages).toEqual([old, ...messages]);
+    expect(next.activeTurnText).toBe("");
+  });
   it("keeps the current turn intact when old tools and completion events arrive", () => {
     const state = {
       ...initialCocoState,
