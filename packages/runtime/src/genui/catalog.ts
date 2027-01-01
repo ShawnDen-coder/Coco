@@ -86,6 +86,28 @@ export function formatAppViewPrompt(routes: readonly AppViewRoute[], openui: boo
     .join("\n");
 }
 
+export function selectAnswerWidgets(
+  entries: readonly OpenUIComponentCatalogEntry[],
+  owners: ReadonlySet<string | undefined>,
+  installed?: readonly { ownerId: string; name: string }[],
+) {
+  const selected: OpenUIComponentCatalogEntry[] = [];
+  const available = installed && new Set(installed.map((w) => `${w.ownerId}:${w.name}`));
+  for (const entry of entries) {
+    if (
+      !entry.ownerId ||
+      !owners.has(entry.ownerId) ||
+      (available && !available.has(`${entry.ownerId}:${entry.name}`))
+    )
+      continue;
+    if (Buffer.byteLength(formatPluginComponentGroups([...selected, entry]).join("\n")) > 4096)
+      continue;
+    selected.push(entry);
+    if (selected.length === 8) break;
+  }
+  return selected;
+}
+
 export function formatCoreOpenUIPrompt(
   skillNote = "",
   extensionComponents: readonly OpenUIComponentCatalogEntry[] = [],
@@ -99,23 +121,13 @@ export function formatCoreOpenUIPrompt(
     const note = group.notes?.join(" ") ?? "";
     return `${group.name}: ${sigs.join("; ")}.${note ? ` (${note})` : ""}`;
   });
-  // Budget complete signatures and examples; never truncate a positional expression.
-  const selected: OpenUIComponentCatalogEntry[] = [];
-  let pluginLines: string[] = relevantOwners
-    ? []
-    : formatPluginComponentGroups(extensionComponents);
-  if (relevantOwners)
-    for (const entry of extensionComponents) {
-      if (!entry.ownerId || !relevantOwners.has(entry.ownerId)) continue;
-      const candidate = formatPluginComponentGroups([...selected, entry]);
-      if (Buffer.byteLength(candidate.join("\n")) > 4096) continue;
-      selected.push(entry);
-      pluginLines = candidate;
-      if (selected.length === 8) break;
-    }
+  const pluginLines = formatPluginComponentGroups(
+    relevantOwners ? selectAnswerWidgets(extensionComponents, relevantOwners) : extensionComponents,
+  );
   return [
     "[Client Capability] This client renders OpenUI Lang inside ```openui fenced blocks.",
     `Use Markdown for prose and \`\`\`openui when structured cards, tables, charts, diffs, schemas, forms, recovery cards, or plugin composable widgets add clear value.`,
+    "Prefer core widgets for ordinary answers. Use only listed plugin widgets for specialized presentations of this turn's results or explicit entry points to review a new draft. For ongoing editing, management or live browsing, offer a registered app link; never invent plugin fences or put drafts, secrets, selections or authorization in URLs. Never replace a filtered result with a live view.",
     OPENUI_TOOL_RESULT_GUIDANCE,
     "CRITICAL SYNTAX: Put ```openui alone on its own line, then write ONE OpenUI statement per line, then put the closing ``` alone on its own line (never inline after ```openui). Arguments are STRICTLY POSITIONAL (never use `name=value` named arguments and never wrap args in `{...}`). Use `null` to skip optional slots; `*` marks required fields that cannot be `null`; array fields like `entityUris` and `children` must be `[...]` or `null` (never a string).",
     `Core Component Groups:\n${coreGroupLines.join("\n")}`,

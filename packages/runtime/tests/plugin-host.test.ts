@@ -16,7 +16,7 @@ import {
 } from "../src/domain/plugin-manifest.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
 import { createUiActionRegistry } from "../src/domain/ui-actions.js";
-import { formatCoreOpenUIPrompt } from "../src/genui/catalog.js";
+import { formatCoreOpenUIPrompt, selectAnswerWidgets } from "../src/genui/catalog.js";
 
 describe("operation ownership", () => {
   it("rejects duplicate IDs without disturbing the active owner", () => {
@@ -234,6 +234,14 @@ describe("PluginHost server facet lifecycle", () => {
       }));
       expect(formatCoreOpenUIPrompt("", many, new Set())).toBe(formatCoreOpenUIPrompt(""));
       const selected = formatCoreOpenUIPrompt("", many, new Set(["example.widgets"]));
+      const owners = new Set(["example.widgets"]);
+      expect(selectAnswerWidgets(many, owners, [])).toEqual([]);
+      expect(
+        selectAnswerWidgets(many, owners, [
+          { ownerId: "other", name: "Widget1" },
+          { ownerId: "example.widgets", name: "Widget99" },
+        ]).map((w) => w.name),
+      ).toEqual(["Widget99"]);
       expect(selected).toContain("Widget0(");
       expect(selected).not.toContain("Widget99(");
       expect(

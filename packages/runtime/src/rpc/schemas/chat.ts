@@ -9,6 +9,10 @@ import { UiActionStateDtoSchema } from "./domain.js";
 
 export const ClientCapabilitiesSchema = z.object({
   genui: z.enum(["openui", "none"]).default("none"),
+  widgets: z
+    .array(z.object({ ownerId: z.string().min(1).max(120), name: z.string().min(1).max(64) }))
+    .max(512)
+    .optional(),
   enabledMcpServers: z.array(z.string().min(1)).optional(),
   appViews: z
     .array(z.custom<AppViewRoute>(isAppViewRoute))

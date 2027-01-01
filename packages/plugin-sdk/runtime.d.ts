@@ -81,6 +81,8 @@ interface UiActionHandlerDef<TParams, User> {
   }): Promise<unknown>;
 }
 interface ComponentSpec {
+  /** Which results this widget can present. [] means no tool recommendations. */
+  operations?: string[];
   name: string;
   description: string;
   group?: string;
