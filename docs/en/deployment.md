@@ -33,12 +33,12 @@ Identify the directory you need to back up. Coco chooses in this order:
 
 If the old directory is nonempty and the new location contains `coco.sqlite`, startup stops. Back up both copies and set `DATA_DIR` to the one you want. Coco does not merge them.
 
-| Location                           | Contents and precautions                                                                              |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `coco.sqlite`                      | Local state, approvals and audit records. Copying only the database misses sessions and plugin files. |
-| `AGENTS.md`, `brain/`              | Personal instructions, working files and memory. The older `brain/AGENTS.md` still works.             |
-| `agent/sessions/`, `agent/skills/` | Sessions and personal skills. Enabled plugins can provide skills too.                                 |
-| `secrets/`                         | Credentials protected by the desktop app. Do not share this directory or commit backups.              |
+| Location                           | Contents and precautions                                                                                                                             |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `coco.sqlite`                      | Local state, approvals, audit records, plugin settings and encrypted plugin credentials. Copying only the database misses sessions and plugin files. |
+| `AGENTS.md`, `brain/`              | Personal instructions, working files and memory. The older `brain/AGENTS.md` still works.                                                            |
+| `agent/sessions/`, `agent/skills/` | Pi JSONL sessions and personal skills. SQLite stores session metadata such as pinned state.                                                          |
+| `secrets/`                         | Model credentials protected by the desktop app. Do not share this directory or commit backups.                                                       |
 
 Coco does not automatically load standalone Pi CLI settings, ancestor instructions, shared skills, extensions or prompt templates. Separate directories prevent accidental loading. They do not sandbox file access by authorized tools.
 
@@ -61,6 +61,6 @@ $env:DATA_DIR = Join-Path $HOME "Coco-Imported"
 ```
 
 3. In the system picker, select the backup folder directly containing `coco.sqlite`. Coco checks and upgrades a temporary copy. A runtime lock, symbolic links, team ownership or mixed identities stop the import.
-4. Reconnect models and plugins. Check sessions, plugin state and schedules. Import excludes `secrets/` and old browser preferences. It does not rewrite absolute paths in old messages.
+4. Reconnect models and plugins. Check sessions, plugin state and schedules. Import excludes `secrets/`, plugin connections, `backups/` and old browser preferences. It does not rewrite absolute paths in old messages.
 
 This example sets `DATA_DIR` for the current terminal only. Specify the same path on subsequent launches or Coco will use its normal directory selection rules.
