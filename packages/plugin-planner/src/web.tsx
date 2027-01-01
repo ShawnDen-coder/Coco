@@ -30,12 +30,22 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
     const React = host.React;
     const icons = createPlannerIcons(React);
     const Workbench = createPlannerWorkbench(host.React, host);
-    const cards = createPlannerOpenUICards(host.React, host.invokeOperation);
+    const cards = createPlannerOpenUICards(host.React, host);
+    builder.appView?.(
+      {
+        id: "planner",
+        title: "日程与看板",
+        presentation: "workspace",
+        parameters: { date: "date?" },
+        description: "打开完整日历与看板，管理本地计划。仅查询日程时使用本次查询结果。",
+      },
+      ({ params }) => <Workbench initialDate={params.date} />,
+    );
 
     builder.sidebarNavItem({
       id: "planner",
       label: "日程与看板",
-      description: "统一甘特图日历与单日待办看板（Phase 1 本地只读态）",
+      description: "查看日历和看板，调整本地计划。",
       icon: icons.CalendarRange,
       defaultVisible: true,
       order: 45,
@@ -48,15 +58,15 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
       isActive: (ctx) => ctx.activeView === "planner",
     });
 
-    // Manual ```planner-card JSON block renderer.
+    // Older messages share the same answer components and snapshot policy.
     builder.blockRenderer(PLANNER_BLOCK_LANG, (props) => {
-      let spec: PlannerCardProps = {};
-      if (props.closed && props.code?.trim()) {
-        try {
-          spec = JSON.parse(props.code);
-        } catch {
-          spec = {};
-        }
+      if (!props.closed) return <span role="status">正在生成日程…</span>;
+      let spec: PlannerCardProps;
+      try {
+        spec = JSON.parse(props.code);
+        if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw Error();
+      } catch {
+        return <span role="alert">无法读取日程参数，请重新查询。</span>;
       }
       if (spec.kind === "board") {
         return (
