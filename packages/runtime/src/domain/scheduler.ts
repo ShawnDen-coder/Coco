@@ -158,55 +158,12 @@ function rowToRun(row: JobRunRow): JobRunSummary {
   };
 }
 
-/**
- * In-process single-instance scheduler backed by SQLite `jobs` and `job_runs` via Drizzle ORM.
- * Guarantees:
- * - at-most-once enqueue per `(job_id, scheduled_for)` via UNIQUE constraint
- * - monotonic `fencing_token` checked on every lease renewal and completion write
- * - crash recovery marks read-only runs `aborted` and write runs `interrupted_unknown`
- */
-export function createScheduler(options: SchedulerOptions): Scheduler {
-  const { domainDb } = options;
-  const workerId = options.workerId ?? `worker-${randomUUID().slice(0, 8)}`;
-  const leaseDurationMs = options.leaseDurationMs ?? DEFAULT_LEASE_MS;
-  const maxConcurrentRuns = options.maxConcurrentRuns ?? DEFAULT_MAX_CONCURRENT_RUNS;
-  const maxCatchUpRuns = options.maxCatchUpRuns ?? DEFAULT_MAX_CATCH_UP_RUNS;
-  const tickIntervalMs = options.tickIntervalMs ?? DEFAULT_SCHEDULER_TICK_INTERVAL_MS;
-  const now = options.now ?? (() => Date.now());
-
-  // Standalone embedders can supply job callbacks instead of a live domain registry.
-  const callbacks = options.resolveOperation
-    ? undefined
-    : new Map<string, RegisteredJobOperation>();
-  const resolveOperation = options.resolveOperation ?? ((id: string) => callbacks?.get(id));
-  const activeControllers = new Map<
-    string,
-    { controller: AbortController; hasWrites: boolean; promise: Promise<void> }
-  >();
-  let timer: NodeJS.Timeout | undefined;
-  let stopping = false;
-
-  const insertRunIfAbsent = (
-    jobId: string,
-    scheduledFor: string,
-    triggerSource: "schedule" | "manual",
-  ): JobRunRow | null => {
-    const runId = randomUUID();
-    const res = domainDb.orm
-      .insert(jobRuns)
-      .values({ runId, jobId, scheduledFor, triggerSource, status: "pending", fencingToken: 0 })
-      .onConflictDoNothing()
-      .run();
-    if (Number(res.changes) === 0) return null;
-    return domainDb.orm.select().from(jobRuns).where(eq(jobRuns.runId, runId)).get() ?? null;
-  };
-
-  const getJobRow = (jobId: string): JobRow => {
-    const row = domainDb.orm.select().from(jobs).where(eq(jobs.jobId, jobId)).get();
-    if (!row) throw new AppError("NOT_FOUND", `Job not found: ${jobId}`);
-    return row;
-  };
-
+function createRunLeases(
+  domainDb: DomainDb,
+  workerId: string,
+  leaseDurationMs: number,
+  now: () => number,
+) {
   const claimRun = (runId: string, claimant = workerId): JobRunSummary | null => {
     return domainDb.runTransaction(() => {
       const nowMs = now();
@@ -307,6 +264,63 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       return true;
     });
   };
+  return { claimRun, renewLease, settleRun };
+}
+/**
+ * In-process single-instance scheduler backed by SQLite `jobs` and `job_runs` via Drizzle ORM.
+ * Guarantees:
+ * - at-most-once enqueue per `(job_id, scheduled_for)` via UNIQUE constraint
+ * - monotonic `fencing_token` checked on every lease renewal and completion write
+ * - crash recovery marks read-only runs `aborted` and write runs `interrupted_unknown`
+ */
+export function createScheduler(options: SchedulerOptions): Scheduler {
+  const { domainDb } = options;
+  const workerId = options.workerId ?? `worker-${randomUUID().slice(0, 8)}`;
+  const leaseDurationMs = options.leaseDurationMs ?? DEFAULT_LEASE_MS;
+  const maxConcurrentRuns = options.maxConcurrentRuns ?? DEFAULT_MAX_CONCURRENT_RUNS;
+  const maxCatchUpRuns = options.maxCatchUpRuns ?? DEFAULT_MAX_CATCH_UP_RUNS;
+  const tickIntervalMs = options.tickIntervalMs ?? DEFAULT_SCHEDULER_TICK_INTERVAL_MS;
+  const now = options.now ?? (() => Date.now());
+
+  // Standalone embedders can supply job callbacks instead of a live domain registry.
+  const callbacks = options.resolveOperation
+    ? undefined
+    : new Map<string, RegisteredJobOperation>();
+  const resolveOperation = options.resolveOperation ?? ((id: string) => callbacks?.get(id));
+  const activeControllers = new Map<
+    string,
+    { controller: AbortController; hasWrites: boolean; promise: Promise<void> }
+  >();
+  let timer: NodeJS.Timeout | undefined;
+  let stopping = false;
+
+  const insertRunIfAbsent = (
+    jobId: string,
+    scheduledFor: string,
+    triggerSource: "schedule" | "manual",
+  ): JobRunRow | null => {
+    const runId = randomUUID();
+    const res = domainDb.orm
+      .insert(jobRuns)
+      .values({ runId, jobId, scheduledFor, triggerSource, status: "pending", fencingToken: 0 })
+      .onConflictDoNothing()
+      .run();
+    if (Number(res.changes) === 0) return null;
+    return domainDb.orm.select().from(jobRuns).where(eq(jobRuns.runId, runId)).get() ?? null;
+  };
+
+  const getJobRow = (jobId: string): JobRow => {
+    const row = domainDb.orm.select().from(jobs).where(eq(jobs.jobId, jobId)).get();
+    if (!row) throw new AppError("NOT_FOUND", `Job not found: ${jobId}`);
+    return row;
+  };
+
+  const { claimRun, renewLease, settleRun } = createRunLeases(
+    domainDb,
+    workerId,
+    leaseDurationMs,
+    now,
+  );
 
   const dispatchClaimedRun = (run: JobRunSummary, job: JobRow) => {
     const op = resolveOperation(job.operationId);
