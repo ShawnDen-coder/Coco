@@ -5,11 +5,7 @@ import { pathToFileURL } from "node:url";
 import { languages, localizedPages } from "../docs/pages.mjs";
 
 const DOC_PAIRS = [
-  ["docs/index.md", "docs/en/index.md"],
-  ["docs/architecture.md", "docs/en/architecture.md"],
-  ["docs/providers.md", "docs/en/providers.md"],
-  ["docs/deployment.md", "docs/en/deployment.md"],
-  ["docs/verification.md", "docs/en/verification.md"],
+  ...localizedPages("zh").map(({ key }) => [`docs/${key}.md`, `docs/en/${key}.md`]),
   ["verification/README.md", "verification/README.zh-CN.md"],
 ];
 
@@ -47,15 +43,6 @@ export function checkDocs(rootDir = process.cwd()) {
   const errors = [];
   const validRoutes = collectValidRoutes();
   const checkFile = (relPath) => existsSync(resolve(rootDir, relPath));
-
-  // Verify every page declared in docs/pages.mjs has both zh and en Markdown sources.
-  for (const page of localizedPages("zh")) {
-    const key = page.key;
-    const zhPath = key === "index" ? "docs/index.md" : `docs/${key}.md`;
-    const enPath = key === "index" ? "docs/en/index.md" : `docs/en/${key}.md`;
-    if (!checkFile(zhPath)) errors.push(`Missing Chinese docs page: ${zhPath}`);
-    if (!checkFile(enPath)) errors.push(`Missing English docs page: ${enPath}`);
-  }
 
   for (const [leftRel, rightRel] of DOC_PAIRS) {
     if (!checkFile(leftRel)) {
