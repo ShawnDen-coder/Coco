@@ -11,6 +11,7 @@ for (const inline of [true, false])
       createElement: (type, props, ...children) => ({ type, props, children }),
       useState: (initial) => [initial, () => {}],
       useCallback: (fn) => fn,
+      useRef: (current) => ({ current }),
       useEffect: (fn) => effects.push(fn),
     };
     const Alerts = createWeatherAlerts(react, async (id) => {
