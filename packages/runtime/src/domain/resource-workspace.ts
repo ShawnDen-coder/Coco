@@ -81,6 +81,7 @@ export class ResourceWorkspace {
     readonly page: Page,
     readonly catalog: ResourceCatalog,
     onChange: (row: ResourceRow) => void,
+    readonly exclusive = false,
   ) {
     this.draft = new DraftHistory(
       page.origin.resource.action?.inputs ?? [],

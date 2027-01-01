@@ -234,6 +234,22 @@ describe("Working draft and proposal versions", () => {
     await h.api.discard(work);
     await expect(h.api.read(work)).rejects.toThrow();
   });
+  it("keeps temporary selections exclusive and rejects a draft edited after handoff", async () => {
+    const h = await harness();
+    const { page, work, a, edit } = await h.open();
+    const input = { ...session, dataRef: page.dataRef, pageRef: page.pageRef ?? "" };
+    await expect(h.api.open({ ...input, exclusive: true })).rejects.toThrow(/workspace/);
+    const { contextRef } = await h.api.handoff({ ...work, rowRefs: [a], viewId: "review" });
+    const take = () => h.api.takeContext({ ...session, owner, viewId: "review", contextRef });
+    await edit(14);
+    await expect(take()).rejects.toThrow(/STALE_DRAFT/);
+    await expect(take()).rejects.toThrow(/unavailable/);
+    await h.api.discard(work);
+    const temp = await h.api.open({ ...input, exclusive: true });
+    await expect(h.api.open(input)).rejects.toThrow(/workspace/);
+    await h.api.discard({ ...session, workspaceRef: temp.workspaceRef });
+    expect((await h.api.open(input)).workspaceRef).not.toBe(temp.workspaceRef);
+  });
   it("rotates receipts when the same entity changes while a turn is consuming them", async () => {
     const h = await harness();
     const receipt = {
