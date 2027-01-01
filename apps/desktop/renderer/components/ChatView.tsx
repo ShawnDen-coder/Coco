@@ -56,125 +56,11 @@ function ViewFallback() {
   return <ViewPaneSkeleton />;
 }
 
-export function ChatView({
-  appPrefs,
-  onChangeAppPrefs,
-  state,
-  onSend,
-  onWithdrawQueued,
-  onDispatchQueued,
-  onStop,
-  onSelectModel,
-  onResolveApproval,
-  onSubmitUiAction,
-  onUploadFile,
-  onRefresh,
-  onClearError,
-  onCreateSession,
-  onSelectSession,
-  onRenameSession,
-  onArchiveSession,
-  onPinSession,
-  onDeleteSession,
-}: {
-  appPrefs: AppPreferences;
-  onChangeAppPrefs: (next: AppPreferences) => void;
-  state: CocoState;
-  onSend: (
-    text: string,
-    options?: {
-      mode?: "auto" | "steer" | "follow_up" | "interrupt";
-      attachments?: AttachmentRef[];
-      enabledMcpServers?: string[];
-    },
-  ) => Promise<boolean>;
-  onWithdrawQueued: (itemId: string) => Promise<QueuedMessage | undefined>;
-  onDispatchQueued: (itemId: string, mode?: "auto" | "interrupt") => Promise<boolean>;
-  onStop: () => Promise<void>;
-  onSelectModel: (selection: SelectModelInput) => Promise<void>;
-  onResolveApproval: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
-  onSubmitUiAction: (payload: UiActionPayload) => Promise<void>;
-  onUploadFile: (file: File) => Promise<AttachmentRef>;
-  onRefresh: () => Promise<void>;
-  onClearError?: () => void;
-  onCreateSession: () => Promise<void>;
-  onSelectSession: (sessionId: string) => Promise<void>;
-  onRenameSession: (sessionId: string, title: string) => Promise<void>;
-  onArchiveSession: (sessionId: string, archived: boolean) => Promise<void>;
-  onPinSession: (sessionId: string, pinned: boolean) => Promise<void>;
-  onDeleteSession: (sessionId: string) => Promise<void>;
-}) {
-  const [sidebarPrefs, setSidebarPrefs] = useState<SidebarPreferences>(() =>
-    loadSidebarPreferences(),
-  );
-  const [theme, setTheme] = useState<ThemePreference>(() => readThemePreference());
-  const [activeView, setActiveView] = useState<WorkspaceView>("chat");
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+function useAppViewNavigation(state: CocoState, activeView: WorkspaceView) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsDestination, setSettingsDestination] =
     useState<SettingsDestination>("preferences");
-  const [showScrollToLatest, setShowScrollToLatest] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [composerHeight, setComposerHeight] = useState(116);
-  const [dragActive, setDragActive] = useState(false);
-  const [mcpSelection, setMcpSelection] = useState<{ sessionId: string; servers?: string[] }>();
-  const enabledMcpServers = useMemo(
-    () =>
-      mcpSelection?.sessionId === state.sessionId
-        ? mcpSelection.servers
-        : readSessionMcpSelection(state.sessionId),
-    [mcpSelection, state.sessionId],
-  );
-  const handleChangeEnabledMcpServers = (next: string[] | undefined) => {
-    setMcpSelection({ sessionId: state.sessionId, servers: next });
-    writeSessionMcpSelection(state.sessionId, next);
-  };
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const dragCounterRef = useRef(0);
-  const scrollContainerRef = useRef<HTMLElement>(null);
-  const pinnedToBottomRef = useRef(true);
-  const scrollBySessionRef = useRef<Record<string, { top: number; pinned: boolean }>>({});
-  const endRef = useRef<HTMLDivElement>(null);
-
-  const {
-    input,
-    attachments,
-    sendMode,
-    setInput,
-    setDraftForSession,
-    setSessionAttachments,
-    setSendMode,
-    consumeSubmitted,
-    prependDraft,
-  } = useChatDrafts(state.sessionId, appPrefs.defaultSendMode);
-
-  const isRunning = state.status === "running" || state.status === "waiting_approval";
-
-  const backgroundActivity = useMemo(() => {
-    let waiting = false;
-    let running = false;
-    let unread = false;
-    for (const s of state.sessions) {
-      if (s.sessionId === state.sessionId) continue;
-      if (s.status === "waiting_approval") waiting = true;
-      else if (s.status === "running") running = true;
-      else if (s.unread && !s.archived) unread = true;
-    }
-    return { waiting, running, unread };
-  }, [state.sessions, state.sessionId]);
-
-  const handleChangeSidebarPrefs = (next: SidebarPreferences) => {
-    setSidebarPrefs(next);
-    saveSidebarPreferences(next);
-  };
-
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   const openSettings = useCallback((destination: SettingsDestination = "preferences") => {
@@ -229,6 +115,360 @@ export function ChatView({
     },
     [openSettings, state.sessionId],
   );
+  return {
+    settingsOpen,
+    settingsDestination,
+    openSettings,
+    closeSettings,
+    pluginView,
+    setOpened,
+    openView,
+    inspectorOpen,
+    setInspectorOpen,
+  };
+}
+
+function useChatScroll(state: CocoState) {
+  const [showScrollToLatest, setShowScrollToLatest] = useState(false);
+  const scrollContainerRef = useRef<HTMLElement>(null);
+  const pinnedToBottomRef = useRef(true);
+  const scrollBySessionRef = useRef<Record<string, { top: number; pinned: boolean }>>({});
+  const endRef = useRef<HTMLDivElement>(null);
+  const prevSessionIdRef = useRef(state.sessionId);
+  useEffect(() => {
+    if (prevSessionIdRef.current !== state.sessionId) {
+      const prevId = prevSessionIdRef.current;
+      const el = scrollContainerRef.current;
+      if (prevId && el) {
+        scrollBySessionRef.current[prevId] = {
+          top: el.scrollTop,
+          pinned: pinnedToBottomRef.current,
+        };
+      }
+      prevSessionIdRef.current = state.sessionId;
+
+      const saved = scrollBySessionRef.current[state.sessionId];
+      if (saved && !saved.pinned && el) {
+        pinnedToBottomRef.current = false;
+        setShowScrollToLatest(true);
+        const frame = requestAnimationFrame(() => {
+          if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = saved.top;
+          }
+        });
+        return () => cancelAnimationFrame(frame);
+      } else {
+        pinnedToBottomRef.current = true;
+        setShowScrollToLatest(false);
+        endRef.current?.scrollIntoView({ behavior: "auto" });
+      }
+    }
+  }, [state.sessionId]);
+
+  const scrollKey = `${state.sessionId}:${state.messages.length}:${state.activeTurnText.length}:${state.pendingApprovals.length}`;
+  const scrollRafRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!scrollKey || !pinnedToBottomRef.current) return;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      if (pinnedToBottomRef.current) {
+        endRef.current?.scrollIntoView({ behavior: "auto" });
+      }
+    });
+  }, [scrollKey]);
+  useEffect(
+    () => () => {
+      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
+    },
+    [],
+  );
+
+  const handleScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    pinnedToBottomRef.current = pinned;
+    setShowScrollToLatest(!pinned);
+    if (state.sessionId) {
+      scrollBySessionRef.current[state.sessionId] = { top: el.scrollTop, pinned };
+    }
+  };
+
+  const scrollToLatest = () => {
+    pinnedToBottomRef.current = true;
+    setShowScrollToLatest(false);
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
+  const pinSubmitted = (sessionId: string) => {
+    if (sessionId !== prevSessionIdRef.current) return;
+    pinnedToBottomRef.current = true;
+    setShowScrollToLatest(false);
+  };
+  return {
+    showScrollToLatest,
+    scrollContainerRef,
+    endRef,
+    handleScroll,
+    scrollToLatest,
+    pinSubmitted,
+  };
+}
+
+type ChatProps = Parameters<typeof ChatView>[0];
+type DraftActions = ReturnType<typeof useChatDrafts>;
+function useChatAttachments(
+  sessionId: string,
+  activeView: WorkspaceView,
+  onUploadFile: ChatProps["onUploadFile"],
+  setSessionAttachments: DraftActions["setSessionAttachments"],
+) {
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragCounterRef = useRef(0);
+  const activeSession = useRef(sessionId);
+  useLayoutEffect(() => {
+    activeSession.current = sessionId;
+    setUploadError(null);
+  }, [sessionId]);
+  const uploadFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    const targetSessionId = sessionId;
+    setUploadError(null);
+    setUploading(true);
+    try {
+      const uploaded: AttachmentRef[] = [];
+      for (const file of files) {
+        uploaded.push(await onUploadFile(file));
+      }
+      setSessionAttachments(targetSessionId, (prev) => [...prev, ...uploaded]);
+    } catch (err) {
+      if (activeSession.current === targetSessionId)
+        setUploadError(getErrorMessage(err, "上传失败"));
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+  const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
+    if (activeView !== "chat" || !e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    dragCounterRef.current += 1;
+    setDragActive(true);
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (activeView !== "chat" || !e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) setDragActive(false);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (activeView !== "chat") return;
+    e.preventDefault();
+    dragCounterRef.current = 0;
+    setDragActive(false);
+    if (e.dataTransfer.files.length > 0) {
+      void uploadFiles(Array.from(e.dataTransfer.files));
+    }
+  };
+  function clearDrag() {
+    setDragActive(false);
+    dragCounterRef.current = 0;
+  }
+  return {
+    fileInputRef,
+    uploadFiles,
+    uploadError,
+    setUploadError,
+    uploading,
+    dragActive,
+    clearDrag,
+    handleDragEnter,
+    handleDragLeave,
+    handleDrop,
+  };
+}
+function useChatSubmission(
+  state: CocoState,
+  onSend: ChatProps["onSend"],
+  drafts: DraftActions,
+  enabledMcpServers: string[] | undefined,
+  pinSubmitted: (sessionId: string) => void,
+) {
+  const { input, attachments, consumeSubmitted, sendMode } = drafts;
+  const [sending, setSending] = useState(false);
+  const isRunning = state.status === "running" || state.status === "waiting_approval";
+  const handleSubmit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const trimmed = input.trim();
+    if (!trimmed || sending) return;
+    const targetSessionId = state.sessionId;
+    const submittedText = input;
+    const submittedAttachments = attachments;
+    const submittedIds = new Set(submittedAttachments.map((a) => a.attachmentId));
+    setSending(true);
+    try {
+      const ok = await onSend(trimmed, {
+        mode: isRunning ? sendMode : "auto",
+        attachments: submittedAttachments.length > 0 ? submittedAttachments : undefined,
+        enabledMcpServers,
+      });
+      if (!ok) return;
+      consumeSubmitted(targetSessionId, submittedText, submittedIds);
+      if (!isRunning) pinSubmitted(targetSessionId);
+    } finally {
+      setSending(false);
+    }
+  };
+  return { sending, handleSubmit };
+}
+
+export function ChatView({
+  appPrefs,
+  onChangeAppPrefs,
+  state,
+  onSend,
+  onWithdrawQueued,
+  onDispatchQueued,
+  onStop,
+  onSelectModel,
+  onResolveApproval,
+  onSubmitUiAction,
+  onUploadFile,
+  onRefresh,
+  onClearError,
+  onCreateSession,
+  onSelectSession,
+  onRenameSession,
+  onArchiveSession,
+  onPinSession,
+  onDeleteSession,
+}: {
+  appPrefs: AppPreferences;
+  onChangeAppPrefs: (next: AppPreferences) => void;
+  state: CocoState;
+  onSend: (
+    text: string,
+    options?: {
+      mode?: "auto" | "steer" | "follow_up" | "interrupt";
+      attachments?: AttachmentRef[];
+      enabledMcpServers?: string[];
+    },
+  ) => Promise<boolean>;
+  onWithdrawQueued: (itemId: string) => Promise<QueuedMessage | undefined>;
+  onDispatchQueued: (itemId: string, mode?: "auto" | "interrupt") => Promise<boolean>;
+  onStop: () => Promise<void>;
+  onSelectModel: (selection: SelectModelInput) => Promise<void>;
+  onResolveApproval: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
+  onSubmitUiAction: (payload: UiActionPayload) => Promise<void>;
+  onUploadFile: (file: File) => Promise<AttachmentRef>;
+  onRefresh: () => Promise<void>;
+  onClearError?: () => void;
+  onCreateSession: () => Promise<void>;
+  onSelectSession: (sessionId: string) => Promise<void>;
+  onRenameSession: (sessionId: string, title: string) => Promise<void>;
+  onArchiveSession: (sessionId: string, archived: boolean) => Promise<void>;
+  onPinSession: (sessionId: string, pinned: boolean) => Promise<void>;
+  onDeleteSession: (sessionId: string) => Promise<void>;
+}) {
+  const [sidebarPrefs, setSidebarPrefs] = useState<SidebarPreferences>(() =>
+    loadSidebarPreferences(),
+  );
+  const [theme, setTheme] = useState<ThemePreference>(() => readThemePreference());
+  const [activeView, setActiveView] = useState<WorkspaceView>("chat");
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const {
+    settingsOpen,
+    settingsDestination,
+    openSettings,
+    closeSettings,
+    pluginView,
+    setOpened,
+    openView,
+    inspectorOpen,
+    setInspectorOpen,
+  } = useAppViewNavigation(state, activeView);
+  const {
+    showScrollToLatest,
+    scrollContainerRef,
+    endRef,
+    handleScroll,
+    scrollToLatest,
+    pinSubmitted,
+  } = useChatScroll(state);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [composerHeight, setComposerHeight] = useState(116);
+
+  const [mcpSelection, setMcpSelection] = useState<{ sessionId: string; servers?: string[] }>();
+  const enabledMcpServers = useMemo(
+    () =>
+      mcpSelection?.sessionId === state.sessionId
+        ? mcpSelection.servers
+        : readSessionMcpSelection(state.sessionId),
+    [mcpSelection, state.sessionId],
+  );
+  const handleChangeEnabledMcpServers = (next: string[] | undefined) => {
+    setMcpSelection({ sessionId: state.sessionId, servers: next });
+    writeSessionMcpSelection(state.sessionId, next);
+  };
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const drafts = useChatDrafts(state.sessionId, appPrefs.defaultSendMode);
+  const {
+    input,
+    attachments,
+    sendMode,
+    setInput,
+    setDraftForSession,
+    setSessionAttachments,
+    setSendMode,
+    prependDraft,
+  } = drafts;
+  const { sending, handleSubmit } = useChatSubmission(
+    state,
+    onSend,
+    drafts,
+    enabledMcpServers,
+    pinSubmitted,
+  );
+  const {
+    fileInputRef,
+    uploadFiles,
+    uploadError,
+    setUploadError,
+    uploading,
+    dragActive,
+    clearDrag,
+    handleDragEnter,
+    handleDragLeave,
+    handleDrop,
+  } = useChatAttachments(state.sessionId, activeView, onUploadFile, setSessionAttachments);
+
+  const isRunning = state.status === "running" || state.status === "waiting_approval";
+
+  const backgroundActivity = useMemo(() => {
+    let waiting = false;
+    let running = false;
+    let unread = false;
+    for (const s of state.sessions) {
+      if (s.sessionId === state.sessionId) continue;
+      if (s.status === "waiting_approval") waiting = true;
+      else if (s.status === "running") running = true;
+      else if (s.unread && !s.archived) unread = true;
+    }
+    return { waiting, running, unread };
+  }, [state.sessions, state.sessionId]);
+
+  const handleChangeSidebarPrefs = (next: SidebarPreferences) => {
+    setSidebarPrefs(next);
+    saveSidebarPreferences(next);
+  };
 
   const handleChangeTheme = (next: ThemePreference) => {
     setTheme(next);
@@ -298,149 +538,20 @@ export function ChatView({
     [onSubmitUiAction, setDraftForSession, state.sessionId, openView, openSettings],
   );
 
-  const prevSessionIdRef = useRef(state.sessionId);
+  const errorSession = useRef(state.sessionId);
   useEffect(() => {
-    if (prevSessionIdRef.current !== state.sessionId) {
-      setUploadError(null);
+    if (errorSession.current !== state.sessionId) {
       setActionError(null);
-      const prevId = prevSessionIdRef.current;
-      const el = scrollContainerRef.current;
-      if (prevId && el) {
-        scrollBySessionRef.current[prevId] = {
-          top: el.scrollTop,
-          pinned: pinnedToBottomRef.current,
-        };
-      }
-      prevSessionIdRef.current = state.sessionId;
-
-      const saved = scrollBySessionRef.current[state.sessionId];
-      if (saved && !saved.pinned && el) {
-        pinnedToBottomRef.current = false;
-        setShowScrollToLatest(true);
-        requestAnimationFrame(() => {
-          if (scrollContainerRef.current) {
-            scrollContainerRef.current.scrollTop = saved.top;
-          }
-        });
-      } else {
-        pinnedToBottomRef.current = true;
-        setShowScrollToLatest(false);
-        endRef.current?.scrollIntoView({ behavior: "auto" });
-      }
+      errorSession.current = state.sessionId;
     }
   }, [state.sessionId]);
-
-  const scrollKey = `${state.sessionId}:${state.messages.length}:${state.activeTurnText.length}:${state.pendingApprovals.length}`;
-  const scrollRafRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!scrollKey || !pinnedToBottomRef.current) return;
-    if (scrollRafRef.current !== null) return;
-    scrollRafRef.current = requestAnimationFrame(() => {
-      scrollRafRef.current = null;
-      if (pinnedToBottomRef.current) {
-        endRef.current?.scrollIntoView({ behavior: "auto" });
-      }
-    });
-  }, [scrollKey]);
-  useEffect(
-    () => () => {
-      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
-    },
-    [],
-  );
-
-  const handleScroll = () => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    const pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-    pinnedToBottomRef.current = pinned;
-    setShowScrollToLatest(!pinned);
-    if (state.sessionId) {
-      scrollBySessionRef.current[state.sessionId] = { top: el.scrollTop, pinned };
-    }
-  };
-
-  const scrollToLatest = () => {
-    pinnedToBottomRef.current = true;
-    setShowScrollToLatest(false);
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
-  const handleSubmit = async (e?: FormEvent) => {
-    e?.preventDefault();
-    const trimmed = input.trim();
-    if (!trimmed || sending) return;
-    const targetSessionId = state.sessionId;
-    const submittedText = input;
-    const submittedAttachments = attachments;
-    const submittedIds = new Set(submittedAttachments.map((a) => a.attachmentId));
-    setSending(true);
-    try {
-      const ok = await onSend(trimmed, {
-        mode: isRunning ? sendMode : "auto",
-        attachments: submittedAttachments.length > 0 ? submittedAttachments : undefined,
-        enabledMcpServers,
-      });
-      if (!ok) return;
-      consumeSubmitted(targetSessionId, submittedText, submittedIds);
-      if (!isRunning) {
-        pinnedToBottomRef.current = true;
-        setShowScrollToLatest(false);
-      }
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const uploadFiles = async (files: File[]) => {
-    if (files.length === 0) return;
-    const targetSessionId = state.sessionId;
-    setUploadError(null);
-    setUploading(true);
-    try {
-      const uploaded: AttachmentRef[] = [];
-      for (const file of files) {
-        uploaded.push(await onUploadFile(file));
-      }
-      setSessionAttachments(targetSessionId, (prev) => [...prev, ...uploaded]);
-    } catch (err) {
-      setUploadError(getErrorMessage(err, "上传失败"));
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
-  };
 
   const handleWithdrawToDraft = async (item: QueuedMessage) => {
     const targetSessionId = state.sessionId;
     const withdrawn = await onWithdrawQueued(item.id);
     if (!withdrawn) return;
     prependDraft(targetSessionId, withdrawn.text);
-    textareaRef.current?.focus();
-  };
-
-  const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
-    if (activeView !== "chat" || !e.dataTransfer.types.includes("Files")) return;
-    e.preventDefault();
-    dragCounterRef.current += 1;
-    setDragActive(true);
-  };
-
-  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    if (activeView !== "chat" || !e.dataTransfer.types.includes("Files")) return;
-    e.preventDefault();
-    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
-    if (dragCounterRef.current === 0) setDragActive(false);
-  };
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    if (activeView !== "chat") return;
-    e.preventDefault();
-    dragCounterRef.current = 0;
-    setDragActive(false);
-    if (e.dataTransfer.files.length > 0) {
-      void uploadFiles(Array.from(e.dataTransfer.files));
-    }
+    if (errorSession.current === targetSessionId) textareaRef.current?.focus();
   };
 
   const handleSafeAction = useCallback(
@@ -489,8 +600,7 @@ export function ChatView({
           setActiveView(nextView);
           setUploadError(null);
           setActionError(null);
-          setDragActive(false);
-          dragCounterRef.current = 0;
+          clearDrag();
         }}
         searchOpen={searchOpen}
         onSetSearchOpen={setSearchOpen}
@@ -662,8 +772,7 @@ export function ChatView({
           setActiveView(nextView);
           setUploadError(null);
           setActionError(null);
-          setDragActive(false);
-          dragCounterRef.current = 0;
+          clearDrag();
         }}
         onOpenSettings={openSettings}
       />

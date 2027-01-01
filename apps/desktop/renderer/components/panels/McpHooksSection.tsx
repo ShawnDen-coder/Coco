@@ -150,6 +150,217 @@ function shortHookLabel(command: string, args: string[]): string {
  * Calm interactive MCP & Hooks management sections inside `Settings -> Extensions`.
  * Follows the same 2-line left identity + collapsible config drawer pattern as `PluginsTab`.
  */
+type HookPanelProps = {
+  hooks: HookEntryItem[];
+  loaded: boolean;
+  busyKey: string | null;
+  setBusyKey: (key: string | null) => void;
+  setError: (message: string | null) => void;
+  loadData: () => Promise<void>;
+};
+function HookPanel({ hooks, loaded, busyKey, setBusyKey, setError, loadData }: HookPanelProps) {
+  // Add Hook form state
+  const [hookFormOpen, setHookFormOpen] = useState(false);
+  const [hookEvent, setHookEvent] = useState<HookEventName>("UserPromptSubmit");
+  const [hookCommand, setHookCommand] = useState("");
+  const [hookArgs, setHookArgs] = useState("");
+  const handleSaveHook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cmd = hookCommand.trim();
+    if (!cmd) {
+      setError("请填写 Hook 命令");
+      return;
+    }
+    setBusyKey("save:hook");
+    setError(null);
+    try {
+      await orpc.mcp.saveUserHook({
+        eventName: hookEvent,
+        command: cmd,
+        args: hookArgs.trim() ? parseSpaceArgs(hookArgs) : [],
+        enabled: true,
+      });
+      setHookFormOpen(false);
+      setHookCommand("");
+      setHookArgs("");
+      await loadData();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "保存 Hook 失败");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleToggleHook = async (hook: HookEntryItem, nextEnabled: boolean) => {
+    setBusyKey(`hook:${hook.id}`);
+    setError(null);
+    try {
+      await orpc.mcp.saveUserHook({
+        id: hook.id,
+        eventName: hook.eventName,
+        command: hook.command,
+        args: hook.args,
+        enabled: nextEnabled,
+      });
+      await loadData();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "切换 Hook 状态失败");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleRemoveHook = async (id: string) => {
+    setBusyKey(`remove-hook:${id}`);
+    setError(null);
+    try {
+      await orpc.mcp.removeUserHook({ id });
+      await loadData();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "删除 Hook 失败");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+  return (
+    <section className="space-y-1.5">
+      <div className="flex items-center justify-between px-1">
+        <h3 className="text-caption font-medium text-muted-foreground">Hooks</h3>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setHookFormOpen((open) => !open)}
+          className="h-6 gap-1 px-2 text-caption text-muted-foreground hover:text-foreground"
+        >
+          <Plus className="h-3 w-3" aria-hidden="true" />
+          添加 Hook
+        </Button>
+      </div>
+
+      <div className="divide-y divide-border/50 rounded-xl border border-border/60 bg-muted/20 px-3.5">
+        {hookFormOpen && (
+          <form onSubmit={handleSaveHook} className="space-y-2.5 py-3">
+            <div className="grid gap-2 sm:grid-cols-[170px_140px_1fr]">
+              <Select
+                value={hookEvent}
+                onValueChange={(v) => {
+                  if (HOOK_EVENTS.includes(v as HookEventName)) setHookEvent(v as HookEventName);
+                }}
+              >
+                <SelectTrigger size="sm" aria-label="Hook 事件" className="h-8 w-full">
+                  <SelectValue>{hookEvent}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {HOOK_EVENTS.map((ev) => (
+                    <SelectItem key={ev} value={ev}>
+                      {ev}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input
+                aria-label="Hook 命令"
+                placeholder="node"
+                value={hookCommand}
+                onChange={(e) => setHookCommand(e.target.value)}
+                className="h-8 font-mono text-footnote"
+              />
+              <Input
+                aria-label="Hook 参数"
+                placeholder="./hook-guard.mjs"
+                value={hookArgs}
+                onChange={(e) => setHookArgs(e.target.value)}
+                className="h-8 font-mono text-footnote"
+              />
+            </div>
+            <div className="flex justify-end gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setHookFormOpen(false)}
+              >
+                取消
+              </Button>
+              <Button type="submit" size="sm" disabled={busyKey !== null}>
+                保存
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {!loaded ? (
+          <SettingRow
+            icon={Webhook}
+            label="Hooks"
+            control={<span className="text-footnote text-muted-foreground">加载中…</span>}
+          />
+        ) : hooks.length === 0 ? (
+          <SettingRow
+            icon={Webhook}
+            label="Hooks"
+            control={<span className="text-footnote text-muted-foreground">暂无已注册 Hook</span>}
+          />
+        ) : (
+          hooks.map((hook) => {
+            const fullCmd = [hook.command, ...hook.args].join(" ");
+            return (
+              <div key={hook.id} className="flex items-center justify-between gap-3 py-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <Webhook
+                    className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-subheadline font-medium text-foreground">
+                        {hook.eventName}
+                      </span>
+                      {hook.source === "plugin" && hook.pluginName && (
+                        <span className="truncate text-caption text-muted-foreground">
+                          {hook.pluginName}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      title={fullCmd}
+                      data-text-selectable
+                      className="truncate font-mono text-caption text-muted-foreground"
+                    >
+                      {shortHookLabel(hook.command, hook.args)}
+                    </div>
+                  </div>
+                </div>
+                {hook.source === "user" && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      title="删除"
+                      aria-label={`删除 ${hook.eventName} Hook`}
+                      disabled={busyKey !== null}
+                      onClick={() => void handleRemoveHook(hook.id)}
+                      className="text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                    <Switch
+                      size="sm"
+                      checked={hook.enabled}
+                      disabled={busyKey !== null}
+                      aria-label={`启用 ${hook.eventName} Hook`}
+                      onCheckedChange={(checked) => void handleToggleHook(hook, checked)}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </section>
+  );
+}
 export function McpHooksSection({
   refreshToken = 0,
   focusOnMount = false,
@@ -187,12 +398,6 @@ export function McpHooksSection({
   const [serverCommand, setServerCommand] = useState("");
   const [serverArgs, setServerArgs] = useState("");
   const [serverEnv, setServerEnv] = useState("");
-
-  // Add Hook form state
-  const [hookFormOpen, setHookFormOpen] = useState(false);
-  const [hookEvent, setHookEvent] = useState<HookEventName>("UserPromptSubmit");
-  const [hookCommand, setHookCommand] = useState("");
-  const [hookArgs, setHookArgs] = useState("");
 
   const loadData = useCallback(async () => {
     setError(null);
@@ -399,65 +604,6 @@ export function McpHooksSection({
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "读取工具列表失败");
       }
-    }
-  };
-
-  const handleSaveHook = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cmd = hookCommand.trim();
-    if (!cmd) {
-      setError("请填写 Hook 命令");
-      return;
-    }
-    setBusyKey("save:hook");
-    setError(null);
-    try {
-      await orpc.mcp.saveUserHook({
-        eventName: hookEvent,
-        command: cmd,
-        args: hookArgs.trim() ? parseSpaceArgs(hookArgs) : [],
-        enabled: true,
-      });
-      setHookFormOpen(false);
-      setHookCommand("");
-      setHookArgs("");
-      await loadData();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "保存 Hook 失败");
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleToggleHook = async (hook: HookEntryItem, nextEnabled: boolean) => {
-    setBusyKey(`hook:${hook.id}`);
-    setError(null);
-    try {
-      await orpc.mcp.saveUserHook({
-        id: hook.id,
-        eventName: hook.eventName,
-        command: hook.command,
-        args: hook.args,
-        enabled: nextEnabled,
-      });
-      await loadData();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "切换 Hook 状态失败");
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleRemoveHook = async (id: string) => {
-    setBusyKey(`remove-hook:${id}`);
-    setError(null);
-    try {
-      await orpc.mcp.removeUserHook({ id });
-      await loadData();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "删除 Hook 失败");
-    } finally {
-      setBusyKey(null);
     }
   };
 
@@ -805,142 +951,14 @@ export function McpHooksSection({
         </div>
       </section>
 
-      <section className="space-y-1.5">
-        <div className="flex items-center justify-between px-1">
-          <h3 className="text-caption font-medium text-muted-foreground">Hooks</h3>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setHookFormOpen((open) => !open)}
-            className="h-6 gap-1 px-2 text-caption text-muted-foreground hover:text-foreground"
-          >
-            <Plus className="h-3 w-3" aria-hidden="true" />
-            添加 Hook
-          </Button>
-        </div>
-
-        <div className="divide-y divide-border/50 rounded-xl border border-border/60 bg-muted/20 px-3.5">
-          {hookFormOpen && (
-            <form onSubmit={handleSaveHook} className="space-y-2.5 py-3">
-              <div className="grid gap-2 sm:grid-cols-[170px_140px_1fr]">
-                <Select
-                  value={hookEvent}
-                  onValueChange={(v) => {
-                    if (HOOK_EVENTS.includes(v as HookEventName)) setHookEvent(v as HookEventName);
-                  }}
-                >
-                  <SelectTrigger size="sm" aria-label="Hook 事件" className="h-8 w-full">
-                    <SelectValue>{hookEvent}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {HOOK_EVENTS.map((ev) => (
-                      <SelectItem key={ev} value={ev}>
-                        {ev}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Input
-                  aria-label="Hook 命令"
-                  placeholder="node"
-                  value={hookCommand}
-                  onChange={(e) => setHookCommand(e.target.value)}
-                  className="h-8 font-mono text-footnote"
-                />
-                <Input
-                  aria-label="Hook 参数"
-                  placeholder="./hook-guard.mjs"
-                  value={hookArgs}
-                  onChange={(e) => setHookArgs(e.target.value)}
-                  className="h-8 font-mono text-footnote"
-                />
-              </div>
-              <div className="flex justify-end gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setHookFormOpen(false)}
-                >
-                  取消
-                </Button>
-                <Button type="submit" size="sm" disabled={busyKey !== null}>
-                  保存
-                </Button>
-              </div>
-            </form>
-          )}
-
-          {!loaded ? (
-            <SettingRow
-              icon={Webhook}
-              label="Hooks"
-              control={<span className="text-footnote text-muted-foreground">加载中…</span>}
-            />
-          ) : hooks.length === 0 ? (
-            <SettingRow
-              icon={Webhook}
-              label="Hooks"
-              control={<span className="text-footnote text-muted-foreground">暂无已注册 Hook</span>}
-            />
-          ) : (
-            hooks.map((hook) => {
-              const fullCmd = [hook.command, ...hook.args].join(" ");
-              return (
-                <div key={hook.id} className="flex items-center justify-between gap-3 py-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <Webhook
-                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-subheadline font-medium text-foreground">
-                          {hook.eventName}
-                        </span>
-                        {hook.source === "plugin" && hook.pluginName && (
-                          <span className="truncate text-caption text-muted-foreground">
-                            {hook.pluginName}
-                          </span>
-                        )}
-                      </div>
-                      <div
-                        title={fullCmd}
-                        data-text-selectable
-                        className="truncate font-mono text-caption text-muted-foreground"
-                      >
-                        {shortHookLabel(hook.command, hook.args)}
-                      </div>
-                    </div>
-                  </div>
-                  {hook.source === "user" && (
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        title="删除"
-                        aria-label={`删除 ${hook.eventName} Hook`}
-                        disabled={busyKey !== null}
-                        onClick={() => void handleRemoveHook(hook.id)}
-                        className="text-muted-foreground hover:text-destructive"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                      <Switch
-                        size="sm"
-                        checked={hook.enabled}
-                        disabled={busyKey !== null}
-                        aria-label={`启用 ${hook.eventName} Hook`}
-                        onCheckedChange={(checked) => void handleToggleHook(hook, checked)}
-                      />
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      </section>
+      <HookPanel
+        hooks={hooks}
+        loaded={loaded}
+        busyKey={busyKey}
+        setBusyKey={setBusyKey}
+        setError={setError}
+        loadData={loadData}
+      />
     </div>
   );
 }

@@ -31,7 +31,7 @@ function sessionCapabilities(enabledMcpServers?: string[]): ClientCapabilities {
   return { ...DEFAULT_CAPABILITIES, appViews: listAppViewRoutes(), enabledMcpServers };
 }
 
-export function useCoco() {
+function useCocoConnection() {
   const [state, setState] = useState<CocoState>(initialCocoState);
   const {
     activeSessionIdRef,
@@ -43,12 +43,6 @@ export function useCoco() {
     acceptEvent,
   } = useSessionSnapshot(setState);
   const streamAbortRef = useRef<AbortController | null>(null);
-  const creatingSessionRef = useRef(false);
-  const stateRef = useRef<CocoState>(state);
-
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
 
   const loadSnapshotAndModels = useCallback(
     async (targetSessionId?: string) => {
@@ -144,10 +138,40 @@ export function useCoco() {
     loadSnapshotAndModels,
     onConnectionChange: handleConnectionChange,
   });
+  return {
+    state,
+    setState,
+    activeSessionIdRef,
+    beginSnapshot,
+    cancelSnapshot,
+    commitSnapshot,
+
+    loadSnapshotAndModels,
+    initialize,
+  };
+}
+export function useCoco() {
+  const {
+    state,
+    setState,
+    activeSessionIdRef,
+    beginSnapshot,
+    cancelSnapshot,
+    commitSnapshot,
+
+    loadSnapshotAndModels,
+    initialize,
+  } = useCocoConnection();
+  const creatingSessionRef = useRef(false);
+  const stateRef = useRef<CocoState>(state);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   const clearError = useCallback(() => {
     setState((prev) => (prev.error ? { ...prev, error: null } : prev));
-  }, []);
+  }, [setState]);
 
   const runAction = useCallback(
     async <T>(fn: () => Promise<T>, fallbackMessage: string): Promise<T | undefined> => {
@@ -163,7 +187,7 @@ export function useCoco() {
         return undefined;
       }
     },
-    [],
+    [setState],
   );
 
   const selectSession = useCallback(
@@ -228,7 +252,7 @@ export function useCoco() {
         }));
       }
     },
-    [runAction],
+    [runAction, setState],
   );
 
   const archiveSession = useCallback(
@@ -244,7 +268,7 @@ export function useCoco() {
         }));
       }
     },
-    [runAction],
+    [runAction, setState],
   );
 
   const pinSession = useCallback(
@@ -260,7 +284,7 @@ export function useCoco() {
         }));
       }
     },
-    [runAction],
+    [runAction, setState],
   );
 
   const deleteSession = useCallback(
@@ -278,7 +302,7 @@ export function useCoco() {
         }));
       }
     },
-    [runAction, loadSnapshotAndModels, activeSessionIdRef],
+    [runAction, loadSnapshotAndModels, activeSessionIdRef, setState],
   );
 
   const send = useCallback(
@@ -326,7 +350,7 @@ export function useCoco() {
       }
       return res.item;
     },
-    [runAction, activeSessionIdRef],
+    [runAction, activeSessionIdRef, setState],
   );
 
   const dispatchQueued = useCallback(

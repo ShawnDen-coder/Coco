@@ -97,40 +97,15 @@ function ProviderActions({
   );
 }
 
-export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<void> }) {
-  const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [selectedId, select] = useState<string>();
-  const [adding, setAdding] = useState(false);
-  const [disconnectId, confirmDisconnect] = useState<string>();
-  const [key, setKey] = useState("");
-  const [modelsVersion, setModelsVersion] = useState(0);
-  const [query, setQuery] = useState("");
-  const attempt = useRef<string | null>(null);
-  const cancelLogin = useCallback(() => {
-    if (attempt.current)
-      void orpc.provider.cancelLogin({ attemptId: attempt.current }).catch(() => {});
-  }, []);
-  useEffect(() => cancelLogin, [cancelLogin]);
-  const { loading, error, setError, runLoad, runMutation, busyId } = useAsyncPanel();
+function useProviderFocus(
+  adding: boolean,
+  selectedId: string | undefined,
+  busyId: string | null | undefined,
+) {
   const backButton = useRef<HTMLButtonElement>(null);
   const origin = useRef<HTMLElement | null>(null);
   const pane = useRef<HTMLElement>(null);
   const scroll = useRef(0);
-  const load = useCallback(
-    () => runLoad(async () => setProviders(await orpc.provider.list()), "无法读取连接。"),
-    [runLoad],
-  );
-  useEffect(() => {
-    void load();
-  }, [load]);
-  const connected = providers.filter((p) => p.configured);
-  const groups = providerGroups(providers);
-  const [accountId, setAccountId] = useState<string>();
-  const inCatalog = adding && !selectedId;
-  const selected = providers.find((p) => p.providerId === selectedId);
-  const variants = selected ? (groups.get(providerBrand(selected)) ?? []) : [];
-  const account = selected?.accounts?.find((a) => a.id === selected.accountId);
-  const notice = providers.find((p) => p.notice)?.notice;
   const returnProvider = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     if (selectedId) {
@@ -153,6 +128,44 @@ export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<
       origin.current = null;
     }
   }, [adding, selectedId, busyId]);
+  return { pane, backButton, origin, scroll, returnProvider };
+}
+export function ProvidersSettingsPane({ onChanged }: { onChanged: () => Promise<void> }) {
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [selectedId, select] = useState<string>();
+  const [adding, setAdding] = useState(false);
+  const [disconnectId, confirmDisconnect] = useState<string>();
+  const [key, setKey] = useState("");
+  const [modelsVersion, setModelsVersion] = useState(0);
+  const [query, setQuery] = useState("");
+  const attempt = useRef<string | null>(null);
+  const cancelLogin = useCallback(() => {
+    if (attempt.current)
+      void orpc.provider.cancelLogin({ attemptId: attempt.current }).catch(() => {});
+  }, []);
+  useEffect(() => cancelLogin, [cancelLogin]);
+  const { loading, error, setError, runLoad, runMutation, busyId } = useAsyncPanel();
+  const { pane, backButton, origin, scroll, returnProvider } = useProviderFocus(
+    adding,
+    selectedId,
+    busyId,
+  );
+  const load = useCallback(
+    () => runLoad(async () => setProviders(await orpc.provider.list()), "无法读取连接。"),
+    [runLoad],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const connected = providers.filter((p) => p.configured);
+  const groups = providerGroups(providers);
+  const [accountId, setAccountId] = useState<string>();
+  const inCatalog = adding && !selectedId;
+  const selected = providers.find((p) => p.providerId === selectedId);
+  const variants = selected ? (groups.get(providerBrand(selected)) ?? []) : [];
+  const account = selected?.accounts?.find((a) => a.id === selected.accountId);
+  const notice = providers.find((p) => p.notice)?.notice;
+
   function back() {
     setAccountId(undefined);
     setAdding(false);
