@@ -185,11 +185,14 @@ try {
 
     // The same toolbar must fit with or without a vertical scrollbar.
     await click("生成式 UI");
+    const openFilter = () => panel.getByRole("button", { name: /^筛选/ }).click();
+    await openFilter();
     const builtins = panel.getByRole("button", { name: "基础组件", exact: true });
     assert.equal(await builtins.getAttribute("aria-pressed"), "false");
     await builtins.click();
     assert.equal(await builtins.getAttribute("aria-pressed"), "true");
     await panel.getByRole("button", { name: /^内置基础组件/ }).click();
+    await openFilter();
     const toolbarBounds = () =>
       panel
         .locator("h2, input[placeholder], fieldset[aria-label='分组方式'] button")
