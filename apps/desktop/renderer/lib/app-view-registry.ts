@@ -56,6 +56,27 @@ export function createAppViewRegistry<Host>(builtins: readonly BuiltinViewSpec<H
       .map((view) => view.route);
   }
 
+  function listAllAppViews(): Array<{
+    kind: "builtin" | "plugin";
+    ownerId: string;
+    title: string;
+    presentation: ViewPresentation;
+    requires?: PluginView["requires"];
+    route: AppViewRoute;
+  }> {
+    return views.entries().map(({ value, ownerId }) => ({
+      kind: value.kind,
+      ownerId:
+        value.kind === "builtin"
+          ? "builtin"
+          : (ownerId ?? pluginViewOwner(value.route.path) ?? "plugin"),
+      title: value.title,
+      presentation: value.presentation,
+      requires: value.kind === "plugin" ? value.requires : undefined,
+      route: value.route,
+    }));
+  }
+
   /** Validate the complete replacement before removing any live views. */
   function preparePluginViews(
     owner: string,
@@ -116,6 +137,7 @@ export function createAppViewRegistry<Host>(builtins: readonly BuiltinViewSpec<H
     getAppViewsVersion: views.getVersion,
     unregisterAppViewsByOwner: views.unregisterByOwner,
     listAppViewRoutes,
+    listAllAppViews,
     preparePluginViews,
     resolveAppView,
     isCurrentView,

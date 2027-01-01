@@ -86,6 +86,18 @@ export function getToolCardRenderer(toolName: string): ToolCardRenderer | undefi
   return toolCardRegistry.get(toolName)?.renderer;
 }
 
+export function listToolCardRenderers(): Array<{
+  toolName: string;
+  ownerId: string;
+  responseLayout?: ResponseLayout;
+}> {
+  return toolCardRegistry.entries().map(({ key, value, ownerId }) => ({
+    toolName: key,
+    ownerId: ownerId ?? "plugin",
+    responseLayout: value.responseLayout,
+  }));
+}
+
 export function subscribeToolCardRegistry(listener: () => void): () => void {
   return toolCardRegistry.subscribe(listener);
 }
