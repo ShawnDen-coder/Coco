@@ -33,6 +33,27 @@ function collectOps(facet, resourceProvider) {
 }
 
 describe("studio.shotgrid serverFacet", () => {
+  it("does not expose local CLI profiles to agents even with a caller-supplied plugin scope", async () => {
+    const calls = [];
+    const ops = collectOps(
+      createShotGridServerFacet({
+        env: {},
+        runCli: async (args) => {
+          calls.push(args);
+          return { exitCode: 0, stdout: '{"ok":true}', stderr: "" };
+        },
+      }),
+    );
+    const ctx = {
+      scope: "plugin:studio.shotgrid",
+      principal: { kind: "user", actorId: "coco-agent", authMode: "local" },
+    };
+    for (const id of [OP_AUTH_LIST, OP_AUTH_USE, OP_AUTH_LOGOUT]) {
+      const result = await ops.get(id).execute({ name: "demo" }, ctx);
+      assert.equal(result.outcome, "rejected");
+    }
+    assert.deepEqual(calls, []);
+  });
   it("reports unauthenticated status cleanly on exit code 3", async () => {
     const ops = collectOps(
       createShotGridServerFacet({
@@ -345,16 +366,20 @@ describe("studio.shotgrid serverFacet", () => {
     assert.equal(ops.get(OP_AUTH_USE).inputSchema.safeParse({ name: "../bad" }).success, false);
     assert.equal(ops.get(OP_AUTH_USE).inputSchema.safeParse({ name: "studio_01" }).success, true);
 
-    const listRes = await ops.get(OP_AUTH_LIST).execute({});
+    const settings = {
+      scope: "plugin:studio.shotgrid",
+      principal: { kind: "user", actorId: "local-user", authMode: "local" },
+    };
+    const listRes = await ops.get(OP_AUTH_LIST).execute({}, settings);
     assert.equal(listRes.outcome, "confirmed");
     assert.equal(listRes.data.current, "studio");
     assert.equal(listRes.data.profiles.length, 1);
 
-    const useRes = await ops.get(OP_AUTH_USE).execute({ name: "studio_01" });
+    const useRes = await ops.get(OP_AUTH_USE).execute({ name: "studio_01" }, settings);
     assert.equal(useRes.outcome, "confirmed");
     assert.deepEqual(calls[1], ["auth", "use", "studio_01", "--json"]);
 
-    const logoutRes = await ops.get(OP_AUTH_LOGOUT).execute({});
+    const logoutRes = await ops.get(OP_AUTH_LOGOUT).execute({}, settings);
     assert.equal(logoutRes.outcome, "confirmed");
     assert.equal(logoutRes.data.removed, "studio");
     assert.deepEqual(calls[2], ["auth", "logout", "--json"]);
