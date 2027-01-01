@@ -11,7 +11,7 @@ description: 使用 studio.shotgrid 插件检查站点字段，按项目查询�
 ## 标准工作流
 
 1. 优先使用当前可用的 ShotGrid 只读工具。找不到时用 `capability_search` 搜索操作，再用 `cli_inspect` 查看定义、`cli_call` 调用。下文的操作名都以 `studio.shotgrid.` 开头。不要通过 Bash 调用 CLI，插件的内存凭据仅在插件内可用。
-2. 用 `cliStatus` 检查安装、契约和只读模式，`authStatus` 检查登录。缓存令牌不等于已远程验证。如需连接，引导用户在「设置 → 扩展 → ShotGrid」自行登录，或在已注册时提供 [ShotGrid 工作台](coco://ui/plugins/studio.shotgrid/workbench)。不要索取、传递或输出凭据。打开工作台不代表已登录。
+2. 用 `cliStatus` 检查安装、契约和只读模式，`authStatus` 检查登录。缓存令牌不等于已远程验证。如需连接，引导用户在「设置 → 扩展 → ShotGrid」自行登录。不要索取、传递或输出凭据。
 3. 先用 `entities` 和 `explain` 确定实体、字段、权限与候选值。查全部字段时传 `{"target":"Shot","projectId":101,"editable":false}`，查状态候选值用 `{"target":"Shot.sg_status_list","projectId":101}`。按 `nextOffset` 翻页。
 
 ## 查询与统计
@@ -19,6 +19,8 @@ description: 使用 studio.shotgrid 插件检查站点字段，按项目查询�
 - 先明确项目。示例中的 101 不是默认项目。项目名有歧义时先查 Project 再请用户确认。找不到记录时不要擅自去掉项目约束。
 - `find` 示例：`{"entity":"Task","projectId":101,"fields":["content","sg_status_list"],"filters":[["sg_status_list","is","ip"]],"order":[{"field_name":"id","direction":"asc"}],"limit":25,"page":1}`。可用 `{"filter_operator":"any","filters":[...]}` 表达或条件；项目限制始终在外层取交集。读取已知单条记录用 `get`，回收站查询加 `retiredOnly:true`。
 - `meta.sourcePage` 是站点分页，`hasMore:null` 表示未知，按需增加 page 并保留条件和排序。外层 `hasMore` 和 `dataRef` 只对应本页的本地快照。不要把预览行数或一页数量当作总数。
+- 用户要看记录时，直接在当前回答里用 OpenUI 的 `DataTable` 展示最终 `find` 返回的真实 `dataRef`，按任务选择列并使用易懂的列名。不复制行、不展示中间查询、不要求用户重新输入项目、配置连接或打开其他页面。没有引用时不要编造。
+- 仅当用户明确要实时浏览项目或翻阅未筛选的记录时，可使用已注册的项目表格链接 `coco://ui/plugins/studio.shotgrid/workbench?project=101&entity=Task`。替换为核实过的项目 ID 和实体。此入口不会继承筛选条件，不能冒充原查询结果。
 - 统计用 `summarize`，例如 `{"entity":"Task","projectId":101,"summaryFields":[{"field":"id","type":"count"}],"grouping":[{"field":"sg_status_list"}]}`。
 
 ## 建单

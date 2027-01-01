@@ -21,7 +21,7 @@ describe("studio.shotgrid contract and manifest parity", () => {
 });
 
 describe("studio.shotgrid webFacet registration", () => {
-  it("keeps account settings separate from the workbench and registers the create form", () => {
+  it("keeps credentials in settings and renders a host table in the answer", () => {
     assert.equal(webFacet.name, PLUGIN_NAME);
     assert.equal(webFacet.version, PLUGIN_VERSION);
 
@@ -54,6 +54,15 @@ describe("studio.shotgrid webFacet registration", () => {
     const accountCard = settingsCard();
     assert.equal(accountCard.props.embedded, true);
     assert.equal(view.spec.id, "workbench");
+    assert.equal(view.spec.presentation, "inline");
+    assert.equal(view.spec.title, "项目表格");
+    const table = view.component({
+      params: { project: "101", entity: "Task" },
+      renderResources: (provider, options) => ({ provider, options }),
+    });
+    assert.equal(table.provider, "project");
+    assert.equal(table.options.initialScope, "101");
+    assert.equal(table.options.initialType, "Task");
     assert.notEqual(view.component, accountCard.type);
     assert.equal(accountCard.type.name, "ShotGridAuthCard");
 
