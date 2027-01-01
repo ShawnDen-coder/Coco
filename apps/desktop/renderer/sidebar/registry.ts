@@ -158,3 +158,21 @@ export function moveItemId(list: string[], id: string, direction: "up" | "down")
   }
   return next;
 }
+
+export function reorderItemIds(
+  list: string[],
+  fromId: string,
+  toId: string,
+  position: "before" | "after" = "before",
+): string[] {
+  const fromIndex = list.indexOf(fromId);
+  const toIndex = list.indexOf(toId);
+  if (fromIndex === -1 || toIndex === -1 || fromId === toId) return list;
+  const next = [...list];
+  const [moved] = next.splice(fromIndex, 1);
+  if (moved === undefined) return list;
+  const targetIndex = next.indexOf(toId);
+  if (targetIndex === -1) return list;
+  next.splice(position === "after" ? targetIndex + 1 : targetIndex, 0, moved);
+  return next;
+}
