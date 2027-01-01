@@ -1,3 +1,4 @@
+import type { OpenUIComponentCatalogEntry } from "@coco/openui-catalog";
 import { DEFAULT_INLINE_TEXT_LEN, MAX_ATTACHMENT_NAME_LEN } from "./constants.js";
 import type { ChatMessage, ToolCallView, UiActionMeta } from "./rpc/types.js";
 import { type StepOutcome, type ToolUiHint, ToolUiHintSchema } from "./types/primitives.js";
@@ -119,6 +120,7 @@ export function extractTextContent(content: unknown): string {
 export function normalizeMessages(
   rawMessages: readonly unknown[],
   operations?: Pick<import("./domain/operations.js").OperationRegistry, "ownerOf" | "getMetadata">,
+  widgets?: readonly OpenUIComponentCatalogEntry[],
 ): ChatMessage[] {
   const messages: ChatMessage[] = [];
   const toolIndex = new Map<string, ToolCallView>();
@@ -223,8 +225,15 @@ export function normalizeMessages(
             owner &&
             owner === hint.system &&
             operations?.getMetadata(op)?.system === hint.system
-          )
+          ) {
             hint.ownerId = owner;
+            // Old receipts have no per-operation recommendation. Only an explicit
+            // mapping can suppress a fallback, never an owner-wide match.
+            hint.answerWidgets = widgets
+              ?.filter((widget) => widget.ownerId === owner && widget.operations?.includes(op))
+              .slice(0, 8)
+              .map((widget) => widget.name);
+          }
           target.uiHint = hint;
         }
       }
