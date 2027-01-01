@@ -225,6 +225,8 @@ describe("PluginHost server facet lifecycle", () => {
       expect(uiActions.has("acme.demo.ping")).toBe(true);
       expect(host.listOpenUIComponents()).toHaveLength(1);
       const prompt = formatCoreOpenUIPrompt("", host.listOpenUIComponents());
+      expect(prompt).toContain("Card");
+      expect(prompt).toContain("expectedPreimageHash");
       const first = host.listOpenUIComponents()[0];
       if (!first) throw Error("Missing test component");
       const many = Array.from({ length: 100 }, (_, i) => ({
@@ -235,12 +237,12 @@ describe("PluginHost server facet lifecycle", () => {
       expect(formatCoreOpenUIPrompt("", many, new Set())).toBe(formatCoreOpenUIPrompt(""));
       const selected = formatCoreOpenUIPrompt("", many, new Set(["example.widgets"]));
       const owners = new Set(["example.widgets"]);
-      expect(selectAnswerWidgets(many, owners, [])).toEqual([]);
+      expect(selectAnswerWidgets(many, owners, [])).toEqual({ entries: [], lines: [] });
       expect(
         selectAnswerWidgets(many, owners, [
           { ownerId: "other", name: "Widget1" },
           { ownerId: "example.widgets", name: "Widget99" },
-        ]).map((w) => w.name),
+        ]).entries.map((w) => w.name),
       ).toEqual(["Widget99"]);
       expect(selected).toContain("Widget0(");
       expect(selected).not.toContain("Widget99(");
