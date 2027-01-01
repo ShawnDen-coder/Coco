@@ -106,8 +106,9 @@ interface CreateInput {
   returnFields?: string[];
 }
 type Call<Output, Input = Record<string, never>> = { input: Input; output: Output };
-// Only the workbench subset. Agent-only mutations go through approval.
-export interface WorkbenchCalls {
+// Only calls made by the renderer. Agent-only mutations go through approval.
+export interface RendererCalls {
+  [OP_BIND_PROJECT]: Call<{ projectId: number }, { project: string }>;
   [OP_CLI_STATUS]: Call<CliStatus>;
   [OP_AUTH_STATUS]: Call<AuthState>;
   [OP_AUTH_CONNECT]: Call<AuthState, Credentials>;

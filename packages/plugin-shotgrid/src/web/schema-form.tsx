@@ -1,6 +1,6 @@
 import type { CreatePreview, EntityRef, Field } from "../contract.js";
 import { OP_CREATE, OP_EXPLAIN, OP_PREVIEW_CREATE } from "../contract.js";
-import type { AuthProps, FormProps, Invoke, ReactApi } from "./types.js";
+import type { FormProps, Invoke, ReactApi } from "./types.js";
 
 function parseEntityRef(raw: unknown) {
   const text = String(raw ?? "").trim();
@@ -52,11 +52,7 @@ function formatPreviewValue(val: unknown) {
   return String(val);
 }
 
-export function createSchemaFormComponent(
-  React: ReactApi,
-  invokeOperation: Invoke,
-  ShotGridAuthCard: React.ComponentType<AuthProps>,
-) {
+export function createSchemaFormComponent(React: ReactApi, invokeOperation: Invoke) {
   return function ShotGridSchemaForm(props: FormProps) {
     const initialEntity = props.entity || "Ticket";
     const initialProjectId =
@@ -481,17 +477,19 @@ export function createSchemaFormComponent(
             {error}
           </div>
         ) : null}
-        {authRequired && !props.hideAuthCard ? (
-          <ShotGridAuthCard
-            compact={true}
-            onStatusChange={(next) => {
-              if (next?.authenticated) {
-                setAuthRequired(false);
-                void loadSchema();
-              }
-            }}
-          />
-        ) : null}
+        {authRequired && (
+          <p role="status" className="text-footnote text-muted-foreground">
+            请在「设置 → 扩展 → ShotGrid」连接账号后
+            <button
+              type="button"
+              className="text-primary underline"
+              onClick={() => void loadSchema()}
+            >
+              重新读取字段
+            </button>
+            。
+          </p>
+        )}
         {unknownOutcome ? (
           <div
             className="rounded-xl bg-amber-500/15 px-3 py-2.5 text-footnote text-amber-700 dark:text-amber-300"

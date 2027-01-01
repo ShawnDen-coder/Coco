@@ -35,12 +35,19 @@ try {
     env.PATH = join(process.env.SystemRoot, "System32");
     const cli = join(profile, "npm", "node_modules", "shotgrid-cli", "dist");
     await mkdir(cli, { recursive: true });
+    const { projectCli } = await import(
+      "../packages/plugin-shotgrid/tests/fixtures/project-cli.mjs"
+    );
     await writeFile(
       join(cli, "main.js"),
       `const args=process.argv.slice(2);
       const ok=(data,meta={})=>console.log(JSON.stringify({ok:true,data,meta}));
       if(args.join(" ")==="--version --json")ok({name:"shotgrid-cli",contractVersion:1,version:"0.3.2"});
       else if(args.join(" ")==="auth status --json")ok({smoke:true,isolated:!process.env.DEEPSEEK_API_KEY&&!process.env.COCO_ACCESS_TOKEN});
+      else if(process.env.SHOTGRID_READ_ONLY==="1" && process.env.SHOTGRID_BASE_URL==="https://fixture.example"){
+        const simulate = ${projectCli.toString()};
+        console.log(JSON.stringify(simulate(args,args[0]==="find"?require("node:fs").readFileSync(0,"utf8"):undefined,process.env)));
+      }
       else if(args[0]==="auth")ok({profiles:[]});
       else if(args[0]==="entities")ok([{name:"Task"}]);
       else if(args[0]==="explain")ok({fields:[]});
@@ -64,7 +71,7 @@ try {
       viewCard("coco://ui/settings/extensions/mcp"),
       "[AI Provider](coco://ui/settings/providers)",
       ...(process.platform === "win32"
-        ? ["[工作台](coco://ui/plugins/studio.shotgrid/workbench)"]
+        ? ["[表格](coco://ui/plugins/studio.shotgrid/workbench?project=101&entity=Task)"]
         : []),
       history,
       `[拒绝写操作](${preferences}?save=1)`,
@@ -345,23 +352,134 @@ try {
     assert(await connect.evaluate((button) => document.activeElement === button));
     assert.equal(await composer.inputValue(), "保留连接前的草稿");
     await composer.fill("");
-    await page.getByRole("button", { name: "打开ShotGrid 工作台" }).click();
-    const workbench = page.getByRole("dialog", { name: "ShotGrid 工作台" });
-    await workbench.getByText("CLI 0.3.2").waitFor();
-    const find = workbench.getByRole("button", { name: "查询", exact: true });
-    await find.first().click();
-    await workbench.getByLabel("实体 API 名称").fill("Task");
-    await workbench.getByLabel("项目 ID（可选）").fill("91");
-    await find.last().click();
-    await workbench.getByText("第 1 页 · 本页 25 条").waitFor();
-    await workbench.getByRole("button", { name: "检查下一页" }).click();
-    await workbench.getByText("第 2 页 · 本页 1 条").waitFor();
-    assert(await workbench.getByRole("button", { name: "下一页", exact: true }).isDisabled());
-    await workbench.getByLabel("项目 ID（可选）").fill("92");
-    assert.equal(await workbench.getByText(/本页 1 条/).count(), 0);
+    const inline = page.getByRole("region", { name: "项目表格" });
+    const entry = page.getByRole("button", { name: "打开项目表格" });
+    const open = async () => {
+      await entry.press("Enter");
+      await inline.waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 0);
+      assert.equal(await inline.locator("input[type=password]").count(), 0);
+      assert.equal(await inline.getByText(/Script Key|CLI 0|建单|最近记录/).count(), 0);
+    };
+    await open();
+    await inline.getByRole("button", { name: "前往设置" }).click();
+    await settingsDialog.getByRole("button", { name: "更新凭据" }).click();
+    await settingsDialog.getByLabel("ShotGrid 站点 HTTPS 根地址").fill("https://fixture.example");
+    await settingsDialog.getByPlaceholder("Script Name").fill("reader");
+    await settingsDialog.getByPlaceholder("Script Key").fill("test-only-secret");
+    await settingsDialog.getByRole("button", { name: "连接", exact: true }).click();
+    await settingsDialog.getByRole("button", { name: "断开", exact: true }).waitFor();
     await page.keyboard.press("Escape");
-    await workbench.waitFor({ state: "hidden" });
-    console.log("ShotGrid workbench passed: version, scoped query, unknown next page, reset.");
+    await settingsDialog.waitFor({ state: "hidden" });
+    await composer.fill("保留表格旁的草稿");
+    await open();
+    const table = inline.getByRole("table", { name: "项目记录" });
+    await table.getByText("示例任务 1", { exact: true }).waitFor();
+    assert.equal(await composer.inputValue(), "保留表格旁的草稿");
+    assert.equal(await table.locator("tbody tr").count(), 20);
+    assert.equal(await table.getByText(/PRIVATE_UNREQUESTED/).count(), 0);
+    await table.getByText("示例组、示例成员", { exact: true }).first().waitFor();
+    const filter = inline.getByRole("searchbox", { name: "筛选本页" });
+    await filter.fill("示例任务 12");
+    assert.equal(await table.locator("tbody tr").count(), 1);
+    await table.getByRole("button", { name: /查看详情/ }).press("Enter");
+    const detail = inline.getByRole("region", { name: "最新详情" });
+    await detail.getByText("示例任务 12", { exact: true }).waitFor();
+    await detail.getByText("1 人天", { exact: true }).waitFor();
+    await inline.getByText("本页 20 条，匹配 1 条").waitFor();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const width of [320, 375]) {
+      await inline.evaluate((element, px) => {
+        element.style.width = `${px}px`;
+      }, width);
+      await inline.evaluate(async (el) => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        await Promise.all(
+          el
+            .getAnimations({ subtree: true })
+            .filter((a) => a instanceof CSSTransition)
+            .map((a) => a.finished.catch(() => {})),
+        );
+      });
+      assert(await inline.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      assert(
+        await detail.evaluate((el) => {
+          const scroller = el.closest("table")?.parentElement;
+          if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return false;
+          scroller.scrollLeft = scroller.scrollWidth;
+          const rect = el.getBoundingClientRect(),
+            bounds = scroller.getBoundingClientRect();
+          scroller.scrollLeft = 0;
+          return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+        }),
+        "Row details should fit the visible table region",
+      );
+    }
+    await inline.evaluate((el) => {
+      el.style.width = "";
+    });
+    await page.emulateMedia({ reducedMotion: null });
+    await inline.getByRole("button", { name: "清除筛选" }).click();
+    assert(await filter.evaluate((input) => input === document.activeElement));
+    assert.equal(await detail.count(), 0);
+    await inline.getByRole("button", { name: "显示列", exact: true }).click();
+    await inline.getByRole("checkbox", { name: "状态", exact: true }).uncheck();
+    await inline.getByRole("button", { name: "更新表格", exact: true }).click();
+    await table.getByRole("columnheader", { name: "状态" }).waitFor({ state: "hidden" });
+    await inline.getByRole("button", { name: "检查下一页" }).click();
+    await table.getByText("示例任务 21", { exact: true }).waitFor();
+    assert(await inline.getByRole("button", { name: "下一页", exact: true }).isDisabled());
+    await inline.getByRole("button", { name: "上一页", exact: true }).click();
+    await table.getByText("示例任务 1", { exact: true }).waitFor();
+    await inline.getByRole("button", { name: "项目 #101" }).click();
+    const project = inline.getByLabel("项目名称或 ID");
+    const submit = inline.getByRole("button", { name: "查看记录" });
+    const closeTable = inline.getByRole("button", { name: "收起项目表格" });
+    const checkProjectButtons = async () => {
+      for (const width of ["", "320px", "375px"]) {
+        await inline.evaluate((el, width) => {
+          el.style.width = width;
+        }, width);
+        await submit.scrollIntoViewIfNeeded();
+        const [button, close] = await Promise.all([submit.boundingBox(), closeTable.boundingBox()]);
+        assert(button && close);
+        const gap = close.x - (button.x + button.width);
+        assert(
+          gap >= 8,
+          `Project form (${width || "regular"}): expected 8px between buttons, got ${gap}px`,
+        );
+        assert(
+          Math.abs(button.y + button.height / 2 - close.y - close.height / 2) <= 1,
+          "Project actions are vertically misaligned",
+        );
+      }
+      await inline.evaluate((el) => {
+        el.style.width = "";
+      });
+    };
+    await project.fill("");
+    assert(await submit.isDisabled());
+    await checkProjectButtons();
+    await project.fill("404");
+    await checkProjectButtons();
+    await submit.click({ position: { x: (await submit.boundingBox()).width - 2, y: 16 } });
+    await inline.getByText(/未找到唯一/).waitFor();
+    await checkProjectButtons();
+    assert.equal(await table.count(), 0);
+    await inline.getByRole("button", { name: "收起项目表格" }).press("Escape");
+    await inline.waitFor({ state: "hidden" });
+    assert(await entry.evaluate((button) => document.activeElement === button));
+    assert.equal(await composer.inputValue(), "保留表格旁的草稿");
+    await composer.fill("");
+    await connect.click();
+    await settingsDialog.getByRole("button", { name: "断开", exact: true }).click();
+    await settingsDialog.getByRole("button", { name: "退出登录", exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await settingsDialog.waitFor({ state: "hidden" });
+    console.log(
+      "ShotGrid inline table passed: settings-only login, scope, rows, columns, details, paging, draft and disconnect.",
+    );
   }
   await attachSmokeClient();
   const resetResult = await page.evaluate(async () => {

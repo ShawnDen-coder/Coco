@@ -1,9 +1,14 @@
 import type { RendererPluginBuilder, RendererPluginFacet } from "@coco/plugin-sdk/renderer";
-import { PLUGIN_NAME, PLUGIN_VERSION, SHOTGRID_FORM_BLOCK_LANG } from "./contract.js";
+import {
+  OP_BIND_PROJECT,
+  PLUGIN_NAME,
+  PLUGIN_VERSION,
+  RESOURCE_PROVIDER,
+  SHOTGRID_FORM_BLOCK_LANG,
+} from "./contract.js";
 import { createAuthCardComponent } from "./web/auth-card.js";
 import { createSchemaFormComponent } from "./web/schema-form.js";
 import type { FormProps, Host } from "./web/types.js";
-import { createWorkbenchView } from "./web/workbench.js";
 
 type Block = (props: { closed: boolean; code: string }) => React.ReactNode;
 type Builder = RendererPluginBuilder<unknown, unknown, Block>;
@@ -14,16 +19,30 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
     const React = host.React;
     const invoke = host.invokeOperation;
     const ShotGridAuthCard = createAuthCardComponent(React, invoke);
-    const ShotGridSchemaForm = createSchemaFormComponent(React, invoke, ShotGridAuthCard);
-    const Workbench = createWorkbenchView(React, invoke, ShotGridSchemaForm, ShotGridAuthCard);
+    const ShotGridSchemaForm = createSchemaFormComponent(React, invoke);
 
     builder.appView?.(
       {
+        // Keep the original route for links in saved conversations.
         id: "workbench",
-        title: "ShotGrid 工作台",
-        description: "检查 ShotGrid CLI 安装与登录，查询项目记录或预览建单。",
+        title: "项目表格",
+        presentation: "inline",
+        parameters: { project: "id?", entity: "id?" },
+        description:
+          "仅在用户需要实时浏览项目记录时展开表格，project 传已核对的项目 ID，entity 传实体名。已有查询结果直接用 DataTable 展示，不要用链接代替结果。",
       },
-      Workbench,
+      ({ renderResources, params }) =>
+        renderResources?.(RESOURCE_PROVIDER, {
+          scopeLabel: "项目名称或 ID",
+          initialScope: params.project,
+          initialType: params.entity,
+          async bindScope(project) {
+            const result = await invoke(OP_BIND_PROJECT, { project });
+            return result.outcome === "confirmed" && result.data
+              ? { label: `项目 #${result.data.projectId}` }
+              : { error: result.errorMessage || "无法读取项目，请检查连接和访问权限。" };
+          },
+        }),
     );
     builder.settingsCard?.(() => <ShotGridAuthCard embedded />);
 

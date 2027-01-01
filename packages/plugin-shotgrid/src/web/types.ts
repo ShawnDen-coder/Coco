@@ -1,7 +1,7 @@
 import type { TypedRendererPluginHost } from "@coco/plugin-sdk/renderer";
-import type { AuthState, EntityRef, WorkbenchCalls } from "../contract.js";
+import type { AuthState, EntityRef, RendererCalls } from "../contract.js";
 export type ReactApi = typeof import("react");
-export type Host = TypedRendererPluginHost<ReactApi, WorkbenchCalls>;
+export type Host = TypedRendererPluginHost<ReactApi, RendererCalls>;
 export type Invoke = Host["invokeOperation"];
 export interface AuthProps {
   auth?: AuthState | null;
@@ -14,6 +14,5 @@ export interface FormProps {
   projectId?: number;
   defaults?: Record<string, unknown>;
   compact?: boolean;
-  hideAuthCard?: boolean;
   onCreated?: (created: EntityRef) => void;
 }
