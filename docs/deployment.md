@@ -1,52 +1,66 @@
 # 安装与数据迁移
 
-GitHub Releases 提供 Windows（`.exe`）、macOS（`.dmg`）与 Linux（`.AppImage`）安装包及 `SHA256SUMS.txt` 校验清单，均内置 Electron 与本地运行时。使用解包版时，请保留可执行文件旁边的全部文件。首次运行后，在设置中配置模型提供方。ShotGrid 插件还需要可用的 ShotGrid CLI 和独立授权。
+**第一次安装**可以直接下载客户端。**升级**请先退出并备份原数据目录。**从另一份备份导入**请在首次启动前完成下方的导入步骤，启动后自动创建的目录不能作为导入目标。
 
-未配置代码签名与公证凭证的构建会触发系统提示：Windows SmartScreen 选择「仍要运行」；macOS 首次打开若被拦截，可在「隐私与安全性」中放行或执行 `xattr -cr /Applications/Coco.app`；Linux 使用 AppImage 前需赋予可执行权限（`chmod +x Coco-*.AppImage`）。
+## 安装桌面端
 
-## 从旧版导入个人数据
+从 [GitHub Releases](https://github.com/ShawnDen-coder/Coco/releases/latest) 选择对应系统和处理器的文件。核对发布页的 `SHA256SUMS.txt`。桌面版包含 Electron 和本地运行时，不需要另装 Node.js 或部署服务。
 
-仅在目标 `data` 目录尚不存在时导入。导入会加载备份中的插件并启动定时任务，请只选择可信的个人备份。
+| 系统    | 文件        | 如何启动                                                   |
+| ------- | ----------- | ---------------------------------------------------------- |
+| Windows | `.exe`      | 运行安装程序。使用解包版时，保留 `Coco.exe` 旁的全部文件。 |
+| macOS   | `.dmg`      | 挂载磁盘映像，将 Coco 拖到「应用程序」。                   |
+| Linux   | `.AppImage` | 给下载的文件添加执行权限，再直接运行。                     |
 
-1. 退出旧版，确认没有运行中的任务。完整备份原数据目录，包括 `coco.sqlite`、`brain`、`workspaces` 和插件状态。不要删除原件。
-2. 在 Windows PowerShell 中进入应用目录，运行 `.\Coco.exe --import-data`。在系统对话框中选择包含 `coco.sqlite` 的备份目录，例如旧版的 `.data` 副本。
-3. Coco 在临时副本上检查数据库并执行必要的升级，确认通过后才启用该目录。它拒绝带运行锁、符号链接、团队归属或混合身份的数据，不会合并或覆盖现有目录。
-4. 重新配置密钥并核对会话、插件与定时任务。导入不复制 `secrets/`，不迁移旧浏览器偏好，也不会重写历史消息中的绝对路径。保留备份以便回退。
-
-新安装默认使用 `~/.coco/`（Windows 为 `%USERPROFILE%\.coco`）。已有安装继续使用 Electron 用户数据目录中的 `data/`，例如 Windows 的 `%APPDATA%\Coco\data`，避免破坏历史绝对路径和凭据。可用 `DATA_DIR` 显式指定独立目录。如果两个位置都有 Coco 数据，请明确选择，不会自动合并。不要让多个版本共享可写目录。
-
-升级前请关闭 Coco 并备份整个数据目录。首次启动时，Coco 在持有目录锁的情况下将本应用旧的 `brain/.pi/` 移至同一数据目录下的 `agent/`。如果新旧 Agent 目录同时存在，启动将停止，不覆盖任一目录。请先核对备份再处理冲突。不会迁移独立 Pi CLI 的配置。若需回退，请恢复升级前的完整备份。
-
-- `AGENTS.md` 是 Coco 的个人指令。旧版 `brain/AGENTS.md` 仍有效；工作目录及记忆保留在 `brain/`。
-- `agent/sessions/` 存放会话，`agent/skills/` 存放个人技能。Coco 还会加载已启用插件的技能，但不自动载入用户主目录或父目录中的共享技能、指令、CLI 扩展和提示模板。通过「设置 → 扩展」管理插件及 MCP 服务。
-- `secrets/` 与指令、会话分开，密钥仍由桌面端的系统安全存储保护。目录隔离不是文件系统沙箱。
-
-## 从源码构建
-
-开发环境需要 Node.js 24 和 pnpm 10.30.3。在仓库根目录执行：
+例如，在 Linux 下载目录中执行，文件名请替换为实际版本：
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm dev
+sha256sum Coco-*.AppImage
+chmod +x Coco-*.AppImage
 ```
 
-### TypeScript 插件
+未签名或未公证的构建可能触发系统警告。先核实发布来源、版本和校验值；无法确认来源时不要放行。受管理的设备请遵守组织策略。
 
-从 `examples/plugin-hello-ts/` 复制模板到 `packages/plugin-<名称>/`，不要复制 `dist/` 和 `node_modules/`。更新包名、`src/plugin.json` 和 `src/contract.ts` 中的身份信息，在 `pnpm-workspace.yaml` 注册目录并运行 `pnpm install`。仓库内的所有插件和示例都使用这套构建流程。
+启动后[连接模型](/providers)，再[试一次查询](/workflows)。关闭最后一个窗口会退出应用并停止调度。开发环境另见[从源码运行](/development)。
 
-- 在 `src/contract.ts` 共享操作名、参数和回执类型。在 `src/server.ts` 用 SDK 声明操作，仍需在运行时校验输入。在 `src/web.tsx` 使用宿主注入的 React 和 `TypedRendererPluginHost`，不要导入 React 运行库或后端模块。
-- 仅提供 MCP 和钩子的插件可参考 `examples/plugin-mcp-hooks-demo/`。构建时会把 `src/hook-guard.mts` 编译为 `dist/hook-guard.mjs`，并复制 `mcp.json`、`hooks.json` 和 `skills/`。钩子配置应引用编译后的文件名。
-- 运行 `pnpm typecheck` 检查类型，`pnpm plugin:build` 构建插件，`pnpm plugin:test` 重新构建并测试交付产物。测试放在 `tests/*.test.mjs`，从 `dist/` 加载真实入口，至少覆盖一次成功调用和一次非法输入。
-- 手动安装或分发时只选插件的 `dist/`。该目录包含 ESM 入口、清单和资源，不依赖 TypeScript。已有 JavaScript 插件继续使用原目录。
+## 找到正在使用的数据目录
 
-### 插件热重载
+先确认要备份的是哪一份数据。Coco 按以下顺序选目录：
 
-`pnpm dev` 会自动编译 TypeScript 插件并监听 `src/`。编译或静态检查失败时保留上次可用的 `dist/`，修复后保存即可。只开发插件时可单独运行 `pnpm plugin:watch`，不要同时运行两个监听进程。
+1. 显式设置了 `DATA_DIR` 时，使用这个独立目录。不要指向主目录、Pi 的 `.pi` 或另一实例正在写入的目录。
+2. 旧版 Electron 用户数据目录下已有非空的 `data/` 时，沿用原位置。Windows 通常是 `%APPDATA%\Coco\data`。
+3. 新安装默认使用 `~/.coco/`，Windows 对应 `%USERPROFILE%\.coco`。
 
-运行 `pnpm dev` 后，在「设置 → 扩展」中打开插件开关，首次开启会自动安装插件。启动时，Coco 会为已安装且启用的同名插件加载可信工作区 `packages/plugin-*/` 下的开发副本。修改 `src/` 下的界面、服务端、共享契约或清单后，Coco 会在构建成功时加载新产物，无需刷新窗口。旧版 JavaScript 插件仍直接监听原目录。修改界面不会重新初始化插件后端。后端加载失败时请查看开发终端；修正后再次保存即可。
+如果旧目录非空且新位置已有 `coco.sqlite`，Coco 会停止启动。先分别备份，再用 `DATA_DIR` 指定要使用的那一份。Coco 不会合并两个目录。
 
-热重载不会改写已安装副本或锁文件。插件持久化状态仍使用当前数据目录，建议设置独立的 `DATA_DIR`。新增插件目录后请重启开发进程。技能文件不参与热重载，修改后仍需重新安装插件并重启。运行 `pnpm build && pnpm test:plugin-dev` 可在临时目录验证热重载。
+| 位置                               | 内容与注意事项                                               |
+| ---------------------------------- | ------------------------------------------------------------ |
+| `coco.sqlite`                      | 本地业务状态、审批与审计。只复制数据库会遗漏会话和插件文件。 |
+| `AGENTS.md`、`brain/`              | 个人指令、工作目录与记忆。旧的 `brain/AGENTS.md` 仍有效。    |
+| `agent/sessions/`、`agent/skills/` | 会话与个人技能。启用的插件也可以提供技能。                   |
+| `secrets/`                         | 由桌面端保护的凭据。不要分享此目录或将备份提交到代码仓库。   |
 
-### 编译与打包
+Coco 不自动加载独立 Pi CLI 的配置、父目录指令、共享技能、扩展或提示模板。目录分开有助于避免误加载，但不会限制获准工具的文件访问范围。
 
-`pnpm build && pnpm start` 启动编译版。运行 `pnpm package` 生成解包目录，或运行 `pnpm dist` 生成当前平台的安装包。产物位于 `release/`。CI 发布流水线会在配置 `CSC_LINK` / `WIN_CSC_LINK` 与 Apple 公证凭证时自动启用签名与公证；本地未配置凭证的构建不代表已完成签名或系统安装验收。
+## 在原位置升级
+
+退出全部 Coco 窗口，等任务结束后备份整个数据目录，包括 `workspaces/` 和插件状态。安装新版本，再从原位置启动。
+
+首次升级时，Coco 持有目录锁，将本应用原来的 `brain/.pi/` 移到 `agent/`。若两处同时存在，先核对备份和各自的会话，别删除其中一份来尝试启动。回退时使用旧版本和升级前的完整备份，避免用旧版本打开升级后的数据库。
+
+## 从备份导入到新位置
+
+只导入可信的个人备份。**导入后插件会加载，定时任务可能恢复运行。** 目标路径必须尚不存在，连空目录也不要提前创建。
+
+1. 退出旧版，复制完整数据目录。保留原件。
+2. 在新客户端所在目录运行以下命令。示例使用 Windows PowerShell，目标为一个新路径。
+
+```powershell
+$env:DATA_DIR = Join-Path $HOME "Coco-Imported"
+.\Coco.exe --import-data
+```
+
+3. 在系统选择器中选中直接包含 `coco.sqlite` 的备份目录。Coco 在临时副本上检查和升级。运行锁、符号链接、团队归属或混合身份会使导入停止。
+4. 导入后重新连接模型和插件，核对会话、插件状态和定时任务。导入不复制 `secrets/` 或旧浏览器偏好，也不改写历史消息中的绝对路径。
+
+PowerShell 示例只为当前终端设置了 `DATA_DIR`。之后每次启动都要指定同一路径，否则 Coco 会按默认规则选择目录。
