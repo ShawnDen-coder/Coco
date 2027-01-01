@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 420" role="img" aria-labelledby="title">
+  <title id="title">Main provides ports; the renderer then communicates with the utility process directly</title>
+  <defs>
+    <marker id="tip" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto-start-reverse">
+      <path d="M0 0 6 3 0 6Z" fill="#41607b"/>
+    </marker>
+  </defs>
+  <style>
+    text { fill: #142f46; text-anchor: middle; font: 17px system-ui, sans-serif }
+    .heading { font-size: 20px; font-weight: 650 }
+    .line { fill: none; stroke: #41607b; stroke-width: 2; marker-end: url(#tip) }
+    .both { marker-start: url(#tip) }
+    .optional { stroke-dasharray: 6 4 }
+  </style>
+  <rect width="560" height="420" rx="16" fill="#f2f6fa"/>
+  <rect x="16" y="16" width="528" height="76" rx="10" stroke="#7392ac" fill="#d6e8ff"/>
+  <text class="heading" x="280" y="47">Electron Main</text>
+  <text x="280" y="73">Windows · safeStorage · Port setup</text>
+  <path d="M128 92v58" class="line"/>
+  <path d="M432 92v58" class="line"/>
+  <text x="280" y="125">MessagePort pair</text>
+  <rect x="16" y="156" width="224" height="76" rx="10" stroke="#7392ac" fill="#fff"/>
+  <text class="heading" x="128" y="187">Renderer</text>
+  <text x="128" y="213">React · Preload bridge</text>
+  <rect x="320" y="156" width="224" height="76" rx="10" stroke="#7392ac" fill="#fff"/>
+  <text class="heading" x="432" y="187">Utility Process</text>
+  <text x="432" y="213">Port adapter</text>
+  <path d="M247 206H313" class="line both"/>
+  <text x="280" y="189">oRPC</text>
+  <path d="M432 238v60" class="line both"/>
+  <text x="280" y="276">Local runtime</text>
+  <rect x="16" y="305" width="528" height="76" rx="10" stroke="#7392ac" fill="#d5f3ed"/>
+  <text class="heading" x="280" y="336">@coco/runtime</text>
+  <text x="280" y="362">Pi sessions · Policies · SQLite · Plugin host</text>
+</svg>
