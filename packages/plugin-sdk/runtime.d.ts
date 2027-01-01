@@ -166,7 +166,65 @@ export type ResourceDefinition<F extends Fields, K extends EditableKey<F>, A, Pr
     }
 );
 
+/** An identity changes on replacement or a semantic change, not on translation.
+ * Return only entities and fields readable by the actual caller. Omit unknown permissions. */
+export interface ResourceTypeInfo {
+  key: string;
+  label: string;
+  identity: string;
+}
+export interface ResourceSchema {
+  entity: ResourceTypeInfo;
+  titleField: string;
+  fields: Record<
+    string,
+    { identity: string; field: ResourceField; writable?: boolean; shareable?: boolean }
+  >;
+}
+export interface ResourceRecord {
+  type: string;
+  scope: string;
+  id: string;
+  values: Record<string, unknown>;
+}
+export type ResourceRead = { source: Readonly<ResourceSource> } & (
+  | { kind: "discover" }
+  | { kind: "describe"; entity: string }
+  | { kind: "list"; entity: string; fields: string[]; offset: number; limit: number }
+  | { kind: "get"; entity: string; fields: string[]; id: string }
+);
+export type ResourceReadResult =
+  | { entities: ResourceTypeInfo[]; complete: true }
+  | { schema: ResourceSchema; complete: true }
+  | { rows: ResourceRecord[]; hasMore: boolean | null }
+  | { row: ResourceRecord };
+export interface ResourceProvider<Principal = Actor, A = unknown> {
+  version: 1;
+  key: string;
+  system: string;
+  /** Active authorized scope. Return null when disconnected. Never return credentials. */
+  source(principal: Principal): ResourceSource | null;
+  /** Private read operation. Metadata results must be complete; paginate upstream in the adapter. */
+  read: OperationDefinition<ResourceRead, ResourceReadResult, Principal>;
+  /** Static ceiling for discovery and projection to the model, by entity API name. */
+  modelFields?: Record<string, readonly string[]>;
+  /** One explicit action for one entity. The adapter also enforces remote constraints. */
+  action?: {
+    /** Return true only for a reviewed mapping, with stable field identities and compatible semantics. */
+    accepts(schema: Readonly<ResourceSchema>): boolean;
+    entity: string;
+    key: string;
+    label: string;
+    inputs: readonly string[];
+    dependsOn?: readonly string[];
+    proposalFields?: readonly string[];
+    operation: OperationDefinition<A, unknown, Principal>;
+    prepareInput(target: ResourceBinding, input: Readonly<Record<string, unknown>>): NoInfer<A>;
+    validate?(values: Readonly<Record<string, unknown>>): boolean;
+  };
+}
 export interface RuntimePluginDeclarationBuilder<Principal = Actor, User = Actor> {
+  resourceProvider?<A>(provider: ResourceProvider<Principal, A>): void;
   /** Writable state directory outside the checksum-verified plugin directory, when provided by host. */
   readonly stateDir?: string;
   operation<TInput, TOutput>(def: OperationDefinition<TInput, TOutput, Principal>): void;
