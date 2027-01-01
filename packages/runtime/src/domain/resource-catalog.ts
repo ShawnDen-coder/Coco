@@ -1,29 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { ResourceBinding, ResourceSource } from "@coco/plugin-sdk/runtime";
 import { AppError } from "../errors.js";
-import type { Principal, UserPrincipal } from "./auth.js";
+import type { Principal } from "./auth.js";
 import { computeCanonicalArgsHash, sha256Hex } from "./canonical.js";
 import type { DataSnapshotRecord, DataSnapshotStore } from "./data-snapshots.js";
 import { formatCanonicalUri } from "./entity.js";
-import {
-  createOperationRegistry,
-  type OperationCallContext,
-  type OperationRegistry,
-} from "./operations.js";
-import { describeResource, parseResource, project, type Values } from "./resource-contract.js";
+import type { OperationCallContext, OperationRegistry } from "./operations.js";
+import { describeResource, project, type Values } from "./resource-contract.js";
+import { recordSchema } from "./resource-provider.js";
+import { type ResourceRegistration, ResourceRegistry } from "./resource-registry.js";
+import { type Access, ResourceSchemas } from "./resource-schema.js";
 
-export interface Access {
-  sessionId: string;
-  actor: UserPrincipal;
-}
-export interface ResourceRegistration extends ReturnType<typeof parseResource> {
-  owner: string;
-  list: ReturnType<OperationRegistry["get"]>;
-  get: ReturnType<OperationRegistry["get"]>;
-  privateOperations: OperationRegistry;
-}
+export type { Access } from "./resource-schema.js";
+
 interface Origin {
   resource: ResourceRegistration;
+  // Dynamic rows never enter the unrestricted legacy dataRef store.
+  records?: Values[];
   source?: ResourceSource;
   sessionId: string;
   readerId: string;
@@ -45,6 +38,11 @@ export interface Page extends Access {
   dataRef: string;
   origin: Origin;
   rows: Map<string, ResourceRow>;
+}
+export class MissingRecord extends AppError {
+  constructor() {
+    super("NOT_FOUND", "Resource record missing");
+  }
 }
 export const unavailable = () => new AppError("NOT_FOUND", "Resource unavailable or expired");
 export const changed = () => new AppError("CONFLICT", "SOURCE_CHANGED");
@@ -77,7 +75,7 @@ function sourceOf(
   return { connectionRef, connectionRevision, scope };
 }
 
-function sameSource(a: ResourceSource, b: ResourceSource | undefined) {
+export function sameSource(a: ResourceSource, b: ResourceSource | undefined) {
   return (
     a.connectionRef === b?.connectionRef &&
     a.connectionRevision === b.connectionRevision &&
@@ -86,112 +84,117 @@ function sameSource(a: ResourceSource, b: ResourceSource | undefined) {
 }
 
 export class ResourceCatalog {
-  private readonly lists = new Map<string, ResourceRegistration>();
+  readonly registry: ResourceRegistry;
+  readonly schemas: ResourceSchemas;
   private readonly origins = new Map<string, Origin>();
+  private readonly loading = new Map<string, symbol>();
   private readonly pages = new Map<string, Page>();
   readonly pinned = new Set<string>();
   constructor(
     readonly operations: OperationRegistry,
     private readonly snapshots: DataSnapshotStore,
     readonly now = Date.now,
-  ) {}
+  ) {
+    this.registry = new ResourceRegistry(operations);
+    this.schemas = new ResourceSchemas(this.registry, now);
+    this.schemas.onDirectory = ({ provider, actor, source }, identities) => {
+      for (const [ref, o] of this.origins) {
+        const { dynamic, spec } = o.resource;
+        if (
+          o.readerId === actor.actorId &&
+          dynamic?.provider === provider &&
+          sameSource(source, o.source) &&
+          identities.get(spec.key) !== dynamic.identity
+        )
+          this.origins.delete(ref);
+      }
+    };
+  }
 
-  hasPrivateOperation(id: string) {
-    return [...this.lists.values()].some((r) => r.action?.operation.operationId === id);
-  }
-  register(owner: string, declarations: readonly unknown[], hasUiAction: (id: string) => boolean) {
-    const keys = new Set<string>();
-    const reserved = new Set([...this.lists.values()].map((r) => r.action?.operation.operationId));
-    for (const raw of declarations) {
-      const { spec, action } = parseResource(owner, raw);
-      const { list, get } = spec.queries;
-      if (keys.has(spec.key) || this.lists.has(list.operationId))
-        throw new AppError("CONFLICT", "Duplicate resource key or query");
-      keys.add(spec.key);
-      for (const query of [list, get]) {
-        if (
-          query &&
-          (this.operations.ownerOf(query.operationId) !== owner ||
-            this.operations.computeEffectiveRiskLevel(query.operationId) !== "read")
-        )
-          throw new AppError(
-            "BAD_REQUEST",
-            `${owner}/${spec.key}: query must be an owned read operation`,
-          );
-      }
-      const privateOperations = createOperationRegistry();
-      if (action) {
-        const op = action.operation;
-        if (
-          this.operations.get(op.operationId) ||
-          reserved.has(op.operationId) ||
-          hasUiAction(op.operationId)
-        )
-          throw new AppError("CONFLICT", "Resource operation must be private");
-        reserved.add(op.operationId);
-        privateOperations.register(op, { ownerId: owner });
-      }
-      this.lists.set(list.operationId, {
-        spec,
-        action,
-        owner,
-        privateOperations,
-        list: this.operations.get(list.operationId),
-        get: get && this.operations.get(get.operationId),
-      });
-    }
-    for (const { spec, owner: registeredOwner } of this.lists.values()) {
-      if (
-        registeredOwner === owner &&
-        Object.values(spec.fields).some((f) => f.type === "reference" && !keys.has(f.resourceKey))
-      )
-        throw new AppError("BAD_REQUEST", `${owner}/${spec.key}: unknown relation`);
-    }
-  }
-  unregister(owner: string) {
-    for (const [key, r] of this.lists) if (r.owner === owner) this.lists.delete(key);
-    this.sweep();
-  }
   sweep(sessionId?: string) {
+    this.schemas.sweep(sessionId);
     for (const [ref, o] of this.origins)
-      if (o.sessionId === sessionId || o.expiresAt <= this.now() || !this.current(o.resource))
+      if (
+        o.sessionId === sessionId ||
+        o.expiresAt <= this.now() ||
+        !this.registry.current(o.resource)
+      )
         this.origins.delete(ref);
     for (const [ref, p] of this.pages) if (!this.origins.has(p.dataRef)) this.pages.delete(ref);
   }
-  current(r: ResourceRegistration) {
-    const { list, get } = r.spec.queries;
-    return (
-      this.lists.get(list.operationId) === r &&
-      [list, get].every(
-        (q, i) =>
-          !q ||
-          (this.operations.get(q.operationId) === (i ? r.get : r.list) &&
-            this.operations.ownerOf(q.operationId) === r.owner &&
-            this.operations.computeEffectiveRiskLevel(q.operationId) === "read"),
-      )
-    );
+  private reserveOrigin() {
+    this.sweep();
+    if (this.origins.size >= 128) {
+      const active = new Set([...this.pages.values()].map((page) => page.dataRef));
+      const evict = [...this.origins.keys()].find(
+        (ref) => !active.has(ref) && !this.pinned.has(ref),
+      );
+      if (!evict) return false;
+      this.origins.delete(evict);
+    }
+
+    return true;
   }
-  list() {
-    return [...this.lists.values()]
-      .filter((r) => this.current(r))
-      .map((r) => ({
-        ...describeResource(r.owner, r.spec, r.action),
-        operationId: r.spec.queries.list.operationId,
-      }));
+  async querySchema(access: Access, ref: string, fields: string[], offset: number, limit: number) {
+    const { resource, source, rows, preview, hasMore } = await this.schemas.query(
+      access,
+      ref,
+      fields,
+      offset,
+      limit,
+    );
+    if (
+      !this.registry.current(resource) ||
+      !sameSource(source, resource.dynamic?.provider.source(access.actor)) ||
+      Buffer.byteLength(JSON.stringify(rows)) > 1048576 ||
+      !this.reserveOrigin()
+    )
+      throw unavailable();
+    const dataRef = `resource:${randomUUID()}`;
+    const ids = new Set<string>(),
+      duplicates = new Set<string>();
+    for (const row of rows) {
+      const id = String(row.cocoRecordId);
+      if (ids.has(id)) duplicates.add(id);
+      ids.add(id);
+    }
+    this.origins.set(dataRef, {
+      resource,
+      source,
+      sessionId: access.sessionId,
+      readerId: access.actor.actorId,
+      expiresAt: this.now() + 900000,
+      records: structuredClone(rows),
+      duplicates,
+      hashes: rows.map((r) => sha256Hex(JSON.stringify(r))),
+    });
+    return { dataRef, preview, count: rows.length, sourceHasMore: hasMore };
+  }
+  private async authorize(access: Access, dataRef: string) {
+    const o = this.origins.get(dataRef);
+    if (!o?.resource.dynamic) return;
+    if (
+      o.sessionId !== access.sessionId ||
+      o.expiresAt <= this.now() ||
+      (o.readerId !== access.actor.actorId && o.readerId !== "coco-agent") ||
+      !o.source ||
+      !sameSource(o.source, o.resource.dynamic.provider.source(access.actor))
+    )
+      throw unavailable();
+    await o.resource.dynamic.verify(access.actor);
   }
   has(id: string) {
-    return this.lists.has(id);
+    return this.registry.has(id);
   }
-
   /** Capture before awaiting plugin code. Only the actual snapshot writer can attach the result. */
   async executeList(id: string, input: unknown, ctx: OperationCallContext) {
-    const resource = this.lists.get(id);
-    if (!resource || !this.current(resource)) throw unavailable();
+    const resource = this.registry.get(id);
+    if (!resource || !this.registry.current(resource)) throw unavailable();
     const prepared = this.operations.prepare(id, input, ctx);
     const source = sourceOf(resource, ctx.principal, id, prepared.args);
     const result = { ...(await prepared.execute()) };
     if (
-      !this.current(resource) ||
+      !this.registry.current(resource) ||
       ctx.signal?.aborted ||
       (source && !sameSource(source, sourceOf(resource, ctx.principal, id, prepared.args)))
     )
@@ -211,22 +214,14 @@ export class ResourceCatalog {
       if (
         result.outcome !== "confirmed" ||
         !snap.sessionId ||
-        !this.current(resource) ||
+        !this.registry.current(resource) ||
         !Array.isArray(rows) ||
         rows.length > 10000 ||
         !rows.every(isRecord) ||
         (data !== rows && data !== result.data)
       )
         return;
-      this.sweep();
-      if (this.origins.size >= 128) {
-        const active = new Set([...this.pages.values()].map((page) => page.dataRef));
-        const evict = [...this.origins.keys()].find(
-          (ref) => !active.has(ref) && !this.pinned.has(ref),
-        );
-        if (!evict) return;
-        this.origins.delete(evict);
-      }
+      if (!this.reserveOrigin()) return;
       const ids = new Set<string>(),
         duplicates = new Set<string>();
       const hashes = rows.map((row) => {
@@ -273,15 +268,18 @@ export class ResourceCatalog {
     return (
       this.origins.get(page.dataRef) === page.origin &&
       page.origin.expiresAt > this.now() &&
-      this.current(page.origin.resource)
+      this.registry.current(page.origin.resource)
     );
   }
-  private prepareDetail(page: Page, row: ResourceRow) {
+  private prepareDetail(page: Page, row: ResourceRow, fields?: readonly string[]) {
     const get = page.origin.resource.spec.queries.get;
     if (!get || !this.valid(page)) throw unavailable();
-    const op = this.operations.prepare(
+    const { resource } = page.origin;
+    const input = get.prepareInput(Object.freeze({ ...row.target }));
+    if (resource.dynamic && fields && isRecord(input)) input.fields = [...new Set(fields)];
+    const op = (resource.dynamic ? resource.privateOperations : this.operations).prepare(
       get.operationId,
-      get.prepareInput(Object.freeze({ ...row.target })),
+      input,
       {
         principal: page.actor,
         scope: row.target.scope,
@@ -293,12 +291,25 @@ export class ResourceCatalog {
   check(page: Page, row: ResourceRow) {
     this.prepareDetail(page, row);
   }
-  async detail(page: Page, row: ResourceRow) {
-    const { op, get } = this.prepareDetail(page, row);
+  async detail(page: Page, row: ResourceRow, fields?: readonly string[]) {
+    const { op, get } = this.prepareDetail(page, row, fields);
     const result = await op.execute();
     this.assertSource(page, row, get.operationId, op.args);
-    const raw = select(result.data, get.recordKey);
-    const { spec } = page.origin.resource;
+    let raw = select(result.data, get.recordKey);
+    const { spec, dynamic } = page.origin.resource;
+    if (result.outcome === "confirmed" && (dynamic ? select(raw, "row") : raw) == null)
+      throw new MissingRecord();
+    if (dynamic) {
+      const parsed = recordSchema.safeParse(select(raw, "row"));
+      if (
+        !parsed.success ||
+        parsed.data.type !== spec.key ||
+        parsed.data.scope !== row.target.scope ||
+        parsed.data.id !== row.target.entityId
+      )
+        throw unavailable();
+      raw = { ...parsed.data.values, cocoRecordId: parsed.data.id };
+    }
     if (
       result.outcome !== "confirmed" ||
       !spec.binding ||
@@ -310,10 +321,20 @@ export class ResourceCatalog {
     if (!values[spec.titleField]) throw unavailable();
     return values;
   }
-  readPage(access: Access, dataRef: string, offset: number, limit: number, viewId: string) {
+  async readPage(access: Access, dataRef: string, offset: number, limit: number, viewId: string) {
     this.sweep();
     const key = JSON.stringify([access.sessionId, access.actor.actorId, viewId]);
     this.pages.delete(key);
+    if (!this.loading.has(key) && this.loading.size >= 128) throw unavailable();
+    const request = Symbol();
+    this.loading.set(key, request);
+    try {
+      await this.authorize(access, dataRef);
+      if (this.loading.get(key) !== request) throw unavailable();
+    } finally {
+      if (this.loading.get(key) === request) this.loading.delete(key);
+    }
+    this.sweep();
     const origin = this.origins.get(dataRef);
     if (
       !origin ||
@@ -329,13 +350,15 @@ export class ResourceCatalog {
     if (origin.readerId !== access.actor.actorId && origin.readerId !== "coco-agent")
       throw unavailable();
     const { spec, action } = resource;
-    const snap = this.snapshots.readPage(dataRef, {
-      offset,
-      limit,
-      assertSessionAccess: (id) => {
-        if (id !== access.sessionId) throw unavailable();
-      },
-    });
+    const snap = origin.records
+      ? { data: origin.records.slice(offset, offset + limit) }
+      : this.snapshots.readPage(dataRef, {
+          offset,
+          limit,
+          assertSessionAccess: (id) => {
+            if (id !== access.sessionId) throw unavailable();
+          },
+        });
     const raw = select(snap.data, rowsKey);
     if (!Array.isArray(raw)) throw unavailable();
     const records = rowsKey ? raw.slice(offset, offset + limit) : raw;
@@ -385,7 +408,8 @@ export class ResourceCatalog {
       rows: structuredClone(rows),
     };
   }
-  open(access: Access, dataRef: string, pageRef: string) {
+  async open(access: Access, dataRef: string, pageRef: string) {
+    await this.authorize(access, dataRef);
     const page = [...this.pages.values()].find((p) => p.pageRef === pageRef);
     if (
       !page ||

@@ -350,6 +350,23 @@ export function checkBoundaries(rootDir = resolve(process.cwd())) {
         continue;
       }
       const localPath = resolveRuntime(filePath, imp.specifier);
+      if (isDomainFile && /\/resource-[^/]+\.ts$/.test(relFile)) {
+        const local = localPath.startsWith(".")
+          ? stripExt(normalizePosix(relative(rootDir, resolve(dirname(filePath), localPath))))
+          : "";
+        const rawStorage =
+          /^drizzle-orm(?:\/|$)|^(?:node:)?sqlite$/.test(imp.specifier) ||
+          local.startsWith("packages/runtime/src/domain/storage/");
+        const pureDraft = relFile.endsWith("/resource-draft.ts");
+        if (
+          rawStorage ||
+          (pureDraft && local !== "packages/runtime/src/errors" && imp.specifier !== "node:util")
+        ) {
+          violations.push(
+            `${relFile}:${imp.line} forbidden resource dependency "${imp.specifier}"`,
+          );
+        }
+      }
       if (localPath.startsWith(".")) {
         const target = resolve(dirname(filePath), localPath);
         const relTarget = normalizePosix(relative(rootDir, target));

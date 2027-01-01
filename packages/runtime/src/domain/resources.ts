@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { AppError } from "../errors.js";
 import type { DataSnapshotStore } from "./data-snapshots.js";
 import type { OperationRegistry } from "./operations.js";
-import { type Access, ResourceCatalog, unavailable } from "./resource-catalog.js";
+import { type Access, ResourceCatalog, sameSource, unavailable } from "./resource-catalog.js";
 import { ResourceExecution } from "./resource-execution.js";
 import { ResourceWorkspace } from "./resource-workspace.js";
 import type { DomainDb } from "./storage/db.js";
+import { createUiActionStateStore } from "./ui-action-state.js";
 import type { UiActionRegistryOptions } from "./ui-action-types.js";
 
 interface Handoff {
@@ -26,8 +27,21 @@ export function createResourceRuntime(
   },
 ) {
   const catalog = new ResourceCatalog(options.operations, options.dataSnapshots, options.now);
-  const execution = new ResourceExecution(db, options);
+  const execution = new ResourceExecution(createUiActionStateStore(db, options), options);
   const workspaces = new Map<string, ResourceWorkspace>();
+  catalog.schemas.onSchema = ({ provider, source, actor }, live) => {
+    for (const work of workspaces.values()) {
+      const { origin } = work.page;
+      if (
+        origin.resource.dynamic?.provider === provider &&
+        origin.resource.spec.key === live.entity.key &&
+        actor.actorId === work.page.actor.actorId &&
+        sameSource(source, origin.source) &&
+        work.observe(live)
+      )
+        execution.invalidate(work);
+    }
+  };
   const handoffs = new Map<string, Handoff>();
   const sweep = (sessionId?: string) => {
     catalog.sweep(sessionId);
@@ -42,7 +56,7 @@ export function createResourceRuntime(
       if (h.work.closed || h.expiresAt <= catalog.now()) handoffs.delete(id);
     execution.sweep();
   };
-  const get = (access: Access, id: string) => {
+  const owned = (access: Access, id: string) => {
     sweep();
     const work = workspaces.get(id);
     if (
@@ -52,21 +66,44 @@ export function createResourceRuntime(
     )
       throw unavailable();
     work.page.actor = access.actor;
-    work.check();
+    return work;
+  };
+  const get = (access: Access, id: string) => {
+    const work = owned(access, id);
+    try {
+      work.checkAccess();
+    } catch (err) {
+      work.revoke();
+      execution.invalidate(work);
+      throw err;
+    }
     return work;
   };
   return {
     catalog,
+    registry: catalog.registry,
     execution,
     get,
+    async read(access: Access, id: string) {
+      const work = get(access, id);
+      if (work.page.origin.resource.dynamic) await work.rules([], false);
+      return work.read();
+    },
+    async authorized(access: Access, id: string) {
+      const work = get(access, id);
+      if (work.page.origin.resource.dynamic) {
+        await work.rules([], !!work.page.origin.resource.action);
+      }
+      return work;
+    },
     sweep,
     unregister(owner: string) {
-      catalog.unregister(owner);
+      catalog.registry.unregister(owner);
       sweep();
     },
-    open(access: Access, dataRef: string, pageRef: string) {
+    async open(access: Access, dataRef: string, pageRef: string) {
+      const page = await catalog.open(access, dataRef, pageRef);
       sweep();
-      const page = catalog.open(access, dataRef, pageRef);
       for (const work of workspaces.values())
         if (work.page.pageRef === pageRef) return get(access, work.workspaceRef).read();
       if (workspaces.size >= 64)
@@ -79,10 +116,17 @@ export function createResourceRuntime(
       return work.read();
     },
     discard(access: Access, id: string) {
-      const work = get(access, id);
+      const work = owned(access, id);
       work.closed = true;
       sweep();
       return { discarded: true };
+    },
+    async detail(access: Access, id: string, ref: string) {
+      const work = get(access, id);
+      const row = work.row(ref);
+      const remote = await catalog.detail(work.page, row);
+      await work.rules();
+      return { remote, values: work.values(row), revision: work.version(row) };
     },
     async handoff(access: Access, id: string, rowRefs: string[], viewId: string) {
       const work = get(access, id);

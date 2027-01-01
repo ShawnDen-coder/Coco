@@ -21,18 +21,92 @@ function scope(context: RpcContext, input: { sessionId: string }) {
 }
 function resolve(context: RpcContext, input: { sessionId: string; workspaceRef: string }) {
   const { resources, access } = scope(context, input);
-  return resources.get(access, input.workspaceRef);
+  return resources.authorized(access, input.workspaceRef);
 }
 
 // Host UI commands only. No raw connector invocation, model tool or callback crosses this boundary.
 export const resourceRouter = {
   list: base
     .input(session)
-    .handler(({ context, input }) => scope(context, input).resources.catalog.list()),
-  query: base
-    .input(session.extend({ operationId: ref, params: values }))
+    .handler(({ context, input }) => scope(context, input).resources.registry.list()),
+  providers: base
+    .input(session.extend({ query: z.string().max(120).default(""), offset: version.default(0) }))
     .handler(({ context, input }) => {
       const { access, resources } = scope(context, input);
+      return resources.catalog.schemas.providers(access, input.query, input.offset);
+    }),
+  discover: base
+    .input(
+      session.extend({
+        owner: ref.optional(),
+        provider: resourceKey.optional(),
+        query: z.string().max(120).default(""),
+        offset: version.default(0),
+        refresh: z.boolean().default(false),
+      }),
+    )
+    .handler(({ context, input }) => {
+      const { access, resources } = scope(context, input);
+      return resources.catalog.schemas.discover(
+        access,
+        input.query,
+        input.offset,
+        input.refresh,
+        input.owner,
+        input.provider,
+      );
+    }),
+  describe: base
+    .input(
+      session.extend({
+        typeRef: ref,
+        query: z.string().max(120).default(""),
+        offset: version.default(0),
+        refresh: z.boolean().default(false),
+      }),
+    )
+    .handler(({ context, input }) => {
+      const { access, resources } = scope(context, input);
+      return resources.catalog.schemas.describe(
+        access,
+        input.typeRef,
+        input.query,
+        input.offset,
+        input.refresh,
+      );
+    }),
+  query: base
+    .input(
+      z.union([
+        // Optional never keys keep the generated client exclusive, including non-literal inputs.
+        session.extend({
+          operationId: ref,
+          params: values,
+          schemaRef: z.never().optional(),
+          fields: z.never().optional(),
+          offset: z.never().optional(),
+          limit: z.never().optional(),
+        }),
+        session.extend({
+          operationId: z.never().optional(),
+          params: z.never().optional(),
+          schemaRef: ref,
+          fields: z.array(resourceKey).min(1).max(64),
+          offset: version.default(0),
+          limit: z.int().min(1).max(100).default(20),
+        }),
+      ]),
+    )
+    .handler(({ context, input }) => {
+      const { access, resources } = scope(context, input);
+      if (input.schemaRef !== undefined)
+        return resources.catalog.querySchema(
+          access,
+          input.schemaRef,
+          input.fields,
+          input.offset,
+          input.limit,
+        );
       return resources.catalog.query(access, input.operationId, input.params);
     }),
   readPage: base
@@ -44,7 +118,7 @@ export const resourceRouter = {
         viewId: ref.default("default"),
       }),
     )
-    .handler(({ context, input }) => {
+    .handler(async ({ context, input }) => {
       const { access, resources } = scope(context, input);
       return resources.catalog.readPage(
         access,
@@ -56,17 +130,17 @@ export const resourceRouter = {
     }),
   open: operator
     .input(session.extend({ dataRef: ref, pageRef: ref }))
-    .handler(({ context, input }) => {
+    .handler(async ({ context, input }) => {
       const { access, resources } = scope(context, input);
       return resources.open(access, input.dataRef, input.pageRef);
     }),
-  read: operator.input(workspace).handler(({ context, input }) => resolve(context, input).read()),
+  read: operator.input(workspace).handler(({ context, input }) => {
+    const { resources, access } = scope(context, input);
+    return resources.read(access, input.workspaceRef);
+  }),
   detail: operator.input(workspace.extend({ rowRef: ref })).handler(async ({ context, input }) => {
-    const work = resolve(context, input);
-    const row = work.row(input.rowRef);
-    const remote = await work.catalog.detail(work.page, row);
-    work.check();
-    return { remote, values: work.values(row), revision: work.version(row) };
+    const { resources, access } = scope(context, input);
+    return resources.detail(access, input.workspaceRef, input.rowRef);
   }),
   edit: operator
     .input(
@@ -77,8 +151,8 @@ export const resourceRouter = {
         input: values,
       }),
     )
-    .handler(({ context, input }) =>
-      resolve(context, input).edit(
+    .handler(async ({ context, input }) =>
+      (await resolve(context, input)).edit(
         input.rowRef,
         input.actionKey,
         input.input,
@@ -87,13 +161,13 @@ export const resourceRouter = {
     ),
   undo: operator
     .input(workspace.extend({ expectedRevision: version }))
-    .handler(({ context, input }) =>
-      resolve(context, input).history("undo", input.expectedRevision),
+    .handler(async ({ context, input }) =>
+      (await resolve(context, input)).history("undo", input.expectedRevision),
     ),
   redo: operator
     .input(workspace.extend({ expectedRevision: version }))
-    .handler(({ context, input }) =>
-      resolve(context, input).history("redo", input.expectedRevision),
+    .handler(async ({ context, input }) =>
+      (await resolve(context, input)).history("redo", input.expectedRevision),
     ),
   requestProposal: operator
     .input(
@@ -103,8 +177,12 @@ export const resourceRouter = {
         instruction: z.string().trim().min(1).max(4096),
       }),
     )
-    .handler(({ context, input }) =>
-      resolve(context, input).requestProposal(input.rowRefs, input.fields, input.instruction),
+    .handler(async ({ context, input }) =>
+      (await resolve(context, input)).requestProposal(
+        input.rowRefs,
+        input.fields,
+        input.instruction,
+      ),
     ),
   receiveProposal: operator
     .input(
@@ -115,13 +193,17 @@ export const resourceRouter = {
           .max(20),
       }),
     )
-    .handler(({ context, input }) =>
-      resolve(context, input).receive(input.proposalId, input.proposalRevision, input.items),
+    .handler(async ({ context, input }) =>
+      (await resolve(context, input)).receive(
+        input.proposalId,
+        input.proposalRevision,
+        input.items,
+      ),
     ),
   review: operator
     .input(proposal)
-    .handler(({ context, input }) =>
-      resolve(context, input).review(input.proposalId, input.proposalRevision),
+    .handler(async ({ context, input }) =>
+      (await resolve(context, input)).review(input.proposalId, input.proposalRevision),
     ),
   accept: operator
     .input(
@@ -132,13 +214,13 @@ export const resourceRouter = {
           .max(20),
       }),
     )
-    .handler(({ context, input }) =>
-      resolve(context, input).accept(input.proposalId, input.proposalRevision, input.items),
+    .handler(async ({ context, input }) =>
+      (await resolve(context, input)).accept(input.proposalId, input.proposalRevision, input.items),
     ),
   dismiss: operator
     .input(proposal)
-    .handler(({ context, input }) =>
-      resolve(context, input).dismiss(input.proposalId, input.proposalRevision),
+    .handler(async ({ context, input }) =>
+      (await resolve(context, input)).dismiss(input.proposalId, input.proposalRevision),
     ),
   handoff: operator
     .input(workspace.extend({ viewId: resourceKey, rowRefs: selection }))

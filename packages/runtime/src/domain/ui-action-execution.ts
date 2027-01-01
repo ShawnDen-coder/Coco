@@ -70,7 +70,7 @@ function restoreRequest(
 export async function executeUiOperation(
   submission: ExecuteUiActionInput,
   options: UiActionRegistryOptions,
-  store: UiActionStateStore,
+  store: Pick<UiActionStateStore, "getRow" | "upsertState" | "recordOutcomeEffects">,
   bound?: { prepared: PreparedOperation; invalidationUri: string; assertCurrent(): void },
 ): Promise<UiActionStateRecord> {
   const { getRow, upsertState, recordOutcomeEffects } = store;
