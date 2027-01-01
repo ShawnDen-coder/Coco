@@ -136,6 +136,42 @@ it.each(["approve", "deny"] as const)(
     } else expect(result.outcome).toBe("rejected");
   },
 );
+it.each(["grant", "target", "rows"])(
+  "rejects a changed %s after the last asynchronous preview",
+  async (mode) => {
+    const { approvals, operations, changesets, execute, preview } = await setup();
+    const grants = {
+      evaluate: vi
+        .fn()
+        .mockReturnValueOnce({ allowed: true })
+        .mockReturnValue({ allowed: mode !== "grant" }),
+    };
+    const before = await preview();
+    preview.mockResolvedValueOnce(before).mockResolvedValue({
+      ...before,
+      affectedRows: mode === "rows" ? 2 : 1,
+      targetUris: mode === "target" ? [] : before.targetUris,
+    });
+    const result = await invokeGuardedOperation({
+      operations,
+      approvals,
+      changesets,
+      operationId,
+      rawInput: {},
+      scope,
+      grants: grants as never,
+      principal: {
+        kind: "scheduler",
+        actorId: "worker",
+        ownerActorId: actor.actorId,
+        grantId: "g",
+        scopes: [],
+      },
+    });
+    expect(execute).not.toHaveBeenCalled();
+    expect(result.outcome).toBe("rejected");
+  },
+);
 it("does not lose confirmed writes when snapshot storage fails", async () => {
   const { approvals, operations, changesets, execute } = await setup();
   const result = await invokeGuardedOperation({

@@ -6,7 +6,11 @@ import { sanitizeInline } from "./canonical.js";
 import { type ChangeSetEngine, singleWriteDraft } from "./changesets.js";
 import type { DataSnapshotStore } from "./data-snapshots.js";
 import { operationPolicy } from "./operation-policy.js";
-import type { OperationRegistry, StepExecutionResult } from "./operations.js";
+import {
+  type OperationRegistry,
+  type StepExecutionResult,
+  sameWritePreview,
+} from "./operations.js";
 import type { HeadlessUiBridge } from "./pi-ui-bridge.js";
 
 export interface OperationToolInvocationResult {
@@ -61,21 +65,19 @@ export async function executeGuardedOperation(
   const isReadOnly = operationPolicy(preview.effectiveRiskLevel).isReadOnly;
   let approvalId: string | undefined;
 
+  function hasLiveGrant() {
+    const { principal, grants } = options;
+    if (principal.kind !== "scheduler" || !principal.grantId || !grants) return false;
+    return grants.evaluate({
+      grantId: principal.grantId,
+      operationId: options.operationId,
+      scope: options.scope,
+      riskLevel: preview.effectiveRiskLevel,
+      affectedRows: preview.affectedRows,
+    }).allowed;
+  }
   if (!isReadOnly) {
-    let authorized = false;
-
-    if (options.principal.kind === "scheduler" && options.principal.grantId && options.grants) {
-      const verdict = options.grants.evaluate({
-        grantId: options.principal.grantId,
-        operationId: options.operationId,
-        scope: options.scope,
-        riskLevel: preview.effectiveRiskLevel,
-        affectedRows: preview.affectedRows,
-      });
-      authorized = verdict.allowed;
-    }
-
-    if (!authorized) {
+    if (!hasLiveGrant()) {
       if (options.principal.kind === "scheduler") {
         // Never block scheduler worker slots waiting on humans!
         const approval = options.approvals.create({
@@ -136,7 +138,7 @@ export async function executeGuardedOperation(
 
       // CAS preimage check right before execution to guard against TOCTOU drift!
       const freshPreview = await prepared.preview();
-      if (freshPreview.preimageHash !== preview.preimageHash) {
+      if (!sameWritePreview(preview, freshPreview)) {
         if (approvalId) {
           options.approvals.markSuperseded(approvalId, "Target state drifted after approval");
         }
@@ -170,8 +172,11 @@ export async function executeGuardedOperation(
       changesetId: draft.changesetId,
       actor: options.principal,
       approvalId,
-      readPreimage: async () => (await prepared.preview()).preimageHash,
+      readPreimage: async () =>
+        sameWritePreview(preview, await prepared.preview()) ? preview.preimageHash : null,
       runStep: async () => {
+        if (options.signal?.aborted || (options.principal.kind === "scheduler" && !hasLiveGrant()))
+          return { outcome: "rejected", errorMessage: "Authorization no longer current" };
         capturedResult = await prepared.execute();
         return capturedResult;
       },
