@@ -1,0 +1,48 @@
+.rp-home-hero__subtitle,
+.rp-home-hero__tagline {
+  text-wrap: balance;
+}
+
+.coco-home {
+  max-width: 72rem;
+  margin: 1.5rem auto 4rem;
+  padding-inline: 1.5rem;
+}
+
+.coco-paths {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1rem;
+}
+
+.coco-path {
+  padding: 1.25rem;
+  border: 1px solid var(--rp-c-divider);
+  border-radius: 1rem;
+  background: var(--rp-c-bg);
+}
+
+.coco-path:is(:hover, :focus-visible) {
+  border-color: var(--rp-c-brand);
+}
+
+.coco-path h2 {
+  color: var(--rp-c-text-1);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.coco-path span {
+  color: var(--rp-c-brand);
+}
+
+.coco-path p {
+  margin-top: 0.5rem;
+  line-height: 1.6;
+  color: var(--rp-c-text-2);
+}
+
+.coco-home .rp-doc {
+  max-width: 48rem;
+  margin: 3rem auto 0;
+}
