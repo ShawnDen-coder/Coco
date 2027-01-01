@@ -72,6 +72,115 @@ function buildCredentialEnv(input: Credentials) {
   return env;
 }
 
+const interactive = (ctx: Context) =>
+  ctx?.scope === `plugin:${PLUGIN_NAME}` &&
+  ctx.principal.kind === "user" &&
+  (ctx.principal.actorId === "local-user" || ctx.principal.actorId === "local-token-user") &&
+  ctx.principal.authMode === "local";
+
+function declareLocalProfiles(builder: Builder, rawRunCli: RunCli, baseEnv: NodeJS.ProcessEnv) {
+  const settingsOnly = async (): Promise<never> => {
+    throw Error("请在设置中管理本机登录档案");
+  };
+  builder.operation({
+    operationId: OP_AUTH_LIST,
+    description: "列出本机保存的 shotgrid CLI 登录档案（不访问网络）",
+    system: PLUGIN_NAME,
+    declaredRiskLevel: "read",
+    hasWrites: false,
+    inputSchema: objectSchema(() => ({ ok: true, data: {} })),
+    preview: async () => ({
+      targetUris: ["coco:plugin:studio.shotgrid/auth"],
+      preimageHash: "read",
+      diffs: [],
+      affectedRows: 0,
+    }),
+    execute: async (_input, ctx) => {
+      if (!interactive(ctx))
+        return { outcome: "rejected", errorMessage: "请在设置中管理本机登录档案" };
+      const activeEnv = mergeShotGridEnv(baseEnv);
+      const result = await rawRunCli(["auth", "list", "--json"], {
+        env: activeEnv,
+        signal: ctx.signal,
+      });
+      const env = parseEnvelope<Profiles>(result.stdout) ?? parseEnvelope<Profiles>(result.stderr);
+      if (result.exitCode === 0 && env?.ok === true) {
+        return {
+          outcome: "confirmed",
+          data: redactDeep(
+            {
+              current: env.data?.current ?? null,
+              profiles: Array.isArray(env.data?.profiles) ? env.data.profiles : [],
+            },
+            activeEnv,
+          ),
+        };
+      }
+      return classifyError(result, false, activeEnv);
+    },
+  });
+
+  builder.operation({
+    operationId: OP_AUTH_USE,
+    description: "切换当前使用的本机 shotgrid CLI 登录档案",
+    system: PLUGIN_NAME,
+    declaredRiskLevel: "draft_write",
+    hasWrites: false,
+    inputSchema: objectSchema((raw) => {
+      const name = typeof raw.name === "string" ? raw.name.trim() : "";
+      if (!PROFILE_NAME_RE.test(name)) {
+        return { ok: false, message: `非法档案名: "${name}"` };
+      }
+      return { ok: true, data: { name } };
+    }),
+    preview: settingsOnly,
+    execute: async (input, ctx) => {
+      if (!interactive(ctx))
+        return { outcome: "rejected", errorMessage: "请在设置中管理本机登录档案" };
+      const activeEnv = mergeShotGridEnv(baseEnv);
+      const result = await rawRunCli(["auth", "use", input.name, "--json"], {
+        env: activeEnv,
+        signal: ctx.signal,
+      });
+      const env = parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
+      if (result.exitCode === 0 && env?.ok === true) {
+        return {
+          outcome: "confirmed",
+          data: redactDeep(env.data ?? { name: input.name }, activeEnv),
+        };
+      }
+      return classifyError(result, false, activeEnv);
+    },
+  });
+
+  builder.operation({
+    operationId: OP_AUTH_LOGOUT,
+    description: "退出并移除当前本机 shotgrid CLI 登录档案（不影响环境变量与服务端会话）",
+    system: PLUGIN_NAME,
+    declaredRiskLevel: "draft_write",
+    hasWrites: false,
+    inputSchema: objectSchema(() => ({ ok: true, data: {} })),
+    preview: settingsOnly,
+    execute: async (_input, ctx) => {
+      if (!interactive(ctx))
+        return { outcome: "rejected", errorMessage: "请在设置中管理本机登录档案" };
+      const activeEnv = mergeShotGridEnv(baseEnv);
+      const result = await rawRunCli(["auth", "logout", "--json"], {
+        env: activeEnv,
+        signal: ctx.signal,
+      });
+      const env = parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
+      if (result.exitCode === 0 && env?.ok === true) {
+        return {
+          outcome: "confirmed",
+          data: { removed: env.data?.removed ?? null },
+        };
+      }
+      return classifyError(result, false, activeEnv);
+    },
+  });
+}
+
 export function createShotGridClient(
   rawRunCli: RunCli,
   baseEnv: NodeJS.ProcessEnv,
@@ -93,11 +202,7 @@ export function createShotGridClient(
   let connectionRevision = 0;
   const connectionByEnv = new WeakMap<NodeJS.ProcessEnv, number>();
   const attempts = new Map<string, AbortController>();
-  const interactive = (ctx: Context) =>
-    ctx?.scope === `plugin:${PLUGIN_NAME}` &&
-    ctx.principal.kind === "user" &&
-    (ctx.principal.actorId === "local-user" || ctx.principal.actorId === "local-token-user") &&
-    ctx.principal.authMode === "local";
+
   function install(actorKey: string, input: Credentials) {
     const credentials = buildCredentialEnv(input);
     delete credentials.SHOTGRID_AUTH_TOKEN;
@@ -164,6 +269,12 @@ export function createShotGridClient(
       for (const attempt of attempts.values()) attempt.abort();
       authEnvByActor.clear();
     });
+    declareStatus(builder);
+    declareConnection(builder);
+    declareLocalProfiles(builder, rawRunCli, baseEnv);
+  }
+
+  function declareStatus(builder: Builder) {
     builder.operation<Record<string, never>, CliStatus>({
       operationId: OP_CLI_STATUS,
       description: "离线检测本机 ShotGrid CLI 版本、契约兼容性与只读模式，不访问站点。",
@@ -287,7 +398,8 @@ export function createShotGridClient(
         };
       },
     });
-
+  }
+  function declareConnection(builder: Builder) {
     builder.operation({
       operationId: OP_AUTH_CONNECT,
       description: "仅限用户在设置中连接 ShotGrid，禁止在对话中索取或传递凭据。",
@@ -379,109 +491,6 @@ export function createShotGridClient(
         }
         authEnvByActor.delete(actorKey);
         return { outcome: "confirmed", data: { cleared: true } };
-      },
-    });
-
-    builder.operation({
-      operationId: OP_AUTH_LIST,
-      description: "列出本机保存的 shotgrid CLI 登录档案（不访问网络）",
-      system: PLUGIN_NAME,
-      declaredRiskLevel: "read",
-      hasWrites: false,
-      inputSchema: objectSchema(() => ({ ok: true, data: {} })),
-      preview: async () => ({
-        targetUris: ["coco:plugin:studio.shotgrid/auth"],
-        preimageHash: "read",
-        diffs: [],
-        affectedRows: 0,
-      }),
-      execute: async (_input, ctx) => {
-        const activeEnv = mergeShotGridEnv(baseEnv);
-        const result = await runCli(["auth", "list", "--json"], { env: activeEnv }, ctx);
-        const env =
-          parseEnvelope<Profiles>(result.stdout) ?? parseEnvelope<Profiles>(result.stderr);
-        if (result.exitCode === 0 && env?.ok === true) {
-          return {
-            outcome: "confirmed",
-            data: redactDeep(
-              {
-                current: env.data?.current ?? null,
-                profiles: Array.isArray(env.data?.profiles) ? env.data.profiles : [],
-              },
-              activeEnv,
-            ),
-          };
-        }
-        return classifyError(result, false, activeEnv);
-      },
-    });
-
-    builder.operation({
-      operationId: OP_AUTH_USE,
-      description: "切换当前使用的本机 shotgrid CLI 登录档案",
-      system: PLUGIN_NAME,
-      declaredRiskLevel: "draft_write",
-      hasWrites: false,
-      inputSchema: objectSchema((raw) => {
-        const name = typeof raw.name === "string" ? raw.name.trim() : "";
-        if (!PROFILE_NAME_RE.test(name)) {
-          return { ok: false, message: `非法档案名: "${name}"` };
-        }
-        return { ok: true, data: { name } };
-      }),
-      preview: async (input) => ({
-        targetUris: [`coco:plugin:studio.shotgrid/auth/${input.name}`],
-        preimageHash: "local",
-        diffs: [
-          {
-            targetUri: "coco:plugin:studio.shotgrid/auth",
-            field: "currentProfile",
-            before: null,
-            after: input.name,
-          },
-        ],
-        affectedRows: 1,
-      }),
-      execute: async (input, ctx) => {
-        const activeEnv = await getActiveEnv(ctx);
-        const result = await runCli(["auth", "use", input.name, "--json"], { env: activeEnv }, ctx);
-        const env =
-          parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
-        if (result.exitCode === 0 && env?.ok === true) {
-          return {
-            outcome: "confirmed",
-            data: redactDeep(env.data ?? { name: input.name }, activeEnv),
-          };
-        }
-        return classifyError(result, false, activeEnv);
-      },
-    });
-
-    builder.operation({
-      operationId: OP_AUTH_LOGOUT,
-      description: "退出并移除当前本机 shotgrid CLI 登录档案（不影响环境变量与服务端会话）",
-      system: PLUGIN_NAME,
-      declaredRiskLevel: "draft_write",
-      hasWrites: false,
-      inputSchema: objectSchema(() => ({ ok: true, data: {} })),
-      preview: async () => ({
-        targetUris: ["coco:plugin:studio.shotgrid/auth"],
-        preimageHash: "local",
-        diffs: [],
-        affectedRows: 1,
-      }),
-      execute: async (_input, ctx) => {
-        const activeEnv = await getActiveEnv(ctx);
-        const result = await runCli(["auth", "logout", "--json"], { env: activeEnv }, ctx);
-        const env =
-          parseEnvelope<AuthInfo>(result.stdout) ?? parseEnvelope<AuthInfo>(result.stderr);
-        if (result.exitCode === 0 && env?.ok === true) {
-          return {
-            outcome: "confirmed",
-            data: { removed: env.data?.removed ?? null },
-          };
-        }
-        return classifyError(result, false, activeEnv);
       },
     });
   }
