@@ -66,7 +66,7 @@ export const WEATHER_OPENUI_COMPONENTS = [
     name: "WeatherDaily",
     group: "趋势预报",
     description:
-      "多日天气预报列表，带整周对齐的渐变温度范围条与当前温度白点。仅当用户询问未来几天或本周天气时使用。",
+      "使用本轮 forecast 快照展示指定城市的多日天气和温度范围。仅当用户询问未来几天或本周天气时使用。",
     args: [
       { name: "city", type: "string", required: true, description: "城市名" },
       { name: "days", type: "number", description: "显示天数，默认 7，范围 1–7" },
@@ -124,7 +124,7 @@ export const WEATHER_OPENUI_COMPONENTS = [
     name: "WeatherAlerts",
     group: "规则管理",
     description:
-      "天气预警规则交互面板（查看实时触发状态、预览 Diff、新增/删除阈值规则）。当用户询问或管理天气预警时使用。",
+      "显示城市和管理天气预警入口。仅在用户希望管理规则时使用。展示已有规则时优先展示本次查询结果。",
     args: [{ name: "city", type: "string", description: "可选默认城市名" }],
     example: [
       'root = Card("深圳 · 预警规则", null, [], null, null, [alerts])',

@@ -97,6 +97,43 @@ export const webFacet = {
     const loadWidgetShared = createSharedWidgetLoader(host.invokeOperation);
     const Alerts = createWeatherAlerts(React, host.invokeOperation);
     const Workbench = createWeatherWorkbench(React, host.invokeOperation, loadWidgetShared);
+    builder.appView?.(
+      {
+        id: "alerts",
+        title: "管理天气预警",
+        presentation: "inline",
+        description: "查看最新预警规则，预览、新增或删除阈值。",
+      },
+      () => (
+        <div className="p-3 pt-11">
+          <Alerts inline />
+        </div>
+      ),
+    );
+    if (host.renderViewLink) {
+      builder.appView(
+        { id: "weather", title: "查看最新天气", presentation: "inline" },
+        ({ draft }) => (
+          <div className="pt-10">
+            <Workbench
+              city={typeof draft?.city === "string" ? draft.city : undefined}
+              initialTab={typeof draft?.tab === "string" ? draft.tab : undefined}
+              compact={draft?.compact !== false}
+            />
+          </div>
+        ),
+        { requires: "draft" },
+      );
+      builder.appView(
+        { id: "city-alerts", title: "管理天气预警", presentation: "inline" },
+        ({ draft }) => (
+          <div className="p-3 pt-11">
+            <Alerts inline city={typeof draft?.city === "string" ? draft.city : undefined} />
+          </div>
+        ),
+        { requires: "draft" },
+      );
+    }
     const FallbackHeroPart = createStandalonePart(React, loadWidgetShared, (ce, widget, opts) =>
       renderHeroSection(ce, widget, Boolean(opts.compact)),
     );
@@ -149,16 +186,30 @@ export const webFacet = {
       });
     }
 
-    // Manual ```weather-card JSON block renderer.
+    // Historical fences resolve to a click, not a live workbench on replay.
     builder.blockRenderer(WEATHER_BLOCK_LANG, (props) => {
-      let spec: Record<string, unknown> = {};
-      if (props.closed && props.code?.trim()) {
-        try {
-          spec = JSON.parse(props.code) ?? {};
-        } catch {
-          spec = {};
-        }
+      if (!props.closed) return <span role="status">正在生成天气入口…</span>;
+      let spec: Record<string, unknown>;
+      try {
+        spec = JSON.parse(props.code);
+        if (
+          !spec ||
+          typeof spec !== "object" ||
+          Array.isArray(spec) ||
+          (spec.city !== undefined && typeof spec.city !== "string") ||
+          (spec.tab !== undefined &&
+            !["current", "forecast", "compare", "alerts"].includes(String(spec.tab)))
+        )
+          throw Error();
+      } catch {
+        return <span role="alert">无法读取天气入口，请重新查询。</span>;
       }
+      if (host.renderViewLink)
+        return host.renderViewLink("weather", {
+          city: spec.city,
+          tab: spec.tab,
+          compact: spec.compact,
+        }) as React.ReactNode;
       return (
         <Workbench
           city={typeof spec.city === "string" ? spec.city : undefined}
@@ -172,53 +223,69 @@ export const webFacet = {
     if (host.openui?.defineComponent && host.openui?.z && builder.openuiComponent) {
       const { defineComponent, z, useIsStreaming } = host.openui;
       const useTurnPreviews = host.useTurnPreviews ?? (() => []);
+      function useObservation(city: string) {
+        const previews = useTurnPreviews(OP_CURRENT);
+        for (const value of previews) {
+          const widget = previewWidget(value, city);
+          if (widget) return widget;
+        }
+        return null;
+      }
       const HeroPart = createStandalonePart(
         React,
         loadWidgetShared,
         (ce, widget, opts) => renderHeroSection(ce, widget, Boolean(opts.compact)),
         useIsStreaming,
+        useObservation,
       );
       const HourlyPart = createStandalonePart(
         React,
         loadWidgetShared,
         (ce, widget, opts) => renderHourlyStrip(ce, widget, opts.hours ?? 12),
         useIsStreaming,
+        useObservation,
       );
       const DailyPart = createStandalonePart(
         React,
         loadWidgetShared,
         (ce, widget, opts) => renderDailyList(ce, widget, opts.days ?? 7),
         useIsStreaming,
+        useObservation,
       );
       const WindPart = createStandalonePart(
         React,
         loadWidgetShared,
         (ce, widget) => renderWindCard(ce, widget),
         useIsStreaming,
+        useObservation,
       );
       const UvPart = createStandalonePart(
         React,
         loadWidgetShared,
         (ce, widget) => renderUvCard(ce, widget),
         useIsStreaming,
+        useObservation,
       );
       const SunPart = createStandalonePart(
         React,
         loadWidgetShared,
         (ce, widget) => renderSunCard(ce, widget),
         useIsStreaming,
+        useObservation,
       );
       const AtmospherePart = createStandalonePart(
         React,
         loadWidgetShared,
         (ce, widget) => renderAtmosphereCard(ce, widget),
         useIsStreaming,
+        useObservation,
       );
       const MetricsPart = createStandalonePart(
         React,
         loadWidgetShared,
         (ce, widget, opts) => renderMetricsGrid(ce, widget, opts.compact !== false),
         useIsStreaming,
+        useObservation,
       );
 
       builder.openuiComponent(
@@ -285,7 +352,40 @@ export const webFacet = {
             city: z.string(),
             days: z.number().optional(),
           }),
-          component: ({ props }) => <DailyPart city={props.city} options={{ days: props.days }} />,
+          component: function WeatherDaily({ props }) {
+            const ref = host.useTurnDataRef?.(OP_FORECAST);
+            const snapshot = useDataSnapshot?.(ref, { limit: DEFAULT_COMPARE_CITIES.length * 7 });
+            if (
+              ref &&
+              snapshot &&
+              !snapshot.error &&
+              (snapshot.loading || snapshot.page?.dataRef !== ref)
+            )
+              return <span role="status">正在读取天气预报…</span>;
+            const rows = ref && snapshot?.page?.dataRef === ref ? snapshot.page.data : null;
+            if (Array.isArray(rows)) {
+              const city = props.city.trim().toLowerCase();
+              const matches = rows.filter(
+                (row) =>
+                  row?.type === "WeatherDay" &&
+                  typeof row.date === "string" &&
+                  [row.city, row.cityRef].some(
+                    (name) =>
+                      typeof name === "string" &&
+                      name
+                        .replace(/^City\//, "")
+                        .trim()
+                        .toLowerCase() === city,
+                  ),
+              );
+              if (matches.length)
+                return renderForecastCards(
+                  h,
+                  matches.slice(0, Math.max(1, Math.min(7, props.days ?? 7))),
+                );
+            }
+            return <DailyPart city={props.city} options={{ days: props.days ?? 7 }} />;
+          },
         }),
         getSpecRegistrationOpts("WeatherDaily"),
       );
@@ -345,7 +445,15 @@ export const webFacet = {
           props: z.object({
             city: z.string().optional(),
           }),
-          component: ({ props }) => <Alerts city={props.city} inline />,
+          component: ({ props }) =>
+            host.renderViewLink ? (
+              <>
+                {props.city && <span>{props.city} · </span>}
+                {host.renderViewLink("city-alerts", { city: props.city }) as React.ReactNode}
+              </>
+            ) : (
+              <span>请在天气预警中管理规则。</span>
+            ),
         }),
         getSpecRegistrationOpts("WeatherAlerts"),
       );

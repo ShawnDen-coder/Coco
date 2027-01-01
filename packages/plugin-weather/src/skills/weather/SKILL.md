@@ -13,7 +13,8 @@ description: 基于 Open-Meteo 的实时天气插件（无需 API Key），支�
 3. **跨城市实时对比图**：调用 `studio.weather.compare`（支持 `cities` 数组与 `metric`: `tempC | apparentTempC | rainPct | humidity | windKmh`，返回 `uiHint.view = "chart"`）。
 4. **预警规则管理（持久化 + 实时评估）**：
    - 调用 `studio.weather.alerts` 列出全部规则并实时判定是否触发告警；
-   - 新增/更新规则必须先调用 `studio.weather.preview_alert` 获取 Diff 与 `previewToken`，再通过 `cli_call` 调用 `studio.weather.set_alert`；
+   - 用户希望自行维护规则时，提供已注册的管理天气预警链接，或在天气回答中加入 WeatherAlerts。不要因展示预警就提交变更。
+   - 用户明确要求由代理修改时，新增/更新规则必须先调用 `studio.weather.preview_alert` 获取 Diff 与 `previewToken`，再通过 `cli_call` 调用 `studio.weather.set_alert`；
    - 删除规则调用 `studio.weather.delete_alert`；
    - 若网络请求失败会如实返回 `outcome: "rejected"` 与错误原因，**不要编造天气数据**。
 
