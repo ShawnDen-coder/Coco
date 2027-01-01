@@ -2,17 +2,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  buildSanitizedChildEnv,
-  createCliConnector,
-  redactSecret,
-  serializeBoundedStdinJson,
-} from "../src/connectors/cli-connector.js";
 import { createAuditLogger, scrubSecretValues } from "../src/domain/audit.js";
 import { createConnectorRegistry } from "../src/domain/connector-registry.js";
 import { createServerSecretCredentialPort } from "../src/domain/credentials.js";
 import { openDomainDb } from "../src/domain/storage/db.js";
 import { isConnectorError } from "../src/errors.js";
+import {
+  buildSanitizedChildEnv,
+  createCliConnector,
+  redactSecret,
+  serializeBoundedStdinJson,
+} from "./fixtures/cli/cli-connector.js";
 
 function makeFakeCli() {
   const dir = mkdtempSync(join(tmpdir(), "coco-cli-test-"));

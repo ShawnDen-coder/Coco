@@ -13,7 +13,7 @@ Every compliant CLI binary must satisfy:
   - Success (`exit 0`): single UTF-8 JSON document on `stdout`; empty `stderr`.
   - Failure (`exit != 0`): empty `stdout`; single `{ ok: false, error: { code, message, recovery? }, meta }` on `stderr`.
 - **Bounded structured stdin (`-f -`)**
-  - Max 1 MiB UTF-8, max depth 32, max 10,000 values (enforced by `serializeBoundedStdinJson` in `packages/runtime/src/connectors/cli-connector.ts`).
+  - Max 1 MiB UTF-8, max depth 32, max 10,000 values (tested by `serializeBoundedStdinJson` in `packages/runtime/tests/fixtures/cli/cli-connector.ts`; deployed adapters enforce their own limits).
 - **Safety flags**
   - `--no-input`: never block waiting for interactive TTY input.
   - `--read-only`: reject remote mutations with exit code `4`.

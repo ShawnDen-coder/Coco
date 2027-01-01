@@ -1,13 +1,14 @@
+// Contract conformance fixture only. Delivered plugins own their CLI adapters.
 import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { z } from "zod";
-import { canonicalizeJson } from "../domain/canonical.js";
-import type { ConnectorRegistry } from "../domain/connector-registry.js";
-import type { OperationDefinition } from "../domain/operations.js";
-import type { ServerPluginFacet } from "../domain/plugin-loader.js";
-import { isConnectorError } from "../errors.js";
-import type { CanonicalUri, RiskLevel, ToolUiHint } from "../types/primitives.js";
+import { canonicalizeJson } from "../../../src/domain/canonical.js";
+import type { ConnectorRegistry } from "../../../src/domain/connector-registry.js";
+import type { OperationDefinition } from "../../../src/domain/operations.js";
+import type { ServerPluginFacet } from "../../../src/domain/plugin-loader.js";
+import { isConnectorError } from "../../../src/errors.js";
+import type { CanonicalUri, RiskLevel, ToolUiHint } from "../../../src/types/primitives.js";
 import { type CliConnector, type CliConnectorConfig, createCliConnector } from "./cli-connector.js";
 
 export interface CliCommandSummary {
