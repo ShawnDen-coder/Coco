@@ -2,6 +2,27 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.7.0](https://github.com/ShawnDen-coder/Coco/compare/39f7c0b2903029c8a230d6ea842ab528f36e57e9..v0.7.0) - 2027-01-01
+#### Features
+- (**plugin-sdk**) declare optional resources and validate field contracts - ([f3bace0](https://github.com/ShawnDen-coder/Coco/commit/f3bace0a6d51e90c175c015d438d201ddc831bb9)) - ShawnDen-coder
+- (**runtime**) expose resource queries and workspace controls over RPC - ([b530561](https://github.com/ShawnDen-coder/Coco/commit/b5305613f18aa2238229fb4e507c9fd6b4978aa7)) - ShawnDen-coder
+- (**runtime**) bind resource workspaces and proposals to governed actions - ([ee24496](https://github.com/ShawnDen-coder/Coco/commit/ee24496fc8289a64442cc0cb316ce2b4d4adc2a8)) - ShawnDen-coder
+#### Bug Fixes
+- (**runtime**) preserve newer receipts when earlier turns acknowledge changes - ([fa83491](https://github.com/ShawnDen-coder/Coco/commit/fa83491704b75da5e8e8651f0d860a8299c6b0f3)) - ShawnDen-coder
+#### Documentation
+- (**plugins**) document resource workspace contracts and verification - ([33b7e94](https://github.com/ShawnDen-coder/Coco/commit/33b7e94836002b8bf2fac028c7d3dc9a82f6b15d)) - ShawnDen-coder
+- (**plugins**) propose resource workspaces and AI proposal review - ([cff4377](https://github.com/ShawnDen-coder/Coco/commit/cff43779f023f0a224a809c636370b98095389cc)) - ShawnDen-coder
+- (**plugins**) analyze work context handoff from chat to app views - ([fa84044](https://github.com/ShawnDen-coder/Coco/commit/fa84044f6709eb79ae8d9322c55ebc482d0fb87c)) - ShawnDen-coder
+- (**plugins**) document ShotGrid table action research and proposal - ([39f7c0b](https://github.com/ShawnDen-coder/Coco/commit/39f7c0b2903029c8a230d6ea842ab528f36e57e9)) - ShawnDen-coder
+- redact internal business references from research and RFC docs - ([7699e9c](https://github.com/ShawnDen-coder/Coco/commit/7699e9c5f937c561c6008f3ccf502eb560ae6067)) - ShawnDen-coder
+#### Refactoring
+- (**genui**) remove internal avatar URL and expose resolver context - ([35cbf86](https://github.com/ShawnDen-coder/Coco/commit/35cbf869dc0437d2aaab6ac8a4c8a2d94494bf91)) - ShawnDen-coder
+- (**planner**) replace vendor-specific demo sources with generic labels - ([3ce756e](https://github.com/ShawnDen-coder/Coco/commit/3ce756ea902e5a56a546106d5f52f38b5f0df89c)) - ShawnDen-coder
+#### Miscellaneous Chores
+- (**shotgrid**) replace example project ID 91 with 101 - ([5d10494](https://github.com/ShawnDen-coder/Coco/commit/5d1049444a4ec49997d3f1988fc9504b4aacbb7d)) - ShawnDen-coder
+
+- - -
+
 ## [v0.6.0](https://github.com/ShawnDen-coder/Coco/compare/c37f1b12ed40135de60c6eaa934fc1c1664d7261..v0.6.0) - 2026-12-31
 #### Features
 - (**desktop**) watch plugin sources and include TSX in typography checks - ([340a8c5](https://github.com/ShawnDen-coder/Coco/commit/340a8c50efbf71c28ecb3fb976faad258db69cd1)) - ShawnDen-coder
