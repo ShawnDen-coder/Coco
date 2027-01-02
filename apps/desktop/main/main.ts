@@ -37,6 +37,7 @@ import {
 const DESKTOP_ROOT = resolve(import.meta.dirname, "../..");
 const RENDERER_DIR = join(DESKTOP_ROOT, "dist");
 const PRELOAD_PATH = join(DESKTOP_ROOT, "dist-electron/preload/index.cjs");
+const DEV_RELAUNCH_EXIT_CODE = 75;
 const devPort = Number(process.env.COCO_DEV_PORT);
 const dev = !app.isPackaged && Number.isInteger(devPort) && devPort > 0 && devPort <= 65535;
 // Vite can replace optimized dependencies while Chromium still has immutable imports.
@@ -44,6 +45,18 @@ if (dev) app.commandLine.appendSwitch("disable-http-cache");
 const startUrl = dev ? `http://127.0.0.1:${devPort}/` : "coco://app/index.html";
 let runtime: DesktopRuntime | undefined;
 let starting: Promise<DesktopRuntime> | undefined;
+let relaunchAfterQuit = false;
+
+function requestRelaunch() {
+  if (dev) {
+    // Let scripts/dev.mjs respawn Electron after shutdown while keeping Vite alive.
+    relaunchAfterQuit = true;
+    app.quit();
+    return;
+  }
+  app.relaunch();
+  app.quit();
+}
 let activeDataDir = "";
 let vaultIsEnvOverride = false;
 let vaultRegistry: VaultRegistry = { recentPaths: [] };
@@ -400,8 +413,7 @@ ipcMain.handle("coco:vault-switch", async (event, mode: unknown) => {
     });
     vaultRegistry = recordVaultPath(vaultRegistry, validated);
     saveVaultRegistry(app.getPath("userData"), vaultRegistry);
-    app.relaunch();
-    app.quit();
+    requestRelaunch();
     return { ok: true, path: validated };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
@@ -429,8 +441,7 @@ ipcMain.handle("coco:vault-select-recent", (event, targetPath: unknown) => {
     });
     vaultRegistry = recordVaultPath(vaultRegistry, validated);
     saveVaultRegistry(app.getPath("userData"), vaultRegistry);
-    app.relaunch();
-    app.quit();
+    requestRelaunch();
     return { ok: true, path: validated };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
@@ -439,8 +450,7 @@ ipcMain.handle("coco:vault-select-recent", (event, targetPath: unknown) => {
 
 ipcMain.on("coco:app-relaunch", (event) => {
   if (!isFromMainWindow(event)) return;
-  app.relaunch();
-  app.quit();
+  requestRelaunch();
 });
 
 ipcMain.on("coco:connect-runtime", (event) => {
@@ -456,8 +466,8 @@ function onRuntimeCrash() {
     buttons: ["重新启动", "退出"],
     cancelId: 1,
   });
-  if (choice === 0) app.relaunch();
-  app.quit();
+  if (choice === 0) requestRelaunch();
+  else app.quit();
 }
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
@@ -482,6 +492,11 @@ if (!hasSingleInstanceLock) {
         shutdownCompleted = true;
         app.quit();
       });
+  });
+
+  app.on("quit", () => {
+    // app.quit() ignores process.exitCode in Electron; override only after clean shutdown.
+    if (dev && relaunchAfterQuit) app.exit(DEV_RELAUNCH_EXIT_CODE);
   });
 
   app.on("window-all-closed", () => {
