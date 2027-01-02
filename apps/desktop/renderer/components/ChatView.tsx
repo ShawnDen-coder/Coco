@@ -644,24 +644,34 @@ export function ChatView({
   };
 
   // Sync portable UI preferences (`theme`, `appPrefs`, `sidebarPrefs`) with `<vault>/ui-prefs.json`.
-  const vaultPrefsLoadedRef = useRef(false);
-  const vaultSyncTimerRef = useRef<number | null>(null);
+  const vaultDirtyRef = useRef(false);
+  const vaultSaveMountedRef = useRef(false);
   const latestUiPrefsRef = useRef({ theme, appPrefs, sidebarPrefs });
   latestUiPrefsRef.current = { theme, appPrefs, sidebarPrefs };
   const onChangeAppPrefsRef = useRef(onChangeAppPrefs);
   onChangeAppPrefsRef.current = onChangeAppPrefs;
   useEffect(() => {
     const getPrefs = orpc.vault?.getPrefs;
-    if (!getPrefs) {
-      vaultPrefsLoadedRef.current = true;
-      return;
-    }
+    if (!getPrefs) return;
     let cancelled = false;
-    void getPrefs()
-      .then((saved) => {
+    const syncedVaultKey = "coco.vault.syncedPath";
+    void Promise.all([
+      getPrefs(),
+      window.cocoDesktop?.getVaultInfo?.().catch(() => null) ?? Promise.resolve(null),
+    ])
+      .then(([saved, vaultInfo]) => {
         if (cancelled) return;
-        vaultPrefsLoadedRef.current = true;
-        if (!saved) {
+        const vaultPath = vaultInfo?.currentPath ?? "";
+        let prevVaultPath = "";
+        try {
+          prevVaultPath = window.localStorage.getItem(syncedVaultKey) ?? "";
+          if (vaultPath) window.localStorage.setItem(syncedVaultKey, vaultPath);
+        } catch {
+          // Ignore storage errors in restricted contexts.
+        }
+        const switchedVault = Boolean(vaultPath && prevVaultPath !== vaultPath);
+        if (!saved || !switchedVault) {
+          if (vaultDirtyRef.current) return;
           const current = latestUiPrefsRef.current;
           void orpc.vault
             ?.savePrefs?.({
@@ -673,6 +683,7 @@ export function ChatView({
             .catch(() => {});
           return;
         }
+        if (vaultDirtyRef.current) return;
         if (saved.theme === "light" || saved.theme === "dark" || saved.theme === "system") {
           setTheme(saved.theme);
           applyThemePreference(saved.theme);
@@ -692,30 +703,27 @@ export function ChatView({
           saveSidebarPreferences(merged);
         }
       })
-      .catch(() => {
-        vaultPrefsLoadedRef.current = true;
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
 
   useEffect(() => {
-    if (!vaultPrefsLoadedRef.current || !orpc.vault?.savePrefs) return;
-    if (vaultSyncTimerRef.current !== null) window.clearTimeout(vaultSyncTimerRef.current);
-    vaultSyncTimerRef.current = window.setTimeout(() => {
-      void orpc.vault
-        ?.savePrefs?.({
-          version: 1,
-          theme,
-          appPrefs: appPrefs as unknown as Record<string, unknown>,
-          sidebarPrefs: sidebarPrefs as unknown as Record<string, unknown>,
-        })
-        .catch(() => {});
-    }, 350);
-    return () => {
-      if (vaultSyncTimerRef.current !== null) window.clearTimeout(vaultSyncTimerRef.current);
-    };
+    if (!vaultSaveMountedRef.current) {
+      vaultSaveMountedRef.current = true;
+      return;
+    }
+    vaultDirtyRef.current = true;
+    if (!orpc.vault?.savePrefs) return;
+    void orpc.vault
+      .savePrefs({
+        version: 1,
+        theme,
+        appPrefs: appPrefs as unknown as Record<string, unknown>,
+        sidebarPrefs: sidebarPrefs as unknown as Record<string, unknown>,
+      })
+      .catch(() => {});
   }, [theme, appPrefs, sidebarPrefs]);
 
   useEffect(() => {
