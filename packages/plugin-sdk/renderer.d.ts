@@ -72,10 +72,27 @@ export interface RendererPluginHost<ReactApi = unknown, OpenUI = unknown> {
   ): Promise<{ ok: true; installDir: string } | { ok: false; code: string; message: string }>;
   /** Read only this plugin's completed operation previews in the surrounding answer, latest first. */
   useTurnPreviews?(operationId: string): readonly unknown[];
+  /** Render an OpenUI Lang block using the host's governed OpenUI renderer. */
+  renderOpenUI?(code: string, options?: { sessionId?: string; messageId?: string }): unknown;
   readonly openui?: OpenUI;
 }
 /** Summaries can share a row with prose or other summaries. Omit for full width. */
 export type ResponseLayout = "summary" | "full";
+
+/** Context supplied to plugin-registered right inspector panel tabs. */
+export interface PluginInspectorTabContext {
+  sessionId: string;
+  onSendPrompt(text: string): void;
+  onSelectView?(view: string): void;
+}
+
+export interface PluginInspectorTab<Icon, Node> {
+  id: string;
+  label: string;
+  icon?: Icon;
+  order?: number;
+  render(ctx: PluginInspectorTabContext): Node;
+}
 
 /** Navigation subset available to plugins without importing desktop implementation types. */
 export interface PluginSidebarContext {
@@ -105,6 +122,7 @@ export interface RendererPluginBuilder<
   Action = unknown,
   Settings = () => unknown,
   View = (props: AppViewProps) => unknown,
+  InspectorTab = unknown,
 > {
   /** Register a navigation target, never an operation. The host binds the plugin name.
    * Set spec.description to share its purpose with the model. The display title stays local.
@@ -117,6 +135,8 @@ export interface RendererPluginBuilder<
   ): void;
   sidebarNavItem(item: Nav): void;
   sidebarSection(section: Section): void;
+  /** Optional tab mounted inside the desktop right inspector panel alongside session overview. */
+  inspectorTab?(tab: InspectorTab): void;
   /** Dedicated content syntax and historical formats only. Prefer openuiComponent for answers. */
   blockRenderer(lang: string, renderer: Block): void;
   toolCardRenderer(

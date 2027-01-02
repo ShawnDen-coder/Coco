@@ -41,6 +41,12 @@ import {
 } from "@/sidebar/registry";
 import type { SidebarNavItemDefinition, SidebarSectionDefinition } from "@/sidebar/types";
 import {
+  checkInspectorTabNames,
+  type InspectorTabDefinition,
+  registerInspectorTab,
+  unregisterInspectorTabsByOwner,
+} from "./inspector-registry";
+import {
   type PluginSettingsCardRenderer,
   registerPluginSettingsCard,
   unregisterPluginSettingsCardByOwner,
@@ -61,7 +67,8 @@ export type WebPluginDeclarationBuilder = RendererPluginBuilder<
   ExtensionComponent,
   OpenUIExtensionAction,
   PluginSettingsCardRenderer,
-  PluginView["component"]
+  PluginView["component"],
+  Omit<InspectorTabDefinition, "ownerId">
 >;
 export type WebPluginHostApi = RendererPluginHost<
   typeof React,
@@ -87,6 +94,7 @@ export interface ActivatedWebPluginRecord {
     openuiActions: number;
     settingsCards: number;
     appViews: number;
+    inspectorTabs: number;
   };
 }
 
@@ -105,6 +113,7 @@ function cleanupWebOwner(ownerId: string): void {
   unregisterToolCardsByOwner(ownerId);
   unregisterOpenUIByOwner(ownerId);
   unregisterPluginSettingsCardByOwner(ownerId);
+  unregisterInspectorTabsByOwner(ownerId);
 }
 
 export function activateWebPlugin(
@@ -136,6 +145,7 @@ export function activateWebPlugin(
   }> = [];
   const openuiActions: OpenUIExtensionAction[] = [];
   const settingsCards: PluginSettingsCardRenderer[] = [];
+  const inspectorTabs: Array<Omit<InspectorTabDefinition, "ownerId">> = [];
   const appViews: Array<{
     spec: PluginViewSpec;
     component: PluginView["component"];
@@ -174,6 +184,7 @@ export function activateWebPlugin(
         }),
       openuiAction: (action) => openuiActions.push(action),
       settingsCard: (renderer) => settingsCards.push(renderer),
+      inspectorTab: (tab) => inspectorTabs.push(tab),
       appView: (spec, component, opts) =>
         appViews.push({ spec, component, requires: opts?.requires }),
     },
@@ -202,6 +213,10 @@ export function activateWebPlugin(
   );
   checkToolCardNames(
     toolCards.map((c) => c.toolName),
+    owner,
+  );
+  checkInspectorTabNames(
+    inspectorTabs.map((t) => t.id),
     owner,
   );
   checkOpenUINames(
@@ -270,6 +285,9 @@ export function activateWebPlugin(
     for (const card of settingsCards) {
       registerPluginSettingsCard(owner, card);
     }
+    for (const tab of inspectorTabs) {
+      registerInspectorTab({ ...tab, ownerId: owner });
+    }
     registerViews();
   } catch (err) {
     cleanupWebOwner(owner);
@@ -289,6 +307,7 @@ export function activateWebPlugin(
       openuiActions: openuiActions.length,
       settingsCards: settingsCards.length,
       appViews: appViews.length,
+      inspectorTabs: inspectorTabs.length,
     },
   };
   activeWebPlugins.set(owner, {
