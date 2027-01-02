@@ -16,7 +16,7 @@ import {
 } from "@/genui/library";
 import { TurnTools } from "@/genui/turn-previews";
 import type { CocoState } from "@/hooks/useCoco";
-import type { ChatMessage, ToolCallView, UiActionStateDto } from "@/lib/orpc";
+import type { ApprovalRecord, ChatMessage, ToolCallView, UiActionStateDto } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import {
   type CocoUIAction,
@@ -370,6 +370,7 @@ export function MessageTranscript({
   onScroll,
   onAction,
   onResolveApproval,
+  onEditScheduleDraft,
   onContinueAfterRestart,
 }: {
   state: CocoState;
@@ -382,6 +383,7 @@ export function MessageTranscript({
   onScroll: () => void;
   onAction: (action: CocoUIAction) => void;
   onResolveApproval: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
+  onEditScheduleDraft?: (approval: ApprovalRecord) => void;
   onContinueAfterRestart: () => void;
 }) {
   const registryVersion = useSyncExternalStore(
@@ -492,6 +494,7 @@ export function MessageTranscript({
                 key={approval.approvalId}
                 approval={approval}
                 onDecision={onResolveApproval}
+                onEditScheduleDraft={onEditScheduleDraft}
               />
             ))}
             <Answer

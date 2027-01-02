@@ -31,7 +31,14 @@ import {
   subscribeAppViews,
 } from "@/lib/app-views";
 import { getErrorMessage } from "@/lib/errors";
-import type { AttachmentRef, QueuedMessage, SelectModelInput, UiActionPayload } from "@/lib/orpc";
+import {
+  type ApprovalRecord,
+  type AttachmentRef,
+  orpc,
+  type QueuedMessage,
+  type SelectModelInput,
+  type UiActionPayload,
+} from "@/lib/orpc";
 import type { AppPreferences } from "@/lib/preferences";
 import { createRpcActionHandlers } from "@/lib/rpc-action-handlers";
 import { readSessionMcpSelection, writeSessionMcpSelection } from "@/lib/session-mcp";
@@ -53,6 +60,12 @@ const SettingsDialog = lazy(() =>
   import("@/settings/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
 );
 
+const ScheduleDialog = lazy(() =>
+  import("@/components/panels/schedules/ScheduleDialog").then((m) => ({
+    default: m.ScheduleDialog,
+  })),
+);
+
 const DevGenUIDevtools = import.meta.env.DEV
   ? lazy(() =>
       import("@/devtools/CocoGenUIDevtools").then((m) => ({ default: m.CocoGenUIDevtools })),
@@ -63,7 +76,11 @@ function ViewFallback() {
   return <ViewPaneSkeleton />;
 }
 
-function useAppViewNavigation(state: CocoState, activeView: WorkspaceView) {
+function useAppViewNavigation(
+  state: CocoState,
+  activeView: WorkspaceView,
+  onSelectView: (view: WorkspaceView) => void,
+) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsDestination, setSettingsDestination] =
@@ -109,7 +126,7 @@ function useAppViewNavigation(state: CocoState, activeView: WorkspaceView) {
       entry,
     }: ResolvedAppView & { messageId?: string; entry?: ViewEntry }) => {
       if (view.kind === "builtin") {
-        view.open({ openSettings });
+        view.open({ openSettings, openSchedules: () => onSelectView("schedules") });
         return;
       }
       if (view.presentation !== "inline") setInspectorOpen(false);
@@ -128,7 +145,7 @@ function useAppViewNavigation(state: CocoState, activeView: WorkspaceView) {
           : { view, intent, uri, messageId, entry, sessionId: state.sessionId },
       );
     },
-    [openSettings, state.sessionId],
+    [openSettings, onSelectView, state.sessionId],
   );
   return {
     settingsOpen,
@@ -408,7 +425,57 @@ export function ChatView({
     openView,
     inspectorOpen,
     setInspectorOpen,
-  } = useAppViewNavigation(state, activeView);
+  } = useAppViewNavigation(state, activeView, setActiveView);
+  const [dismissedScheduleDraftIds, setDismissedScheduleDraftIds] = useState<string[]>([]);
+  const [pinnedScheduleDraftId, setPinnedScheduleDraftId] = useState<string | null>(null);
+
+  const activeScheduleApproval = useMemo(() => {
+    const draftApprovals = state.pendingApprovals.filter((ap) => Boolean(ap.scheduleDraft));
+    if (draftApprovals.length === 0) return null;
+    if (pinnedScheduleDraftId) {
+      const pinned = draftApprovals.find((ap) => ap.approvalId === pinnedScheduleDraftId);
+      if (pinned) return pinned;
+    }
+    return draftApprovals.find((ap) => !dismissedScheduleDraftIds.includes(ap.approvalId)) ?? null;
+  }, [state.pendingApprovals, pinnedScheduleDraftId, dismissedScheduleDraftIds]);
+
+  const handleDismissScheduleDraft = useCallback((approvalId: string) => {
+    setPinnedScheduleDraftId((curr) => (curr === approvalId ? null : curr));
+    setDismissedScheduleDraftIds((prev) =>
+      prev.includes(approvalId) ? prev : [...prev, approvalId],
+    );
+  }, []);
+
+  const handleOpenScheduleDraft = useCallback((approval: ApprovalRecord) => {
+    setDismissedScheduleDraftIds((prev) => prev.filter((id) => id !== approval.approvalId));
+    setPinnedScheduleDraftId(approval.approvalId);
+  }, []);
+
+  const handleSaveScheduleDraft = useCallback(
+    async (
+      approvalId: string,
+      input: {
+        jobId?: string;
+        title: string;
+        prompt: string;
+        model: {
+          connectionId?: string;
+          provider: string;
+          modelId: string;
+          thinkingLevel?: string;
+        } | null;
+        targetMode: "new_session" | "existing_session";
+        targetSessionId: string | null;
+        trigger: NonNullable<ApprovalRecord["scheduleDraft"]>["trigger"];
+        misfirePolicy: "skip" | "coalesce" | "catch_up";
+        enabled: boolean;
+      },
+    ) => {
+      await orpc.scheduler.upsertJob({ ...input, approvalId });
+      setPinnedScheduleDraftId((curr) => (curr === approvalId ? null : curr));
+    },
+    [],
+  );
   const {
     showScrollToLatest,
     scrollContainerRef,
@@ -642,7 +709,11 @@ export function ChatView({
         <ChatHeader
           sessionId={state.sessionId}
           sessionTitle={state.sessionTitle}
-          viewTitle={activeView !== "chat" ? activeNavItem?.label : undefined}
+          viewTitle={
+            activeView !== "chat" && !activeNavItem?.hideHeaderTitle
+              ? activeNavItem?.label
+              : undefined
+          }
           status={state.status}
           connected={state.connected}
           sidebarCollapsed={sidebarPrefs.collapsed}
@@ -698,6 +769,7 @@ export function ChatView({
               onScroll={handleScroll}
               onAction={handleSafeAction}
               onResolveApproval={onResolveApproval}
+              onEditScheduleDraft={handleOpenScheduleDraft}
               onContinueAfterRestart={() => void onSend("继续", { mode: "auto" })}
             />
 
@@ -754,7 +826,17 @@ export function ChatView({
             />
           </ChatViewLayout>
         ) : (
-          <Suspense fallback={<ViewFallback />}>{customViewRenderer()}</Suspense>
+          <Suspense fallback={<ViewFallback />}>
+            {customViewRenderer({
+              sessions: state.sessions,
+              models: configuredModels,
+              onSelectSession: async (sessionId) => {
+                setActiveView("chat");
+                await onSelectSession(sessionId);
+              },
+              onOpenSettings: openSettings,
+            })}
+          </Suspense>
         )}
 
         {dragActive && activeView === "chat" && (
@@ -791,6 +873,33 @@ export function ChatView({
         }}
         onOpenSettings={openSettings}
       />
+
+      {activeScheduleApproval?.scheduleDraft && (
+        <Suspense fallback={null}>
+          <ScheduleDialog
+            key={`draft:${activeScheduleApproval.approvalId}`}
+            open
+            mode={activeScheduleApproval.scheduleDraft.mode === "update" ? "edit" : "create"}
+            job={null}
+            draft={activeScheduleApproval.scheduleDraft}
+            sessions={state.sessions}
+            models={configuredModels}
+            runs={[]}
+            loadingRuns={false}
+            loadFailed={false}
+            busyId={null}
+            nowMs={Date.now()}
+            onClose={() => handleDismissScheduleDraft(activeScheduleApproval.approvalId)}
+            onSave={(input) => handleSaveScheduleDraft(activeScheduleApproval.approvalId, input)}
+            onToggleEnabled={async () => {}}
+            onTrigger={async () => false}
+            onDelete={async () => {}}
+            onOpenRun={() => {}}
+            onRetryRuns={() => {}}
+            onManageProviders={() => openSettings("providers")}
+          />
+        </Suspense>
+      )}
 
       {settingsOpen && (
         <Suspense fallback={null}>

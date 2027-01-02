@@ -83,6 +83,15 @@ describe("TurnActivity helpers", () => {
         isRunning: true,
       }),
     ).toBe("已思考（已用时 2.5 秒）");
+    expect(
+      formatProcessSummaryText({
+        toolCalls: [
+          makeTool({ toolCallId: "b1", toolName: "bash", status: "completed" }),
+          makeTool({ toolCallId: "b2", toolName: "bash", status: "error" }),
+        ],
+        durationMs: 3_000,
+      }),
+    ).toBe("执行了 2 条命令 · 含 1 条失败（用时 3.0 秒）");
   });
 
   it("formats copyable checklist text", () => {

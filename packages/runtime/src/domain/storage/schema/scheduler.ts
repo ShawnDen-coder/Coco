@@ -1,14 +1,16 @@
 import { desc } from "drizzle-orm";
 import { index, integer, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
 import { DEFAULT_STALE_AFTER_MS } from "../../../constants.js";
-import type { JobRunStatus, MisfirePolicy } from "../../../types/primitives.js";
+import type { JobRunStatus, MisfirePolicy, ScheduleTargetMode } from "../../../types/primitives.js";
 
 export const jobs = sqliteTable("jobs", {
   jobId: text("job_id").primaryKey(),
-  operationId: text("operation_id").notNull(),
-  extensionId: text("extension_id"),
+  title: text("title").notNull().default(""),
+  prompt: text("prompt").notNull().default(""),
+  modelJson: text("model_json"),
+  targetMode: text("target_mode").$type<ScheduleTargetMode>().notNull().default("new_session"),
+  targetSessionId: text("target_session_id"),
   ownerActorId: text("owner_actor_id").notNull(),
-  grantId: text("grant_id"),
   triggerJson: text("trigger_json").notNull(),
   misfirePolicy: text("misfire_policy").$type<MisfirePolicy>().notNull(),
   enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
@@ -26,6 +28,7 @@ export const jobRuns = sqliteTable(
     jobId: text("job_id")
       .notNull()
       .references(() => jobs.jobId, { onDelete: "cascade" }),
+    sessionId: text("session_id"),
     scheduledFor: text("scheduled_for").notNull(),
     triggerSource: text("trigger_source").$type<"schedule" | "manual">().notNull(),
     status: text("status").$type<JobRunStatus>().notNull(),

@@ -105,7 +105,15 @@ export function ensureBuiltInSidebarModules(): void {
     defaultVisible: true,
     order: 18,
     ownerId: "builtin",
-    renderView: () => <SchedulesPanel />,
+    hideHeaderTitle: true,
+    renderView: (viewCtx) => (
+      <SchedulesPanel
+        sessions={viewCtx?.sessions}
+        models={viewCtx?.models}
+        onOpenSession={viewCtx?.onSelectSession}
+        onManageProviders={viewCtx ? () => viewCtx.onOpenSettings("providers") : undefined}
+      />
+    ),
     isActive: (ctx) => ctx.activeView === "schedules",
     onSelect: (ctx) => {
       ctx.onSelectView?.("schedules");

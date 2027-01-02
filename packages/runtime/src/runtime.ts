@@ -38,7 +38,6 @@ import { createPluginHost, type PluginHost } from "./domain/plugin-loader.js";
 import { createPluginManager, type PluginManager } from "./domain/plugin-manager.js";
 import { pluginSkillPaths } from "./domain/plugin-skills.js";
 import { createResourceRuntime } from "./domain/resources.js";
-import { createScheduledOperationResolver } from "./domain/scheduled-operations.js";
 import { createScheduler } from "./domain/scheduler.js";
 import { openDomainDb } from "./domain/storage/db.js";
 import { acquireInstanceLock } from "./domain/storage/lock.js";
@@ -46,6 +45,7 @@ import type { UiActionRegistryOptions } from "./domain/ui-actions.js";
 import { createUiActionRegistry } from "./domain/ui-actions.js";
 import { logDiagnostic } from "./logger.js";
 import { createProviderController, type SaveKey } from "./providers.js";
+import { createScheduledPromptExecutor } from "./scheduled-prompts.js";
 
 async function ensureDataLayout(dataDir: string) {
   const brainDir = join(dataDir, "brain");
@@ -380,13 +380,6 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
     scheduler = createScheduler({
       domainDb,
       audit,
-      grants,
-      resolveOperation: createScheduledOperationResolver({
-        operations,
-        approvals,
-        grants,
-        changesets,
-      }),
     });
     maintenance = createMaintenanceWorker({
       domainDb,
@@ -404,7 +397,6 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
     const swept = maintenance.runOnce();
     if (
       abortedStaging > 0 ||
-      recoveredRuns.abortedReadOnly > 0 ||
       recoveredRuns.interruptedUnknown > 0 ||
       recoveredChangeSets.unknownSteps > 0 ||
       recoveredUiActions > 0 ||
@@ -413,7 +405,6 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
     ) {
       logDiagnostic("runtime.recovered", {
         abortedStaging,
-        abortedReadOnly: recoveredRuns.abortedReadOnly,
         interruptedUnknown: recoveredRuns.interruptedUnknown,
         unknownSteps: recoveredChangeSets.unknownSteps,
         unknownUiActions: recoveredUiActions,
@@ -472,6 +463,8 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       approvals,
       grants,
       changesets,
+      scheduler,
+      ownerActorId: principal.actorId,
       extensions,
       operations,
       pluginHost,
@@ -480,6 +473,7 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       pluginHooks,
       ...components.skills,
     });
+    scheduler.setPromptExecutor(createScheduledPromptExecutor(() => bridge));
 
     let started = false;
     return {
