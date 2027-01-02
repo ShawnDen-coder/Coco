@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type SessionInfo, SessionManager } from "@earendil-works/pi-coding-agent";
@@ -137,6 +137,10 @@ export class CocoBridge {
     const bridge = new CocoBridge(options, domainDb, ownsDomainDb);
     bridge.meta.importLegacyIfEmpty();
 
+    for (const folderId of bridge.folders.purgeVirtualFolders()) {
+      bridge.meta.clearGroup(folderId);
+    }
+
     // Mark any turn left in-flight by a previous process crash/restart as interrupted.
     // Never automatically replay side-effecting turns across restarts.
     const ts = nowIso();
@@ -179,7 +183,7 @@ export class CocoBridge {
 
   private async listDiskSessions(): Promise<SessionInfo[]> {
     try {
-      return await SessionManager.list(this.options.workspaceDir, this.options.sessionsDir);
+      return await SessionManager.listAll(this.options.sessionsDir);
     } catch {
       return [];
     }
@@ -270,10 +274,17 @@ export class CocoBridge {
       slot.uiBridge?.denyAllPending();
       slot.lastError = failure.message;
       slot.lastTurnFailure = failure;
-      this.meta.set(slot.sessionId, { inFlightTurn: undefined, lastTurnFailure: failure });
+      slot.activeTurnAttention = undefined;
+      slot.lastTurnAttention = undefined;
+      this.meta.set(slot.sessionId, {
+        inFlightTurn: undefined,
+        lastTurnFailure: failure,
+        lastTurnAttention: undefined,
+      });
       void slot.session.abort().catch(() => {});
       this.setSlotStatus(slot, "idle");
       this.emit({ type: "turn_failure", sessionId: slot.sessionId, failure });
+      this.emit({ type: "turn_attention", sessionId: slot.sessionId, attention: null });
       this.emit({
         type: "error",
         sessionId: slot.sessionId,
@@ -306,6 +317,7 @@ export class CocoBridge {
     slot.activeTurnText = "";
     slot.activeTurnThinking = "";
     slot.activeTools.clear();
+    slot.activeTurnAttention = undefined;
   }
 
   private getActiveSlot(): SessionSlot {
@@ -472,6 +484,7 @@ export class CocoBridge {
       queuedMessages: slot.queuedMessages.map(toQueuedDto),
       startingSince: slot.startingSince,
       lastTurnFailure: slot.lastTurnFailure ?? this.meta.get(slot.sessionId).lastTurnFailure,
+      lastTurnAttention: slot.lastTurnAttention ?? this.meta.get(slot.sessionId).lastTurnAttention,
       activeModel: getSlotActiveModel(slot),
       serverEpoch: this.serverEpoch,
       lastSeq: this.events.lastSeq,
@@ -517,7 +530,24 @@ export class CocoBridge {
     input?: CreateSessionInput,
     ownerActorId?: string,
   ): Promise<{ slot: SessionSlot; summary: SessionSummary }> {
-    const manager = SessionManager.create(this.options.workspaceDir, this.options.sessionsDir);
+    let targetCwd = resolve(this.options.workspaceDir);
+    if (input?.groupId) {
+      const folder = this.folders.get(input.groupId);
+      if (!folder) {
+        throw new AppError("NOT_FOUND", `工作目录不存在：${input.groupId}`);
+      }
+      let isDir = false;
+      try {
+        isDir = statSync(folder.path).isDirectory();
+      } catch {
+        isDir = false;
+      }
+      if (!isDir) {
+        throw new AppError("BAD_REQUEST", `工作目录不存在或无法访问：${folder.path}`);
+      }
+      targetCwd = resolve(folder.path);
+    }
+    const manager = SessionManager.create(targetCwd, this.options.sessionsDir);
     const customTitle = input?.title?.trim() || undefined;
     if (customTitle) {
       manager.appendSessionInfo(customTitle);
@@ -549,6 +579,7 @@ export class CocoBridge {
         slot.customTitle ||
         slot.session.messages.length ||
         slot.lastTurnFailure ||
+        slot.lastTurnAttention ||
         this.deletingSessionIds.has(slot.sessionId) ||
         !sameSelection(slot.selection, preferred) ||
         !this.access.canRead(slot.sessionId, actor)
@@ -674,8 +705,8 @@ export class CocoBridge {
     return this.folders.list();
   }
 
-  createFolder(name: string) {
-    return this.folders.create(name);
+  createFolder(path: string, name?: string) {
+    return this.folders.create(path, name);
   }
 
   renameFolder(folderId: string, name: string) {
@@ -697,22 +728,6 @@ export class CocoBridge {
       }
     }
     return { ok: true };
-  }
-
-  async moveSessionToFolder(
-    sessionId: string,
-    folderId: string | null,
-    actor?: Principal,
-  ): Promise<SessionSummary> {
-    this.assertSessionAccess(sessionId, actor);
-    if (folderId !== null && !this.folders.get(folderId)) {
-      throw new AppError("NOT_FOUND", `文件夹不存在：${folderId}`);
-    }
-    const slot = await this.ensureSlot(sessionId);
-    this.meta.set(slot.sessionId, { groupId: folderId ?? undefined });
-    const summary = buildSummaryFromSlot(slot, this.meta);
-    this.emit({ type: "session_updated", sessionId: slot.sessionId, session: summary });
-    return summary;
   }
 
   async pinMessage(
@@ -843,8 +858,10 @@ export class CocoBridge {
       firstMessage: sourceSlot.firstMessage,
     });
     if (sourceSlot.selection) bindSelection(forkedSlot, sourceSlot.selection);
+    const sourceGroupId = this.meta.get(sourceSlot.sessionId).groupId;
     this.meta.set(forkedSlot.sessionId, {
       ownerActorId: actor?.actorId,
+      ...(sourceGroupId ? { groupId: sourceGroupId } : {}),
       forkedFromSessionId: sourceSlot.sessionId,
       forkedFromMessageId: input.upToMessageId,
     });
@@ -920,13 +937,17 @@ export class CocoBridge {
   private startIdlePrompt(slot: SessionSlot, promptText: string, userMessage: ChatMessage): void {
     slot.lastError = undefined;
     slot.lastTurnFailure = undefined;
+    slot.activeTurnAttention = undefined;
+    slot.lastTurnAttention = undefined;
     this.meta.set(slot.sessionId, {
       inFlightTurn: { startedAt: userMessage.timestamp },
       lastTurnFailure: undefined,
+      lastTurnAttention: undefined,
     });
     slot.run = { previousLeaf: slot.sessionManager.getLeafId(), users: [userMessage] };
     this.emit({ type: "user_message", sessionId: slot.sessionId, message: userMessage });
     this.emit({ type: "turn_failure", sessionId: slot.sessionId, failure: null });
+    this.emit({ type: "turn_attention", sessionId: slot.sessionId, attention: null });
     this.setSlotStatus(slot, "running");
     this.startPreStartWatchdog(slot);
     this.emitSessionUpdated(slot);
@@ -943,8 +964,15 @@ export class CocoBridge {
       slot.uiBridge?.denyAllPending();
       slot.lastError = message;
       slot.lastTurnFailure = failure;
-      this.meta.set(slot.sessionId, { inFlightTurn: undefined, lastTurnFailure: failure });
+      slot.activeTurnAttention = undefined;
+      slot.lastTurnAttention = undefined;
+      this.meta.set(slot.sessionId, {
+        inFlightTurn: undefined,
+        lastTurnFailure: failure,
+        lastTurnAttention: undefined,
+      });
       this.emit({ type: "turn_failure", sessionId: slot.sessionId, failure });
+      this.emit({ type: "turn_attention", sessionId: slot.sessionId, attention: null });
       this.emit({ type: "error", sessionId: slot.sessionId, code: "prompt_failed", message });
       this.setSlotStatus(slot, "idle");
       this.emitSessionUpdated(slot);
@@ -988,7 +1016,7 @@ export class CocoBridge {
         : "";
     const submitted = await this.options.pluginHooks?.runEvent("UserPromptSubmit", {
       session_id: slot.sessionId,
-      cwd: resolve(this.options.workspaceDir),
+      cwd: resolve(slot.cwd),
       prompt: cleanText + attachmentNote + quotesBlock,
     });
     if (submitted?.blockReason) throw new AppError("BAD_REQUEST", submitted.blockReason);

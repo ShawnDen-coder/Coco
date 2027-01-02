@@ -489,4 +489,72 @@ describe("reduceCocoEvent", () => {
     expect(hasStartedSession({ ...draft, messageCount: 1 })).toBe(true);
     expect(hasStartedSession({ ...draft, status: "running" })).toBe(true);
   });
+
+  it("syncs turn_failure and turn_attention for both active and background sessions", () => {
+    const active = {
+      sessionId: "s-1",
+      title: "当前",
+      status: "idle" as const,
+      archived: false,
+      pinned: false,
+      unread: false,
+      messageCount: 1,
+      createdAt: ts,
+      updatedAt: ts,
+      model: null,
+      pendingApprovalCount: 0,
+      queuedCount: 0,
+    };
+    const bg = { ...active, sessionId: "s-2", title: "后台" };
+    let state = {
+      ...initialCocoState,
+      startup: "ready" as const,
+      sessionId: "s-1",
+      sessions: [active, bg],
+    };
+
+    state = reduceCocoEvent(state, {
+      seq: 1,
+      ts,
+      sessionId: "s-2",
+      type: "turn_attention",
+      attention: { kind: "blocked", message: "缺少 token", at: ts },
+    });
+    expect(state.lastTurnAttention).toBeNull();
+    expect(state.sessions.find((s) => s.sessionId === "s-2")?.lastTurnAttention).toEqual({
+      kind: "blocked",
+      message: "缺少 token",
+      at: ts,
+    });
+
+    state = reduceCocoEvent(state, {
+      seq: 2,
+      ts,
+      sessionId: "s-2",
+      type: "turn_failure",
+      failure: { reason: "prompt_failed", message: "boom", at: ts },
+    });
+    expect(state.lastTurnFailure).toBeNull();
+    const bgAfterFail = state.sessions.find((s) => s.sessionId === "s-2");
+    expect(bgAfterFail?.lastTurnFailure?.reason).toBe("prompt_failed");
+    expect(bgAfterFail?.lastTurnAttention).toBeUndefined();
+
+    state = reduceCocoEvent(state, {
+      seq: 3,
+      ts,
+      sessionId: "s-1",
+      type: "turn_attention",
+      attention: { kind: "tool_error", message: "工具执行失败：bash", at: ts },
+    });
+    expect(state.lastTurnAttention?.kind).toBe("tool_error");
+
+    state = reduceCocoEvent(state, {
+      seq: 4,
+      ts,
+      sessionId: "s-1",
+      type: "turn_start",
+      turnId: "t-2",
+    });
+    expect(state.lastTurnAttention).toBeNull();
+  });
 });

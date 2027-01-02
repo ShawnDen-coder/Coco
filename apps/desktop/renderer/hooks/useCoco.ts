@@ -325,8 +325,8 @@ export function useCoco() {
   }, [state.sessions, setState]);
 
   const createFolder = useCallback(
-    async (name: string): Promise<WorkspaceFolderDto | undefined> => {
-      const created = await runAction(() => orpc.folder.create({ name }), "创建文件夹失败");
+    async (path: string, name?: string): Promise<WorkspaceFolderDto | undefined> => {
+      const created = await runAction(() => orpc.folder.create({ path, name }), "添加工作目录失败");
       if (created) setFolders((prev) => [...prev, created]);
       return created;
     },
@@ -337,7 +337,7 @@ export function useCoco() {
     async (folderId: string, name: string) => {
       const updated = await runAction(
         () => orpc.folder.rename({ folderId, name }),
-        "重命名文件夹失败",
+        "重命名工作目录失败",
       );
       if (updated) {
         setFolders((prev) => prev.map((f) => (f.folderId === folderId ? updated : f)));
@@ -351,7 +351,7 @@ export function useCoco() {
       setFolders((prev) => prev.map((f) => (f.folderId === folderId ? { ...f, collapsed } : f)));
       const updated = await runAction(
         () => orpc.folder.setCollapsed({ folderId, collapsed }),
-        "更新文件夹状态失败",
+        "更新工作目录状态失败",
       );
       if (updated) {
         setFolders((prev) => prev.map((f) => (f.folderId === folderId ? updated : f)));
@@ -362,7 +362,7 @@ export function useCoco() {
 
   const deleteFolder = useCallback(
     async (folderId: string) => {
-      const res = await runAction(() => orpc.folder.delete({ folderId }), "删除文件夹失败");
+      const res = await runAction(() => orpc.folder.delete({ folderId }), "移除工作目录失败");
       if (res?.ok) {
         setFolders((prev) => prev.filter((f) => f.folderId !== folderId));
         setState((prev) => ({
@@ -370,22 +370,6 @@ export function useCoco() {
           sessions: prev.sessions.map((s) =>
             s.groupId === folderId ? { ...s, groupId: undefined } : s,
           ),
-        }));
-      }
-    },
-    [runAction, setState],
-  );
-
-  const moveSessionToFolder = useCallback(
-    async (sessionId: string, folderId: string | null) => {
-      const updated = await runAction(
-        () => orpc.session.moveToFolder({ sessionId, folderId }),
-        "移动对话失败",
-      );
-      if (updated) {
-        setState((prev) => ({
-          ...prev,
-          sessions: upsertSession(prev.sessions, updated),
         }));
       }
     },
@@ -666,7 +650,6 @@ export function useCoco() {
       renameFolder,
       toggleFolderCollapsed,
       deleteFolder,
-      moveSessionToFolder,
       pinMessage,
       forkSession,
       deleteSession,
@@ -699,7 +682,6 @@ export function useCoco() {
       renameFolder,
       toggleFolderCollapsed,
       deleteFolder,
-      moveSessionToFolder,
       pinMessage,
       forkSession,
       deleteSession,

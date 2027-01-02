@@ -32,6 +32,7 @@ function applySnapshotToState(prev: CocoState, snapshot: CocoSnapshot): CocoStat
     queuedMessages: snapshot.queuedMessages ?? [],
     startingSince: snapshot.startingSince ?? null,
     lastTurnFailure: snapshot.lastTurnFailure ?? null,
+    lastTurnAttention: snapshot.lastTurnAttention ?? null,
     activeModel: snapshot.activeModel,
     serverEpoch: snapshot.serverEpoch ?? prev.serverEpoch,
     error: null,

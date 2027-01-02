@@ -1,0 +1,1 @@
+ALTER TABLE `session_meta` ADD `last_turn_attention_json` text;

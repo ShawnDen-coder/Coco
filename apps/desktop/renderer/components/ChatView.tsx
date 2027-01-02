@@ -424,7 +424,6 @@ export function ChatView({
   onRenameFolder,
   onToggleFolderCollapsed,
   onDeleteFolder,
-  onMoveSessionToFolder,
   onPinMessage,
   onForkSession,
   onDeleteSession,
@@ -460,11 +459,10 @@ export function ChatView({
   onArchiveSession: (sessionId: string, archived: boolean) => Promise<void>;
   onPinSession: (sessionId: string, pinned: boolean) => Promise<void>;
   onMarkAllRead?: () => Promise<void>;
-  onCreateFolder?: (name: string) => Promise<WorkspaceFolderDto | undefined>;
+  onCreateFolder?: (path: string, name?: string) => Promise<WorkspaceFolderDto | undefined>;
   onRenameFolder?: (folderId: string, name: string) => Promise<void>;
   onToggleFolderCollapsed?: (folderId: string, collapsed: boolean) => Promise<void>;
   onDeleteFolder?: (folderId: string) => Promise<void>;
-  onMoveSessionToFolder?: (sessionId: string, folderId: string | null) => Promise<void>;
   onPinMessage?: (historyId: string | null) => Promise<void>;
   onForkSession?: (
     upToMessageId: string,
@@ -617,16 +615,22 @@ export function ChatView({
   const isRunning = state.status === "running" || state.status === "waiting_approval";
 
   const backgroundActivity = useMemo(() => {
+    let failed = false;
     let waiting = false;
+    let attention = false;
     let running = false;
     let unread = false;
     for (const s of state.sessions) {
       if (s.sessionId === state.sessionId) continue;
       if (s.status === "waiting_approval") waiting = true;
       else if (s.status === "running") running = true;
+      else if (s.lastTurnFailure && s.lastTurnFailure.reason !== "interrupted_by_restart")
+        failed = true;
+      else if (s.lastTurnFailure?.reason === "interrupted_by_restart" || s.lastTurnAttention)
+        attention = true;
       else if (s.unread && !s.archived) unread = true;
     }
-    return { waiting, running, unread };
+    return { failed, waiting, attention, running, unread };
   }, [state.sessions, state.sessionId]);
 
   const handleChangeSidebarPrefs = (next: SidebarPreferences) => {
@@ -901,7 +905,6 @@ export function ChatView({
         onRenameFolder={onRenameFolder}
         onToggleFolderCollapsed={onToggleFolderCollapsed}
         onDeleteFolder={onDeleteFolder}
-        onMoveSessionToFolder={onMoveSessionToFolder}
       />
 
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Window-level file drop zone */}

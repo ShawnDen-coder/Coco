@@ -8,6 +8,7 @@ import type {
   SessionStatus,
   SessionSummary,
   ToolCallView,
+  TurnAttention,
   TurnFailure,
   UiActionStateDto,
 } from "@/lib/orpc";
@@ -34,6 +35,7 @@ export interface CocoState {
   invalidatedEntities: Record<string, InvalidatedEntityInfo>;
   startingSince: string | null;
   lastTurnFailure: TurnFailure | null;
+  lastTurnAttention: TurnAttention | null;
   activeModel: ActiveModel | null;
   models: ModelInfo[];
   serverEpoch: number;
@@ -61,6 +63,7 @@ export const initialCocoState: CocoState = {
   invalidatedEntities: {},
   startingSince: null,
   lastTurnFailure: null,
+  lastTurnAttention: null,
   activeModel: null,
   models: [],
   serverEpoch: 0,
@@ -196,6 +199,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
             sessionTitle: event.session.title,
             status: event.session.status,
             lastTurnFailure: event.session.lastTurnFailure ?? null,
+            lastTurnAttention: event.session.lastTurnAttention ?? null,
           }
         : {}),
     };
@@ -230,6 +234,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       invalidatedEntities: {},
       startingSince: null,
       lastTurnFailure: null,
+      lastTurnAttention: null,
       error: null,
     };
   }
@@ -264,6 +269,51 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       ...prev,
       sessions: nextSessions,
       ...(isBackground ? {} : { status: event.status }),
+    };
+  }
+
+  if (event.type === "turn_failure") {
+    const targetId = event.sessionId || prev.sessionId;
+    const nextSessions = prev.sessions.map((s) =>
+      s.sessionId === targetId
+        ? {
+            ...s,
+            lastTurnFailure: event.failure ?? undefined,
+            ...(event.failure ? { lastTurnAttention: undefined } : {}),
+          }
+        : s,
+    );
+    if (isBackground) return { ...prev, sessions: nextSessions };
+    return {
+      ...prev,
+      sessions: nextSessions,
+      lastTurnFailure: event.failure,
+      startingSince: event.failure ? null : prev.startingSince,
+      ...(event.failure
+        ? {
+            status: "idle" as const,
+            activeTurnId: "",
+            activeTurnStartedAt: null,
+            activeTurnText: "",
+            activeTurnThinking: "",
+            activeTools: [],
+            pendingApprovals: [],
+            lastTurnAttention: null,
+          }
+        : {}),
+    };
+  }
+
+  if (event.type === "turn_attention") {
+    const targetId = event.sessionId || prev.sessionId;
+    const nextSessions = prev.sessions.map((s) =>
+      s.sessionId === targetId ? { ...s, lastTurnAttention: event.attention ?? undefined } : s,
+    );
+    if (isBackground) return { ...prev, sessions: nextSessions };
+    return {
+      ...prev,
+      sessions: nextSessions,
+      lastTurnAttention: event.attention,
     };
   }
 
@@ -316,6 +366,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
         activeTools: [],
         startingSince: null,
         lastTurnFailure: null,
+        lastTurnAttention: null,
         error: null,
       };
 
@@ -365,24 +416,6 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
             ? { ...s, queuedCount: event.items.length }
             : s,
         ),
-      };
-
-    case "turn_failure":
-      return {
-        ...prev,
-        lastTurnFailure: event.failure,
-        startingSince: event.failure ? null : prev.startingSince,
-        ...(event.failure
-          ? {
-              status: "idle" as const,
-              activeTurnId: "",
-              activeTurnStartedAt: null,
-              activeTurnText: "",
-              activeTurnThinking: "",
-              activeTools: [],
-              pendingApprovals: [],
-            }
-          : {}),
       };
 
     case "ui_action_updated":

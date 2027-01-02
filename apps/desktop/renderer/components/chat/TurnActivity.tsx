@@ -17,6 +17,7 @@ import type { CocoUIAction } from "@/renderers/BlockRegistry";
 import { ToolCard } from "@/renderers/ToolCardRegistry";
 
 export const UPDATE_STEPS_TOOL_NAME = "update_steps";
+export const REPORT_BLOCKER_TOOL_NAME = "report_blocker";
 
 const COMMAND_TOOLS = new Set(["bash", "powershell", "shell", "terminal", "exec"]);
 const READ_TOOLS = new Set(["read"]);
@@ -44,7 +45,10 @@ export function extractLatestPlan(toolCalls?: readonly ToolCallView[]): PlanStep
 
 export function filterVisibleToolCalls(toolCalls?: readonly ToolCallView[]): ToolCallView[] {
   if (!toolCalls || toolCalls.length === 0) return [];
-  return toolCalls.filter((tool) => tool.toolName !== UPDATE_STEPS_TOOL_NAME);
+  return toolCalls.filter(
+    (tool) =>
+      tool.toolName !== UPDATE_STEPS_TOOL_NAME && tool.toolName !== REPORT_BLOCKER_TOOL_NAME,
+  );
 }
 
 export function countToolCategories(toolCalls: readonly ToolCallView[]): ToolCategoryCounts {

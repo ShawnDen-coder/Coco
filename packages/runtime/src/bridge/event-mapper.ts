@@ -18,9 +18,12 @@ import type {
   SessionStatus,
   SessionSummary,
   ToolCallView,
+  TurnAttention,
 } from "../rpc/types.js";
 import type { SessionMetaStore } from "../session-meta.js";
 import { nowIso } from "../utils.js";
+import { REPORT_BLOCKER } from "./blocker-tool.js";
+import { UPDATE_STEPS } from "./steps-tool.js";
 import type {
   CocoBridgeOptions,
   RawEventPayload,
@@ -77,6 +80,7 @@ export function buildSummaryFromSlot(slot: SessionSlot, meta: SessionMetaStore):
     title: deriveSessionTitle(slot.customTitle, slot.firstMessage),
     customTitle: slot.customTitle,
     groupId: entry.groupId,
+    cwd: slot.cwd,
     ...(entry.parentSessionId ? { parentSessionId: entry.parentSessionId } : {}),
     ...(entry.placement ? { placement: entry.placement } : {}),
     ...(entry.forkedFromSessionId ? { forkedFromSessionId: entry.forkedFromSessionId } : {}),
@@ -92,6 +96,7 @@ export function buildSummaryFromSlot(slot: SessionSlot, meta: SessionMetaStore):
     queuedCount: slot.queuedMessages.length,
     lastError: slot.lastError,
     lastTurnFailure: slot.lastTurnFailure ?? entry.lastTurnFailure,
+    lastTurnAttention: slot.lastTurnAttention ?? entry.lastTurnAttention,
   };
 }
 
@@ -102,6 +107,7 @@ export function buildSummaryFromDisk(info: SessionInfo, meta: SessionMetaStore):
     title: deriveSessionTitle(info.name, info.firstMessage),
     customTitle: info.name,
     groupId: entry.groupId,
+    cwd: info.cwd,
     ...(entry.parentSessionId ? { parentSessionId: entry.parentSessionId } : {}),
     ...(entry.placement ? { placement: entry.placement } : {}),
     ...(entry.forkedFromSessionId ? { forkedFromSessionId: entry.forkedFromSessionId } : {}),
@@ -116,6 +122,7 @@ export function buildSummaryFromDisk(info: SessionInfo, meta: SessionMetaStore):
     pendingApprovalCount: 0,
     queuedCount: 0,
     lastTurnFailure: entry.lastTurnFailure,
+    lastTurnAttention: entry.lastTurnAttention,
   };
 }
 
@@ -166,6 +173,28 @@ export function snapshotMessages(slot: SessionSlot, sources: ReceiptSources) {
   return project(history, sources).concat(slot.run?.users ?? []);
 }
 
+function deriveTurnAttention(activeTools: Map<string, ToolCallView>): TurnAttention | undefined {
+  const tools = [...activeTools.values()];
+  for (let i = tools.length - 1; i >= 0; i -= 1) {
+    const tool = tools[i];
+    if (tool?.toolName === UPDATE_STEPS && tool.steps?.length) {
+      const failedStep = tool.steps.find((step) => step.status === "failed");
+      if (failedStep) {
+        return { kind: "blocked", message: `步骤失败：${failedStep.title}`, at: nowIso() };
+      }
+      break;
+    }
+  }
+  const visible = tools.filter(
+    (tool) => tool.toolName !== UPDATE_STEPS && tool.toolName !== REPORT_BLOCKER,
+  );
+  const lastVisible = visible.at(-1);
+  if (lastVisible?.status === "error") {
+    return { kind: "tool_error", message: `工具执行失败：${lastVisible.toolName}`, at: nowIso() };
+  }
+  return undefined;
+}
+
 function settleTurn(
   host: SessionEventHost,
   slot: SessionSlot,
@@ -189,6 +218,11 @@ function settleTurn(
     );
     slot.lastError = message;
     slot.lastTurnFailure = { reason: "prompt_failed", message, at: nowIso() };
+    slot.lastTurnAttention = undefined;
+  } else if (event.aborted) {
+    slot.lastTurnAttention = undefined;
+  } else {
+    slot.lastTurnAttention = slot.activeTurnAttention ?? deriveTurnAttention(slot.activeTools);
   }
   host.resetSlotTurn(slot);
   slot.approval.denyAll("deny");
@@ -205,6 +239,7 @@ function settleTurn(
     unread: true,
     inFlightTurn: undefined,
     lastTurnFailure: slot.lastTurnFailure,
+    lastTurnAttention: slot.lastTurnAttention,
   });
 
   // Failed and aborted turns leave undelivered messages paused.
@@ -225,6 +260,7 @@ function settleTurn(
   });
   if (failed && slot.lastTurnFailure)
     host.emit({ type: "turn_failure", sessionId, failure: slot.lastTurnFailure });
+  host.emit({ type: "turn_attention", sessionId, attention: slot.lastTurnAttention ?? null });
   host.emitSessionUpdated(slot);
   host.finishTitle(
     slot,
@@ -300,14 +336,18 @@ export function handlePiSessionEvent(
       slot.lastProviderStatus = undefined;
       slot.lastError = undefined;
       slot.lastTurnFailure = undefined;
+      slot.activeTurnAttention = undefined;
+      slot.lastTurnAttention = undefined;
       slot.updatedAt = nowIso();
       host.meta.set(sessionId, {
         inFlightTurn: { startedAt: slot.updatedAt },
         lastTurnFailure: undefined,
+        lastTurnAttention: undefined,
       });
       host.setSlotStatus(slot, "running");
       host.emit({ type: "turn_start", sessionId, turnId: slot.activeTurnId });
       host.emit({ type: "turn_failure", sessionId, failure: null });
+      host.emit({ type: "turn_attention", sessionId, attention: null });
       host.emitSessionUpdated(slot);
       break;
     }

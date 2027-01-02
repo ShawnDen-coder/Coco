@@ -61,7 +61,6 @@ export function SessionListBlock({
           session={session}
           active={ctx.activeView === "chat" && session.sessionId === ctx.activeSessionId}
           showRelativeTime={ctx.showRelativeTime}
-          folders={ctx.folders}
           onSelect={() => {
             ctx.onSelectView?.("chat");
             void ctx.onSelectSession(session.sessionId);
@@ -71,12 +70,6 @@ export function SessionListBlock({
           onArchive={(archived) => ctx.onArchiveSession(session.sessionId, archived)}
           onPin={(pinned) => ctx.onPinSession(session.sessionId, pinned)}
           onDelete={() => ctx.onDeleteSession(session.sessionId)}
-          onMoveToFolder={
-            ctx.onMoveSessionToFolder
-              ? (folderId) =>
-                  ctx.onMoveSessionToFolder?.(session.sessionId, folderId) ?? Promise.resolve()
-              : undefined
-          }
         />
       ))}
       {!ctx.searchQuery.trim() && collapsibleLimit && sessions.length > collapsibleLimit && (
@@ -202,7 +195,8 @@ export function ensureBuiltInSidebarModules(): void {
       ).length;
     },
     render: ({ ctx }) => {
-      const folderIds = new Set((ctx.folders ?? []).map((f) => f.folderId));
+      const folders = ctx.folders ?? [];
+      const folderIds = new Set(folders.map((f) => f.folderId));
       const items = filterSessions(
         ctx.sessions.filter(
           (s) => !s.archived && !s.pinned && (!s.groupId || !folderIds.has(s.groupId)),
@@ -210,6 +204,7 @@ export function ensureBuiltInSidebarModules(): void {
         ctx.searchQuery,
         ctx.sessionFilter,
       );
+      if (folders.length > 0 && items.length === 0) return null;
       return (
         <SessionListBlock
           sessions={items}

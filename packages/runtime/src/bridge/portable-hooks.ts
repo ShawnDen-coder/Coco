@@ -81,9 +81,10 @@ export function portableHooks(
   sessionId: string,
   isNew: boolean,
   getSlot: () => SessionSlot | undefined,
+  sessionCwd?: string,
 ): ExtensionFactory {
   const hooks = options.pluginHooks;
-  const common = { session_id: sessionId, cwd: resolve(options.workspaceDir) };
+  const common = { session_id: sessionId, cwd: resolve(sessionCwd ?? options.workspaceDir) };
   let needsStart = isNew;
   let continuations = 0;
   return (pi) => {

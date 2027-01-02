@@ -119,6 +119,7 @@ export function createScheduledPromptExecutor(
 
     let sawRunning = false;
     let capturedError: string | undefined;
+    let blockedMessage: string | undefined;
     let resolveDone!: () => void;
     const readyToListen = new Promise<void>((resolve) => {
       resolveDone = resolve;
@@ -137,6 +138,10 @@ export function createScheduledPromptExecutor(
             bridge.markSessionUnread(sessionId);
             return { status: "failed" as const, errorMessage: event.failure.message };
           }
+          if (event.type === "turn_attention") {
+            blockedMessage =
+              event.attention?.kind === "blocked" ? event.attention.message : undefined;
+          }
           if (event.type === "error") {
             capturedError = event.message;
           }
@@ -153,6 +158,9 @@ export function createScheduledPromptExecutor(
               bridge.markSessionUnread(sessionId);
               if (capturedError) {
                 return { status: "failed" as const, errorMessage: capturedError };
+              }
+              if (blockedMessage) {
+                return { status: "failed" as const, errorMessage: blockedMessage };
               }
               return undefined;
             }

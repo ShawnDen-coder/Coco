@@ -97,6 +97,8 @@ export type {
   SessionSummary,
   ThinkingLevel,
   ToolCallView,
+  TurnAttention,
+  TurnAttentionKind,
   TurnDebugContext,
   TurnDebugWidgetDropReason,
   TurnFailure,

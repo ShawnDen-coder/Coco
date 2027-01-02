@@ -35,7 +35,6 @@ export interface SidebarContextValue {
   onArchiveSession: (sessionId: string, archived: boolean) => Promise<void>;
   onPinSession: (sessionId: string, pinned: boolean) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
-  onMoveSessionToFolder?: (sessionId: string, folderId: string | null) => Promise<void>;
   onMarkAllRead?: () => Promise<void>;
   closeMobileDrawer: () => void;
 }
