@@ -100,7 +100,7 @@ export function JobListView({
       <PanelEmptyState
         icon={Clock}
         title="暂无定时任务"
-        description="点击右上角 + 或在对话中直接创建。"
+        description="用右上角「+」或直接在对话中创建。"
       />
     );
   }

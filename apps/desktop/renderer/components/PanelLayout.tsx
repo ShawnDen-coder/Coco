@@ -24,15 +24,21 @@ export function PanelEmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 rounded-2xl bg-[var(--well-bg)] px-6 py-14 text-center">
+    <div className="flex flex-col items-center justify-center gap-1.5 px-6 py-16 text-center">
       {Icon && (
-        <div className="mb-1 flex h-9 w-9 items-center justify-center rounded-xl bg-muted/80 text-muted-foreground">
-          <Icon className="h-[18px] w-[18px]" />
-        </div>
+        <Icon
+          className="mb-1.5 h-6 w-6 text-muted-foreground/45"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
       )}
-      {title && <div className="text-subheadline font-medium text-foreground">{title}</div>}
-      <p className="max-w-sm text-footnote leading-relaxed text-muted-foreground">{description}</p>
-      {action && <div className="mt-2">{action}</div>}
+      {title && <div className="text-body font-medium text-foreground text-balance">{title}</div>}
+      {description && (
+        <p className="max-w-[30em] text-subheadline leading-relaxed text-muted-foreground text-pretty">
+          {description}
+        </p>
+      )}
+      {action && <div className="mt-3">{action}</div>}
     </div>
   );
 }
