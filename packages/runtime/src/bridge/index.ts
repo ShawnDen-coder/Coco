@@ -8,7 +8,14 @@ import { DEFAULT_START_TIMEOUT_MS } from "../constants.js";
 import type { Principal } from "../domain/auth.js";
 import { type DomainDb, nextServerEpoch, openDomainDb } from "../domain/storage/db.js";
 import { AppError, toErrorMessage } from "../errors.js";
-import { encodeUiActionMarker, sanitizeAttachmentName, stripUiActionMarker } from "../messages.js";
+import {
+  encodeMessageQuotesMarker,
+  encodeUiActionMarker,
+  formatMessageQuotesPrompt,
+  sanitizeAttachmentName,
+  stripMessageMarkers,
+  stripMessageQuotesPromptBlock,
+} from "../messages.js";
 import { createProviderController, type ProviderController } from "../providers.js";
 import type {
   ActionInput,
@@ -19,7 +26,11 @@ import type {
   CocoEvent,
   CocoSnapshot,
   CreateSessionInput,
+  ForkSessionInput,
+  ForkSessionResult,
   ModelInfo,
+  RemoveQueuedResult,
+  ReorderQueuedResult,
   SelectModelInput,
   SendInput,
   SendResult,
@@ -28,6 +39,7 @@ import type {
   TurnFailure,
   UiActionMeta,
   UiActionStateDto,
+  UpdateQueuedResult,
   WithdrawQueuedResult,
 } from "../rpc/types.js";
 import { SessionMetaStore } from "../session-meta.js";
@@ -53,6 +65,9 @@ import {
   cacheRequest,
   getCachedRequest,
   pauseSessionQueue,
+  removeSlotQueued,
+  reorderSlotQueued,
+  updateSlotQueued,
   withdrawSlotQueued,
   withdrawSlotQueuedUnlocked,
   withQueueLock,
@@ -437,6 +452,15 @@ export class CocoBridge {
       title: deriveSessionTitle(slot.customTitle, slot.firstMessage),
       status: slot.status,
       messages: snapshotMessages(slot, this.options),
+      pinnedHistoryId: this.meta.get(slot.sessionId).pinnedHistoryId,
+      ...(this.meta.get(slot.sessionId).forkedFromSessionId
+        ? {
+            forkedFrom: {
+              sessionId: this.meta.get(slot.sessionId).forkedFromSessionId as string,
+              messageId: this.meta.get(slot.sessionId).forkedFromMessageId,
+            },
+          }
+        : {}),
       activeTurnId: slot.activeTurnId || undefined,
       activeTurnText: slot.activeTurnText,
       activeTurnThinking: slot.activeTurnThinking,
@@ -497,9 +521,11 @@ export class CocoBridge {
     }
 
     const slot = await this.mountSlot(manager, { customTitle });
-    if (input?.groupId || ownerActorId) {
+    if (input?.groupId || input?.parentSessionId || input?.placement || ownerActorId) {
       this.meta.set(slot.sessionId, {
         ...(input?.groupId ? { groupId: input.groupId } : {}),
+        ...(input?.parentSessionId ? { parentSessionId: input.parentSessionId } : {}),
+        ...(input?.placement ? { placement: input.placement } : {}),
         ...(ownerActorId ? { ownerActorId } : {}),
       });
     }
@@ -526,7 +552,14 @@ export class CocoBridge {
       )
         return false;
       const meta = this.meta.get(slot.sessionId);
-      return !meta.pinned && !meta.archived && !meta.groupId && !meta.unread;
+      return (
+        !meta.pinned &&
+        !meta.archived &&
+        !meta.groupId &&
+        !meta.unread &&
+        !meta.parentSessionId &&
+        !meta.placement
+      );
     };
     const active = this.getActiveSlot();
     return matches(active) ? active : [...this.slots.values()].find(matches);
@@ -537,7 +570,13 @@ export class CocoBridge {
     actor?: Principal,
   ): Promise<{ sessionId: string; session: SessionSummary; reused?: true }> {
     // Never rebind a draft (possibly with unsent files) to a different billing source.
-    if (input?.reuseEmpty && !input.title && !input.groupId) {
+    if (
+      input?.reuseEmpty &&
+      !input.title &&
+      !input.groupId &&
+      !input.parentSessionId &&
+      !input.placement
+    ) {
       const draft = this.reusableDraft(actor);
       if (draft) {
         draft.lastAccessAt = Date.now();
@@ -618,6 +657,151 @@ export class CocoBridge {
     const summary = buildSummaryFromSlot(slot, this.meta);
     this.emit({ type: "session_updated", sessionId: slot.sessionId, session: summary });
     return summary;
+  }
+
+  async pinMessage(
+    sessionId: string,
+    historyId: string | null,
+    actor?: Principal,
+  ): Promise<{ ok: true; historyId: string | null }> {
+    this.assertSessionAccess(sessionId, actor);
+    const slot = await this.ensureSlot(sessionId);
+    if (historyId !== null) {
+      const messages = snapshotMessages(slot, this.options);
+      const exists = messages.some((m) => m.id === historyId || m.leafEntryId === historyId);
+      if (!exists) {
+        throw new AppError("NOT_FOUND", `Message not found: ${historyId}`);
+      }
+    }
+    this.meta.set(slot.sessionId, { pinnedHistoryId: historyId ?? undefined });
+    this.emit({ type: "pinned_message_changed", sessionId: slot.sessionId, historyId });
+    return { ok: true, historyId };
+  }
+
+  async forkSession(input: ForkSessionInput, actor?: Principal): Promise<ForkSessionResult> {
+    this.assertSessionAccess(input.sessionId, actor);
+    const sourceSlot = await this.ensureSlot(input.sessionId);
+    const messages = snapshotMessages(sourceSlot, this.options);
+    const targetIdx = messages.findIndex(
+      (m) => m.id === input.upToMessageId || m.leafEntryId === input.upToMessageId,
+    );
+    if (targetIdx === -1) {
+      throw new AppError("NOT_FOUND", `Message not found: ${input.upToMessageId}`);
+    }
+    const baseTitle = deriveSessionTitle(sourceSlot.customTitle, sourceSlot.firstMessage);
+    const nextTitle = (input.title?.trim() || `${baseTitle}（分叉）`).slice(0, 120);
+
+    if (input.mode === "text") {
+      const endIdx = input.beforeMessage ? targetIdx : targetIdx + 1;
+      const slice = messages.slice(0, endIdx);
+      const historyLines = slice.map((m) => {
+        const speaker = m.role === "user" ? "用户" : "Coco";
+        return `### ${speaker}\n${m.text}`;
+      });
+      const historyText =
+        slice.length > 0
+          ? `以下是此前对话的历史上下文，请在此基础上继续：\n\n${historyLines.join("\n\n")}\n\n---\n\n`
+          : "";
+      const prefillText = input.prefillUserText
+        ? `${historyText}${input.prefillUserText}`
+        : historyText;
+      const estimatedTokens = Math.ceil(prefillText.length / 3.5);
+      const { slot: forkedSlot, summary } = await this.createSessionSlot(
+        { title: nextTitle },
+        actor?.actorId,
+      );
+      this.meta.set(forkedSlot.sessionId, {
+        forkedFromSessionId: sourceSlot.sessionId,
+        forkedFromMessageId: input.upToMessageId,
+      });
+      const updatedSummary = buildSummaryFromSlot(forkedSlot, this.meta);
+      this.emit({
+        type: "session_updated",
+        sessionId: forkedSlot.sessionId,
+        session: updatedSummary,
+      });
+      return {
+        sessionId: forkedSlot.sessionId,
+        session: updatedSummary ?? summary,
+        prefillText: prefillText || undefined,
+        ...(estimatedTokens > 32_000
+          ? {
+              warning: `历史较长（约 ${Math.round(estimatedTokens / 1000)}k token），可能超出模型上下文。`,
+            }
+          : {}),
+      };
+    }
+
+    const targetMessage = messages[targetIdx];
+    const isBeforeFirst = Boolean(input.beforeMessage && targetIdx === 0);
+    const sourceFile = sourceSlot.sessionManager.getSessionFile();
+
+    if (isBeforeFirst || !sourceFile || !existsSync(sourceFile)) {
+      const { slot: forkedSlot } = await this.createSessionSlot(
+        { title: nextTitle },
+        actor?.actorId,
+      );
+      if (sourceSlot.selection) bindSelection(forkedSlot, sourceSlot.selection);
+      this.meta.set(forkedSlot.sessionId, {
+        forkedFromSessionId: sourceSlot.sessionId,
+        forkedFromMessageId: input.upToMessageId,
+      });
+      const summary = buildSummaryFromSlot(forkedSlot, this.meta);
+      this.emit({ type: "session_updated", sessionId: forkedSlot.sessionId, session: summary });
+      return {
+        sessionId: forkedSlot.sessionId,
+        session: summary,
+        prefillText: input.prefillUserText,
+      };
+    }
+
+    const branchTarget = input.beforeMessage
+      ? (() => {
+          const prev = messages[targetIdx - 1];
+          return prev?.leafEntryId ?? prev?.id;
+        })()
+      : (targetMessage?.leafEntryId ?? targetMessage?.id);
+
+    if (!branchTarget) {
+      throw new AppError("NOT_FOUND", `Branch target not found for: ${input.upToMessageId}`);
+    }
+
+    // Open a separate SessionManager so createBranchedSession never mutates the live source slot.
+    const tempManager = SessionManager.open(sourceFile, this.options.sessionsDir);
+    if (!tempManager.getEntry(branchTarget)) {
+      throw new AppError("NOT_FOUND", `Session entry not found: ${branchTarget}`);
+    }
+    const branchedFile = tempManager.createBranchedSession(branchTarget);
+    if (!branchedFile) {
+      throw new AppError("INTERNAL", "Failed to create branched session file");
+    }
+    tempManager.appendSessionInfo(nextTitle);
+
+    const forkedManager = existsSync(branchedFile)
+      ? SessionManager.open(branchedFile, this.options.sessionsDir)
+      : tempManager;
+    const forkedSlot = await this.mountSlot(forkedManager, {
+      customTitle: nextTitle,
+      diskPath: existsSync(branchedFile) ? branchedFile : undefined,
+      messageCount: forkedManager.buildContextEntries().filter((e) => e.type === "message").length,
+      firstMessage: sourceSlot.firstMessage,
+    });
+    if (sourceSlot.selection) bindSelection(forkedSlot, sourceSlot.selection);
+    this.meta.set(forkedSlot.sessionId, {
+      ownerActorId: actor?.actorId,
+      forkedFromSessionId: sourceSlot.sessionId,
+      forkedFromMessageId: input.upToMessageId,
+    });
+    this.activeSessionId = forkedSlot.sessionId;
+    this.evictIdleSlotsIfNeeded();
+
+    const summary = buildSummaryFromSlot(forkedSlot, this.meta);
+    this.emit({ type: "session_updated", sessionId: forkedSlot.sessionId, session: summary });
+    return {
+      sessionId: forkedSlot.sessionId,
+      session: summary,
+      prefillText: input.prefillUserText,
+    };
   }
 
   async deleteSession(
@@ -733,7 +917,15 @@ export class CocoBridge {
       this.validateAttachmentPaths(input.attachments);
     }
 
-    const cleanText = uiAction ? input.text : stripUiActionMarker(input.text);
+    const cleanText = uiAction
+      ? input.text
+      : stripMessageQuotesPromptBlock(stripMessageMarkers(input.text));
+    const quotes = input.quotes?.length ? input.quotes : undefined;
+    const quotesBlock = quotes ? formatMessageQuotesPrompt(quotes) : "";
+    const attachmentNames =
+      input.attachments && input.attachments.length > 0
+        ? input.attachments.map((a) => sanitizeAttachmentName(a.name))
+        : undefined;
     const attachmentNote =
       input.attachments && input.attachments.length > 0
         ? `\n\n[Attachments]\n${input.attachments.map((a) => `- ${sanitizeAttachmentName(a.name)} (${a.path})`).join("\n")}`
@@ -741,7 +933,7 @@ export class CocoBridge {
     const submitted = await this.options.pluginHooks?.runEvent("UserPromptSubmit", {
       session_id: slot.sessionId,
       cwd: resolve(this.options.workspaceDir),
-      prompt: cleanText + attachmentNote,
+      prompt: cleanText + attachmentNote + quotesBlock,
     });
     if (submitted?.blockReason) throw new AppError("BAD_REQUEST", submitted.blockReason);
     if (this.disposed || this.deletingSessionIds.has(slot.sessionId))
@@ -759,15 +951,17 @@ export class CocoBridge {
       slot.messageCount += 1;
       this.startIdlePrompt(slot, promptText, userMessage);
     };
-    const marker = uiAction ? encodeUiActionMarker(uiAction) : "";
-    const promptText = `${marker}${cleanText}${attachmentNote}`;
+    const uiMarker = uiAction ? encodeUiActionMarker(uiAction) : "";
+    const quotesMarker = quotes ? encodeMessageQuotesMarker(quotes) : "";
+    const promptText = `${uiMarker}${quotesMarker}${cleanText}${attachmentNote}${quotesBlock}`;
     const ts = nowIso();
 
     const userMessage: ChatMessage = {
       id: randomUUID(),
       role: "user",
       text: `${cleanText}${attachmentNote}`,
-      uiAction,
+      ...(uiAction ? { uiAction } : {}),
+      ...(quotes ? { quotes } : {}),
       timestamp: ts,
     };
 
@@ -812,7 +1006,10 @@ export class CocoBridge {
         mode,
         paused: false,
         createdAt: ts,
-        uiAction,
+        ...(uiAction ? { uiAction } : {}),
+        ...(quotes ? { quotes } : {}),
+        ...(slot.selection ? { model: slot.selection } : {}),
+        ...(attachmentNames ? { attachmentNames } : {}),
       };
       slot.queuedMessages.push(queuedItem);
 
@@ -863,6 +1060,38 @@ export class CocoBridge {
     return withdrawSlotQueued(slot, itemId, this.getQueueCallbacks());
   }
 
+  async reorderQueued(
+    sessionId: string | undefined,
+    itemId: string,
+    targetIndex: number,
+    actor?: Principal,
+  ): Promise<ReorderQueuedResult> {
+    const slot = await this.ensureSlot(sessionId);
+    this.assertSessionAccess(slot.sessionId, actor);
+    return reorderSlotQueued(slot, itemId, targetIndex, this.getQueueCallbacks());
+  }
+
+  async updateQueued(
+    sessionId: string | undefined,
+    itemId: string,
+    text: string,
+    actor?: Principal,
+  ): Promise<UpdateQueuedResult> {
+    const slot = await this.ensureSlot(sessionId);
+    this.assertSessionAccess(slot.sessionId, actor);
+    return updateSlotQueued(slot, itemId, text, this.getQueueCallbacks());
+  }
+
+  async removeQueued(
+    sessionId: string | undefined,
+    itemId: string,
+    actor?: Principal,
+  ): Promise<RemoveQueuedResult> {
+    const slot = await this.ensureSlot(sessionId);
+    this.assertSessionAccess(slot.sessionId, actor);
+    return removeSlotQueued(slot, itemId, this.getQueueCallbacks());
+  }
+
   async dispatchQueued(
     sessionId: string | undefined,
     itemId: string,
@@ -899,6 +1128,7 @@ export class CocoBridge {
             sessionId: slot.sessionId,
             expectedModel,
             text: withdrawn.item.text,
+            quotes: withdrawn.item.quotes,
             mode: targetMode,
             capabilities,
             clientRequestId: `queued:${itemId}:${randomUUID()}`,

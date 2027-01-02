@@ -18,6 +18,8 @@ function applySnapshotToState(prev: CocoState, snapshot: CocoSnapshot): CocoStat
     sessionTitle: snapshot.title,
     status: snapshot.status,
     messages: snapshot.messages,
+    pinnedHistoryId: snapshot.pinnedHistoryId ?? null,
+    forkedFrom: snapshot.forkedFrom ?? null,
     activeTurnId: snapshot.activeTurnId ?? "",
     activeTurnStartedAt:
       snapshot.activeTurnId && snapshot.activeTurnId === prev.activeTurnId

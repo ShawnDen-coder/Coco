@@ -17,6 +17,9 @@ import { CommandSearchDialog } from "@/components/CommandSearchDialog";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Composer } from "@/components/chat/Composer";
 import { MessageTranscript } from "@/components/chat/MessageTranscript";
+import { PinnedMessageBanner } from "@/components/chat/PinnedMessageBanner";
+import { SelectionQuoteTooltip } from "@/components/chat/SelectionQuoteTooltip";
+import { ShareImageDialog } from "@/components/chat/ShareImageDialog";
 import { useChatDrafts } from "@/components/chat/useChatDrafts";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { ChatViewLayout, type OpenPluginView } from "@/components/PluginViewHost";
@@ -31,7 +34,16 @@ import {
   subscribeAppViews,
 } from "@/lib/app-views";
 import { getErrorMessage } from "@/lib/errors";
-import type { AttachmentRef, QueuedMessage, SelectModelInput, UiActionPayload } from "@/lib/orpc";
+import type {
+  AttachmentRef,
+  ChatMessage,
+  ForkSessionResult,
+  MessageQuote,
+  QueuedMessage,
+  SelectModelInput,
+  UiActionPayload,
+  UpdateQueuedResult,
+} from "@/lib/orpc";
 import type { AppPreferences } from "@/lib/preferences";
 import { createRpcActionHandlers } from "@/lib/rpc-action-handlers";
 import { readSessionMcpSelection, writeSessionMcpSelection } from "@/lib/session-mcp";
@@ -310,11 +322,21 @@ function useChatAttachments(
 function useChatSubmission(
   state: CocoState,
   onSend: ChatProps["onSend"],
+  onUpdateQueued: ChatProps["onUpdateQueued"],
   drafts: DraftActions,
   enabledMcpServers: string[] | undefined,
   pinSubmitted: (sessionId: string) => void,
+  onNotice: (message: string | null) => void,
 ) {
-  const { input, attachments, consumeSubmitted, sendMode } = drafts;
+  const {
+    input,
+    attachments,
+    quotes,
+    editingQueuedId,
+    consumeSubmitted,
+    sendMode,
+    setEditingQueuedId,
+  } = drafts;
   const [sending, setSending] = useState(false);
   const isRunning = state.status === "running" || state.status === "waiting_approval";
   const handleSubmit = async (e?: FormEvent) => {
@@ -322,18 +344,37 @@ function useChatSubmission(
     const trimmed = input.trim();
     if (!trimmed || sending) return;
     const targetSessionId = state.sessionId;
+    if (editingQueuedId && onUpdateQueued) {
+      setSending(true);
+      try {
+        const res = await onUpdateQueued(editingQueuedId, trimmed);
+        setEditingQueuedId(targetSessionId, null);
+        if (res?.ok) {
+          consumeSubmitted(targetSessionId, input, new Set());
+        } else if (res?.outcome === "already_started") {
+          // Keep the user's edited text as a normal draft so nothing is lost.
+          onNotice("这条消息已经开始执行，你的修改已保留在输入框草稿中。");
+        }
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     const submittedText = input;
     const submittedAttachments = attachments;
+    const submittedQuotes = quotes;
     const submittedIds = new Set(submittedAttachments.map((a) => a.attachmentId));
+    const submittedQuoteIds = new Set(submittedQuotes.map((q) => q.id));
     setSending(true);
     try {
       const ok = await onSend(trimmed, {
         mode: isRunning ? sendMode : "auto",
         attachments: submittedAttachments.length > 0 ? submittedAttachments : undefined,
+        quotes: submittedQuotes.length > 0 ? submittedQuotes : undefined,
         enabledMcpServers,
       });
       if (!ok) return;
-      consumeSubmitted(targetSessionId, submittedText, submittedIds);
+      consumeSubmitted(targetSessionId, submittedText, submittedIds, submittedQuoteIds);
       if (!isRunning) pinSubmitted(targetSessionId);
     } finally {
       setSending(false);
@@ -348,6 +389,9 @@ export function ChatView({
   state,
   onSend,
   onWithdrawQueued,
+  onReorderQueued,
+  onUpdateQueued,
+  onRemoveQueued,
   onDispatchQueued,
   onStop,
   onSelectModel,
@@ -361,6 +405,8 @@ export function ChatView({
   onRenameSession,
   onArchiveSession,
   onPinSession,
+  onPinMessage,
+  onForkSession,
   onDeleteSession,
 }: {
   appPrefs: AppPreferences;
@@ -371,10 +417,14 @@ export function ChatView({
     options?: {
       mode?: "auto" | "steer" | "follow_up" | "interrupt";
       attachments?: AttachmentRef[];
+      quotes?: MessageQuote[];
       enabledMcpServers?: string[];
     },
   ) => Promise<boolean>;
   onWithdrawQueued: (itemId: string) => Promise<QueuedMessage | undefined>;
+  onReorderQueued?: (itemId: string, targetIndex: number) => Promise<boolean>;
+  onUpdateQueued?: (itemId: string, text: string) => Promise<UpdateQueuedResult | undefined>;
+  onRemoveQueued?: (itemId: string) => Promise<boolean>;
   onDispatchQueued: (itemId: string, mode?: "auto" | "interrupt") => Promise<boolean>;
   onStop: () => Promise<void>;
   onSelectModel: (selection: SelectModelInput) => Promise<void>;
@@ -388,6 +438,12 @@ export function ChatView({
   onRenameSession: (sessionId: string, title: string) => Promise<void>;
   onArchiveSession: (sessionId: string, archived: boolean) => Promise<void>;
   onPinSession: (sessionId: string, pinned: boolean) => Promise<void>;
+  onPinMessage?: (historyId: string | null) => Promise<void>;
+  onForkSession?: (
+    upToMessageId: string,
+    mode: "branch" | "text",
+    options?: { beforeMessage?: boolean; prefillUserText?: string; title?: string },
+  ) => Promise<ForkSessionResult | undefined>;
   onDeleteSession: (sessionId: string) => Promise<void>;
 }) {
   const [sidebarPrefs, setSidebarPrefs] = useState<SidebarPreferences>(() =>
@@ -419,6 +475,19 @@ export function ChatView({
   } = useChatScroll(state);
   const [actionError, setActionError] = useState<string | null>(null);
   const [composerHeight, setComposerHeight] = useState(116);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [shareImageState, setShareImageState] = useState<{
+    open: boolean;
+    messageId: string | null;
+  }>({ open: false, messageId: null });
+
+  useEffect(
+    () => () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    },
+    [],
+  );
 
   const [mcpSelection, setMcpSelection] = useState<{ sessionId: string; servers?: string[] }>();
   const enabledMcpServers = useMemo(
@@ -438,19 +507,26 @@ export function ChatView({
   const {
     input,
     attachments,
+    quotes,
     sendMode,
+    editingQueuedId,
     setInput,
     setDraftForSession,
     setSessionAttachments,
+    addQuote,
+    removeQuote,
     setSendMode,
+    setEditingQueuedId,
     prependDraft,
   } = drafts;
   const { sending, handleSubmit } = useChatSubmission(
     state,
     onSend,
+    onUpdateQueued,
     drafts,
     enabledMcpServers,
     pinSubmitted,
+    setActionError,
   );
   const {
     fileInputRef,
@@ -565,9 +641,132 @@ export function ChatView({
     const targetSessionId = state.sessionId;
     const withdrawn = await onWithdrawQueued(item.id);
     if (!withdrawn) return;
+    if (editingQueuedId === item.id) setEditingQueuedId(targetSessionId, null);
     prependDraft(targetSessionId, withdrawn.text);
     if (errorSession.current === targetSessionId) textareaRef.current?.focus();
   };
+
+  const handleOpenShareImage = useCallback((messageId: string) => {
+    setShareImageState({ open: true, messageId });
+  }, []);
+
+  const handleStartEditQueued = useCallback(
+    (item: QueuedMessage) => {
+      setEditingQueuedId(state.sessionId, item.id);
+      setDraftForSession(state.sessionId, item.text);
+      textareaRef.current?.focus();
+    },
+    [setEditingQueuedId, setDraftForSession, state.sessionId],
+  );
+
+  const handleCancelEditQueued = () => {
+    setEditingQueuedId(state.sessionId, null);
+    setDraftForSession(state.sessionId, "");
+  };
+
+  const editingQueuedIndex = useMemo(() => {
+    if (!editingQueuedId) return null;
+    const idx = state.queuedMessages.findIndex((item) => item.id === editingQueuedId);
+    return idx === -1 ? null : idx + 1;
+  }, [editingQueuedId, state.queuedMessages]);
+
+  const scrollToMessage = useCallback(
+    (messageId: string) => {
+      const container = scrollContainerRef.current;
+      if (!container) return;
+      const el = Array.from(container.querySelectorAll<HTMLElement>("[data-ui-message-id]")).find(
+        (node) => node.dataset.uiMessageId === messageId,
+      );
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      setHighlightedMessageId(messageId);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = setTimeout(() => setHighlightedMessageId(null), 1600);
+    },
+    [scrollContainerRef],
+  );
+
+  const handleTogglePinMessage = useCallback(
+    (messageId: string, pin: boolean) => {
+      if (!onPinMessage) return;
+      void onPinMessage(pin ? messageId : null);
+    },
+    [onPinMessage],
+  );
+
+  const handleUnpinMessage = useCallback(() => {
+    handleTogglePinMessage("", false);
+  }, [handleTogglePinMessage]);
+
+  const handleQuoteMessage = useCallback(
+    (msg: ChatMessage) => {
+      const trimmed = msg.text.trim();
+      if (!trimmed) return;
+      addQuote(state.sessionId, {
+        id: crypto.randomUUID(),
+        sourceMessageId: msg.id,
+        role: msg.role,
+        text: trimmed.slice(0, 50_000),
+        createdAt: new Date().toISOString(),
+      });
+      textareaRef.current?.focus();
+    },
+    [addQuote, state.sessionId],
+  );
+
+  const handleFork = useCallback(
+    (
+      messageId: string,
+      mode: "branch" | "text",
+      options?: { beforeMessage?: boolean; prefillUserText?: string },
+    ) => {
+      if (!onForkSession) return;
+      void onForkSession(messageId, mode, options).then((res) => {
+        if (!res) return;
+        if (res.warning) setActionError(res.warning);
+        if (res.prefillText) {
+          setDraftForSession(res.sessionId, res.prefillText);
+          requestAnimationFrame(() => textareaRef.current?.focus());
+        }
+      });
+    },
+    [onForkSession, setDraftForSession],
+  );
+
+  const lastUserMessage = useMemo(() => {
+    for (let i = state.messages.length - 1; i >= 0; i -= 1) {
+      if (state.messages[i]?.role === "user") return state.messages[i];
+    }
+    return undefined;
+  }, [state.messages]);
+
+  const handleRetryLastFailed = useCallback(() => {
+    if (!lastUserMessage || isRunning) return;
+    void onSend(lastUserMessage.text, {
+      mode: "auto",
+      quotes: lastUserMessage.quotes,
+      enabledMcpServers,
+    });
+  }, [lastUserMessage, isRunning, onSend, enabledMcpServers]);
+
+  const handleEditLastFailed = useCallback(() => {
+    if (!lastUserMessage) return;
+    if (editingQueuedId) {
+      setActionError("请先完成或取消当前排队消息的编辑。");
+      return;
+    }
+    setDraftForSession(state.sessionId, lastUserMessage.text);
+    textareaRef.current?.focus();
+  }, [lastUserMessage, editingQueuedId, setDraftForSession, state.sessionId]);
+
+  const hasPinnedBanner = useMemo(() => {
+    if (!state.pinnedHistoryId || activeView !== "chat") return false;
+    return state.messages.some(
+      (m) =>
+        (m.id === state.pinnedHistoryId || m.leafEntryId === state.pinnedHistoryId) &&
+        Boolean(m.text.trim()),
+    );
+  }, [state.pinnedHistoryId, state.messages, activeView]);
 
   const handleSafeAction = useCallback(
     (action: Parameters<typeof dispatchAction>[0]) => {
@@ -682,6 +881,16 @@ export function ChatView({
           </div>
         )}
 
+        {activeView === "chat" && (
+          <PinnedMessageBanner
+            pinnedHistoryId={state.pinnedHistoryId}
+            messages={state.messages}
+            fullWidth={appPrefs.fullWidth}
+            onScrollToMessage={scrollToMessage}
+            onUnpin={handleUnpinMessage}
+          />
+        )}
+
         {activeView === "chat" || !customViewRenderer ? (
           <ChatViewLayout
             target={pluginView}
@@ -692,13 +901,37 @@ export function ChatView({
               isRunning={isRunning}
               fullWidth={appPrefs.fullWidth}
               foldCompletedTurns={appPrefs.foldCompletedTurns}
+              topPaddingPx={hasPinnedBanner ? 92 : 56}
               bottomPaddingPx={Math.max(116, composerHeight + 20)}
+              highlightedMessageId={highlightedMessageId}
               scrollContainerRef={scrollContainerRef}
               endRef={endRef}
               onScroll={handleScroll}
               onAction={handleSafeAction}
               onResolveApproval={onResolveApproval}
               onContinueAfterRestart={() => void onSend("继续", { mode: "auto" })}
+              onRetryLastFailed={lastUserMessage ? handleRetryLastFailed : undefined}
+              onEditLastFailed={lastUserMessage ? handleEditLastFailed : undefined}
+              onTogglePinMessage={onPinMessage ? handleTogglePinMessage : undefined}
+              onQuoteMessage={handleQuoteMessage}
+              onScrollToMessage={scrollToMessage}
+              onFork={onForkSession ? handleFork : undefined}
+              onOpenShareImage={handleOpenShareImage}
+            />
+
+            <SelectionQuoteTooltip
+              containerRef={scrollContainerRef}
+              onAddQuote={(quote) => {
+                addQuote(state.sessionId, quote);
+                textareaRef.current?.focus();
+              }}
+              onSendWithQuote={(quote, question) => {
+                void onSend(question, {
+                  mode: isRunning ? sendMode : "auto",
+                  quotes: [quote],
+                  enabledMcpServers,
+                });
+              }}
             />
 
             {showScrollToLatest && (
@@ -732,6 +965,11 @@ export function ChatView({
                   prev.filter((item) => item.attachmentId !== attachmentId),
                 )
               }
+              quotes={quotes}
+              onRemoveQuote={removeQuote}
+              editingQueuedId={editingQueuedId}
+              editingQueuedIndex={editingQueuedIndex}
+              onCancelEditQueued={handleCancelEditQueued}
               uploading={uploading}
               sending={sending}
               isRunning={isRunning}
@@ -740,6 +978,9 @@ export function ChatView({
               queuedMessages={state.queuedMessages}
               onDispatchQueued={onDispatchQueued}
               onWithdrawQueued={handleWithdrawToDraft}
+              onReorderQueued={onReorderQueued}
+              onStartEditQueued={onUpdateQueued ? handleStartEditQueued : undefined}
+              onRemoveQueued={onRemoveQueued}
               configuredModels={configuredModels}
               activeModel={state.activeModel}
               onSelectModel={onSelectModel}
@@ -814,6 +1055,14 @@ export function ChatView({
           <DevGenUIDevtools state={state} pluginView={pluginView} />
         </Suspense>
       )}
+
+      <ShareImageDialog
+        open={shareImageState.open}
+        onOpenChange={(open) => setShareImageState((prev) => ({ ...prev, open }))}
+        title={state.sessionTitle}
+        messages={state.messages}
+        initialMessageId={shareImageState.messageId}
+      />
     </div>
   );
 }

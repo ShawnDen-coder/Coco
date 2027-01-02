@@ -5,7 +5,10 @@ import {
   ActionInputSchema,
   CocoEventSchema,
   DispatchQueuedInputSchema,
+  RemoveQueuedInputSchema,
+  ReorderQueuedInputSchema,
   SendInputSchema,
+  UpdateQueuedInputSchema,
   WithdrawQueuedInputSchema,
 } from "../types.js";
 import { base, operator, requireDep } from "./shared.js";
@@ -31,6 +34,26 @@ export const chatRouter = {
     .input(WithdrawQueuedInputSchema)
     .handler(({ input, context }) =>
       context.bridge.withdrawQueued(input.sessionId, input.itemId, context.principal),
+    ),
+  reorderQueued: operator
+    .input(ReorderQueuedInputSchema)
+    .handler(({ input, context }) =>
+      context.bridge.reorderQueued(
+        input.sessionId,
+        input.itemId,
+        input.targetIndex,
+        context.principal,
+      ),
+    ),
+  updateQueued: operator
+    .input(UpdateQueuedInputSchema)
+    .handler(({ input, context }) =>
+      context.bridge.updateQueued(input.sessionId, input.itemId, input.text, context.principal),
+    ),
+  removeQueued: operator
+    .input(RemoveQueuedInputSchema)
+    .handler(({ input, context }) =>
+      context.bridge.removeQueued(input.sessionId, input.itemId, context.principal),
     ),
   dispatchQueued: operator
     .input(DispatchQueuedInputSchema)

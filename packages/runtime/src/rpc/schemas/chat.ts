@@ -107,13 +107,50 @@ export const UiActionMetaSchema = z.object({
 });
 export type UiActionMeta = z.infer<typeof UiActionMetaSchema>;
 
+export const MAX_QUOTE_TEXT_LEN = 50_000;
+export const MAX_QUOTES_PER_MESSAGE = 12;
+
+export const MessageQuoteSchema = z.object({
+  id: z.string().min(1).max(128),
+  sourceMessageId: z.string().min(1).max(128),
+  role: z.enum(["user", "assistant"]),
+  text: z.string().min(1).max(MAX_QUOTE_TEXT_LEN),
+  createdAt: z.string().optional(),
+});
+export type MessageQuote = z.infer<typeof MessageQuoteSchema>;
+
+export const TurnUsageSchema = z.object({
+  input: z.number().nonnegative(),
+  output: z.number().nonnegative(),
+  reasoning: z.number().nonnegative().optional(),
+  cacheRead: z.number().nonnegative().optional(),
+  cacheWrite: z.number().nonnegative().optional(),
+  costTotal: z.number().nonnegative().optional(),
+  costFromProvider: z.boolean().optional(),
+});
+export type TurnUsage = z.infer<typeof TurnUsageSchema>;
+
+export const TurnMetaSchema = z.object({
+  model: ActiveModelSchema.optional(),
+  startedAt: z.string().optional(),
+  endedAt: z.string().optional(),
+  durationMs: z.number().nonnegative().optional(),
+  usage: TurnUsageSchema.optional(),
+  outputTokensPerSec: z.number().nonnegative().optional(),
+  stopReason: z.string().optional(),
+});
+export type TurnMeta = z.infer<typeof TurnMetaSchema>;
+
 export const ChatMessageSchema = z.object({
   id: z.string(),
+  leafEntryId: z.string().optional(),
   role: z.enum(["user", "assistant"]),
   text: z.string(),
   thinking: z.string().optional(),
   toolCalls: z.array(ToolCallViewSchema).optional(),
   uiAction: UiActionMetaSchema.optional(),
+  quotes: z.array(MessageQuoteSchema).max(MAX_QUOTES_PER_MESSAGE).optional(),
+  turnMeta: TurnMetaSchema.optional(),
   timestamp: z.string(),
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;
@@ -138,7 +175,11 @@ export const QueuedMessageSchema = z.object({
   mode: z.enum(["steer", "follow_up"]),
   paused: z.boolean(),
   createdAt: z.string(),
+  updatedAt: z.string().optional(),
   uiAction: UiActionMetaSchema.optional(),
+  quotes: z.array(MessageQuoteSchema).max(MAX_QUOTES_PER_MESSAGE).optional(),
+  model: ActiveModelSchema.optional(),
+  attachmentNames: z.array(z.string()).max(20).optional(),
 });
 export type QueuedMessage = z.infer<typeof QueuedMessageSchema>;
 
@@ -147,6 +188,9 @@ export const SessionSummarySchema = z.object({
   title: z.string(),
   customTitle: z.string().optional(),
   groupId: z.string().optional(),
+  parentSessionId: z.string().optional(),
+  placement: z.enum(["side-panel"]).optional(),
+  forkedFromSessionId: z.string().optional(),
   status: SessionStatusSchema,
   archived: z.boolean(),
   pinned: z.boolean().default(false),
@@ -194,6 +238,13 @@ export const CocoSnapshotSchema = z.object({
   title: z.string(),
   status: SessionStatusSchema,
   messages: z.array(ChatMessageSchema),
+  pinnedHistoryId: z.string().optional(),
+  forkedFrom: z
+    .object({
+      sessionId: z.string(),
+      messageId: z.string().optional(),
+    })
+    .optional(),
   activeTurnId: z.string().optional(),
   activeTurnText: z.string(),
   activeTurnThinking: z.string(),
@@ -220,6 +271,12 @@ export const CocoEventSchema = z.discriminatedUnion("type", [
   z.object({ ...EventBase, type: z.literal("session_reset"), sessionId: z.string() }),
   z.object({ ...EventBase, type: z.literal("session_updated"), session: SessionSummarySchema }),
   z.object({ ...EventBase, type: z.literal("session_deleted"), sessionId: z.string() }),
+  z.object({
+    ...EventBase,
+    type: z.literal("pinned_message_changed"),
+    sessionId: z.string(),
+    historyId: z.string().nullable(),
+  }),
   z.object({
     ...EventBase,
     type: z.literal("model_changed"),
@@ -349,6 +406,7 @@ export const SendInputSchema = z.object({
   sessionId: z.string().min(1).max(128).optional(),
   text: z.string().trim().min(1).max(200_000),
   attachments: z.array(AttachmentRefSchema).max(20).optional(),
+  quotes: z.array(MessageQuoteSchema).max(MAX_QUOTES_PER_MESSAGE).optional(),
   mode: z.enum(["auto", "steer", "follow_up", "interrupt"]).default("auto"),
   capabilities: ClientCapabilitiesSchema.default({ genui: "none" }),
   clientRequestId: z.string().max(128).optional(),
@@ -360,6 +418,26 @@ export const WithdrawQueuedInputSchema = z.object({
   itemId: z.string().min(1),
 });
 export type WithdrawQueuedInput = z.infer<typeof WithdrawQueuedInputSchema>;
+
+export const ReorderQueuedInputSchema = z.object({
+  sessionId: z.string().min(1).optional(),
+  itemId: z.string().min(1),
+  targetIndex: z.number().int().nonnegative(),
+});
+export type ReorderQueuedInput = z.infer<typeof ReorderQueuedInputSchema>;
+
+export const UpdateQueuedInputSchema = z.object({
+  sessionId: z.string().min(1).optional(),
+  itemId: z.string().min(1),
+  text: z.string().trim().min(1).max(200_000),
+});
+export type UpdateQueuedInput = z.infer<typeof UpdateQueuedInputSchema>;
+
+export const RemoveQueuedInputSchema = z.object({
+  sessionId: z.string().min(1).optional(),
+  itemId: z.string().min(1),
+});
+export type RemoveQueuedInput = z.infer<typeof RemoveQueuedInputSchema>;
 
 export const DispatchQueuedInputSchema = z.object({
   sessionId: z.string().min(1).optional(),
@@ -407,8 +485,26 @@ export const CreateSessionInputSchema = z.object({
   reuseEmpty: z.boolean().optional(),
   title: z.string().trim().max(120).optional(),
   groupId: z.string().trim().max(64).optional(),
+  parentSessionId: z.string().trim().min(1).max(128).optional(),
+  placement: z.enum(["side-panel"]).optional(),
 });
 export type CreateSessionInput = z.infer<typeof CreateSessionInputSchema>;
+
+export const PinMessageInputSchema = z.object({
+  sessionId: z.string().min(1).max(128),
+  historyId: z.string().min(1).max(128).nullable(),
+});
+export type PinMessageInput = z.infer<typeof PinMessageInputSchema>;
+
+export const ForkSessionInputSchema = z.object({
+  sessionId: z.string().min(1).max(128),
+  upToMessageId: z.string().min(1).max(128),
+  mode: z.enum(["branch", "text"]).default("branch"),
+  title: z.string().trim().max(120).optional(),
+  prefillUserText: z.string().max(200_000).optional(),
+  beforeMessage: z.boolean().optional(),
+});
+export type ForkSessionInput = z.infer<typeof ForkSessionInputSchema>;
 
 export const RenameSessionInputSchema = z.object({
   sessionId: z.string().min(1),
@@ -531,6 +627,35 @@ export interface WithdrawQueuedResult {
   ok: boolean;
   outcome: WithdrawQueuedOutcome;
   item?: QueuedMessage;
+}
+
+export type UpdateQueuedOutcome = "updated" | "already_started" | "not_found";
+
+export interface UpdateQueuedResult {
+  ok: boolean;
+  outcome: UpdateQueuedOutcome;
+  item?: QueuedMessage;
+}
+
+export type ReorderQueuedOutcome = "reordered" | "already_started" | "not_found";
+
+export interface ReorderQueuedResult {
+  ok: boolean;
+  outcome: ReorderQueuedOutcome;
+}
+
+export type RemoveQueuedOutcome = "removed" | "already_started" | "not_found";
+
+export interface RemoveQueuedResult {
+  ok: boolean;
+  outcome: RemoveQueuedOutcome;
+}
+
+export interface ForkSessionResult {
+  sessionId: string;
+  session: SessionSummary;
+  prefillText?: string;
+  warning?: string;
 }
 
 export interface ActionResult {

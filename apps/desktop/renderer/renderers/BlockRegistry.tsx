@@ -4,7 +4,9 @@ import {
   lazy,
   type ReactNode,
   Suspense,
+  useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -150,6 +152,44 @@ export function MessageSegmentsView({
   onAction: (action: CocoUIAction) => void;
 }) {
   useSyncExternalStore(subscribeBlockRegistry, getBlockRegistryVersion);
+  const onActionRef = useRef(onAction);
+  onActionRef.current = onAction;
+  const stableUrlTransform = useCallback(
+    (url: string, key: string, node: { tagName: string }) =>
+      key === "href" && node.tagName === "a" && url.startsWith(APP_LINK_PREFIX)
+        ? url
+        : defaultUrlTransform(url),
+    [],
+  );
+  // Keep component identity stable per streaming phase so unrelated parent state
+  // updates (e.g. opening SettingsDialog) never unmount AppViewButton or lose focus.
+  const isStreaming = Boolean(isTurnStreaming);
+  const markdownComponents = useMemo(
+    () => ({
+      a: ({ href, children }: { href?: string; children?: ReactNode }) =>
+        href?.startsWith(APP_LINK_PREFIX) ? (
+          <AppViewButton
+            uri={href}
+            linkKind="markdown"
+            pending={isStreaming}
+            onAction={(action) => onActionRef.current(action)}
+          />
+        ) : (
+          <a
+            href={href}
+            onClick={(e) => {
+              if (href) {
+                e.preventDefault();
+                onActionRef.current({ layer: "local", type: "open_url", url: href });
+              }
+            }}
+          >
+            {children}
+          </a>
+        ),
+    }),
+    [isStreaming],
+  );
 
   return (
     <div className="@container min-w-0">
@@ -167,34 +207,8 @@ export function MessageSegmentsView({
               >
                 <Markdown
                   remarkPlugins={REMARK_PLUGINS}
-                  urlTransform={(url, key, node) =>
-                    key === "href" && node.tagName === "a" && url.startsWith(APP_LINK_PREFIX)
-                      ? url
-                      : defaultUrlTransform(url)
-                  }
-                  components={{
-                    a: ({ href, children }) =>
-                      href?.startsWith(APP_LINK_PREFIX) ? (
-                        <AppViewButton
-                          uri={href}
-                          linkKind="markdown"
-                          pending={Boolean(isTurnStreaming)}
-                          onAction={onAction}
-                        />
-                      ) : (
-                        <a
-                          href={href}
-                          onClick={(e) => {
-                            if (href) {
-                              e.preventDefault();
-                              onAction({ layer: "local", type: "open_url", url: href });
-                            }
-                          }}
-                        >
-                          {children}
-                        </a>
-                      ),
-                  }}
+                  urlTransform={stableUrlTransform}
+                  components={markdownComponents}
                 >
                   {segment.text}
                 </Markdown>

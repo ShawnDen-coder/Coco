@@ -93,6 +93,9 @@ export function App() {
       state={coco.state}
       onSend={coco.send}
       onWithdrawQueued={coco.withdrawQueued}
+      onReorderQueued={coco.reorderQueued}
+      onUpdateQueued={coco.updateQueued}
+      onRemoveQueued={coco.removeQueued}
       onDispatchQueued={coco.dispatchQueued}
       onStop={coco.stop}
       onSelectModel={coco.selectModel}
@@ -106,6 +109,8 @@ export function App() {
       onRenameSession={coco.renameSession}
       onArchiveSession={coco.archiveSession}
       onPinSession={coco.pinSession}
+      onPinMessage={coco.pinMessage}
+      onForkSession={coco.forkSession}
       onDeleteSession={coco.deleteSession}
     />
   );
