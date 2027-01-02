@@ -1,5 +1,6 @@
 import type {
   DashboardBoard,
+  DashboardCalls,
   DashboardCard,
   DashboardCardConfig,
   DashboardCardKind,
@@ -52,14 +53,11 @@ function writeActiveId(id: string | null): void {
   }
 }
 
-function messageOf(res: { outcome: string; errorMessage?: string }, fallback: string): string {
-  return res.errorMessage?.trim() || fallback;
+function pickActiveId(dashboards: DashboardBoard[], currentId: string | null): string | null {
+  if (currentId && dashboards.some((b) => b.dashboardId === currentId)) return currentId;
+  return dashboards.find((b) => b.pinned)?.dashboardId ?? dashboards[0]?.dashboardId ?? null;
 }
 
-/**
- * Shared client store per plugin host instance so the left-sidebar `看板` folder
- * browser and the right-inspector Bento tab stay instantaneously in sync.
- */
 export function createDashboardStore(host: Host) {
   let state: StoreSnapshot = {
     folders: [],
@@ -72,35 +70,35 @@ export function createDashboardStore(host: Host) {
   let inflight: Promise<void> | null = null;
   const listeners = new Set<() => void>();
 
-  function emit(next: Partial<StoreSnapshot>) {
+  const emit = (next: Partial<StoreSnapshot>) => {
     state = { ...state, ...next };
     for (const listener of listeners) listener();
+  };
+
+  async function call<K extends keyof DashboardCalls>(
+    op: K,
+    input: DashboardCalls[K]["input"],
+    fallback: string,
+  ): Promise<DashboardCalls[K]["output"]> {
+    const res = await host.invokeOperation(op, input);
+    if (res.outcome !== "confirmed" || res.data === undefined) {
+      throw new Error(res.errorMessage?.trim() || fallback);
+    }
+    return res.data;
   }
 
-  function subscribe(listener: () => void) {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  }
+  const patchBoard = (id: string, fn: (b: DashboardBoard) => DashboardBoard) =>
+    state.dashboards.map((b) => (b.dashboardId === id ? fn(b) : b));
 
   async function refresh(): Promise<void> {
     if (inflight) return inflight;
     emit({ loading: true, error: null });
     inflight = (async () => {
       try {
-        const res = await host.invokeOperation(OP_STATE, {});
-        if (res.outcome !== "confirmed" || !res.data) {
-          throw new Error(messageOf(res, "无法加载看板数据。"));
-        }
-        const { folders, dashboards } = res.data;
-        const currentId = state.activeDashboardId;
-        const nextActiveId =
-          currentId && dashboards.some((b) => b.dashboardId === currentId)
-            ? currentId
-            : (dashboards.find((b) => b.pinned)?.dashboardId ?? dashboards[0]?.dashboardId ?? null);
-        writeActiveId(nextActiveId);
-        emit({ folders, dashboards, activeDashboardId: nextActiveId, loaded: true, error: null });
+        const { folders, dashboards } = await call(OP_STATE, {}, "无法加载看板数据。");
+        const activeDashboardId = pickActiveId(dashboards, state.activeDashboardId);
+        writeActiveId(activeDashboardId);
+        emit({ folders, dashboards, activeDashboardId, loaded: true, error: null });
       } catch (err) {
         emit({ error: err instanceof Error ? err.message : "无法加载看板数据。" });
       } finally {
@@ -111,208 +109,154 @@ export function createDashboardStore(host: Host) {
     return inflight;
   }
 
-  function ensureLoaded(): void {
-    if (!state.loaded && !inflight) void refresh();
-  }
-
-  function setActiveDashboardId(id: string | null) {
-    writeActiveId(id);
-    emit({ activeDashboardId: id });
-  }
-
-  async function createFolder(input: { name: string; description?: string }) {
-    const res = await host.invokeOperation(OP_CREATE_FOLDER, input);
-    if (res.outcome !== "confirmed" || !res.data) {
-      throw new Error(messageOf(res, "创建文件夹失败。"));
-    }
-    emit({ folders: [...state.folders, res.data], error: null });
-    return res.data;
-  }
-
-  async function updateFolder(input: {
-    folderId: string;
-    name?: string;
-    description?: string | null;
-  }) {
-    const res = await host.invokeOperation(OP_UPDATE_FOLDER, input);
-    if (res.outcome !== "confirmed" || !res.data) {
-      throw new Error(messageOf(res, "更新文件夹失败。"));
-    }
-    const updated = res.data;
-    emit({
-      folders: state.folders.map((f) => (f.folderId === updated.folderId ? updated : f)),
-      error: null,
-    });
-    return updated;
-  }
-
-  async function deleteFolder(folderId: string) {
-    const res = await host.invokeOperation(OP_DELETE_FOLDER, { folderId });
-    if (res.outcome !== "confirmed") {
-      throw new Error(messageOf(res, "删除文件夹失败。"));
-    }
-    emit({
-      folders: state.folders.filter((f) => f.folderId !== folderId),
-      dashboards: state.dashboards.map((b) =>
-        b.folderId === folderId ? { ...b, folderId: null } : b,
-      ),
-      error: null,
-    });
-  }
-
-  async function createBoard(input: {
-    title: string;
-    folderId?: string | null;
-    description?: string;
-    tags?: string[];
-    layout?: DashboardLayoutPreset;
-    theme?: DashboardThemeMode;
-  }) {
-    const res = await host.invokeOperation(OP_CREATE_BOARD, input);
-    if (res.outcome !== "confirmed" || !res.data) {
-      throw new Error(messageOf(res, "创建看板失败。"));
-    }
-    writeActiveId(res.data.dashboardId);
-    emit({
-      dashboards: [...state.dashboards, res.data],
-      activeDashboardId: res.data.dashboardId,
-      error: null,
-    });
-    return res.data;
-  }
-
-  async function updateBoard(input: {
-    dashboardId: string;
-    title?: string;
-    folderId?: string | null;
-    description?: string | null;
-    tags?: string[];
-    layout?: DashboardLayoutPreset;
-    theme?: DashboardThemeMode;
-    pinned?: boolean;
-  }) {
-    const res = await host.invokeOperation(OP_UPDATE_BOARD, input);
-    if (res.outcome !== "confirmed" || !res.data) {
-      throw new Error(messageOf(res, "更新看板失败。"));
-    }
-    const updated = res.data;
-    emit({
-      dashboards: state.dashboards.map((b) =>
-        b.dashboardId === updated.dashboardId ? updated : b,
-      ),
-      error: null,
-    });
-    return updated;
-  }
-
-  async function deleteBoard(dashboardId: string) {
-    const res = await host.invokeOperation(OP_DELETE_BOARD, { dashboardId });
-    if (res.outcome !== "confirmed") {
-      throw new Error(messageOf(res, "删除看板失败。"));
-    }
-    const dashboards = state.dashboards.filter((b) => b.dashboardId !== dashboardId);
-    const activeDashboardId =
-      state.activeDashboardId === dashboardId
-        ? (dashboards.find((b) => b.pinned)?.dashboardId ?? dashboards[0]?.dashboardId ?? null)
-        : state.activeDashboardId;
-    writeActiveId(activeDashboardId);
-    emit({ dashboards, activeDashboardId, error: null });
-  }
-
-  async function createCard(input: {
-    dashboardId: string;
-    kind: DashboardCardKind;
-    title: string;
-    size?: DashboardCardSize;
-    config?: DashboardCardConfig;
-  }) {
-    const res = await host.invokeOperation(OP_CREATE_CARD, input);
-    if (res.outcome !== "confirmed" || !res.data) {
-      throw new Error(messageOf(res, "添加卡片失败。"));
-    }
-    const created = res.data;
-    emit({
-      dashboards: state.dashboards.map((b) => {
-        if (b.dashboardId !== created.dashboardId) return b;
-        const cards = [...b.cards, created];
-        return { ...b, cards, cardCount: cards.length, updatedAt: created.updatedAt };
-      }),
-      error: null,
-    });
-    return created;
-  }
-
-  async function updateCard(input: {
-    cardId: string;
-    title?: string;
-    kind?: DashboardCardKind;
-    size?: DashboardCardSize;
-    config?: DashboardCardConfig;
-  }) {
-    const res = await host.invokeOperation(OP_UPDATE_CARD, input);
-    if (res.outcome !== "confirmed" || !res.data) {
-      throw new Error(messageOf(res, "更新卡片失败。"));
-    }
-    const updated = res.data;
-    emit({
-      dashboards: state.dashboards.map((b) => {
-        if (b.dashboardId !== updated.dashboardId) return b;
-        const cards = b.cards.map((c) => (c.cardId === updated.cardId ? updated : c));
-        return { ...b, cards, updatedAt: updated.updatedAt };
-      }),
-      error: null,
-    });
-    return updated;
-  }
-
-  async function deleteCard(cardId: string) {
-    const res = await host.invokeOperation(OP_DELETE_CARD, { cardId });
-    if (res.outcome !== "confirmed" || !res.data) {
-      throw new Error(messageOf(res, "删除卡片失败。"));
-    }
-    const { dashboardId } = res.data;
-    emit({
-      dashboards: state.dashboards.map((b) => {
-        if (b.dashboardId !== dashboardId) return b;
-        const cards = b.cards.filter((c) => c.cardId !== cardId);
-        return { ...b, cards, cardCount: cards.length };
-      }),
-      error: null,
-    });
-  }
-
-  async function reorderCards(dashboardId: string, cardIds: string[]): Promise<DashboardCard[]> {
-    const res = await host.invokeOperation(OP_REORDER_CARDS, { dashboardId, cardIds });
-    if (res.outcome !== "confirmed" || !res.data) {
-      throw new Error(messageOf(res, "调整卡片顺序失败。"));
-    }
-    const ordered = res.data;
-    emit({
-      dashboards: state.dashboards.map((b) =>
-        b.dashboardId === dashboardId ? { ...b, cards: ordered, cardCount: ordered.length } : b,
-      ),
-      error: null,
-    });
-    return ordered;
-  }
-
   return {
-    subscribe,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
     getSnapshot: () => state,
-    ensureLoaded,
+    ensureLoaded: () => {
+      if (!state.loaded && !inflight) void refresh();
+    },
     refresh,
-    setActiveDashboardId,
-    createFolder,
-    updateFolder,
-    deleteFolder,
-    createBoard,
-    updateBoard,
-    deleteBoard,
-    createCard,
-    updateCard,
-    deleteCard,
-    reorderCards,
+    setActiveDashboardId: (id: string | null) => {
+      writeActiveId(id);
+      emit({ activeDashboardId: id });
+    },
     clearError: () => emit({ error: null }),
+
+    async createFolder(input: { name: string; description?: string }) {
+      const folder = await call(OP_CREATE_FOLDER, input, "创建文件夹失败。");
+      emit({ folders: [...state.folders, folder], error: null });
+      return folder;
+    },
+
+    async updateFolder(input: { folderId: string; name?: string; description?: string | null }) {
+      const updated = await call(OP_UPDATE_FOLDER, input, "更新文件夹失败。");
+      emit({
+        folders: state.folders.map((f) => (f.folderId === updated.folderId ? updated : f)),
+        error: null,
+      });
+      return updated;
+    },
+
+    async deleteFolder(folderId: string) {
+      await call(OP_DELETE_FOLDER, { folderId }, "删除文件夹失败。");
+      emit({
+        folders: state.folders.filter((f) => f.folderId !== folderId),
+        dashboards: state.dashboards.map((b) =>
+          b.folderId === folderId ? { ...b, folderId: null } : b,
+        ),
+        error: null,
+      });
+    },
+
+    async createBoard(input: {
+      title: string;
+      folderId?: string | null;
+      description?: string;
+      tags?: string[];
+      layout?: DashboardLayoutPreset;
+      theme?: DashboardThemeMode;
+    }) {
+      const board = await call(OP_CREATE_BOARD, input, "创建看板失败。");
+      writeActiveId(board.dashboardId);
+      emit({
+        dashboards: [...state.dashboards, board],
+        activeDashboardId: board.dashboardId,
+        error: null,
+      });
+      return board;
+    },
+
+    async updateBoard(input: {
+      dashboardId: string;
+      title?: string;
+      folderId?: string | null;
+      description?: string | null;
+      tags?: string[];
+      layout?: DashboardLayoutPreset;
+      theme?: DashboardThemeMode;
+      pinned?: boolean;
+    }) {
+      const updated = await call(OP_UPDATE_BOARD, input, "更新看板失败。");
+      emit({ dashboards: patchBoard(updated.dashboardId, () => updated), error: null });
+      return updated;
+    },
+
+    async deleteBoard(dashboardId: string) {
+      await call(OP_DELETE_BOARD, { dashboardId }, "删除看板失败。");
+      const dashboards = state.dashboards.filter((b) => b.dashboardId !== dashboardId);
+      const activeDashboardId =
+        state.activeDashboardId === dashboardId
+          ? pickActiveId(dashboards, null)
+          : state.activeDashboardId;
+      writeActiveId(activeDashboardId);
+      emit({ dashboards, activeDashboardId, error: null });
+    },
+
+    async createCard(input: {
+      dashboardId: string;
+      kind: DashboardCardKind;
+      title: string;
+      size?: DashboardCardSize;
+      config?: DashboardCardConfig;
+    }) {
+      const created = await call(OP_CREATE_CARD, input, "添加卡片失败。");
+      emit({
+        dashboards: patchBoard(created.dashboardId, (b) => {
+          const cards = [...b.cards, created];
+          return { ...b, cards, cardCount: cards.length, updatedAt: created.updatedAt };
+        }),
+        error: null,
+      });
+      return created;
+    },
+
+    async updateCard(input: {
+      cardId: string;
+      title?: string;
+      kind?: DashboardCardKind;
+      size?: DashboardCardSize;
+      config?: DashboardCardConfig;
+    }) {
+      const updated = await call(OP_UPDATE_CARD, input, "更新卡片失败。");
+      emit({
+        dashboards: patchBoard(updated.dashboardId, (b) => ({
+          ...b,
+          cards: b.cards.map((c) => (c.cardId === updated.cardId ? updated : c)),
+          updatedAt: updated.updatedAt,
+        })),
+        error: null,
+      });
+      return updated;
+    },
+
+    async deleteCard(cardId: string) {
+      const { dashboardId } = await call(OP_DELETE_CARD, { cardId }, "删除卡片失败。");
+      emit({
+        dashboards: patchBoard(dashboardId, (b) => {
+          const cards = b.cards.filter((c) => c.cardId !== cardId);
+          return { ...b, cards, cardCount: cards.length };
+        }),
+        error: null,
+      });
+    },
+
+    async reorderCards(dashboardId: string, cardIds: string[]): Promise<DashboardCard[]> {
+      const ordered = await call(OP_REORDER_CARDS, { dashboardId, cardIds }, "调整卡片顺序失败。");
+      emit({
+        dashboards: patchBoard(dashboardId, (b) => ({
+          ...b,
+          cards: ordered,
+          cardCount: ordered.length,
+        })),
+        error: null,
+      });
+      return ordered;
+    },
   };
 }
 
@@ -323,20 +267,5 @@ export function useDashboardStore(React: ReactApi, store: DashboardStoreInstance
   React.useEffect(() => {
     store.ensureLoaded();
   }, [store]);
-  return {
-    ...snap,
-    refresh: store.refresh,
-    setActiveDashboardId: store.setActiveDashboardId,
-    createFolder: store.createFolder,
-    updateFolder: store.updateFolder,
-    deleteFolder: store.deleteFolder,
-    createBoard: store.createBoard,
-    updateBoard: store.updateBoard,
-    deleteBoard: store.deleteBoard,
-    createCard: store.createCard,
-    updateCard: store.updateCard,
-    deleteCard: store.deleteCard,
-    reorderCards: store.reorderCards,
-    clearError: store.clearError,
-  };
+  return { ...snap, actions: store };
 }

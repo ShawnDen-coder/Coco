@@ -3,25 +3,19 @@ import {
   BENTO_LAYOUTS,
   BOARD_THEME_META,
   BOARD_THEMES,
-  cycleCardSize,
   type DashboardCard,
   type DashboardCardKind,
   type DashboardLayoutPreset,
   type DashboardThemeMode,
-  getBentoTileClass,
-  moveArrayItem,
 } from "../contract.js";
-import { createBentoCardComponent } from "./bento-card.js";
+import { createBoardGrid } from "./board-view.js";
 import { createDashboardDialogs } from "./dialogs.js";
 import { downloadBoardHtml } from "./export-html.js";
 import { getHigThemeVars, LAYOUT_SHORT_LABELS, useResolvedBoardTheme } from "./hig-theme.js";
 import { createDashboardIcons } from "./icons.js";
 import { type DashboardStoreInstance, useDashboardStore } from "./store.js";
 import type { Host, InspectorCtx, ReactApi } from "./types.js";
-
-function cls(...names: Array<string | false | null | undefined>) {
-  return names.filter(Boolean).join(" ");
-}
+import { cls, createDashboardUi, MENU_ITEM_CLS } from "./ui.js";
 
 export function createDashboardInspector(
   React: ReactApi,
@@ -29,11 +23,14 @@ export function createDashboardInspector(
   storeInstance: DashboardStoreInstance,
 ) {
   const icons = createDashboardIcons(React);
-  const BentoCard = createBentoCardComponent(React, host);
+  const BoardGrid = createBoardGrid(React, host, storeInstance);
   const { BoardDialog, CardDialog, ConfirmDialog } = createDashboardDialogs(React);
+  const { FloatingMenu, Segmented } = createDashboardUi(React);
 
   return function DashboardInspector({ ctx }: { ctx: InspectorCtx }) {
     const store = useDashboardStore(React, storeInstance);
+    const api = store.actions;
+
     const [boardDialogOpen, setBoardDialogOpen] = React.useState(false);
     const [cardDialog, setCardDialog] = React.useState<{
       mode: "create" | "edit";
@@ -42,26 +39,7 @@ export function createDashboardInspector(
     } | null>(null);
     const [pendingDeleteCard, setPendingDeleteCard] = React.useState<DashboardCard | null>(null);
     const [actionError, setActionError] = React.useState<string | null>(null);
-    const [draggingCardId, setDraggingCardId] = React.useState<string | null>(null);
-    const [dropTargetId, setDropTargetId] = React.useState<string | null>(null);
     const [menuPos, setMenuPos] = React.useState<{ x: number; y: number } | null>(null);
-    const menuRef = React.useRef<HTMLDivElement | null>(null);
-
-    React.useEffect(() => {
-      if (!menuPos) return;
-      const onDown = (e: PointerEvent) => {
-        if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuPos(null);
-      };
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === "Escape") setMenuPos(null);
-      };
-      window.addEventListener("pointerdown", onDown);
-      window.addEventListener("keydown", onKey);
-      return () => {
-        window.removeEventListener("pointerdown", onDown);
-        window.removeEventListener("keydown", onKey);
-      };
-    }, [menuPos]);
 
     const activeBoard =
       (store.activeDashboardId
@@ -74,31 +52,21 @@ export function createDashboardInspector(
       theme?: DashboardThemeMode;
     }) => {
       if (!activeBoard) return;
-      void store
+      void api
         .updateBoard({ dashboardId: activeBoard.dashboardId, ...patch })
         .catch((err: unknown) =>
           setActionError(err instanceof Error ? err.message : "更新看板样式失败。"),
         );
     };
 
-    const displayError = actionError ?? store.error;
-    const menuItemCls =
-      "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-footnote text-foreground transition-colors hover:bg-muted cursor-pointer";
+    const error = actionError ?? store.error;
 
     return (
       // biome-ignore lint/a11y/noStaticElementInteractions: context menu wrapper for right Bento panel
       <div
         onContextMenu={(e) => {
           e.preventDefault();
-          const left =
-            typeof window === "undefined"
-              ? e.clientX
-              : Math.max(8, Math.min(e.clientX, window.innerWidth - 224));
-          const top =
-            typeof window === "undefined"
-              ? e.clientY
-              : Math.max(8, Math.min(e.clientY, window.innerHeight - 360));
-          setMenuPos({ x: left, y: top });
+          setMenuPos({ x: e.clientX, y: e.clientY });
         }}
         data-board-theme={activeBoard ? resolvedTheme : undefined}
         style={
@@ -112,9 +80,9 @@ export function createDashboardInspector(
         }
         className="flex h-full flex-col overflow-hidden transition-colors duration-200 motion-reduce:transition-none"
       >
-        {displayError && (
+        {error && (
           <div className="mx-3 mt-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-caption text-destructive">
-            {displayError}
+            {error}
           </div>
         )}
 
@@ -157,140 +125,58 @@ export function createDashboardInspector(
               </p>
             </div>
           ) : (
-            <div className={BENTO_LAYOUT_META[activeBoard.layout].sidebarGrid}>
-              {activeBoard.cards.map((card, index) => (
-                <BentoCard
-                  key={card.cardId}
-                  card={card}
-                  index={index}
-                  total={activeBoard.cards.length}
-                  mode="sidebar"
-                  layoutClass={getBentoTileClass(activeBoard.layout, index, card.size, "sidebar")}
-                  draggingCardId={draggingCardId}
-                  dropTargetId={dropTargetId}
-                  onDragStart={(id, e) => {
-                    setDraggingCardId(id);
-                    e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("text/plain", id);
-                  }}
-                  onDragOver={(id, e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "move";
-                    if (dropTargetId !== id) setDropTargetId(id);
-                  }}
-                  onDrop={(targetId, e) => {
-                    e.preventDefault();
-                    const sourceId = draggingCardId || e.dataTransfer.getData("text/plain");
-                    setDraggingCardId(null);
-                    setDropTargetId(null);
-                    if (!sourceId || sourceId === targetId) return;
-                    const from = activeBoard.cards.findIndex((c) => c.cardId === sourceId);
-                    const to = activeBoard.cards.findIndex((c) => c.cardId === targetId);
-                    if (from === -1 || to === -1) return;
-                    const nextOrder = moveArrayItem(activeBoard.cards, from, to).map(
-                      (c) => c.cardId,
-                    );
-                    void store
-                      .reorderCards(activeBoard.dashboardId, nextOrder)
-                      .catch((err: unknown) =>
-                        setActionError(err instanceof Error ? err.message : "排序失败。"),
-                      );
-                  }}
-                  onDragEnd={() => {
-                    setDraggingCardId(null);
-                    setDropTargetId(null);
-                  }}
-                  onCycleSize={(c) => {
-                    void store
-                      .updateCard({ cardId: c.cardId, size: cycleCardSize(c.size) })
-                      .catch((err: unknown) =>
-                        setActionError(err instanceof Error ? err.message : "调整尺寸失败。"),
-                      );
-                  }}
-                  onMove={(idx, delta) => {
-                    const nextOrder = moveArrayItem(activeBoard.cards, idx, idx + delta).map(
-                      (c) => c.cardId,
-                    );
-                    void store
-                      .reorderCards(activeBoard.dashboardId, nextOrder)
-                      .catch((err: unknown) =>
-                        setActionError(err instanceof Error ? err.message : "排序失败。"),
-                      );
-                  }}
-                  onEdit={(c) => setCardDialog({ mode: "edit", card: c })}
-                  onDelete={(c) => setPendingDeleteCard(c)}
-                  onRunPrompt={(prompt) => ctx.onSendPrompt(prompt)}
-                />
-              ))}
-            </div>
+            <BoardGrid
+              board={activeBoard}
+              mode="sidebar"
+              onEditCard={(card) => setCardDialog({ mode: "edit", card })}
+              onDeleteCard={setPendingDeleteCard}
+              onRunPrompt={(prompt) => ctx.onSendPrompt(prompt)}
+              onError={setActionError}
+            />
           )}
         </div>
 
         {menuPos && (
-          <div
-            ref={menuRef}
-            role="menu"
-            style={{ left: menuPos.x, top: menuPos.y }}
-            className="coco-glass-popover fixed z-50 w-52 rounded-xl p-1 shadow-lg"
+          <FloatingMenu
+            x={menuPos.x}
+            y={menuPos.y}
+            width={220}
+            height={360}
+            className="w-56"
+            onClose={() => setMenuPos(null)}
           >
             {activeBoard && (
               <>
-                <div className="space-y-1 px-2 py-1.5">
+                <div className="space-y-1.5 px-2 py-1.5">
                   <div className="text-caption font-medium text-muted-foreground">Bento 布局</div>
-                  <div className="grid grid-cols-5 gap-0.5 rounded-lg bg-muted/60 p-0.5">
-                    {BENTO_LAYOUTS.map((preset) => {
-                      const active = activeBoard.layout === preset;
-                      return (
-                        <button
-                          key={preset}
-                          type="button"
-                          aria-pressed={active}
-                          title={BENTO_LAYOUT_META[preset].description}
-                          onClick={() => updateActiveStyle({ layout: preset })}
-                          className={cls(
-                            "rounded-md py-1 text-caption transition-colors cursor-pointer",
-                            active
-                              ? "bg-background font-medium text-foreground shadow-sm"
-                              : "text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {LAYOUT_SHORT_LABELS[preset]}
-                        </button>
-                      );
-                    })}
+                  <Segmented
+                    label="Bento 布局"
+                    value={activeBoard.layout}
+                    onChange={(layout) => updateActiveStyle({ layout })}
+                    options={BENTO_LAYOUTS.map((p) => ({
+                      value: p,
+                      content: LAYOUT_SHORT_LABELS[p],
+                      title: BENTO_LAYOUT_META[p].description,
+                    }))}
+                  />
+                  <div className="pt-0.5 text-caption font-medium text-muted-foreground">
+                    外观主题
                   </div>
-                </div>
-                <div className="space-y-1 px-2 pb-1.5">
-                  <div className="text-caption font-medium text-muted-foreground">外观主题</div>
-                  <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-muted/60 p-0.5">
-                    {BOARD_THEMES.map((mode) => {
-                      const active = activeBoard.theme === mode;
-                      return (
-                        <button
-                          key={mode}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => updateActiveStyle({ theme: mode })}
-                          className={cls(
-                            "rounded-md py-1 text-caption transition-colors cursor-pointer",
-                            active
-                              ? "bg-background font-medium text-foreground shadow-sm"
-                              : "text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {BOARD_THEME_META[mode].label === "跟随系统"
-                            ? "系统"
-                            : BOARD_THEME_META[mode].label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <Segmented
+                    label="外观主题"
+                    value={activeBoard.theme}
+                    onChange={(theme) => updateActiveStyle({ theme })}
+                    options={BOARD_THEMES.map((mode) => ({
+                      value: mode,
+                      content: mode === "system" ? "系统" : BOARD_THEME_META[mode].label,
+                    }))}
+                  />
                 </div>
                 <div className="my-1 border-t border-border/70" />
                 <button
                   type="button"
                   role="menuitem"
-                  className={menuItemCls}
+                  className={MENU_ITEM_CLS}
                   onClick={() => {
                     setMenuPos(null);
                     setCardDialog({ mode: "create" });
@@ -302,11 +188,10 @@ export function createDashboardInspector(
                 <button
                   type="button"
                   role="menuitem"
-                  className={menuItemCls}
+                  className={MENU_ITEM_CLS}
                   onClick={() => {
-                    const target = activeBoard;
                     setMenuPos(null);
-                    downloadBoardHtml(target);
+                    downloadBoardHtml(activeBoard);
                   }}
                 >
                   <icons.Download size={13} className="text-muted-foreground" />
@@ -317,7 +202,7 @@ export function createDashboardInspector(
             <button
               type="button"
               role="menuitem"
-              className={menuItemCls}
+              className={MENU_ITEM_CLS}
               onClick={() => {
                 setMenuPos(null);
                 setBoardDialogOpen(true);
@@ -330,7 +215,7 @@ export function createDashboardInspector(
               <button
                 type="button"
                 role="menuitem"
-                className={menuItemCls}
+                className={MENU_ITEM_CLS}
                 onClick={() => {
                   setMenuPos(null);
                   ctx.onSelectView?.("dashboard");
@@ -351,10 +236,10 @@ export function createDashboardInspector(
                       role="menuitem"
                       onClick={() => {
                         setMenuPos(null);
-                        store.setActiveDashboardId(board.dashboardId);
+                        api.setActiveDashboardId(board.dashboardId);
                       }}
                       className={cls(
-                        menuItemCls,
+                        MENU_ITEM_CLS,
                         "justify-between",
                         activeBoard?.dashboardId === board.dashboardId && "bg-muted/70 font-medium",
                       )}
@@ -368,7 +253,7 @@ export function createDashboardInspector(
                 </div>
               </>
             )}
-          </div>
+          </FloatingMenu>
         )}
 
         <BoardDialog
@@ -377,11 +262,10 @@ export function createDashboardInspector(
           folders={store.folders}
           onClose={() => setBoardDialogOpen(false)}
           onSave={async (payload) => {
-            await store.createBoard({
+            await api.createBoard({
               title: payload.title,
               folderId: payload.folderId,
               description: payload.description,
-              tags: payload.tags,
               layout: payload.layout,
               theme: payload.theme,
             });
@@ -397,7 +281,7 @@ export function createDashboardInspector(
           onClose={() => setCardDialog(null)}
           onSave={async (payload) => {
             if (payload.cardId) {
-              await store.updateCard({
+              await api.updateCard({
                 cardId: payload.cardId,
                 kind: payload.kind,
                 title: payload.title,
@@ -405,13 +289,7 @@ export function createDashboardInspector(
                 config: payload.config,
               });
             } else {
-              await store.createCard({
-                dashboardId: payload.dashboardId,
-                kind: payload.kind,
-                title: payload.title,
-                size: payload.size,
-                config: payload.config,
-              });
+              await api.createCard(payload);
             }
           }}
         />
@@ -427,7 +305,7 @@ export function createDashboardInspector(
             const target = pendingDeleteCard;
             setPendingDeleteCard(null);
             if (!target) return;
-            void store
+            void api
               .deleteCard(target.cardId)
               .catch((err: unknown) =>
                 setActionError(err instanceof Error ? err.message : "删除失败。"),

@@ -24,6 +24,17 @@ import {
 } from "./contract.js";
 import { createDashboardState, normalizeTags, sanitizeConfig } from "./server/store.js";
 
+const oneOf = <T extends string>(list: readonly T[], v: unknown): T | undefined =>
+  typeof v === "string" && (list as readonly string[]).includes(v) ? (v as T) : undefined;
+
+const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const optStr = (v: unknown): string | null | undefined =>
+  v === null || typeof v === "string" ? v : undefined;
+const reqStr = (raw: Record<string, unknown>, key: string): string | null => {
+  const v = raw[key];
+  return typeof v === "string" && v.trim() ? v.trim() : null;
+};
+
 function objectSchema<T>(
   validate: (
     raw: Record<string, unknown>,
@@ -42,35 +53,6 @@ function objectSchema<T>(
   };
 }
 
-function isKind(v: unknown): v is DashboardCardKind {
-  return typeof v === "string" && (CARD_KINDS as readonly string[]).includes(v);
-}
-
-function isSize(v: unknown): v is DashboardCardSize {
-  return typeof v === "string" && (CARD_SIZES as readonly string[]).includes(v);
-}
-
-function isLayout(v: unknown): v is DashboardLayoutPreset {
-  return typeof v === "string" && (BENTO_LAYOUTS as readonly string[]).includes(v);
-}
-
-function isTheme(v: unknown): v is DashboardThemeMode {
-  return typeof v === "string" && (BOARD_THEMES as readonly string[]).includes(v);
-}
-
-function previewFor(id: string) {
-  return {
-    targetUris: [`local:default:dashboard/${id}` as const],
-    preimageHash: "dashboard-local",
-    diffs: [],
-    affectedRows: 1,
-  };
-}
-
-function toErrorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 export function createDashboardServerFacet(): RuntimePluginFacet {
   return {
     name: PLUGIN_NAME,
@@ -78,347 +60,224 @@ export function createDashboardServerFacet(): RuntimePluginFacet {
     declare(builder) {
       const store = createDashboardState(builder.stateDir);
 
-      builder.operation({
-        operationId: OP_STATE,
+      function op<TInput, TOutput>(spec: {
+        id: string;
+        description: string;
+        readOnly?: boolean;
+        parse: (
+          raw: Record<string, unknown>,
+        ) => { ok: true; data: TInput } | { ok: false; message: string };
+        previewKey: (input: TInput) => string;
+        run: (input: TInput) => TOutput;
+      }) {
+        builder.operation({
+          operationId: spec.id,
+          description: spec.description,
+          system: "dashboard",
+          declaredRiskLevel: spec.readOnly ? "read" : "draft_write",
+          hasWrites: !spec.readOnly,
+          inputSchema: objectSchema(spec.parse),
+          async preview(input) {
+            return {
+              targetUris: [`local:default:dashboard/${spec.previewKey(input)}` as const],
+              preimageHash: "dashboard-local",
+              diffs: [],
+              affectedRows: 1,
+            };
+          },
+          async execute(input) {
+            try {
+              return { outcome: "confirmed", data: spec.run(input) };
+            } catch (err) {
+              return {
+                outcome: "rejected",
+                errorMessage: err instanceof Error ? err.message : String(err),
+              };
+            }
+          },
+        });
+      }
+
+      const idOnly = (key: string) => (raw: Record<string, unknown>) => {
+        const id = reqStr(raw, key);
+        return id
+          ? { ok: true as const, data: id }
+          : { ok: false as const, message: `${key} is required` };
+      };
+
+      op({
+        id: OP_STATE,
         description: "读取本地看板文件夹、.board 看板及 Bento 卡片状态。",
-        system: "dashboard",
-        declaredRiskLevel: "read",
-        hasWrites: false,
-        inputSchema: objectSchema(() => ({ ok: true, data: {} })),
-        async preview() {
-          return previewFor("state");
-        },
-        async execute() {
-          return { outcome: "confirmed", data: store.snapshot() };
-        },
+        readOnly: true,
+        parse: () => ({ ok: true, data: {} }),
+        previewKey: () => "state",
+        run: () => store.snapshot(),
       });
 
-      builder.operation({
-        operationId: OP_CREATE_FOLDER,
+      op({
+        id: OP_CREATE_FOLDER,
         description: "新建看板文件夹。",
-        system: "dashboard",
-        declaredRiskLevel: "draft_write",
-        hasWrites: true,
-        inputSchema: objectSchema((raw) => {
-          if (typeof raw.name !== "string" || !raw.name.trim()) {
-            return { ok: false, message: "文件夹名称不能为空" };
-          }
-          return {
-            ok: true,
-            data: {
-              name: raw.name,
-              description: typeof raw.description === "string" ? raw.description : undefined,
-            },
-          };
-        }),
-        async preview(input) {
-          return previewFor(input.name);
+        parse: (raw) => {
+          const name = str(raw.name);
+          if (!name?.trim()) return { ok: false, message: "文件夹名称不能为空" };
+          return { ok: true, data: { name, description: str(raw.description) } };
         },
-        async execute(input) {
-          try {
-            return { outcome: "confirmed", data: store.createFolder(input) };
-          } catch (err) {
-            return { outcome: "rejected", errorMessage: toErrorMessage(err) };
-          }
-        },
+        previewKey: (i) => i.name,
+        run: (i) => store.createFolder(i),
       });
 
-      builder.operation({
-        operationId: OP_UPDATE_FOLDER,
+      op({
+        id: OP_UPDATE_FOLDER,
         description: "重命名或更新看板文件夹。",
-        system: "dashboard",
-        declaredRiskLevel: "draft_write",
-        hasWrites: true,
-        inputSchema: objectSchema((raw) => {
-          if (typeof raw.folderId !== "string" || !raw.folderId.trim()) {
-            return { ok: false, message: "folderId is required" };
-          }
+        parse: (raw) => {
+          const folderId = reqStr(raw, "folderId");
+          if (!folderId) return { ok: false, message: "folderId is required" };
           return {
             ok: true,
-            data: {
-              folderId: raw.folderId.trim(),
-              name: typeof raw.name === "string" ? raw.name : undefined,
-              description:
-                raw.description === null || typeof raw.description === "string"
-                  ? raw.description
-                  : undefined,
-            },
+            data: { folderId, name: str(raw.name), description: optStr(raw.description) },
           };
-        }),
-        async preview(input) {
-          return previewFor(input.folderId);
         },
-        async execute(input) {
-          try {
-            return { outcome: "confirmed", data: store.updateFolder(input) };
-          } catch (err) {
-            return { outcome: "rejected", errorMessage: toErrorMessage(err) };
-          }
-        },
+        previewKey: (i) => i.folderId,
+        run: (i) => store.updateFolder(i),
       });
 
-      builder.operation({
-        operationId: OP_DELETE_FOLDER,
+      op({
+        id: OP_DELETE_FOLDER,
         description: "删除看板文件夹（里面的 .board 文件安全移回根目录）。",
-        system: "dashboard",
-        declaredRiskLevel: "draft_write",
-        hasWrites: true,
-        inputSchema: objectSchema((raw) => {
-          if (typeof raw.folderId !== "string" || !raw.folderId.trim()) {
-            return { ok: false, message: "folderId is required" };
-          }
-          return { ok: true, data: { folderId: raw.folderId.trim() } };
-        }),
-        async preview(input) {
-          return previewFor(input.folderId);
-        },
-        async execute(input) {
-          try {
-            return { outcome: "confirmed", data: store.deleteFolder(input.folderId) };
-          } catch (err) {
-            return { outcome: "rejected", errorMessage: toErrorMessage(err) };
-          }
-        },
+        parse: idOnly("folderId"),
+        previewKey: (id) => id,
+        run: (id) => store.deleteFolder(id),
       });
 
-      builder.operation({
-        operationId: OP_CREATE_BOARD,
+      op({
+        id: OP_CREATE_BOARD,
         description: "新建 .board 看板文件。",
-        system: "dashboard",
-        declaredRiskLevel: "draft_write",
-        hasWrites: true,
-        inputSchema: objectSchema((raw) => {
-          if (typeof raw.title !== "string" || !raw.title.trim()) {
-            return { ok: false, message: "看板名称不能为空" };
-          }
+        parse: (raw) => {
+          const title = str(raw.title);
+          if (!title?.trim()) return { ok: false, message: "看板名称不能为空" };
           return {
             ok: true,
             data: {
-              title: raw.title,
-              folderId:
-                raw.folderId === null || typeof raw.folderId === "string"
-                  ? raw.folderId
-                  : undefined,
-              description: typeof raw.description === "string" ? raw.description : undefined,
+              title,
+              folderId: optStr(raw.folderId),
+              description: str(raw.description),
               tags: normalizeTags(raw.tags),
-              layout: isLayout(raw.layout) ? raw.layout : undefined,
-              theme: isTheme(raw.theme) ? raw.theme : undefined,
+              layout: oneOf<DashboardLayoutPreset>(BENTO_LAYOUTS, raw.layout),
+              theme: oneOf<DashboardThemeMode>(BOARD_THEMES, raw.theme),
               pinned: raw.pinned === true,
             },
           };
-        }),
-        async preview(input) {
-          return previewFor(input.title);
         },
-        async execute(input) {
-          try {
-            return { outcome: "confirmed", data: store.createBoard(input) };
-          } catch (err) {
-            return { outcome: "rejected", errorMessage: toErrorMessage(err) };
-          }
-        },
+        previewKey: (i) => i.title,
+        run: (i) => store.createBoard(i),
       });
 
-      builder.operation({
-        operationId: OP_UPDATE_BOARD,
+      op({
+        id: OP_UPDATE_BOARD,
         description: "更新或移动 .board 看板文件。",
-        system: "dashboard",
-        declaredRiskLevel: "draft_write",
-        hasWrites: true,
-        inputSchema: objectSchema((raw) => {
-          if (typeof raw.dashboardId !== "string" || !raw.dashboardId.trim()) {
-            return { ok: false, message: "dashboardId is required" };
-          }
+        parse: (raw) => {
+          const dashboardId = reqStr(raw, "dashboardId");
+          if (!dashboardId) return { ok: false, message: "dashboardId is required" };
           return {
             ok: true,
             data: {
-              dashboardId: raw.dashboardId.trim(),
-              title: typeof raw.title === "string" ? raw.title : undefined,
-              folderId:
-                raw.folderId === null || typeof raw.folderId === "string"
-                  ? raw.folderId
-                  : undefined,
-              description:
-                raw.description === null || typeof raw.description === "string"
-                  ? raw.description
-                  : undefined,
+              dashboardId,
+              title: str(raw.title),
+              folderId: optStr(raw.folderId),
+              description: optStr(raw.description),
               tags: Array.isArray(raw.tags) ? normalizeTags(raw.tags) : undefined,
-              layout: isLayout(raw.layout) ? raw.layout : undefined,
-              theme: isTheme(raw.theme) ? raw.theme : undefined,
+              layout: oneOf<DashboardLayoutPreset>(BENTO_LAYOUTS, raw.layout),
+              theme: oneOf<DashboardThemeMode>(BOARD_THEMES, raw.theme),
               pinned: typeof raw.pinned === "boolean" ? raw.pinned : undefined,
             },
           };
-        }),
-        async preview(input) {
-          return previewFor(input.dashboardId);
         },
-        async execute(input) {
-          try {
-            return { outcome: "confirmed", data: store.updateBoard(input) };
-          } catch (err) {
-            return { outcome: "rejected", errorMessage: toErrorMessage(err) };
-          }
-        },
+        previewKey: (i) => i.dashboardId,
+        run: (i) => store.updateBoard(i),
       });
 
-      builder.operation({
-        operationId: OP_DELETE_BOARD,
+      op({
+        id: OP_DELETE_BOARD,
         description: "删除 .board 看板文件及其内部卡片。",
-        system: "dashboard",
-        declaredRiskLevel: "draft_write",
-        hasWrites: true,
-        inputSchema: objectSchema((raw) => {
-          if (typeof raw.dashboardId !== "string" || !raw.dashboardId.trim()) {
-            return { ok: false, message: "dashboardId is required" };
-          }
-          return { ok: true, data: { dashboardId: raw.dashboardId.trim() } };
-        }),
-        async preview(input) {
-          return previewFor(input.dashboardId);
-        },
-        async execute(input) {
-          try {
-            return { outcome: "confirmed", data: store.deleteBoard(input.dashboardId) };
-          } catch (err) {
-            return { outcome: "rejected", errorMessage: toErrorMessage(err) };
-          }
-        },
+        parse: idOnly("dashboardId"),
+        previewKey: (id) => id,
+        run: (id) => store.deleteBoard(id),
       });
 
-      builder.operation({
-        operationId: OP_CREATE_CARD,
+      op({
+        id: OP_CREATE_CARD,
         description: "向看板添加 Bento 卡片。",
-        system: "dashboard",
-        declaredRiskLevel: "draft_write",
-        hasWrites: true,
-        inputSchema: objectSchema((raw) => {
-          if (typeof raw.dashboardId !== "string" || !raw.dashboardId.trim()) {
-            return { ok: false, message: "dashboardId is required" };
-          }
-          if (typeof raw.title !== "string" || !raw.title.trim()) {
-            return { ok: false, message: "卡片标题不能为空" };
-          }
-          if (!isKind(raw.kind)) {
-            return { ok: false, message: "无效的卡片类型" };
-          }
+        parse: (raw) => {
+          const dashboardId = reqStr(raw, "dashboardId");
+          const title = str(raw.title);
+          const kind = oneOf<DashboardCardKind>(CARD_KINDS, raw.kind);
+          if (!dashboardId) return { ok: false, message: "dashboardId is required" };
+          if (!title?.trim()) return { ok: false, message: "卡片标题不能为空" };
+          if (!kind) return { ok: false, message: "无效的卡片类型" };
           return {
             ok: true,
             data: {
-              dashboardId: raw.dashboardId.trim(),
-              kind: raw.kind,
-              title: raw.title,
-              size: isSize(raw.size) ? raw.size : undefined,
+              dashboardId,
+              kind,
+              title,
+              size: oneOf<DashboardCardSize>(CARD_SIZES, raw.size),
               config: sanitizeConfig(raw.config),
-              sourceSessionId:
-                typeof raw.sourceSessionId === "string" ? raw.sourceSessionId : undefined,
-              sourceMessageId:
-                typeof raw.sourceMessageId === "string" ? raw.sourceMessageId : undefined,
+              sourceSessionId: str(raw.sourceSessionId),
+              sourceMessageId: str(raw.sourceMessageId),
             },
           };
-        }),
-        async preview(input) {
-          return previewFor(input.dashboardId);
         },
-        async execute(input) {
-          try {
-            return { outcome: "confirmed", data: store.createCard(input) };
-          } catch (err) {
-            return { outcome: "rejected", errorMessage: toErrorMessage(err) };
-          }
-        },
+        previewKey: (i) => i.dashboardId,
+        run: (i) => store.createCard(i),
       });
 
-      builder.operation({
-        operationId: OP_UPDATE_CARD,
+      op({
+        id: OP_UPDATE_CARD,
         description: "编辑 Bento 卡片内容或尺寸。",
-        system: "dashboard",
-        declaredRiskLevel: "draft_write",
-        hasWrites: true,
-        inputSchema: objectSchema((raw) => {
-          if (typeof raw.cardId !== "string" || !raw.cardId.trim()) {
-            return { ok: false, message: "cardId is required" };
-          }
+        parse: (raw) => {
+          const cardId = reqStr(raw, "cardId");
+          if (!cardId) return { ok: false, message: "cardId is required" };
           return {
             ok: true,
             data: {
-              cardId: raw.cardId.trim(),
-              title: typeof raw.title === "string" ? raw.title : undefined,
-              kind: isKind(raw.kind) ? raw.kind : undefined,
-              size: isSize(raw.size) ? raw.size : undefined,
+              cardId,
+              title: str(raw.title),
+              kind: oneOf<DashboardCardKind>(CARD_KINDS, raw.kind),
+              size: oneOf<DashboardCardSize>(CARD_SIZES, raw.size),
               config: raw.config === undefined ? undefined : sanitizeConfig(raw.config),
             },
           };
-        }),
-        async preview(input) {
-          return previewFor(input.cardId);
         },
-        async execute(input) {
-          try {
-            return { outcome: "confirmed", data: store.updateCard(input) };
-          } catch (err) {
-            return { outcome: "rejected", errorMessage: toErrorMessage(err) };
-          }
-        },
+        previewKey: (i) => i.cardId,
+        run: (i) => store.updateCard(i),
       });
 
-      builder.operation({
-        operationId: OP_DELETE_CARD,
+      op({
+        id: OP_DELETE_CARD,
         description: "删除 Bento 卡片。",
-        system: "dashboard",
-        declaredRiskLevel: "draft_write",
-        hasWrites: true,
-        inputSchema: objectSchema((raw) => {
-          if (typeof raw.cardId !== "string" || !raw.cardId.trim()) {
-            return { ok: false, message: "cardId is required" };
-          }
-          return { ok: true, data: { cardId: raw.cardId.trim() } };
-        }),
-        async preview(input) {
-          return previewFor(input.cardId);
-        },
-        async execute(input) {
-          try {
-            return { outcome: "confirmed", data: store.deleteCard(input.cardId) };
-          } catch (err) {
-            return { outcome: "rejected", errorMessage: toErrorMessage(err) };
-          }
-        },
+        parse: idOnly("cardId"),
+        previewKey: (id) => id,
+        run: (id) => store.deleteCard(id),
       });
 
-      builder.operation({
-        operationId: OP_REORDER_CARDS,
+      op({
+        id: OP_REORDER_CARDS,
         description: "调整看板内 Bento 卡片顺序。",
-        system: "dashboard",
-        declaredRiskLevel: "draft_write",
-        hasWrites: true,
-        inputSchema: objectSchema((raw) => {
-          if (typeof raw.dashboardId !== "string" || !raw.dashboardId.trim()) {
-            return { ok: false, message: "dashboardId is required" };
-          }
-          if (!Array.isArray(raw.cardIds)) {
+        parse: (raw) => {
+          const dashboardId = reqStr(raw, "dashboardId");
+          if (!dashboardId) return { ok: false, message: "dashboardId is required" };
+          if (!Array.isArray(raw.cardIds))
             return { ok: false, message: "cardIds must be an array" };
-          }
           return {
             ok: true,
             data: {
-              dashboardId: raw.dashboardId.trim(),
+              dashboardId,
               cardIds: raw.cardIds.filter((id): id is string => typeof id === "string"),
             },
           };
-        }),
-        async preview(input) {
-          return previewFor(input.dashboardId);
         },
-        async execute(input) {
-          try {
-            return {
-              outcome: "confirmed",
-              data: store.reorderCards(input.dashboardId, input.cardIds),
-            };
-          } catch (err) {
-            return { outcome: "rejected", errorMessage: toErrorMessage(err) };
-          }
-        },
+        previewKey: (i) => i.dashboardId,
+        run: (i) => store.reorderCards(i.dashboardId, i.cardIds),
       });
     },
   };
