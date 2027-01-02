@@ -1,6 +1,14 @@
 import type { OpenUIComponentCatalogEntry } from "@coco/openui-catalog";
 import { DEFAULT_INLINE_TEXT_LEN, MAX_ATTACHMENT_NAME_LEN } from "./constants.js";
-import type { ChatMessage, ToolCallView, UiActionMeta } from "./rpc/types.js";
+import { MAX_QUOTES_PER_MESSAGE, MessageQuoteSchema } from "./rpc/schemas/chat.js";
+import type {
+  ChatMessage,
+  MessageQuote,
+  ToolCallView,
+  TurnMeta,
+  TurnUsage,
+  UiActionMeta,
+} from "./rpc/types.js";
 import {
   type PlanStep,
   PlanStepSchema,
@@ -49,6 +57,8 @@ export function extractToolResultMetadata(rawDetails: unknown): ToolResultMetada
 }
 
 const UI_ACTION_MARKER_RE = /^<!-- coco:ui_action:(\{[^\n]+\}) -->\n?/;
+const MESSAGE_QUOTES_MARKER_RE = /^<!-- coco:quotes:(\[[^\n]+\]) -->\n?/;
+const MESSAGE_QUOTES_PROMPT_BLOCK_RE = /\n*<coco_quotes>[\s\S]*?<\/coco_quotes>\s*$/;
 
 export function sanitizeAttachmentName(name: string): string {
   return stripControlChars(name, {
@@ -65,9 +75,53 @@ export function stripUiActionMarker(rawText: string): string {
   return out;
 }
 
+export function stripMessageQuotesMarker(rawText: string): string {
+  let out = rawText;
+  while (MESSAGE_QUOTES_MARKER_RE.test(out)) {
+    out = out.replace(MESSAGE_QUOTES_MARKER_RE, "");
+  }
+  return out;
+}
+
+export function stripMessageMarkers(rawText: string): string {
+  let out = rawText;
+  let prev = "";
+  while (out !== prev) {
+    prev = out;
+    out = stripUiActionMarker(stripMessageQuotesMarker(out));
+  }
+  return out;
+}
+
 export function encodeUiActionMarker(uiAction: UiActionMeta): string {
   const safeJson = JSON.stringify(uiAction).replaceAll("-->", "--\\u003e");
   return `<!-- coco:ui_action:${safeJson} -->\n`;
+}
+
+export function encodeMessageQuotesMarker(quotes: readonly MessageQuote[]): string {
+  if (quotes.length === 0) return "";
+  const safeJson = JSON.stringify(quotes.slice(0, MAX_QUOTES_PER_MESSAGE)).replaceAll(
+    "-->",
+    "--\\u003e",
+  );
+  return `<!-- coco:quotes:${safeJson} -->\n`;
+}
+
+export function formatMessageQuotesPrompt(quotes: readonly MessageQuote[]): string {
+  if (quotes.length === 0) return "";
+  const blocks = quotes.map((quote, idx) => {
+    const speaker = quote.role === "user" ? "User" : "Assistant";
+    const body = quote.text
+      .split("\n")
+      .map((line) => `> ${line}`)
+      .join("\n");
+    return `[Quote ${idx + 1} · ${speaker} (${quote.sourceMessageId})]\n${body}`;
+  });
+  return `\n\n<coco_quotes>\n${blocks.join("\n\n")}\n</coco_quotes>`;
+}
+
+export function stripMessageQuotesPromptBlock(rawText: string): string {
+  return rawText.replace(MESSAGE_QUOTES_PROMPT_BLOCK_RE, "");
 }
 
 function isValidUiActionMeta(value: unknown): value is UiActionMeta {
@@ -97,6 +151,54 @@ export function parseUiActionMarker(rawText: string): { text: string; uiAction?:
   } catch {
     return { text: rawText };
   }
+}
+
+export function parseMessageQuotesMarker(rawText: string): {
+  text: string;
+  quotes?: MessageQuote[];
+} {
+  const match = rawText.match(MESSAGE_QUOTES_MARKER_RE);
+  if (!match?.[1]) return { text: rawText };
+  try {
+    const parsed: unknown = JSON.parse(match[1]);
+    const checked = MessageQuoteSchema.array().min(1).max(MAX_QUOTES_PER_MESSAGE).safeParse(parsed);
+    if (!checked.success) return { text: rawText };
+    const withoutMarker = rawText.slice(match[0].length);
+    return {
+      text: stripMessageQuotesPromptBlock(withoutMarker),
+      quotes: checked.data,
+    };
+  } catch {
+    return { text: rawText };
+  }
+}
+
+export function parseUserMessageMarkers(rawText: string): {
+  text: string;
+  uiAction?: UiActionMeta;
+  quotes?: MessageQuote[];
+} {
+  let text = rawText;
+  let uiAction: UiActionMeta | undefined;
+  let quotes: MessageQuote[] | undefined;
+
+  for (let i = 0; i < 2; i += 1) {
+    const parsedUi = uiAction ? { text } : parseUiActionMarker(text);
+    if (parsedUi.uiAction) {
+      uiAction = parsedUi.uiAction;
+      text = parsedUi.text;
+      continue;
+    }
+    const parsedQuotes = quotes ? { text } : parseMessageQuotesMarker(text);
+    if (parsedQuotes.quotes) {
+      quotes = parsedQuotes.quotes;
+      text = parsedQuotes.text;
+      continue;
+    }
+    break;
+  }
+
+  return { text, uiAction, quotes };
 }
 
 export function summarizeToolArgs(args: unknown): string {
@@ -130,6 +232,145 @@ export function extractTextContent(content: unknown): string {
     .join("\n");
 }
 
+function readTurnUsage(raw: unknown): TurnUsage | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const u = raw as Record<string, unknown>;
+  const input = typeof u.input === "number" && Number.isFinite(u.input) ? Math.max(0, u.input) : 0;
+  const output =
+    typeof u.output === "number" && Number.isFinite(u.output) ? Math.max(0, u.output) : 0;
+  const reasoning =
+    typeof u.reasoning === "number" && Number.isFinite(u.reasoning)
+      ? Math.max(0, u.reasoning)
+      : undefined;
+  const cacheRead =
+    typeof u.cacheRead === "number" && Number.isFinite(u.cacheRead)
+      ? Math.max(0, u.cacheRead)
+      : undefined;
+  const cacheWrite =
+    typeof u.cacheWrite === "number" && Number.isFinite(u.cacheWrite)
+      ? Math.max(0, u.cacheWrite)
+      : undefined;
+  const costObj = u.cost && typeof u.cost === "object" ? (u.cost as Record<string, unknown>) : null;
+  const costTotal =
+    costObj && typeof costObj.total === "number" && Number.isFinite(costObj.total)
+      ? Math.max(0, costObj.total)
+      : undefined;
+  const costFromProvider =
+    costObj && typeof costObj.totalFromProvider === "boolean"
+      ? costObj.totalFromProvider
+      : undefined;
+  if (!input && !output && !cacheRead && !cacheWrite && reasoning === undefined && !costTotal) {
+    return undefined;
+  }
+  return {
+    input,
+    output,
+    ...(reasoning !== undefined ? { reasoning } : {}),
+    ...(cacheRead !== undefined ? { cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cacheWrite } : {}),
+    ...(costTotal !== undefined ? { costTotal } : {}),
+    ...(costFromProvider !== undefined ? { costFromProvider } : {}),
+  };
+}
+
+function mergeTurnUsage(a: TurnUsage | undefined, b: TurnUsage | undefined): TurnUsage | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  const reasoning =
+    a.reasoning !== undefined || b.reasoning !== undefined
+      ? (a.reasoning ?? 0) + (b.reasoning ?? 0)
+      : undefined;
+  const cacheRead =
+    a.cacheRead !== undefined || b.cacheRead !== undefined
+      ? (a.cacheRead ?? 0) + (b.cacheRead ?? 0)
+      : undefined;
+  const cacheWrite =
+    a.cacheWrite !== undefined || b.cacheWrite !== undefined
+      ? (a.cacheWrite ?? 0) + (b.cacheWrite ?? 0)
+      : undefined;
+  const costTotal =
+    a.costTotal !== undefined || b.costTotal !== undefined
+      ? (a.costTotal ?? 0) + (b.costTotal ?? 0)
+      : undefined;
+  const costFromProvider =
+    a.costFromProvider !== undefined && b.costFromProvider !== undefined
+      ? a.costFromProvider && b.costFromProvider
+      : (a.costFromProvider ?? b.costFromProvider);
+  return {
+    input: a.input + b.input,
+    output: a.output + b.output,
+    ...(reasoning !== undefined ? { reasoning } : {}),
+    ...(cacheRead !== undefined ? { cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cacheWrite } : {}),
+    ...(costTotal !== undefined ? { costTotal } : {}),
+    ...(costFromProvider !== undefined ? { costFromProvider } : {}),
+  };
+}
+
+function extractTurnMeta(msg: Record<string, unknown>, ts: string): TurnMeta | undefined {
+  const provider = typeof msg.provider === "string" ? msg.provider : undefined;
+  const modelId = typeof msg.model === "string" ? msg.model : undefined;
+  const thinkingLevel =
+    typeof msg.thinkingLevel === "string"
+      ? msg.thinkingLevel
+      : typeof msg.providerThinkingLevel === "string"
+        ? msg.providerThinkingLevel
+        : undefined;
+  const model =
+    provider && modelId
+      ? { provider, modelId, ...(thinkingLevel ? { thinkingLevel } : {}) }
+      : undefined;
+  const durationMs =
+    typeof msg.durationMs === "number" && Number.isFinite(msg.durationMs) && msg.durationMs >= 0
+      ? Math.round(msg.durationMs)
+      : undefined;
+  const startMs = typeof msg.timestamp === "number" ? msg.timestamp : undefined;
+  const endedAt =
+    startMs !== undefined && durationMs !== undefined
+      ? new Date(startMs + durationMs).toISOString()
+      : undefined;
+  const usage = readTurnUsage(msg.usage);
+  const stopReason = typeof msg.stopReason === "string" ? msg.stopReason : undefined;
+  const outputTokensPerSec =
+    usage && usage.output > 0 && durationMs && durationMs >= 200
+      ? Math.round((usage.output / (durationMs / 1000)) * 10) / 10
+      : undefined;
+
+  if (!model && durationMs === undefined && !usage && !stopReason) return undefined;
+  return {
+    ...(model ? { model } : {}),
+    startedAt: ts,
+    ...(endedAt ? { endedAt } : {}),
+    ...(durationMs !== undefined ? { durationMs } : {}),
+    ...(usage ? { usage } : {}),
+    ...(outputTokensPerSec !== undefined ? { outputTokensPerSec } : {}),
+    ...(stopReason ? { stopReason } : {}),
+  };
+}
+
+function mergeTurnMeta(a: TurnMeta | undefined, b: TurnMeta | undefined): TurnMeta | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  const usage = mergeTurnUsage(a.usage, b.usage);
+  const durationMs =
+    a.durationMs !== undefined || b.durationMs !== undefined
+      ? (a.durationMs ?? 0) + (b.durationMs ?? 0)
+      : undefined;
+  const outputTokensPerSec =
+    usage && usage.output > 0 && durationMs && durationMs >= 200
+      ? Math.round((usage.output / (durationMs / 1000)) * 10) / 10
+      : undefined;
+  return {
+    model: b.model ?? a.model,
+    startedAt: a.startedAt ?? b.startedAt,
+    endedAt: b.endedAt ?? a.endedAt,
+    ...(durationMs !== undefined ? { durationMs } : {}),
+    ...(usage ? { usage } : {}),
+    ...(outputTokensPerSec !== undefined ? { outputTokensPerSec } : {}),
+    stopReason: b.stopReason ?? a.stopReason,
+  };
+}
+
 export function normalizeMessages(
   rawMessages: readonly unknown[],
   operations?: Pick<import("./domain/operations.js").OperationRegistry, "ownerOf" | "getMetadata">,
@@ -153,8 +394,15 @@ export function normalizeMessages(
     if (role === "user") {
       currentAssistant = null;
       const rawText = extractTextContent(msg.content);
-      const { text, uiAction } = parseUiActionMarker(rawText);
-      messages.push({ id, role: "user", text, uiAction, timestamp: ts });
+      const { text, uiAction, quotes } = parseUserMessageMarkers(rawText);
+      messages.push({
+        id,
+        role: "user",
+        text,
+        ...(uiAction ? { uiAction } : {}),
+        ...(quotes ? { quotes } : {}),
+        timestamp: ts,
+      });
       return;
     }
 
@@ -163,6 +411,7 @@ export function normalizeMessages(
       let text = "";
       let thinking = "";
       const toolCalls: ToolCallView[] = [];
+      const turnMeta = extractTurnMeta(msg, ts);
 
       for (const part of parts) {
         if (!part || typeof part !== "object") continue;
@@ -190,20 +439,25 @@ export function normalizeMessages(
 
       if (currentAssistant) {
         currentAssistant.text += text;
+        currentAssistant.leafEntryId = id;
         if (thinking) {
           currentAssistant.thinking = (currentAssistant.thinking ?? "") + thinking;
         }
         if (toolCalls.length > 0) {
           currentAssistant.toolCalls = [...(currentAssistant.toolCalls ?? []), ...toolCalls];
         }
+        const mergedMeta = mergeTurnMeta(currentAssistant.turnMeta, turnMeta);
+        if (mergedMeta) currentAssistant.turnMeta = mergedMeta;
         currentAssistant.timestamp = ts;
       } else {
         const assistantMessage: ChatMessage = {
           id,
+          leafEntryId: id,
           role: "assistant",
           text,
           thinking: thinking || undefined,
           toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+          ...(turnMeta ? { turnMeta } : {}),
           timestamp: ts,
         };
         currentAssistant = assistantMessage;

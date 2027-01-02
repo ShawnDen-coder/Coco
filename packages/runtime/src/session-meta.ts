@@ -17,6 +17,11 @@ export interface SessionMetaEntry {
   pinned?: boolean;
   unread?: boolean;
   groupId?: string;
+  pinnedHistoryId?: string;
+  forkedFromSessionId?: string;
+  forkedFromMessageId?: string;
+  parentSessionId?: string;
+  placement?: "side-panel";
   inFlightTurn?: InFlightTurnMeta;
   lastTurnFailure?: TurnFailure;
 }
@@ -35,6 +40,11 @@ function rowToEntry(row: SessionMetaRow): SessionMetaEntry {
   if (row.pinned) entry.pinned = true;
   if (row.unread) entry.unread = true;
   if (row.groupId) entry.groupId = row.groupId;
+  if (row.pinnedHistoryId) entry.pinnedHistoryId = row.pinnedHistoryId;
+  if (row.forkedFromSessionId) entry.forkedFromSessionId = row.forkedFromSessionId;
+  if (row.forkedFromMessageId) entry.forkedFromMessageId = row.forkedFromMessageId;
+  if (row.parentSessionId) entry.parentSessionId = row.parentSessionId;
+  if (row.placement === "side-panel") entry.placement = "side-panel";
   const inFlightTurn = parseJsonOrUndefined<InFlightTurnMeta>(row.inFlightTurnJson);
   if (inFlightTurn) entry.inFlightTurn = inFlightTurn;
   const lastTurnFailure = parseJsonOrUndefined<TurnFailure>(row.lastTurnFailureJson);
@@ -114,6 +124,11 @@ export class SessionMetaStore {
       if (!next.pinned) delete next.pinned;
       if (!next.unread) delete next.unread;
       if (!next.groupId) delete next.groupId;
+      if (!next.pinnedHistoryId) delete next.pinnedHistoryId;
+      if (!next.forkedFromSessionId) delete next.forkedFromSessionId;
+      if (!next.forkedFromMessageId) delete next.forkedFromMessageId;
+      if (!next.parentSessionId) delete next.parentSessionId;
+      if (!next.placement) delete next.placement;
       if (!next.inFlightTurn) delete next.inFlightTurn;
       if (!next.lastTurnFailure) delete next.lastTurnFailure;
 
@@ -143,6 +158,11 @@ export class SessionMetaStore {
       pinned: Boolean(entry.pinned),
       unread: Boolean(entry.unread),
       groupId: entry.groupId ?? null,
+      pinnedHistoryId: entry.pinnedHistoryId ?? null,
+      forkedFromSessionId: entry.forkedFromSessionId ?? null,
+      forkedFromMessageId: entry.forkedFromMessageId ?? null,
+      parentSessionId: entry.parentSessionId ?? null,
+      placement: entry.placement ?? null,
       inFlightTurnJson: entry.inFlightTurn ? JSON.stringify(entry.inFlightTurn) : null,
       lastTurnFailureJson: entry.lastTurnFailure ? JSON.stringify(entry.lastTurnFailure) : null,
       updatedAt: nowIso(),
@@ -159,6 +179,11 @@ export class SessionMetaStore {
           pinned: values.pinned,
           unread: values.unread,
           groupId: values.groupId,
+          pinnedHistoryId: values.pinnedHistoryId,
+          forkedFromSessionId: values.forkedFromSessionId,
+          forkedFromMessageId: values.forkedFromMessageId,
+          parentSessionId: values.parentSessionId,
+          placement: values.placement,
           inFlightTurnJson: values.inFlightTurnJson,
           lastTurnFailureJson: values.lastTurnFailureJson,
           updatedAt: values.updatedAt,

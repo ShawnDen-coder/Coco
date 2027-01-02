@@ -15,11 +15,14 @@ import {
   type AttachmentRef,
   type ClientCapabilities,
   type CocoEvent,
+  type ForkSessionResult,
+  type MessageQuote,
   orpc,
   type QueuedMessage,
   type SelectModelInput,
   type UiActionPayload,
   type UiActionStateDto,
+  type UpdateQueuedResult,
 } from "@/lib/orpc";
 import { readSessionMcpSelection, writeSessionMcpSelection } from "@/lib/session-mcp";
 
@@ -292,6 +295,64 @@ export function useCoco() {
     [runAction, setState],
   );
 
+  const pinMessage = useCallback(
+    async (historyId: string | null) => {
+      const sessionId = activeSessionIdRef.current;
+      if (!sessionId) return;
+      const res = await runAction(
+        () => orpc.session.pinMessage({ sessionId, historyId }),
+        historyId ? "置顶消息失败" : "取消置顶消息失败",
+      );
+      if (res?.ok) {
+        setState((prev) =>
+          prev.sessionId === sessionId ? { ...prev, pinnedHistoryId: res.historyId } : prev,
+        );
+      }
+    },
+    [runAction, activeSessionIdRef, setState],
+  );
+
+  const forkSession = useCallback(
+    async (
+      upToMessageId: string,
+      mode: "branch" | "text",
+      options?: { beforeMessage?: boolean; prefillUserText?: string; title?: string },
+    ): Promise<ForkSessionResult | undefined> => {
+      const sourceSessionId = activeSessionIdRef.current;
+      if (!sourceSessionId) return undefined;
+      const request = beginSnapshot();
+      try {
+        const res = await runAction(
+          () =>
+            orpc.session.fork({
+              sessionId: sourceSessionId,
+              upToMessageId,
+              mode,
+              title: options?.title,
+              beforeMessage: options?.beforeMessage,
+              prefillUserText: options?.prefillUserText,
+            }),
+          "分叉会话失败",
+        );
+        if (!res) return undefined;
+        const snapshot = await runAction(
+          () => orpc.chat.getSnapshot({ sessionId: res.sessionId }),
+          "加载分叉会话失败",
+        );
+        if (snapshot) {
+          commitSnapshot(request, snapshot, [], (prev) => ({
+            ...prev,
+            sessions: upsertSession(prev.sessions, res.session),
+          }));
+        }
+        return res;
+      } finally {
+        cancelSnapshot(request);
+      }
+    },
+    [activeSessionIdRef, beginSnapshot, cancelSnapshot, commitSnapshot, runAction],
+  );
+
   const deleteSession = useCallback(
     async (sessionId: string) => {
       const res = await runAction(() => orpc.session.delete({ sessionId }), "删除对话失败");
@@ -316,6 +377,7 @@ export function useCoco() {
       options?: {
         mode?: "auto" | "steer" | "follow_up" | "interrupt";
         attachments?: AttachmentRef[];
+        quotes?: MessageQuote[];
         enabledMcpServers?: string[];
       },
     ): Promise<boolean> => {
@@ -326,6 +388,7 @@ export function useCoco() {
             sessionId: activeSessionIdRef.current || undefined,
             text,
             attachments: options?.attachments,
+            quotes: options?.quotes,
             mode: options?.mode ?? "auto",
             capabilities: sessionCapabilities(options?.enabledMcpServers),
             clientRequestId: crypto.randomUUID(),
@@ -335,6 +398,58 @@ export function useCoco() {
       return Boolean(res?.accepted);
     },
     [runAction, activeSessionIdRef],
+  );
+
+  const reorderQueued = useCallback(
+    async (itemId: string, targetIndex: number): Promise<boolean> => {
+      const res = await runAction(
+        () =>
+          orpc.chat.reorderQueued({
+            sessionId: activeSessionIdRef.current || undefined,
+            itemId,
+            targetIndex,
+          }),
+        "调整队列顺序失败",
+      );
+      if (res && !res.ok && res.outcome === "already_started") {
+        setState((prev) => ({ ...prev, error: "该消息已开始执行，无法调整顺序" }));
+      }
+      return Boolean(res?.ok);
+    },
+    [runAction, activeSessionIdRef, setState],
+  );
+
+  const updateQueued = useCallback(
+    async (itemId: string, text: string): Promise<UpdateQueuedResult | undefined> => {
+      return runAction(
+        () =>
+          orpc.chat.updateQueued({
+            sessionId: activeSessionIdRef.current || undefined,
+            itemId,
+            text,
+          }),
+        "更新排队消息失败",
+      );
+    },
+    [runAction, activeSessionIdRef],
+  );
+
+  const removeQueued = useCallback(
+    async (itemId: string): Promise<boolean> => {
+      const res = await runAction(
+        () =>
+          orpc.chat.removeQueued({
+            sessionId: activeSessionIdRef.current || undefined,
+            itemId,
+          }),
+        "删除排队消息失败",
+      );
+      if (res && !res.ok && res.outcome === "already_started") {
+        setState((prev) => ({ ...prev, error: "该消息已开始执行，无法删除" }));
+      }
+      return Boolean(res?.ok);
+    },
+    [runAction, activeSessionIdRef, setState],
   );
 
   const withdrawQueued = useCallback(
@@ -448,9 +563,14 @@ export function useCoco() {
       renameSession,
       archiveSession,
       pinSession,
+      pinMessage,
+      forkSession,
       deleteSession,
       send,
       withdrawQueued,
+      reorderQueued,
+      updateQueued,
+      removeQueued,
       dispatchQueued,
       stop,
       reset,
@@ -469,9 +589,14 @@ export function useCoco() {
       renameSession,
       archiveSession,
       pinSession,
+      pinMessage,
+      forkSession,
       deleteSession,
       send,
       withdrawQueued,
+      reorderQueued,
+      updateQueued,
+      removeQueued,
       dispatchQueued,
       stop,
       reset,

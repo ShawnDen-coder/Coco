@@ -21,6 +21,8 @@ export interface CocoState {
   sessions: SessionSummary[];
   status: SessionStatus;
   messages: ChatMessage[];
+  pinnedHistoryId: string | null;
+  forkedFrom: { sessionId: string; messageId?: string } | null;
   activeTurnId: string;
   activeTurnStartedAt: string | null;
   activeTurnText: string;
@@ -46,6 +48,8 @@ export const initialCocoState: CocoState = {
   sessions: [],
   status: "idle",
   messages: [],
+  pinnedHistoryId: null,
+  forkedFrom: null,
   activeTurnId: "",
   activeTurnStartedAt: null,
   activeTurnText: "",
@@ -68,6 +72,7 @@ export const initialCocoState: CocoState = {
  * until at least one message has been sent (or a turn is actively running).
  */
 export function hasStartedSession(session: SessionSummary): boolean {
+  if (session.placement === "side-panel") return false;
   return session.messageCount > 0 || session.status !== "idle";
 }
 
@@ -212,6 +217,8 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       sessionTitle: "新对话",
       status: "idle",
       messages: [],
+      pinnedHistoryId: null,
+      forkedFrom: null,
       activeTurnId: "",
       activeTurnStartedAt: null,
       activeTurnText: "",
@@ -290,6 +297,12 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       return {
         ...prev,
         messages: [...prev.messages, event.message],
+      };
+
+    case "pinned_message_changed":
+      return {
+        ...prev,
+        pinnedHistoryId: event.historyId,
       };
 
     case "turn_start":

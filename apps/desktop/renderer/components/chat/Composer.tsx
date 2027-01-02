@@ -1,4 +1,4 @@
-import { ArrowUp, LayoutTemplate, Loader2, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, LayoutTemplate, Loader2, Paperclip, Quote, Square, X } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -10,6 +10,7 @@ import {
 import type {
   ActiveModel,
   AttachmentRef,
+  MessageQuote,
   ModelInfo,
   QueuedMessage,
   SelectModelInput,
@@ -35,14 +36,22 @@ export function Composer({
   onChangeInput,
   attachments,
   onRemoveAttachment,
+  quotes = [],
+  onRemoveQuote,
+  editingQueuedIndex,
+  onCancelEditQueued,
   uploading,
   sending,
   isRunning,
   sendMode,
   onChangeSendMode,
   queuedMessages,
+  editingQueuedId,
   onDispatchQueued,
   onWithdrawQueued,
+  onReorderQueued,
+  onStartEditQueued,
+  onRemoveQueued,
   configuredModels,
   sessionId,
   onManageProviders,
@@ -62,14 +71,22 @@ export function Composer({
   onChangeInput: (next: string) => void;
   attachments: AttachmentRef[];
   onRemoveAttachment: (attachmentId: string) => void;
+  quotes?: MessageQuote[];
+  onRemoveQuote?: (quoteId: string) => void;
+  editingQueuedIndex?: number | null;
+  onCancelEditQueued?: () => void;
   uploading: boolean;
   sending: boolean;
   isRunning: boolean;
   sendMode: SendMode;
   onChangeSendMode: (mode: SendMode) => void;
   queuedMessages: QueuedMessage[];
+  editingQueuedId?: string | null;
   onDispatchQueued: (itemId: string, mode: "auto" | "interrupt") => Promise<boolean>;
   onWithdrawQueued: (item: QueuedMessage) => Promise<void>;
+  onReorderQueued?: (itemId: string, targetIndex: number) => Promise<boolean>;
+  onStartEditQueued?: (item: QueuedMessage) => void;
+  onRemoveQueued?: (itemId: string) => Promise<boolean>;
   configuredModels: ModelInfo[];
   activeModel: ActiveModel | null;
   onSelectModel: (selection: SelectModelInput) => Promise<void>;
@@ -113,6 +130,11 @@ export function Composer({
   const current = findCurrentModel(configuredModels, activeModel);
   const canSend = !!input.trim() && !sending && !!current && !current.unavailableReason;
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Escape" && editingQueuedId && onCancelEditQueued) {
+      e.preventDefault();
+      onCancelEditQueued();
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       if (canSend) void onSubmit();
@@ -134,9 +156,55 @@ export function Composer({
         <QueueBar
           items={queuedMessages}
           isRunning={isRunning}
+          editingItemId={editingQueuedId}
           onDispatch={onDispatchQueued}
           onWithdraw={onWithdrawQueued}
+          onReorder={onReorderQueued}
+          onStartEdit={onStartEditQueued}
+          onRemove={onRemoveQueued}
         />
+
+        {editingQueuedIndex != null && onCancelEditQueued && (
+          <div className="coco-surface-card mb-2 flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-caption">
+            <span className="text-foreground/90">
+              正在编辑第 {editingQueuedIndex} 条排队消息 · 按 Esc 取消
+            </span>
+            <button
+              type="button"
+              onClick={onCancelEditQueued}
+              className="text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              取消编辑
+            </button>
+          </div>
+        )}
+
+        {quotes.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {quotes.map((quote) => (
+              <span
+                key={quote.id}
+                className="coco-surface-card inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-caption"
+                title={quote.text}
+              >
+                <Quote className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="max-w-[220px] truncate text-foreground/90">
+                  {quote.text.replace(/\s+/g, " ")}
+                </span>
+                {onRemoveQuote && (
+                  <button
+                    type="button"
+                    aria-label="移除引用"
+                    onClick={() => onRemoveQuote(quote.id)}
+                    className="text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
 
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5">

@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   ArchiveSessionInputSchema,
   CreateSessionInputSchema,
+  ForkSessionInputSchema,
+  PinMessageInputSchema,
   PinSessionInputSchema,
   RenameSessionInputSchema,
 } from "../types.js";
@@ -42,6 +44,22 @@ export const sessionRouter = {
     .handler(({ input, context }) =>
       context.bridge.pinSession(input.sessionId, input.pinned, context.principal),
     ),
+  pinMessage: operator
+    .input(PinMessageInputSchema)
+    .handler(({ input, context }) =>
+      context.bridge.pinMessage(input.sessionId, input.historyId, context.principal),
+    ),
+  fork: operator.input(ForkSessionInputSchema).handler(async ({ input, context }) => {
+    const res = await context.bridge.forkSession(input, context.principal);
+    context.audit?.record({
+      actorId: context.principal.actorId,
+      action: "session.fork",
+      targetUri: `coco:session:${res.sessionId}`,
+      outcome: "ok",
+      detail: { fromSessionId: input.sessionId, mode: input.mode },
+    });
+    return res;
+  }),
   delete: operator
     .input(z.object({ sessionId: z.string().min(1) }))
     .handler(async ({ input, context }) => {

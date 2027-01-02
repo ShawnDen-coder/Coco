@@ -1,6 +1,8 @@
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, Undo2 } from "lucide-react";
 import { memo, type RefObject, useCallback, useMemo, useSyncExternalStore } from "react";
 import { CocoLogo } from "@/components/CocoLogo";
+import { CollapsibleUserText } from "@/components/chat/CollapsibleUserText";
+import { MessageActions } from "@/components/chat/MessageActions";
 import {
   extractLatestPlan,
   filterVisibleToolCalls,
@@ -16,7 +18,13 @@ import {
 } from "@/genui/library";
 import { TurnTools } from "@/genui/turn-previews";
 import type { CocoState } from "@/hooks/useCoco";
-import type { ApprovalRecord, ChatMessage, ToolCallView, UiActionStateDto } from "@/lib/orpc";
+import type {
+  ApprovalRecord,
+  ChatMessage,
+  MessageQuote,
+  ToolCallView,
+  UiActionStateDto,
+} from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import {
   type CocoUIAction,
@@ -271,20 +279,66 @@ function Answer({
   );
 }
 
+function MessageQuotesList({
+  quotes,
+  onScrollToMessage,
+}: {
+  quotes: readonly MessageQuote[];
+  onScrollToMessage?: (messageId: string) => void;
+}) {
+  return (
+    <div className="mb-1.5 space-y-1">
+      {quotes.map((quote) => (
+        <button
+          key={quote.id}
+          type="button"
+          onClick={() => onScrollToMessage?.(quote.sourceMessageId)}
+          title="点击跳转到原消息"
+          className="flex w-full items-start gap-1.5 rounded-lg border-l-2 border-border bg-background/45 px-2 py-1 text-left text-caption text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground cursor-pointer"
+        >
+          <span className="line-clamp-2 min-w-0 flex-1 break-words">{quote.text}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const CompletedMessageRow = memo(function CompletedMessageRow({
   msg,
+  messages,
   sessionId,
   foldCompletedTurns,
+  isPinned,
+  isHighlighted,
+  isRunning,
   actionStates,
   invalidatedEntities,
   onAction,
+  onTogglePinMessage,
+  onQuoteMessage,
+  onScrollToMessage,
+  onFork,
+  onOpenShareImage,
 }: {
   msg: ChatMessage;
+  messages: readonly ChatMessage[];
   sessionId: string;
   foldCompletedTurns: boolean;
+  isPinned: boolean;
+  isHighlighted: boolean;
+  isRunning: boolean;
   actionStates: Record<string, UiActionStateDto>;
   invalidatedEntities: Record<string, InvalidatedEntityInfo>;
   onAction: (action: CocoUIAction) => void;
+  onTogglePinMessage?: (messageId: string, pin: boolean) => void;
+  onQuoteMessage?: (msg: ChatMessage) => void;
+  onScrollToMessage?: (messageId: string) => void;
+  onFork?: (
+    messageId: string,
+    mode: "branch" | "text",
+    options?: { beforeMessage?: boolean; prefillUserText?: string },
+  ) => void;
+  onOpenShareImage?: (messageId: string) => void;
 }) {
   const registryVersion = useSyncExternalStore(
     subscribeToolCardRegistry,
@@ -310,7 +364,14 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
 
   if (msg.role === "user") {
     return (
-      <div className="flex justify-end">
+      <div
+        className={cn(
+          "group/msg flex flex-col items-end rounded-xl transition-colors duration-300",
+          isHighlighted && "bg-indicator/10 ring-1 ring-indicator/35 p-1.5 -m-1.5",
+        )}
+        data-ui-message-id={msg.id}
+        data-ui-role="user"
+      >
         <div
           data-text-selectable
           className="coco-user-bubble max-w-[78%] rounded-xl px-3.5 py-2 text-body leading-reading tracking-reading"
@@ -320,14 +381,36 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
               动作回执：{msg.uiAction.label ?? msg.uiAction.actionType}
             </div>
           )}
-          <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+          {msg.quotes && msg.quotes.length > 0 && (
+            <MessageQuotesList quotes={msg.quotes} onScrollToMessage={onScrollToMessage} />
+          )}
+          <CollapsibleUserText text={msg.text} />
         </div>
+        {onTogglePinMessage && (
+          <MessageActions
+            msg={msg}
+            messages={messages}
+            isPinned={isPinned}
+            isRunning={isRunning}
+            onTogglePin={onTogglePinMessage}
+            onQuoteMessage={onQuoteMessage}
+            onFork={onFork}
+            onOpenShareImage={onOpenShareImage}
+          />
+        )}
       </div>
     );
   }
 
   return (
-    <div className="min-w-0" data-ui-message-id={msg.id} data-ui-role="assistant">
+    <div
+      className={cn(
+        "group/msg min-w-0 rounded-xl transition-colors duration-300",
+        isHighlighted && "bg-indicator/10 ring-1 ring-indicator/35 p-1.5 -m-1.5",
+      )}
+      data-ui-message-id={msg.id}
+      data-ui-role="assistant"
+    >
       {planSteps && <PlanCard steps={planSteps} defaultOpen={!foldCompletedTurns} />}
       {(msg.thinking || visibleTools.length > 0) &&
         (foldCompletedTurns ? (
@@ -355,6 +438,18 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
         invalidatedEntities={invalidatedEntities}
         onAction={onAction}
       />
+      {onTogglePinMessage && (
+        <MessageActions
+          msg={msg}
+          messages={messages}
+          isPinned={isPinned}
+          isRunning={isRunning}
+          onTogglePin={onTogglePinMessage}
+          onQuoteMessage={onQuoteMessage}
+          onFork={onFork}
+          onOpenShareImage={onOpenShareImage}
+        />
+      )}
     </div>
   );
 });
@@ -364,7 +459,9 @@ export function MessageTranscript({
   isRunning,
   fullWidth,
   foldCompletedTurns,
+  topPaddingPx = 56,
   bottomPaddingPx = 120,
+  highlightedMessageId,
   scrollContainerRef,
   endRef,
   onScroll,
@@ -372,12 +469,21 @@ export function MessageTranscript({
   onResolveApproval,
   onEditScheduleDraft,
   onContinueAfterRestart,
+  onRetryLastFailed,
+  onEditLastFailed,
+  onTogglePinMessage,
+  onQuoteMessage,
+  onScrollToMessage,
+  onFork,
+  onOpenShareImage,
 }: {
   state: CocoState;
   isRunning: boolean;
   fullWidth: boolean;
   foldCompletedTurns: boolean;
+  topPaddingPx?: number;
   bottomPaddingPx?: number;
+  highlightedMessageId?: string | null;
   scrollContainerRef: RefObject<HTMLElement | null>;
   endRef: RefObject<HTMLDivElement | null>;
   onScroll: () => void;
@@ -385,6 +491,17 @@ export function MessageTranscript({
   onResolveApproval: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
   onEditScheduleDraft?: (approval: ApprovalRecord) => void;
   onContinueAfterRestart: () => void;
+  onRetryLastFailed?: () => void;
+  onEditLastFailed?: () => void;
+  onTogglePinMessage?: (messageId: string, pin: boolean) => void;
+  onQuoteMessage?: (msg: ChatMessage) => void;
+  onScrollToMessage?: (messageId: string) => void;
+  onFork?: (
+    messageId: string,
+    mode: "branch" | "text",
+    options?: { beforeMessage?: boolean; prefillUserText?: string },
+  ) => void;
+  onOpenShareImage?: (messageId: string) => void;
 }) {
   const registryVersion = useSyncExternalStore(
     subscribeToolCardRegistry,
@@ -428,8 +545,8 @@ export function MessageTranscript({
     <main
       ref={scrollContainerRef}
       onScroll={onScroll}
-      style={{ paddingBottom: `${bottomPaddingPx}px` }}
-      className="min-h-0 flex-1 overflow-y-auto px-4 pt-14 sm:px-8"
+      style={{ paddingTop: `${topPaddingPx}px`, paddingBottom: `${bottomPaddingPx}px` }}
+      className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-8"
     >
       <div
         className={cn(
@@ -460,11 +577,23 @@ export function MessageTranscript({
           <CompletedMessageRow
             key={msg.id}
             msg={msg}
+            messages={state.messages}
             sessionId={state.sessionId}
             foldCompletedTurns={foldCompletedTurns}
+            isPinned={Boolean(
+              state.pinnedHistoryId &&
+                (state.pinnedHistoryId === msg.id || state.pinnedHistoryId === msg.leafEntryId),
+            )}
+            isHighlighted={highlightedMessageId === msg.id}
+            isRunning={isRunning}
             actionStates={state.uiActionStates}
             invalidatedEntities={state.invalidatedEntities}
             onAction={onAction}
+            onTogglePinMessage={onTogglePinMessage}
+            onQuoteMessage={onQuoteMessage}
+            onScrollToMessage={onScrollToMessage}
+            onFork={onFork}
+            onOpenShareImage={onOpenShareImage}
           />
         ))}
 
@@ -525,6 +654,30 @@ export function MessageTranscript({
                 <RotateCcw className="h-3 w-3" />
                 继续
               </button>
+            )}
+            {state.lastTurnFailure.reason !== "interrupted_by_restart" && (
+              <div className="flex shrink-0 items-center gap-1.5">
+                {onEditLastFailed && (
+                  <button
+                    type="button"
+                    onClick={onEditLastFailed}
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-caption font-medium text-amber-800 transition-colors hover:bg-amber-500/25 dark:text-amber-200 cursor-pointer"
+                  >
+                    <Undo2 className="h-3 w-3" />
+                    返回编辑
+                  </button>
+                )}
+                {onRetryLastFailed && (
+                  <button
+                    type="button"
+                    onClick={onRetryLastFailed}
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-500/25 px-2.5 py-1 text-caption font-medium text-amber-900 transition-colors hover:bg-amber-500/35 dark:text-amber-100 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    重试
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}

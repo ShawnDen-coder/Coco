@@ -7,7 +7,7 @@ import {
   extractTextContent,
   extractToolResultMetadata,
   normalizeMessages,
-  stripUiActionMarker,
+  stripMessageMarkers,
   summarizeToolArgs,
 } from "../messages.js";
 import type {
@@ -41,14 +41,18 @@ export function toQueuedDto(item: TrackedQueuedMessage): QueuedMessage {
     mode: item.mode,
     paused: item.paused,
     createdAt: item.createdAt,
-    uiAction: item.uiAction,
+    ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
+    ...(item.uiAction ? { uiAction: item.uiAction } : {}),
+    ...(item.quotes?.length ? { quotes: item.quotes } : {}),
+    ...(item.model ? { model: item.model } : {}),
+    ...(item.attachmentNames?.length ? { attachmentNames: item.attachmentNames } : {}),
   };
 }
 
 export function deriveSessionTitle(customTitle?: string, firstMessage?: string): string {
   const explicit = customTitle?.trim();
   if (explicit) return explicit;
-  const cleaned = stripUiActionMarker(firstMessage ?? "")
+  const cleaned = stripMessageMarkers(firstMessage ?? "")
     .replace(/\s+/g, " ")
     .trim();
   if (!cleaned) return DEFAULT_SESSION_TITLE;
@@ -73,6 +77,9 @@ export function buildSummaryFromSlot(slot: SessionSlot, meta: SessionMetaStore):
     title: deriveSessionTitle(slot.customTitle, slot.firstMessage),
     customTitle: slot.customTitle,
     groupId: entry.groupId,
+    ...(entry.parentSessionId ? { parentSessionId: entry.parentSessionId } : {}),
+    ...(entry.placement ? { placement: entry.placement } : {}),
+    ...(entry.forkedFromSessionId ? { forkedFromSessionId: entry.forkedFromSessionId } : {}),
     status: slot.status,
     archived: Boolean(entry.archived),
     pinned: Boolean(entry.pinned),
@@ -95,6 +102,9 @@ export function buildSummaryFromDisk(info: SessionInfo, meta: SessionMetaStore):
     title: deriveSessionTitle(info.name, info.firstMessage),
     customTitle: info.name,
     groupId: entry.groupId,
+    ...(entry.parentSessionId ? { parentSessionId: entry.parentSessionId } : {}),
+    ...(entry.placement ? { placement: entry.placement } : {}),
+    ...(entry.forkedFromSessionId ? { forkedFromSessionId: entry.forkedFromSessionId } : {}),
     status: "idle",
     archived: Boolean(entry.archived),
     pinned: Boolean(entry.pinned),
@@ -320,7 +330,8 @@ export function handlePiSessionEvent(
             id: delivered.id,
             role: "user",
             text: delivered.text,
-            uiAction: delivered.uiAction,
+            ...(delivered.uiAction ? { uiAction: delivered.uiAction } : {}),
+            ...(delivered.quotes?.length ? { quotes: delivered.quotes } : {}),
             timestamp: nowIso(),
           };
           slot.updatedAt = userMessage.timestamp;
