@@ -1,4 +1,4 @@
-import { ArrowUpDown, ChevronRight, Clock, ListFilter, Plus, Search, User } from "lucide-react";
+import { ArrowUpDown, ChevronRight, Clock, ListFilter, Search, User } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PanelEmptyState } from "@/components/PanelLayout";
 import { Badge } from "@/components/ui/badge";
@@ -53,7 +53,6 @@ export function JobListView({
   onClearQuery,
   onSelectJob,
   onToggleEnabled,
-  onCreateJob,
 }: {
   jobs: JobSummaryDto[];
   runs: JobRunSummaryDto[];
@@ -64,7 +63,6 @@ export function JobListView({
   onClearQuery: () => void;
   onSelectJob: (jobId: string) => void;
   onToggleEnabled: (job: JobSummaryDto, nextEnabled: boolean) => void;
-  onCreateJob?: () => void;
 }) {
   const [ownerFilter, setOwnerFilter] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<JobStatusFilter>("all");
@@ -102,15 +100,7 @@ export function JobListView({
       <PanelEmptyState
         icon={Clock}
         title="暂无定时任务"
-        description="设置提示词与执行时间，让 Coco 自动帮你跑任务。"
-        action={
-          onCreateJob ? (
-            <Button type="button" variant="primary" size="sm" onClick={onCreateJob}>
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              新建定时任务
-            </Button>
-          ) : undefined
-        }
+        description="点击右上角 + 或在对话中直接创建。"
       />
     );
   }

@@ -429,7 +429,6 @@ export function SchedulesPanel({
               onClearQuery={() => setJobQuery("")}
               onSelectJob={handleOpenJob}
               onToggleEnabled={(job, nextEnabled) => void handleToggleEnabled(job, nextEnabled)}
-              onCreateJob={handleOpenCreate}
             />
           ) : (
             <RunQueueView
