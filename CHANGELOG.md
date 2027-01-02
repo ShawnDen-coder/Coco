@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.13.0](https://github.com/ShawnDen-coder/Coco/compare/36fd7d8825ddec656c62b02ae59ef4011b0f399c..v0.13.0) - 2027-01-02
+#### Features
+- (**chat**) add PlanCard step checklist and categorized process summary - ([36fd7d8](https://github.com/ShawnDen-coder/Coco/commit/36fd7d8825ddec656c62b02ae59ef4011b0f399c)) - ShawnDeng-code
+#### Style
+- (**chat**) refine PlanCard in-progress pie indicator and step hierarchy - ([42b876e](https://github.com/ShawnDen-coder/Coco/commit/42b876ea391655ed118db9af2e00ee163fbd010b)) - ShawnDeng-code
+
+- - -
+
 ## [v0.12.0](https://github.com/ShawnDen-coder/Coco/compare/1df093bee0231f5c9f3c51ffdc9fb920538664a3..v0.12.0) - 2027-01-01
 #### Features
 - (**genui**) add dev-only CocoGenUIDevtools for UI provenance and debugging (#36) - ([d189bfc](https://github.com/ShawnDen-coder/Coco/commit/d189bfc4ddcd85fce2ee400cce3a5b490e93a51b)) - shawndeng
