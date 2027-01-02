@@ -128,6 +128,7 @@ export function PreferencesPane({
   onChangeAppPrefs,
   sidebarPrefs,
   onChangeSidebarPrefs,
+  onOpenExtensions,
 }: {
   theme: ThemePreference;
   onChangeTheme: (next: ThemePreference) => void;
@@ -135,6 +136,7 @@ export function PreferencesPane({
   onChangeAppPrefs: (next: AppPreferences) => void;
   sidebarPrefs: SidebarPreferences;
   onChangeSidebarPrefs: (next: SidebarPreferences) => void;
+  onOpenExtensions?: () => void;
 }) {
   const navItems = orderByIds(getAllSidebarNavItems(), sidebarPrefs.navOrder);
   const sections = orderByIds(getAllSidebarSections(), sidebarPrefs.sectionOrder);
@@ -406,7 +408,7 @@ export function PreferencesPane({
         </ul>
       </SettingSection>
 
-      <VaultSection />
+      <VaultSection onOpenExtensions={onOpenExtensions} />
 
       <div>
         <button

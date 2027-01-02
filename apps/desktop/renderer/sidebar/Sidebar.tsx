@@ -649,7 +649,7 @@ export function Sidebar({
                       const ungroupedId = "ungrouped_sessions";
                       const ungroupedCollapsed = prefs.collapsedSectionIds.includes(ungroupedId);
                       return (
-                        <div className="space-y-1">
+                        <div className="mt-2 space-y-1">
                           <div className="group/folder flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-sidebar-hover">
                             <button
                               type="button"

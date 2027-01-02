@@ -1,4 +1,6 @@
 import {
+  AlertCircle,
+  AlertTriangle,
   Archive,
   ArchiveRestore,
   Check,
@@ -167,28 +169,34 @@ export function SessionRow({
             <span
               role="img"
               aria-label="运行中断"
-              className="inline-flex h-2 w-2 rounded-full bg-warning"
               title={`运行中断：${session.lastTurnFailure.message}`}
-            />
+              className="inline-flex h-3 w-3 shrink-0 items-center justify-center text-warning"
+            >
+              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+            </span>
           ) : (
             <span
               role="img"
               aria-label="任务失败"
-              className="inline-flex h-2 w-2 rounded-full bg-destructive"
               title={`任务失败：${session.lastTurnFailure.message}`}
-            />
+              className="inline-flex h-3 w-3 shrink-0 items-center justify-center text-destructive"
+            >
+              <AlertCircle className="h-3 w-3" aria-hidden="true" />
+            </span>
           )
         ) : session.lastTurnAttention ? (
           <span
             role="img"
             aria-label={session.lastTurnAttention.kind === "blocked" ? "任务受阻" : "含工具失败"}
-            className="inline-flex h-2 w-2 rounded-full bg-warning"
             title={
               session.lastTurnAttention.kind === "blocked"
                 ? `任务受阻：${session.lastTurnAttention.message}`
                 : session.lastTurnAttention.message
             }
-          />
+            className="inline-flex h-3 w-3 shrink-0 items-center justify-center text-warning"
+          >
+            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+          </span>
         ) : session.unread && !active ? (
           <span
             role="img"

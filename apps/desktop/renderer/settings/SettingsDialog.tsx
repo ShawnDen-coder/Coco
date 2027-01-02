@@ -220,6 +220,7 @@ export function SettingsDialog({
                 onChangeAppPrefs={onChangeAppPrefs}
                 sidebarPrefs={sidebarPrefs}
                 onChangeSidebarPrefs={onChangeSidebarPrefs}
+                onOpenExtensions={() => setDestination("extensions")}
               />
             )}
             {activeTab === "providers" && <ProvidersSettingsPane onChanged={onProvidersChanged} />}
