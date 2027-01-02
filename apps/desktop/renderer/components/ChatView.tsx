@@ -52,6 +52,11 @@ import { createRpcActionHandlers } from "@/lib/rpc-action-handlers";
 import { readSessionMcpSelection, writeSessionMcpSelection } from "@/lib/session-mcp";
 import { applyThemePreference, readThemePreference, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import {
+  getAllInspectorTabs,
+  getInspectorTabRegistryVersion,
+  subscribeInspectorTabRegistry,
+} from "@/plugins/inspector-registry";
 import type { ViewEntry } from "@/renderers/block-types";
 import type { SettingsDestination } from "@/settings/destination";
 import {
@@ -935,6 +940,10 @@ export function ChatView({
   );
 
   const sidebarVersion = useSyncExternalStore(subscribeSidebarRegistry, getSidebarRegistryVersion);
+  const inspectorTabVersion = useSyncExternalStore(
+    subscribeInspectorTabRegistry,
+    getInspectorTabRegistryVersion,
+  );
   const activeNavItem = useMemo(() => {
     void sidebarVersion;
     if (activeView === "chat") return undefined;
@@ -949,9 +958,13 @@ export function ChatView({
     state.activeTools.length > 0 ||
     state.pendingApprovals.length > 0 ||
     isRunning;
+  const hasPluginInspectorTabs = useMemo(() => {
+    void inspectorTabVersion;
+    return getAllInspectorTabs().length > 0;
+  }, [inspectorTabVersion]);
   const showInspectorToggle =
     activeView === "chat" &&
-    hasSessionContent &&
+    (hasSessionContent || hasPluginInspectorTabs) &&
     (!pluginView || pluginView.view.presentation === "inline");
   const isInspectorVisible = inspectorOpen && activeView === "chat";
   const bannerError = state.error || uploadError || actionError;
@@ -1199,6 +1212,19 @@ export function ChatView({
         state={state}
         onPinSession={onPinSession}
         onArchiveSession={onArchiveSession}
+        onSendPrompt={(text) => {
+          setActiveView("chat");
+          void onSend(text, {
+            mode: isRunning ? sendMode : "auto",
+            enabledMcpServers,
+          });
+        }}
+        onSelectView={(nextView) => {
+          setActiveView(nextView);
+          setUploadError(null);
+          setActionError(null);
+          clearDrag();
+        }}
       />
 
       <CommandSearchDialog

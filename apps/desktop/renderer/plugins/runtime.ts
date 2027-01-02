@@ -12,6 +12,10 @@ import {
   type WebPluginFacet,
 } from "./loader";
 
+const LazyOpenUIBlock = React.lazy(() =>
+  import("@/genui/OpenUIBlock").then((m) => ({ default: m.OpenUIBlock })),
+);
+
 export interface WebPluginLoadIssue {
   name: string;
   version: string;
@@ -140,6 +144,20 @@ export async function loadInstalledWebPlugins(options?: {
               pluginName: descriptor.name,
               dependencyId,
             }),
+          renderOpenUI: (code, options) =>
+            React.createElement(
+              React.Suspense,
+              { fallback: null },
+              React.createElement(LazyOpenUIBlock, {
+                lang: "openui",
+                code,
+                closed: true,
+                messageId: options?.messageId ?? `${descriptor.name}-openui`,
+                blockIndex: 0,
+                sessionId: options?.sessionId ?? descriptor.name,
+                onAction: () => {},
+              }),
+            ),
           openui: {
             defineComponent,
             z,

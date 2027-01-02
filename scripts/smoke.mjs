@@ -511,11 +511,18 @@ try {
     assert.equal(await form.count(), 0);
     for (const [index, expected] of ["示例新任务", "历史候选"].entries()) {
       await createLinks.nth(index).press("Enter");
-      await form.locator("input").first().waitFor({ timeout: 6000 });
-      await form.locator("input").evaluateAll((inputs, expected) => {
-        if (!inputs.some((input) => input.value === expected))
-          throw Error("Missing candidate field");
-      }, expected);
+      const deadline = Date.now() + 6000;
+      while (true) {
+        const matched = await form
+          .locator("input")
+          .evaluateAll(
+            (inputs, expected) => inputs.some((input) => input.value === expected),
+            expected,
+          );
+        if (matched) break;
+        if (Date.now() > deadline) throw Error("Missing candidate field");
+        await page.waitForTimeout(50);
+      }
       assert(await form.getByRole("button", { name: "确认创建" }).isDisabled());
       const refresh = form.getByRole("button", { name: "刷新字段" });
       const closeForm = form.getByRole("button", { name: "收起核对并创建" });

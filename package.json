@@ -30,7 +30,7 @@
     "plugin:build": "node scripts/build-plugins.mjs",
     "plugin:watch": "node scripts/build-plugins.mjs --watch",
     "plugin:check": "node scripts/check-plugin.mjs",
-    "plugin:check:all": "node scripts/check-plugin.mjs packages/plugin-shotgrid && node scripts/check-plugin.mjs examples/plugin-hello-ts && node scripts/check-plugin.mjs packages/plugin-weather && node scripts/check-plugin.mjs packages/plugin-planner && node scripts/check-plugin.mjs examples/plugin-hello && node scripts/check-plugin.mjs examples/plugin-mcp-hooks-demo",
+    "plugin:check:all": "node scripts/check-plugin.mjs packages/plugin-shotgrid && node scripts/check-plugin.mjs examples/plugin-hello-ts && node scripts/check-plugin.mjs packages/plugin-weather && node scripts/check-plugin.mjs packages/plugin-planner && node scripts/check-plugin.mjs packages/plugin-dashboard && node scripts/check-plugin.mjs examples/plugin-hello && node scripts/check-plugin.mjs examples/plugin-mcp-hooks-demo",
     "plugin:lock": "node scripts/plugin-lock.mjs",
     "plugin:test": "pnpm plugin:build && node --test packages/*/tests/*.test.mjs examples/plugin-*/tests/*.test.mjs apps/desktop/tests/plugin-*.test.mjs",
     "eval:genui": "node scripts/eval-genui.mjs",

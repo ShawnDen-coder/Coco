@@ -1,0 +1,27 @@
+{
+  "name": "@coco/plugin-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Folder-organized .board dashboards with curved folder tiles, floating Bento canvas, and right-panel Bento tabs.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node ../../scripts/build-plugins.mjs .",
+    "dev": "node ../../scripts/build-plugins.mjs . --watch",
+    "test": "pnpm build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@coco/plugin-sdk": "workspace:*",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.9.0"
+  },
+  "exports": {
+    "./contract": "./dist/contract.js",
+    "./server": "./dist/server.js",
+    "./web": "./dist/web.js"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

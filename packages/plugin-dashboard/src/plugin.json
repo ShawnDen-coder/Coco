@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "studio.dashboard",
+  "version": "0.1.0",
+  "displayName": "看板",
+  "description": "按文件夹管理 .board 看板文件，支持双击浮窗 Bento 画布、拖拽归类与右侧栏实时搭建。",
+  "extensions": {
+    "com.coco.desktop": {
+      "capabilities": {
+        "contract": "./contract.js",
+        "server": "./server.js",
+        "web": "./web.js"
+      },
+      "permissions": {
+        "commands": [],
+        "toolsets": ["dashboard"]
+      }
+    }
+  }
+}
