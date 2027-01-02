@@ -617,6 +617,14 @@ export class CocoBridge {
     return { ok: true };
   }
 
+  markSessionUnread(sessionId: string): void {
+    const slot = this.slots.get(sessionId);
+    this.meta.set(sessionId, { unread: true });
+    if (slot) {
+      this.emitSessionUpdated(slot);
+    }
+  }
+
   async renameSession(
     sessionId: string,
     title: string,
@@ -1204,10 +1212,14 @@ export class CocoBridge {
     return { ok: res.accepted || res.dispatch === "duplicate", dispatch: res.dispatch };
   }
 
-  notifyPersistentApprovalSettled(approvalId: string, approved: boolean): void {
+  notifyPersistentApprovalSettled(
+    approvalId: string,
+    approved: boolean,
+    appliedJobId?: string,
+  ): void {
     for (const slot of this.slots.values()) {
       if (slot.pendingUiApprovals.has(approvalId)) {
-        slot.uiBridge?.notifySettled(approvalId, approved);
+        slot.uiBridge?.notifySettled(approvalId, approved, appliedJobId);
       }
     }
   }

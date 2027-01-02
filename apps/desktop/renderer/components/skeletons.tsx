@@ -133,14 +133,15 @@ export function DataTableSkeleton({ rows = 4 }: { rows?: number }) {
 
 export function SchedulesPanelSkeleton() {
   return (
-    <div className="space-y-6" role="status" aria-label="正在加载定时任务">
-      <div className="space-y-2">
-        <Skeleton className="h-3 w-20" />
-        <PanelListSkeleton rows={2} />
+    <div className="space-y-5" role="status" aria-label="正在加载定时任务">
+      <div className="flex items-center gap-5 border-b border-border/60 pb-2.5">
+        <Skeleton className="h-4 w-12" />
+        <Skeleton className="h-4 w-16" />
       </div>
-      <div className="space-y-2">
-        <Skeleton className="h-3 w-24" />
-        <DataTableSkeleton rows={3} />
+      <Skeleton className="h-8 w-56 rounded-lg" />
+      <div className="space-y-1.5">
+        <Skeleton className="mx-1 h-3 w-14" />
+        <PanelListSkeleton rows={3} />
       </div>
     </div>
   );

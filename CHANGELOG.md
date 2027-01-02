@@ -2,6 +2,20 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.14.0](https://github.com/ShawnDen-coder/Coco/compare/826dcb75c582773daba3795e698976f30933526b..v0.14.0) - 2027-01-02
+#### Features
+- (**scheduler**) redesign prompt-based schedules panel and chat creation flow - ([826dcb7](https://github.com/ShawnDen-coder/Coco/commit/826dcb75c582773daba3795e698976f30933526b)) - ShawnDeng-code
+- (**schedules**) center RunQueueView empty state with sleeping Coco - ([47e7716](https://github.com/ShawnDen-coder/Coco/commit/47e771688689214bf624ce0d0e2f85dfa7ab88c4)) - ShawnDeng-code
+- (**schedules**) center empty state with sleeping Coco and add job pagination - ([7fe2515](https://github.com/ShawnDen-coder/Coco/commit/7fe2515fe662a4208f5c00012d64579edd457e90)) - ShawnDeng-code
+#### Bug Fixes
+- (**smoke**) retry smokeRpc calls when stream reconnect closes port - ([d8b7fa5](https://github.com/ShawnDen-coder/Coco/commit/d8b7fa5e2b4084c51a98bf23d769525c0293da3d)) - ShawnDeng-code
+#### Refactoring
+- (**schedules**) remove duplicate create button from empty state - ([60e418d](https://github.com/ShawnDen-coder/Coco/commit/60e418d0e9970c117477fa160a4dfac0c1165b68)) - ShawnDeng-code
+#### Style
+- (**ui**) simplify PanelEmptyState and refine schedule empty copy - ([178c034](https://github.com/ShawnDen-coder/Coco/commit/178c034d0a29f4cdf26781449eb616b7ddd5221e)) - ShawnDeng-code
+
+- - -
+
 ## [v0.13.0](https://github.com/ShawnDen-coder/Coco/compare/36fd7d8825ddec656c62b02ae59ef4011b0f399c..v0.13.0) - 2027-01-02
 #### Features
 - (**chat**) add PlanCard step checklist and categorized process summary - ([36fd7d8](https://github.com/ShawnDen-coder/Coco/commit/36fd7d8825ddec656c62b02ae59ef4011b0f399c)) - ShawnDeng-code

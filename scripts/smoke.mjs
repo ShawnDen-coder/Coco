@@ -338,21 +338,53 @@ try {
   await attachSmokeClient();
   await page.evaluate(async (installShotGrid) => {
     const rpc = globalThis.smokeRpc;
-    const plugins = await rpc.plugin.list();
+    // The app's live useCocoStream reconnects on STREAM_INITIAL_RETRY_MS (1s) and
+    // can reclaim the single runtime MessagePort mid-sequence while smokeRpc installs
+    // bundled plugins. Only retry explicit port-close AbortErrors and re-check state
+    // before installing so writes are never replayed blindly.
+    const isPortClosedAbort = (error) =>
+      error?.name === "AbortError" &&
+      /AsyncIdQueue.*closed or aborted/i.test(String(error.message));
+    const retryRead = async (fn) => {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          return await fn();
+        } catch (error) {
+          if (!isPortClosedAbort(error) || attempt === 3) throw error;
+        }
+      }
+    };
+    const ensureInstalled = async (name, dir) => {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const current = await retryRead(() => rpc.plugin.list());
+        if (current.installed.some((p) => p.name === name)) return;
+        try {
+          await rpc.plugin.install({ dir });
+          return;
+        } catch (error) {
+          if (!isPortClosedAbort(error) || attempt === 3) throw error;
+        }
+      }
+    };
+    const plugins = await retryRead(() => rpc.plugin.list());
     const weather = plugins.available.find((p) => p.name === "studio.weather");
     if (!weather) throw new Error("Bundled Weather plugin missing");
-    try {
-      await rpc.plugin.install({ dir: `${weather.sourceDir}/..` });
-      throw new Error("arbitrary plugin directory accepted");
-    } catch (error) {
-      if (error.code !== "BAD_REQUEST") throw error;
-    }
-    await rpc.plugin.install({ dir: weather.sourceDir });
+    await retryRead(async () => {
+      try {
+        await rpc.plugin.install({ dir: `${weather.sourceDir}/..` });
+        throw new Error("arbitrary plugin directory accepted");
+      } catch (error) {
+        if (error.code === "BAD_REQUEST") return;
+        throw error;
+      }
+    });
+    await ensureInstalled("studio.weather", weather.sourceDir);
     if (installShotGrid) {
       const sg = plugins.available.find((p) => p.name === "studio.shotgrid");
-      await rpc.plugin.install({ dir: sg.sourceDir });
+      if (!sg) throw new Error("Bundled ShotGrid plugin missing");
+      await ensureInstalled("studio.shotgrid", sg.sourceDir);
     }
-    const [plugin] = await rpc.plugin.webList();
+    const [plugin] = await retryRead(() => rpc.plugin.webList());
     if (!plugin.entryUrl.startsWith("coco://app/plugins/")) throw new Error(plugin.entryUrl);
     await import(plugin.entryUrl);
     for (const path of ["server.js", "server/forecast.js", "plugin.json"]) {

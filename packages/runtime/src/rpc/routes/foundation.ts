@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { MAX_LIST_LIMIT, MAX_RUN_LIST_LIMIT } from "../../constants.js";
+import {
+  MisfirePolicySchema,
+  ScheduledModelSchema,
+  ScheduleTargetModeSchema,
+  ScheduleTriggerSchema,
+} from "../../types/primitives.js";
 import { base, operator, requireDep } from "./shared.js";
 
 export const connectorRouter = {
@@ -36,6 +42,91 @@ export const schedulerRouter = {
         .optional(),
     )
     .handler(({ input, context }) => context.scheduler?.listRuns(input?.jobId, input?.limit) ?? []),
+  upsertJob: operator
+    .input(
+      z.object({
+        jobId: z.string().trim().min(1).max(120).optional(),
+        approvalId: z.string().trim().min(1).optional(),
+        title: z.string().trim().min(1).max(120),
+        prompt: z.string().trim().min(1).max(20_000),
+        model: ScheduledModelSchema.nullable().optional(),
+        targetMode: ScheduleTargetModeSchema.default("new_session"),
+        targetSessionId: z.string().trim().min(1).nullable().optional(),
+        trigger: ScheduleTriggerSchema,
+        misfirePolicy: MisfirePolicySchema,
+        enabled: z.boolean().optional(),
+        staleAfterMs: z.number().int().positive().optional(),
+      }),
+    )
+    .handler(({ input, context }) => {
+      const scheduler = requireDep(context.scheduler, "Scheduler");
+      const existing = input.jobId
+        ? scheduler.listJobs().find((j) => j.jobId === input.jobId)
+        : undefined;
+      const pendingApproval =
+        input.approvalId && context.approvals ? context.approvals.get(input.approvalId) : null;
+      const job = scheduler.upsertJob({
+        jobId: input.jobId,
+        title: input.title,
+        prompt: input.prompt,
+        model: input.model ?? null,
+        targetMode: input.targetMode,
+        targetSessionId: input.targetSessionId ?? null,
+        ownerActorId: existing?.ownerActorId ?? context.principal.actorId,
+        trigger: input.trigger,
+        misfirePolicy: input.misfirePolicy,
+        enabled: input.enabled ?? existing?.enabled ?? true,
+        staleAfterMs: input.staleAfterMs ?? existing?.staleAfterMs,
+      });
+      if (
+        input.approvalId &&
+        context.approvals &&
+        pendingApproval &&
+        pendingApproval.kind === "schedule_change" &&
+        pendingApproval.status === "pending"
+      ) {
+        context.approvals.resolve({
+          approvalId: pendingApproval.approvalId,
+          targetScope: pendingApproval.targetScope,
+          decision: "approve",
+          expectedCanonicalArgsHash: pendingApproval.canonicalArgsHash,
+          actor: context.principal,
+        });
+        context.bridge.notifyPersistentApprovalSettled(pendingApproval.approvalId, true, job.jobId);
+      }
+      context.audit?.record({
+        actorId: context.principal.actorId,
+        ownerActorId: job.ownerActorId,
+        action: "scheduler.upsertJob",
+        targetUri: `coco:job:${job.jobId}`,
+        outcome: "ok",
+        ...(input.approvalId ? { approvalId: input.approvalId } : {}),
+        detail: {
+          title: job.title,
+          targetMode: job.targetMode,
+          targetSessionId: job.targetSessionId,
+          trigger: job.trigger,
+          misfirePolicy: job.misfirePolicy,
+          enabled: job.enabled,
+          created: !existing,
+        },
+      });
+      return job;
+    }),
+  deleteJob: operator
+    .input(z.object({ jobId: z.string().min(1) }))
+    .handler(({ input, context }) => {
+      const deleted = requireDep(context.scheduler, "Scheduler").deleteJob(input.jobId);
+      context.audit?.record({
+        actorId: context.principal.actorId,
+        ownerActorId: deleted.ownerActorId,
+        action: "scheduler.deleteJob",
+        targetUri: `coco:job:${deleted.jobId}`,
+        outcome: "ok",
+        detail: { title: deleted.title },
+      });
+      return { jobId: deleted.jobId, deleted: true as const };
+    }),
   triggerManual: operator
     .input(z.object({ jobId: z.string().min(1) }))
     .handler(({ input, context }) =>

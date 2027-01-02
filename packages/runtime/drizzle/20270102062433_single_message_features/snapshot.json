@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "20a286e4-6886-4fe8-9356-3b84bfa76b1a",
+  "id": "428db6a1-fcb9-4824-b661-b1e48805f9da",
   "prevIds": [
-    "70335a8e-5774-45d1-a48e-709e69a8cf44"
+    "bc0eafd7-84a9-46d5-8e0b-b2611317d3e6"
   ],
   "ddl": [
     {
@@ -1598,6 +1598,16 @@
     },
     {
       "table": "job_runs",
+      "name": "session_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "job_runs",
       "name": "scheduled_for",
       "type": "text",
       "notNull": true,
@@ -1698,9 +1708,29 @@
     },
     {
       "table": "jobs",
-      "name": "operation_id",
+      "name": "title",
       "type": "text",
       "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "jobs",
+      "name": "prompt",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "jobs",
+      "name": "model_json",
+      "type": "text",
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -1708,7 +1738,17 @@
     },
     {
       "table": "jobs",
-      "name": "extension_id",
+      "name": "target_mode",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'new_session'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "jobs",
+      "name": "target_session_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -1721,16 +1761,6 @@
       "name": "owner_actor_id",
       "type": "text",
       "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "jobs",
-      "name": "grant_id",
-      "type": "text",
-      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,

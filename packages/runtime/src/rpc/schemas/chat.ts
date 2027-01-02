@@ -6,12 +6,14 @@ import {
   type PlanStep,
   PlanStepSchema,
   type PlanStepStatus,
+  type ScheduleDraft,
+  ScheduleDraftSchema,
   StepOutcomeSchema,
   ToolUiHintSchema,
 } from "../../types/primitives.js";
 import { UiActionStateDtoSchema } from "./domain.js";
 
-export type { PlanStep, PlanStepStatus };
+export type { PlanStep, PlanStepStatus, ScheduleDraft };
 
 export const ClientCapabilitiesSchema = z.object({
   genui: z.enum(["openui", "none"]).default("none"),
@@ -79,6 +81,7 @@ export const ApprovalRecordSchema = z.object({
   riskLevel: z.enum(["medium", "high"]),
   preview: z.string(),
   expiresAt: z.string(),
+  scheduleDraft: ScheduleDraftSchema.optional(),
 });
 export type ApprovalRecord = z.infer<typeof ApprovalRecordSchema>;
 

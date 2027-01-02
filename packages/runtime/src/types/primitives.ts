@@ -66,6 +66,30 @@ export const ScheduleTriggerSchema = z.discriminatedUnion("type", [
 ]);
 export type ScheduleTrigger = z.infer<typeof ScheduleTriggerSchema>;
 
+export const ScheduleTargetModeSchema = z.enum(["new_session", "existing_session"]);
+export type ScheduleTargetMode = z.infer<typeof ScheduleTargetModeSchema>;
+
+export const ScheduledModelSchema = z.object({
+  connectionId: z.string().optional(),
+  provider: z.string().min(1),
+  modelId: z.string().min(1),
+  thinkingLevel: z.string().optional(),
+});
+export type ScheduledModel = z.infer<typeof ScheduledModelSchema>;
+
+export const ScheduleDraftSchema = z.object({
+  mode: z.enum(["create", "update"]),
+  jobId: z.string().optional(),
+  title: z.string(),
+  prompt: z.string(),
+  model: ScheduledModelSchema.nullable().optional(),
+  targetMode: ScheduleTargetModeSchema,
+  targetSessionId: z.string().nullable().optional(),
+  trigger: ScheduleTriggerSchema,
+  enabled: z.boolean().optional(),
+});
+export type ScheduleDraft = z.infer<typeof ScheduleDraftSchema>;
+
 export const MisfirePolicySchema = z.enum(["skip", "coalesce", "catch_up"]);
 export type MisfirePolicy = z.infer<typeof MisfirePolicySchema>;
 

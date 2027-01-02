@@ -664,11 +664,14 @@ export function PinnedToolOutputCard({ tool, onAction }: ToolCardProps) {
 export function ApprovalCard({
   approval,
   onDecision,
+  onEditScheduleDraft,
 }: {
   approval: ApprovalRecord;
   onDecision: (approvalId: string, decision: "approve" | "deny") => Promise<void> | void;
+  onEditScheduleDraft?: (approval: ApprovalRecord) => void;
 }) {
   const [submitting, setSubmitting] = useState(false);
+  const hasDraft = Boolean(approval.scheduleDraft && onEditScheduleDraft);
 
   const handle = async (decision: "approve" | "deny") => {
     setSubmitting(true);
@@ -683,10 +686,14 @@ export function ApprovalCard({
     <Card className="my-2.5 border-amber-500/35 bg-amber-500/10 p-4">
       <div className="mb-2 flex items-center gap-2">
         <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-        <span className="text-body font-medium">需要人工审批：{approval.toolName}</span>
-        <Badge tone={approval.riskLevel === "high" ? "danger" : "warning"}>
-          {approval.riskLevel === "high" ? "高风险" : "敏感操作"}
-        </Badge>
+        <span className="text-body font-medium">
+          {hasDraft ? approval.toolName : `需要人工审批：${approval.toolName}`}
+        </span>
+        {!hasDraft && (
+          <Badge tone={approval.riskLevel === "high" ? "danger" : "warning"}>
+            {approval.riskLevel === "high" ? "高风险" : "敏感操作"}
+          </Badge>
+        )}
       </div>
       <pre
         data-text-selectable
@@ -698,7 +705,17 @@ export function ApprovalCard({
         <span className="text-caption text-muted-foreground">
           超时自动拒绝：{new Date(approval.expiresAt).toLocaleTimeString()}
         </span>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {hasDraft && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={submitting}
+              onClick={() => onEditScheduleDraft?.(approval)}
+            >
+              打开编辑窗口
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -709,11 +726,11 @@ export function ApprovalCard({
           </Button>
           <Button
             size="sm"
-            variant="destructive"
+            variant={hasDraft ? "primary" : "destructive"}
             disabled={submitting}
             onClick={() => void handle("approve")}
           >
-            允许执行
+            {hasDraft ? "直接保存" : "允许执行"}
           </Button>
         </div>
       </div>
