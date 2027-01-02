@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.16.0](https://github.com/ShawnDen-coder/Coco/compare/97e5d5fb52f3af35387e5dfa5e23c93d2fcf966c..v0.16.0) - 2027-01-02
+#### Features
+- (**chat**) add message timestamps, lighten transcript, and remove share image - ([8b55c48](https://github.com/ShawnDen-coder/Coco/commit/8b55c48264ca9d35bade398f921aac587fc0bb34)) - ShawnDeng-code
+#### Bug Fixes
+- (**schedules**) use secondary variant for new schedule button - ([97e5d5f](https://github.com/ShawnDen-coder/Coco/commit/97e5d5fb52f3af35387e5dfa5e23c93d2fcf966c)) - ShawnDeng-code
+
+- - -
+
 ## [v0.15.0](https://github.com/ShawnDen-coder/Coco/compare/2dffc844216dc654fb9802f53a4b61253d5333db..v0.15.0) - 2027-01-02
 #### Features
 - (**chat**) add single-message pin, quotes, queue controls, fork, turn stats, and share image (#39) - ([2dffc84](https://github.com/ShawnDen-coder/Coco/commit/2dffc844216dc654fb9802f53a4b61253d5333db)) - shawndeng
