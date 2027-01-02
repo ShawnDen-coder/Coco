@@ -2,6 +2,23 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.18.0](https://github.com/ShawnDen-coder/Coco/compare/003b5c4119b79b2d4a39c3f904dc4819aa6538ae..v0.18.0) - 2027-01-02
+#### Features
+- (**plugins**) support host-managed isolated CLI dependency install - ([1d71611](https://github.com/ShawnDen-coder/Coco/commit/1d7161107ec09f9a6130d084a147bf6ae9e6379e)) - ShawnDeng-code
+- (**sidebar**) add attention states, ungrouped section, and cwd folders - ([003b5c4](https://github.com/ShawnDen-coder/Coco/commit/003b5c4119b79b2d4a39c3f904dc4819aa6538ae)) - ShawnDeng-code
+- (**vault**) add portable data directory switching, ui-prefs sync, and hot snapshot export - ([4109aba](https://github.com/ShawnDen-coder/Coco/commit/4109abaf34ef9f1cedfdcfeccef65c0a9c5becfc)) - ShawnDeng-code
+#### Bug Fixes
+- (**desktop**) respawn electron cleanly on dev vault switch - ([6692df6](https://github.com/ShawnDen-coder/Coco/commit/6692df6683318addedc45408da70c23eee61258f)) - ShawnDeng-code
+- (**vault**) avoid overwriting fresh localStorage prefs on reload - ([995db4d](https://github.com/ShawnDen-coder/Coco/commit/995db4d50c74f7b3f14197e0b0ff6ac5bc97a2fd)) - ShawnDeng-code
+#### Tests
+- (**desktop**) add dev relaunch unit tests and vault switch e2e smoke - ([feb484d](https://github.com/ShawnDen-coder/Coco/commit/feb484d5c499746986fd0e84eb3431a17583cab5)) - ShawnDeng-code
+- (**vault**) cover prefs validation, cli deps, import exclusions, and UI states - ([948af19](https://github.com/ShawnDen-coder/Coco/commit/948af19a48a692a4dc8a985857efe62eda7eeb3a)) - ShawnDeng-code
+#### Style
+- (**plugin-shotgrid**) redesign missing CLI state card to match host UI - ([ac97461](https://github.com/ShawnDen-coder/Coco/commit/ac974619cf483b0ed6897823cacb5bc66cb5d750)) - ShawnDeng-code
+- (**ui**) refine vault, sidebar status, and plugin CLI card design - ([c7b0bfb](https://github.com/ShawnDen-coder/Coco/commit/c7b0bfb92c8c0d16b2028b3587322e9edc4e906f)) - ShawnDeng-code
+
+- - -
+
 ## [v0.17.0](https://github.com/ShawnDen-coder/Coco/compare/ab7aa126558df251657065d3fe8035d2b4f140a1..v0.17.0) - 2027-01-02
 #### Features
 - (**sidebar**) add workspace folders, message rail, and soften dark prose - ([ab7aa12](https://github.com/ShawnDen-coder/Coco/commit/ab7aa126558df251657065d3fe8035d2b4f140a1)) - ShawnDeng-code
