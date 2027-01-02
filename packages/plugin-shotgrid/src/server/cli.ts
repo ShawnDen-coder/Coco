@@ -97,7 +97,7 @@ export function redactDeep(value: unknown, env = process.env): unknown {
   return visit(value);
 }
 
-function resolveShotGridCommand(env = process.env, stateDir?: string) {
+export function resolveShotGridCommand(env = process.env, stateDir?: string) {
   const override = env.SHOTGRID_BIN?.trim();
   if (override) {
     return { command: override, prefixArgs: [] };

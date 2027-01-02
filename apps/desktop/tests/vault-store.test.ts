@@ -74,5 +74,52 @@ describe("vault-store", () => {
       dataDir: resolve(emptyDir),
       isEnvOverride: true,
     });
+
+    const missingVault = join(root, "missing-vault");
+    expect(() =>
+      validateVaultSelection({ home, userData, candidate: missingVault, mode: "open" }),
+    ).toThrow(/不存在/);
+    expect(
+      validateVaultSelection({ home, userData, candidate: missingVault, mode: "create" }),
+    ).toBe(resolve(missingVault));
+    const filePath = join(root, "not-a-dir.txt");
+    writeFileSync(filePath, "file", "utf8");
+    expect(() =>
+      validateVaultSelection({ home, userData, candidate: filePath, mode: "open" }),
+    ).toThrow(/普通文件/);
+  });
+
+  it("handles corrupt registry files, caps recent paths, and falls back when current vault vanishes", () => {
+    const root = mkdtempSync(join(tmpdir(), "coco-vault-fallback-"));
+    dirs.push(root);
+    const home = join(root, "home");
+    const userData = join(root, "userData");
+    mkdirSync(home);
+    mkdirSync(userData);
+
+    writeFileSync(join(userData, "vaults.json"), "{broken", "utf8");
+    expect(loadVaultRegistry(userData)).toEqual({ recentPaths: [] });
+    writeFileSync(join(userData, "vaults.json"), '["not-an-object"]', "utf8");
+    expect(loadVaultRegistry(userData)).toEqual({ recentPaths: [] });
+
+    let reg = { recentPaths: [] as string[] };
+    for (let i = 0; i < 10; i++) {
+      reg = recordVaultPath(reg, join(root, `vault-${i}`));
+    }
+    expect(reg.recentPaths).toHaveLength(8);
+    expect(reg.recentPaths[0]).toBe(resolve(root, "vault-9"));
+
+    if (process.platform === "win32") {
+      const upper = resolve(root, "VAULT-9");
+      const deduped = recordVaultPath(reg, upper);
+      expect(deduped.recentPaths).toHaveLength(8);
+      expect(deduped.recentPaths[0]).toBe(upper);
+    }
+
+    const gone = join(root, "deleted-vault");
+    saveVaultRegistry(userData, recordVaultPath({ recentPaths: [] }, gone));
+    const resolved = resolveInitialVaultDir({ home, userData });
+    expect(resolved.isEnvOverride).toBe(false);
+    expect(resolved.dataDir).toBe(resolve(home, ".coco"));
   });
 });

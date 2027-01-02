@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
   OP_AUTH_CONNECT,
@@ -15,6 +18,7 @@ import {
   OP_PREVIEW_CREATE,
   OP_RECENT_CREATES,
 } from "../dist/contract.js";
+import { resolveShotGridCommand } from "../dist/server/cli.js";
 import { createShotGridServerFacet } from "../dist/server.js";
 
 import { projectCli } from "./fixtures/project-cli.mjs";
@@ -562,5 +566,39 @@ describe("studio.shotgrid serverFacet", () => {
       "-w",
       "content=Test",
     ]);
+  });
+});
+
+describe("resolveShotGridCommand precedence", () => {
+  it("prefers SHOTGRID_BIN over managed CLI, and managed CLI over PATH", () => {
+    const dir = mkdtempSync(join(tmpdir(), "coco-sg-resolve-"));
+    try {
+      const managedEntry = join(
+        dir,
+        "tools",
+        "shotgrid-cli",
+        "node_modules",
+        "shotgrid-cli",
+        "dist",
+        "main.js",
+      );
+      mkdirSync(join(managedEntry, ".."), { recursive: true });
+      writeFileSync(managedEntry, "// managed", "utf8");
+
+      assert.deepEqual(resolveShotGridCommand({ SHOTGRID_BIN: "/custom/sg" }, dir), {
+        command: "/custom/sg",
+        prefixArgs: [],
+      });
+      assert.deepEqual(resolveShotGridCommand({}, dir), {
+        command: process.execPath,
+        prefixArgs: [managedEntry],
+      });
+      assert.deepEqual(resolveShotGridCommand({ APPDATA: "" }), {
+        command: "shotgrid",
+        prefixArgs: [],
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
