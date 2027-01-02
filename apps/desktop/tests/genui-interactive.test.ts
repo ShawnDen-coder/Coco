@@ -212,7 +212,7 @@ describe("GenUI interactive tests (jsdom + RTL)", () => {
     view.rerender(transcript(completed, false));
     expect(screen.getByRole("button", { name: /记录查询.*第 14 页 · 1 条/ })).toBeTruthy();
     view.rerender(transcript(completed));
-    const summary = screen.getByRole("button", { name: /14 次工具调用/ });
+    const summary = screen.getByRole("button", { name: /调用了 14 个工具/ });
     expect(summary.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(summary);
     expect(getPage).not.toHaveBeenCalled();

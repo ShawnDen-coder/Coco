@@ -1,6 +1,13 @@
-import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
-import { memo, type RefObject, useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { RotateCcw } from "lucide-react";
+import { memo, type RefObject, useCallback, useMemo, useSyncExternalStore } from "react";
 import { CocoLogo } from "@/components/CocoLogo";
+import {
+  extractLatestPlan,
+  filterVisibleToolCalls,
+  PlanCard,
+  ThinkingBlock,
+  TurnProcessSummary,
+} from "@/components/chat/TurnActivity";
 import { InlinePluginView } from "@/components/PluginViewHost";
 import {
   getOpenUILibraryVersion,
@@ -227,88 +234,6 @@ const STARTER_PROMPTS = [
   "检查当前工作区并总结进展",
 ];
 
-function ThinkingBlock({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="coco-surface-card mb-2 overflow-hidden rounded-xl text-footnote">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-1.5 px-3 py-2 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
-      >
-        {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-        思考过程
-      </button>
-      {open && (
-        <pre
-          data-text-selectable
-          className="max-h-48 overflow-auto whitespace-pre-wrap border-t border-border/70 px-3 py-2.5 font-mono text-caption leading-relaxed text-muted-foreground"
-        >
-          {text}
-        </pre>
-      )}
-    </div>
-  );
-}
-
-/**
- * PopAgent-style folded summary row for completed turns so finished thinking
- * streams and tool calls stay out of the way until inspected.
- */
-function TurnProcessSummary({
-  thinking,
-  toolCalls,
-  onAction,
-}: {
-  thinking?: string;
-  toolCalls?: ToolCallView[];
-  onAction: (action: CocoUIAction) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const tools = toolCalls ?? [];
-  const hasError = tools.some((t) => t.status === "error");
-  const totalMs = tools.reduce((acc, t) => acc + (t.durationMs ?? 0), 0);
-
-  const parts: string[] = [];
-  if (thinking) parts.push("已思考");
-  if (tools.length > 0) parts.push(`${tools.length} 次工具调用`);
-  if (totalMs > 0) {
-    parts.push(totalMs >= 1000 ? `${(totalMs / 1000).toFixed(1)}s` : `${totalMs}ms`);
-  }
-
-  return (
-    <div className="mb-2">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
-        className={cn(
-          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption transition-colors cursor-pointer",
-          hasError
-            ? "bg-red-500/10 text-red-600 dark:text-red-300 hover:bg-red-500/15"
-            : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground",
-        )}
-      >
-        {expanded ? (
-          <ChevronDown className="h-3 w-3 shrink-0" />
-        ) : (
-          <ChevronRight className="h-3 w-3 shrink-0" />
-        )}
-        <span className="tabular-nums">{parts.join(" · ")}</span>
-      </button>
-
-      {expanded && (
-        <div className="mt-2 space-y-1.5 border-l border-border/80 pl-3">
-          {thinking && <ThinkingBlock text={thinking} />}
-          {tools.map((tool) => (
-            <ToolCard key={tool.toolCallId} tool={tool} onAction={onAction} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function Answer({
   tools,
   pinnedTools,
@@ -380,6 +305,8 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
     void libraryVersion;
     return filterUnreferencedPinnedTools(msg.toolCalls, segments);
   }, [msg.toolCalls, segments, registryVersion, libraryVersion]);
+  const planSteps = useMemo(() => extractLatestPlan(msg.toolCalls), [msg.toolCalls]);
+  const visibleTools = useMemo(() => filterVisibleToolCalls(msg.toolCalls), [msg.toolCalls]);
 
   if (msg.role === "user") {
     return (
@@ -401,17 +328,19 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
 
   return (
     <div className="min-w-0" data-ui-message-id={msg.id} data-ui-role="assistant">
-      {(msg.thinking || (msg.toolCalls && msg.toolCalls.length > 0)) &&
+      {planSteps && <PlanCard steps={planSteps} defaultOpen={!foldCompletedTurns} />}
+      {(msg.thinking || visibleTools.length > 0) &&
         (foldCompletedTurns ? (
           <TurnProcessSummary
             thinking={msg.thinking}
             toolCalls={msg.toolCalls}
+            planSteps={planSteps}
             onAction={onAction}
           />
         ) : (
           <div className="mb-2 space-y-1.5">
             {msg.thinking && <ThinkingBlock text={msg.thinking} />}
-            {msg.toolCalls?.map((tool) => (
+            {visibleTools.map((tool) => (
               <ToolCard key={tool.toolCallId} tool={tool} onAction={onAction} />
             ))}
           </div>
@@ -477,6 +406,21 @@ export function MessageTranscript({
       deferPluginFallback: isRunning,
     });
   }, [state.activeTools, activeSegments, isRunning, registryVersion, libraryVersion]);
+  const activePlanSteps = useMemo(() => extractLatestPlan(state.activeTools), [state.activeTools]);
+  const activeVisibleTools = useMemo(
+    () => filterVisibleToolCalls(state.activeTools),
+    [state.activeTools],
+  );
+  const activeStatusLabel =
+    state.status === "waiting_approval"
+      ? "等待审批"
+      : state.startingSince
+        ? "正在启动…"
+        : activePlanSteps || activeVisibleTools.length > 0 || state.activeTurnThinking
+          ? "工作中"
+          : !state.activeTurnText
+            ? "正在思考…"
+            : undefined;
 
   return (
     <main
@@ -531,10 +475,18 @@ export function MessageTranscript({
             data-ui-message-id={state.activeTurnId || "active-turn"}
             data-ui-role="assistant"
           >
-            {state.activeTurnThinking && <ThinkingBlock text={state.activeTurnThinking} />}
-            {state.activeTools.map((tool) => (
-              <ToolCard key={tool.toolCallId} tool={tool} onAction={onAction} />
-            ))}
+            {activePlanSteps && <PlanCard steps={activePlanSteps} defaultOpen={true} />}
+            {(state.activeTurnThinking || activeVisibleTools.length > 0 || activeStatusLabel) && (
+              <TurnProcessSummary
+                thinking={state.activeTurnThinking}
+                toolCalls={state.activeTools}
+                planSteps={activePlanSteps}
+                isRunning={isRunning}
+                startedAt={state.activeTurnStartedAt}
+                statusLabel={activeStatusLabel}
+                onAction={onAction}
+              />
+            )}
             {state.pendingApprovals.map((approval) => (
               <ApprovalCard
                 key={approval.approvalId}
@@ -553,12 +505,6 @@ export function MessageTranscript({
               invalidatedEntities={state.invalidatedEntities}
               onAction={onAction}
             />
-            {state.status === "running" && !state.activeTurnText && (
-              <div className="inline-flex items-center gap-2 text-footnote text-muted-foreground">
-                <span className="h-1.5 w-1.5 rounded-full bg-indicator animate-pulse" />
-                {state.startingSince ? "正在启动..." : "正在思考..."}
-              </div>
-            )}
           </div>
         )}
 

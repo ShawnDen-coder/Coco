@@ -75,6 +75,8 @@ export type {
   ModelInfo,
   PersistentApprovalDto,
   PinSessionInput,
+  PlanStep,
+  PlanStepStatus,
   PluginIssueDto,
   PluginListDto,
   PluginSummaryDto,

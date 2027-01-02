@@ -22,6 +22,7 @@ export interface CocoState {
   status: SessionStatus;
   messages: ChatMessage[];
   activeTurnId: string;
+  activeTurnStartedAt: string | null;
   activeTurnText: string;
   activeTurnThinking: string;
   activeTools: ToolCallView[];
@@ -46,6 +47,7 @@ export const initialCocoState: CocoState = {
   status: "idle",
   messages: [],
   activeTurnId: "",
+  activeTurnStartedAt: null,
   activeTurnText: "",
   activeTurnThinking: "",
   activeTools: [],
@@ -132,6 +134,7 @@ function reduceToolEvent(
                 ...(event.outcome ? { outcome: event.outcome } : {}),
                 ...(event.recoveryHint ? { recoveryHint: event.recoveryHint } : {}),
                 ...(event.uiHint ? { uiHint: event.uiHint } : {}),
+                ...(event.steps ? { steps: event.steps } : {}),
               }
             : t,
         ),
@@ -163,6 +166,7 @@ function finishTurn(prev: CocoState, event: Extract<CocoEvent, { type: "turn_end
     status: "idle",
     messages: nextMessages,
     activeTurnId: "",
+    activeTurnStartedAt: null,
     activeTurnText: "",
     activeTurnThinking: "",
     activeTools: [],
@@ -209,6 +213,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
       status: "idle",
       messages: [],
       activeTurnId: "",
+      activeTurnStartedAt: null,
       activeTurnText: "",
       activeTurnThinking: "",
       activeTools: [],
@@ -292,6 +297,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
         ...prev,
         status: "running",
         activeTurnId: event.turnId,
+        activeTurnStartedAt: event.ts,
         activeTurnText: "",
         activeTurnThinking: "",
         activeTools: [],
@@ -357,6 +363,7 @@ export function reduceCocoEvent(prev: CocoState, event: CocoEvent): CocoState {
           ? {
               status: "idle" as const,
               activeTurnId: "",
+              activeTurnStartedAt: null,
               activeTurnText: "",
               activeTurnThinking: "",
               activeTools: [],
