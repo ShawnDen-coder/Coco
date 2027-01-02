@@ -22,12 +22,22 @@ function findMessageEl(node: Node | null): HTMLElement | null {
   return null;
 }
 
-function isInsideInteractiveForm(node: Node | null): boolean {
+function isInsideInteractiveElement(node: Node | null): boolean {
   let curr: Node | null = node;
   while (curr) {
     if (curr instanceof HTMLElement) {
       const tag = curr.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || curr.isContentEditable) return true;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        tag === "BUTTON" ||
+        tag === "A" ||
+        curr.getAttribute("role") === "button" ||
+        curr.isContentEditable
+      ) {
+        return true;
+      }
     }
     curr = curr.parentNode;
   }
@@ -51,6 +61,7 @@ export function SelectionQuoteTooltip({
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyText, setReplyText] = useState("");
   const replyInputRef = useRef<HTMLInputElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (replyOpen) replyInputRef.current?.focus();
@@ -67,7 +78,9 @@ export function SelectionQuoteTooltip({
       const range = sel.getRangeAt(0);
       if (
         !container.contains(range.commonAncestorContainer) ||
-        isInsideInteractiveForm(range.commonAncestorContainer)
+        isInsideInteractiveElement(range.commonAncestorContainer) ||
+        isInsideInteractiveElement(range.startContainer) ||
+        isInsideInteractiveElement(range.endContainer)
       ) {
         if (!replyOpen) setSelection(null);
         return;
@@ -125,6 +138,17 @@ export function SelectionQuoteTooltip({
 
     const onMouseUp = () => requestAnimationFrame(readSelection);
     const onKeyUp = () => requestAnimationFrame(readSelection);
+    const onPointerDown = (e: PointerEvent) => {
+      if (tooltipRef.current && e.target instanceof Node && tooltipRef.current.contains(e.target)) {
+        return;
+      }
+      setReplyOpen(false);
+      setReplyText("");
+      setSelection(null);
+    };
+    const onScroll = () => {
+      if (!replyOpen) setSelection(null);
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && (selection || replyOpen)) {
         setReplyOpen(false);
@@ -135,10 +159,14 @@ export function SelectionQuoteTooltip({
 
     document.addEventListener("mouseup", onMouseUp);
     document.addEventListener("keyup", onKeyUp);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("scroll", onScroll, true);
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("keyup", onKeyUp);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("scroll", onScroll, true);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [containerRef, replyOpen, selection]);
@@ -175,6 +203,7 @@ export function SelectionQuoteTooltip({
 
   return (
     <div
+      ref={tooltipRef}
       style={{ top: `${selection.top}px`, left: `${selection.left}px` }}
       className="coco-glass-popover fixed z-50 -translate-x-1/2 rounded-xl px-2 py-1.5 text-footnote shadow-lg"
     >

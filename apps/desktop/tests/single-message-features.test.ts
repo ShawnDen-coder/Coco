@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -8,6 +8,7 @@ import {
 } from "../renderer/components/chat/CollapsibleUserText";
 import { MessageActions } from "../renderer/components/chat/MessageActions";
 import { PinnedMessageBanner } from "../renderer/components/chat/PinnedMessageBanner";
+import { SelectionQuoteTooltip } from "../renderer/components/chat/SelectionQuoteTooltip";
 import { renderShareCanvas } from "../renderer/components/chat/ShareImageDialog";
 import { hasStartedSession, initialCocoState, reduceCocoEvent } from "../renderer/hooks/coco-state";
 import {
@@ -291,5 +292,71 @@ describe("renderShareCanvas", () => {
     });
     expect(canvas.width).toBe(1040);
     expect(fillText).toHaveBeenCalledWith("由 Coco 导出", expect.any(Number), expect.any(Number));
+  });
+});
+
+describe("SelectionQuoteTooltip guards", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function mockSelection(node: Node, text: string) {
+    const range = {
+      commonAncestorContainer: node,
+      startContainer: node,
+      endContainer: node,
+      getBoundingClientRect: () => ({ top: 120, left: 200, width: 40, height: 16 }),
+    };
+    vi.spyOn(window, "getSelection").mockReturnValue({
+      isCollapsed: false,
+      rangeCount: 1,
+      getRangeAt: () => range as unknown as Range,
+      toString: () => text,
+      removeAllRanges: vi.fn(),
+    } as unknown as Selection);
+  }
+
+  it("ignores selections inside interactive buttons and dismisses on outside pointerdown", async () => {
+    const container = document.createElement("div");
+    container.innerHTML =
+      '<div data-ui-message-id="m1" data-ui-role="assistant"><p>normal text</p><button type="button">panel</button></div>';
+    document.body.appendChild(container);
+    const containerRef = { current: container };
+    const origRaf = window.requestAnimationFrame;
+    window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    };
+
+    try {
+      const { unmount } = render(
+        createElement(SelectionQuoteTooltip, {
+          containerRef,
+          onAddQuote: vi.fn(),
+          onSendWithQuote: vi.fn(),
+        }),
+      );
+
+      // Selection inside a button must never show the quote tooltip.
+      const btnText = container.querySelector("button")?.firstChild;
+      if (!btnText) throw new Error("missing button text");
+      mockSelection(btnText, "panel");
+      fireEvent.mouseUp(document);
+      expect(screen.queryByText("加入输入框")).toBeNull();
+
+      // Selection inside regular prose shows the tooltip and dismisses on outside pointerdown.
+      const proseText = container.querySelector("p")?.firstChild;
+      if (!proseText) throw new Error("missing prose text");
+      mockSelection(proseText, "normal text");
+      fireEvent.mouseUp(document);
+      expect(screen.getByText("加入输入框")).toBeTruthy();
+
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByText("加入输入框")).toBeNull();
+      unmount();
+    } finally {
+      window.requestAnimationFrame = origRaf;
+      container.remove();
+    }
   });
 });
