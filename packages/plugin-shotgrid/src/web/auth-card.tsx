@@ -35,6 +35,7 @@ export function createAuthCardComponent(
   React: ReactApi,
   invokeOperation: Invoke,
   installCliDependency?: Host["installCliDependency"],
+  copyText?: Host["copyText"],
 ) {
   const METHOD_OPTIONS = [
     { id: "script", label: "脚本密钥" },
@@ -61,6 +62,7 @@ export function createAuthCardComponent(
     const [initialLoading, setInitialLoading] = React.useState(!props.auth);
     const [busy, setBusy] = React.useState(false);
     const [installingCli, setInstallingCli] = React.useState(false);
+    const [copiedCmd, setCopiedCmd] = React.useState(false);
     const [actionError, setActionError] = React.useState("");
     const onStatusChangeRef = React.useRef(props.onStatusChange);
     onStatusChangeRef.current = props.onStatusChange;
@@ -144,6 +146,21 @@ export function createAuthCardComponent(
       }
     }, [installingCli, refresh]);
 
+    const handleCopyInstallCmd = React.useCallback(async () => {
+      const cmd = "npm install -g shotgrid-cli";
+      try {
+        if (copyText) {
+          await copyText(cmd);
+        } else {
+          await navigator.clipboard?.writeText(cmd);
+        }
+        setCopiedCmd(true);
+        setTimeout(() => setCopiedCmd(false), 1800);
+      } catch {
+        // Fallback: text stays selectable inside the command pill.
+      }
+    }, []);
+
     React.useEffect(() => {
       if (props.auth !== undefined) {
         setAuth(props.auth);
@@ -172,10 +189,12 @@ export function createAuthCardComponent(
       busy,
       setBusy,
       installingCli,
+      copiedCmd,
       actionError,
       setActionError,
       refresh,
       handleInstallCli,
+      handleCopyInstallCmd,
     };
   }
   function useConnectionForm(props: AuthProps) {
@@ -322,10 +341,12 @@ export function createAuthCardComponent(
       initialLoading,
       busy,
       installingCli,
+      copiedCmd,
       actionError,
       setActionError,
       refresh,
       handleInstallCli,
+      handleCopyInstallCmd,
       confirmingLogout,
       setConfirmingLogout,
       editing,
@@ -412,50 +433,80 @@ export function createAuthCardComponent(
       );
     }
 
-    if (cli?.ready === false)
+    if (cli?.ready === false) {
+      const incompatible = cli.code === "CLI_INCOMPATIBLE";
+      const statusTitle = incompatible ? "ShotGrid CLI 版本不兼容" : "未检测到 ShotGrid CLI";
+      const statusMeta = incompatible
+        ? "需要契约 v1 · Node.js 22+"
+        : installCliDependency
+          ? "需要 Node.js 22+ · 隔离安装，免重启"
+          : "需要 Node.js 22+ · 安装后重新检查";
       return (
-        <div className="space-y-2 text-footnote">
-          <p role="status">{cli.message}</p>
-          <p>
-            使用 Node.js 22 或更高版本，
-            {installCliDependency
-              ? "可直接一键安装到 Coco 隔离目录，或在终端执行："
-              : "在终端安装或升级："}
-            <code data-text-selectable="true">npm install -g shotgrid-cli</code>
-          </p>
-          <p className="text-caption text-muted-foreground">
-            {installCliDependency
-              ? "安装后将自动重新检查并立即生效，无需重启 Coco。"
-              : "安装后重新检查。如果修改了 PATH 或 SHOTGRID_BIN，请重启 Coco。"}
-          </p>
-          <div className="flex flex-wrap items-center gap-3">
-            {installCliDependency && (
+        <div className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3.5 text-footnote">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <span
+                className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-warning"
+                aria-hidden="true"
+              />
+              <div className="min-w-0 space-y-0.5">
+                <p role="status" className="text-subheadline font-medium text-foreground">
+                  {statusTitle}
+                </p>
+                <p className="text-caption text-muted-foreground">{statusMeta}</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {installCliDependency && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleInstallCli()}
+                  className="inline-flex h-7 items-center rounded-lg bg-primary px-3 text-caption font-medium text-primary-foreground whitespace-nowrap transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-55 cursor-pointer"
+                >
+                  {installingCli ? "正在安装…" : incompatible ? "升级 CLI" : "一键安装"}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleInstallCli()}
-                className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-footnote font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60 cursor-pointer"
+                onClick={() => void refresh()}
+                className="inline-flex h-7 items-center rounded-lg px-2.5 text-caption font-medium text-muted-foreground whitespace-nowrap transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-55 cursor-pointer"
               >
-                {installingCli
-                  ? "正在安装 shotgrid-cli…"
-                  : cli.code === "CLI_INCOMPATIBLE"
-                    ? "升级 shotgrid-cli"
-                    : "安装 shotgrid-cli"}
+                重新检查
               </button>
-            )}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/70 px-2.5 py-1.5">
+            <code
+              data-text-selectable="true"
+              className="min-w-0 flex-1 truncate font-mono text-caption text-foreground/85"
+            >
+              npm install -g shotgrid-cli
+            </code>
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void refresh()}
-              className="underline cursor-pointer disabled:opacity-60"
+              onClick={() => void handleCopyInstallCmd()}
+              className="inline-flex h-6 shrink-0 items-center rounded-md px-2 text-caption text-muted-foreground whitespace-nowrap transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer"
             >
-              重新检查
+              {copiedCmd ? "已复制" : "复制"}
             </button>
           </div>
+
+          {actionError && (
+            <p
+              role="alert"
+              data-text-selectable="true"
+              className="rounded-lg bg-destructive/10 px-2.5 py-1.5 text-caption text-destructive [overflow-wrap:anywhere]"
+            >
+              {actionError}
+            </p>
+          )}
           {removeSaved}
-          {actionError && <p role="alert">{actionError}</p>}
         </div>
       );
+    }
     const cliLabel = cli?.ready ? (
       <span className="text-caption text-muted-foreground">{`CLI ${cli.version}${cli.readOnly ? " · 只读" : ""}`}</span>
     ) : null;
