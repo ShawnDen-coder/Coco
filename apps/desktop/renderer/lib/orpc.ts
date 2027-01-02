@@ -71,6 +71,8 @@ export type {
   JobRunSummaryDto,
   JobSummaryDto,
   ModelInfo,
+  PlanStep,
+  PlanStepStatus,
   PluginIssueDto,
   PluginListDto,
   PluginSummaryDto,

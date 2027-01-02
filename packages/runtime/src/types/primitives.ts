@@ -159,6 +159,15 @@ export const ToolUiColumnSchema = z.object({
 });
 export type ToolUiColumn = z.infer<typeof ToolUiColumnSchema>;
 
+export const PlanStepStatusSchema = z.enum(["pending", "in_progress", "done", "skipped", "failed"]);
+export type PlanStepStatus = z.infer<typeof PlanStepStatusSchema>;
+
+export const PlanStepSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  status: PlanStepStatusSchema,
+});
+export type PlanStep = z.infer<typeof PlanStepSchema>;
+
 /**
  * Declarative rendering hint attached to structured CLI/plugin tool results so
  * Coco's UI can deterministically render authoritative views from `dataRef` without

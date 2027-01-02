@@ -3,10 +3,15 @@ import { z } from "zod";
 import { GatewayPresetIdSchema, GatewayProtocolSchema } from "../../gateway-presets.js";
 import {
   ApprovalDecisionSchema,
+  type PlanStep,
+  PlanStepSchema,
+  type PlanStepStatus,
   StepOutcomeSchema,
   ToolUiHintSchema,
 } from "../../types/primitives.js";
 import { UiActionStateDtoSchema } from "./domain.js";
+
+export type { PlanStep, PlanStepStatus };
 
 export const ClientCapabilitiesSchema = z.object({
   genui: z.enum(["openui", "none"]).default("none"),
@@ -89,6 +94,7 @@ export const ToolCallViewSchema = z.object({
   outcome: StepOutcomeSchema.optional(),
   recoveryHint: z.string().optional(),
   uiHint: ToolUiHintSchema.optional(),
+  steps: z.array(PlanStepSchema).max(24).optional(),
 });
 export type ToolCallView = z.infer<typeof ToolCallViewSchema>;
 
@@ -272,6 +278,7 @@ export const CocoEventSchema = z.discriminatedUnion("type", [
     outcome: StepOutcomeSchema.optional(),
     recoveryHint: z.string().optional(),
     uiHint: ToolUiHintSchema.optional(),
+    steps: z.array(PlanStepSchema).max(24).optional(),
   }),
   z.object({
     ...EventBase,

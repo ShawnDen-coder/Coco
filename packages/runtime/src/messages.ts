@@ -1,8 +1,16 @@
 import type { OpenUIComponentCatalogEntry } from "@coco/openui-catalog";
 import { DEFAULT_INLINE_TEXT_LEN, MAX_ATTACHMENT_NAME_LEN } from "./constants.js";
 import type { ChatMessage, ToolCallView, UiActionMeta } from "./rpc/types.js";
-import { type StepOutcome, type ToolUiHint, ToolUiHintSchema } from "./types/primitives.js";
+import {
+  type PlanStep,
+  PlanStepSchema,
+  type StepOutcome,
+  type ToolUiHint,
+  ToolUiHintSchema,
+} from "./types/primitives.js";
 import { stripControlChars } from "./utils.js";
+
+const PlanStepsSchema = PlanStepSchema.array().min(1).max(24);
 
 export interface ToolResultMetadata {
   dataRef?: string;
@@ -10,6 +18,7 @@ export interface ToolResultMetadata {
   outcome?: StepOutcome;
   recoveryHint?: string;
   uiHint?: ToolUiHint;
+  steps?: PlanStep[];
 }
 
 export function extractToolResultMetadata(rawDetails: unknown): ToolResultMetadata {
@@ -31,6 +40,10 @@ export function extractToolResultMetadata(rawDetails: unknown): ToolResultMetada
   if (details.uiHint && typeof details.uiHint === "object") {
     const parsedHint = ToolUiHintSchema.safeParse(details.uiHint);
     if (parsedHint.success) meta.uiHint = parsedHint.data;
+  }
+  if (Array.isArray(details.steps)) {
+    const parsedSteps = PlanStepsSchema.safeParse(details.steps);
+    if (parsedSteps.success) meta.steps = parsedSteps.data;
   }
   return meta;
 }
@@ -213,6 +226,7 @@ export function normalizeMessages(
         if (meta.hasMore !== undefined) target.hasMore = meta.hasMore;
         if (meta.outcome) target.outcome = meta.outcome;
         if (meta.recoveryHint) target.recoveryHint = meta.recoveryHint;
+        if (meta.steps) target.steps = meta.steps;
         if (meta.uiHint) {
           const hint = meta.uiHint;
           // Legacy receipts had no owner. Only rebind them for display when both

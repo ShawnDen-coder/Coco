@@ -19,6 +19,10 @@ function applySnapshotToState(prev: CocoState, snapshot: CocoSnapshot): CocoStat
     status: snapshot.status,
     messages: snapshot.messages,
     activeTurnId: snapshot.activeTurnId ?? "",
+    activeTurnStartedAt:
+      snapshot.activeTurnId && snapshot.activeTurnId === prev.activeTurnId
+        ? prev.activeTurnStartedAt
+        : (snapshot.startingSince ?? null),
     activeTurnText: snapshot.activeTurnText,
     activeTurnThinking: snapshot.activeTurnThinking,
     activeTools: snapshot.activeTools,
