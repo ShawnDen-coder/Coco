@@ -41,7 +41,7 @@ export function TurnMetaPopover({ turnMeta }: { turnMeta: TurnMeta }) {
         type="button"
         aria-label="查看本轮运行配置与统计"
         title="运行配置与统计"
-        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer"
+        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/75 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer"
       >
         <Info className="h-3.5 w-3.5" aria-hidden="true" />
       </Popover.Trigger>

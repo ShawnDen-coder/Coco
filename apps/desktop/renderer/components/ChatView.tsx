@@ -19,7 +19,6 @@ import { Composer } from "@/components/chat/Composer";
 import { MessageTranscript } from "@/components/chat/MessageTranscript";
 import { PinnedMessageBanner } from "@/components/chat/PinnedMessageBanner";
 import { SelectionQuoteTooltip } from "@/components/chat/SelectionQuoteTooltip";
-import { ShareImageDialog } from "@/components/chat/ShareImageDialog";
 import { useChatDrafts } from "@/components/chat/useChatDrafts";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { ChatViewLayout, type OpenPluginView } from "@/components/PluginViewHost";
@@ -539,10 +538,6 @@ export function ChatView({
   const [composerHeight, setComposerHeight] = useState(116);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [shareImageState, setShareImageState] = useState<{
-    open: boolean;
-    messageId: string | null;
-  }>({ open: false, messageId: null });
 
   useEffect(
     () => () => {
@@ -707,10 +702,6 @@ export function ChatView({
     prependDraft(targetSessionId, withdrawn.text);
     if (errorSession.current === targetSessionId) textareaRef.current?.focus();
   };
-
-  const handleOpenShareImage = useCallback((messageId: string) => {
-    setShareImageState({ open: true, messageId });
-  }, []);
 
   const handleStartEditQueued = useCallback(
     (item: QueuedMessage) => {
@@ -983,7 +974,6 @@ export function ChatView({
               onQuoteMessage={handleQuoteMessage}
               onScrollToMessage={scrollToMessage}
               onFork={onForkSession ? handleFork : undefined}
-              onOpenShareImage={handleOpenShareImage}
             />
 
             <SelectionQuoteTooltip
@@ -1159,14 +1149,6 @@ export function ChatView({
           <DevGenUIDevtools state={state} pluginView={pluginView} />
         </Suspense>
       )}
-
-      <ShareImageDialog
-        open={shareImageState.open}
-        onOpenChange={(open) => setShareImageState((prev) => ({ ...prev, open }))}
-        title={state.sessionTitle}
-        messages={state.messages}
-        initialMessageId={shareImageState.messageId}
-      />
     </div>
   );
 }

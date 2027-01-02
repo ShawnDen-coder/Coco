@@ -9,7 +9,6 @@ import {
 import { MessageActions } from "../renderer/components/chat/MessageActions";
 import { PinnedMessageBanner } from "../renderer/components/chat/PinnedMessageBanner";
 import { SelectionQuoteTooltip } from "../renderer/components/chat/SelectionQuoteTooltip";
-import { renderShareCanvas } from "../renderer/components/chat/ShareImageDialog";
 import { hasStartedSession, initialCocoState, reduceCocoEvent } from "../renderer/hooks/coco-state";
 import {
   buildContextMarkdown,
@@ -199,12 +198,11 @@ describe("PinnedMessageBanner and MessageActions components", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("renders MessageActions with pin, quote, and share callbacks", () => {
+  it("renders MessageActions with pin and quote callbacks", () => {
     const first = messages[0];
     if (!first) throw new Error("missing fixture");
     const onTogglePin = vi.fn();
     const onQuote = vi.fn();
-    const onShare = vi.fn();
     render(
       createElement(MessageActions, {
         msg: first,
@@ -214,7 +212,6 @@ describe("PinnedMessageBanner and MessageActions components", () => {
         onTogglePin,
         onQuoteMessage: onQuote,
         onFork: vi.fn(),
-        onOpenShareImage: onShare,
       }),
     );
 
@@ -223,75 +220,37 @@ describe("PinnedMessageBanner and MessageActions components", () => {
 
     screen.getByLabelText("引用此消息").click();
     expect(onQuote).toHaveBeenCalledWith(messages[0]);
-
-    screen.getByLabelText("分享为图片").click();
-    expect(onShare).toHaveBeenCalledWith("m1");
   });
-});
 
-describe("renderShareCanvas", () => {
-  it("renders both chat and post layouts onto a 2D canvas", () => {
-    const fillText = vi.fn();
-    const ctx = {
-      font: "",
-      fillStyle: "",
-      strokeStyle: "",
-      lineWidth: 1,
-      measureText: (s: string) => ({ width: s.length * 8 }),
-      createLinearGradient: () => ({ addColorStop: vi.fn() }),
-      fillRect: vi.fn(),
-      beginPath: vi.fn(),
-      moveTo: vi.fn(),
-      lineTo: vi.fn(),
-      arcTo: vi.fn(),
-      closePath: vi.fn(),
-      fill: vi.fn(),
-      stroke: vi.fn(),
-      scale: vi.fn(),
-      fillText,
-    } as unknown as CanvasRenderingContext2D;
-    const canvas = {
-      width: 0,
-      height: 0,
-      getContext: () => ctx,
-    } as unknown as HTMLCanvasElement;
-    const msgs: ChatMessage[] = [
-      { id: "u1", role: "user", text: "你好", timestamp: ts },
-      { id: "a1", role: "assistant", text: "这里是 Coco 的回复", timestamp: ts },
-    ];
+  it("renders inline timestamp for assistant messages and hides it in user footer", () => {
+    const userMsg = messages[0];
+    const assistantMsg = messages[1];
+    if (!userMsg || !assistantMsg) throw new Error("missing fixture");
 
-    renderShareCanvas({
-      canvas,
-      title: "测试导出",
-      messages: msgs,
-      theme: "dark",
-      layout: "chat",
-      backdrop: "aurora",
-      width: 640,
-      padding: 32,
-    });
-    expect(canvas.width).toBe(1280);
-    expect(canvas.height).toBeGreaterThan(200);
-    expect(fillText).toHaveBeenCalledWith(
-      "测试导出",
-      expect.any(Number),
-      expect.any(Number),
-      expect.any(Number),
+    const { container: assistantContainer } = render(
+      createElement(MessageActions, {
+        msg: {
+          ...assistantMsg,
+          turnMeta: { endedAt: ts },
+        },
+        messages,
+        isPinned: false,
+        isRunning: false,
+      }),
     );
+    const assistantTime = assistantContainer.querySelector("time");
+    expect(assistantTime?.getAttribute("dateTime")).toBe(ts);
+    expect(assistantTime?.textContent?.length).toBeGreaterThan(0);
 
-    fillText.mockClear();
-    renderShareCanvas({
-      canvas,
-      title: "帖子排版",
-      messages: msgs,
-      theme: "light",
-      layout: "post",
-      backdrop: "none",
-      width: 520,
-      padding: 24,
-    });
-    expect(canvas.width).toBe(1040);
-    expect(fillText).toHaveBeenCalledWith("由 Coco 导出", expect.any(Number), expect.any(Number));
+    const { container: userContainer } = render(
+      createElement(MessageActions, {
+        msg: userMsg,
+        messages,
+        isPinned: false,
+        isRunning: false,
+      }),
+    );
+    expect(userContainer.querySelector("time")).toBeNull();
   });
 });
 

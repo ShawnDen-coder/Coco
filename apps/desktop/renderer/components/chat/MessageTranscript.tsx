@@ -1,4 +1,4 @@
-import { RotateCcw, Undo2 } from "lucide-react";
+import { CheckCircle2, RotateCcw, Undo2 } from "lucide-react";
 import { memo, type RefObject, useCallback, useMemo, useSyncExternalStore } from "react";
 import { CocoLogo } from "@/components/CocoLogo";
 import { CollapsibleUserText } from "@/components/chat/CollapsibleUserText";
@@ -25,6 +25,7 @@ import type {
   ToolCallView,
   UiActionStateDto,
 } from "@/lib/orpc";
+import { formatMessageFullTimestamp, formatMessageTimestamp } from "@/lib/presentation";
 import { cn } from "@/lib/utils";
 import {
   type CocoUIAction,
@@ -318,7 +319,6 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
   onQuoteMessage,
   onScrollToMessage,
   onFork,
-  onOpenShareImage,
 }: {
   msg: ChatMessage;
   messages: readonly ChatMessage[];
@@ -338,7 +338,6 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
     mode: "branch" | "text",
     options?: { beforeMessage?: boolean; prefillUserText?: string },
   ) => void;
-  onOpenShareImage?: (messageId: string) => void;
 }) {
   const registryVersion = useSyncExternalStore(
     subscribeToolCardRegistry,
@@ -363,6 +362,8 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
   const visibleTools = useMemo(() => filterVisibleToolCalls(msg.toolCalls), [msg.toolCalls]);
 
   if (msg.role === "user") {
+    const userClock = formatMessageTimestamp(msg.timestamp);
+    const userFullTime = formatMessageFullTimestamp(msg.timestamp);
     return (
       <div
         className={cn(
@@ -372,6 +373,14 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
         data-ui-message-id={msg.id}
         data-ui-role="user"
       >
+        {userClock && (
+          <div className="mb-1 flex items-center gap-1 text-caption text-muted-foreground/75 tabular-nums select-none">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-progress/85" aria-hidden="true" />
+            <time dateTime={msg.timestamp} title={userFullTime} className="whitespace-nowrap">
+              {userClock}
+            </time>
+          </div>
+        )}
         <div
           data-text-selectable
           className="coco-user-bubble max-w-[78%] rounded-xl px-3.5 py-2 text-body leading-reading tracking-reading"
@@ -395,7 +404,6 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
             onTogglePin={onTogglePinMessage}
             onQuoteMessage={onQuoteMessage}
             onFork={onFork}
-            onOpenShareImage={onOpenShareImage}
           />
         )}
       </div>
@@ -438,18 +446,15 @@ const CompletedMessageRow = memo(function CompletedMessageRow({
         invalidatedEntities={invalidatedEntities}
         onAction={onAction}
       />
-      {onTogglePinMessage && (
-        <MessageActions
-          msg={msg}
-          messages={messages}
-          isPinned={isPinned}
-          isRunning={isRunning}
-          onTogglePin={onTogglePinMessage}
-          onQuoteMessage={onQuoteMessage}
-          onFork={onFork}
-          onOpenShareImage={onOpenShareImage}
-        />
-      )}
+      <MessageActions
+        msg={msg}
+        messages={messages}
+        isPinned={isPinned}
+        isRunning={isRunning}
+        onTogglePin={onTogglePinMessage}
+        onQuoteMessage={onQuoteMessage}
+        onFork={onFork}
+      />
     </div>
   );
 });
@@ -475,7 +480,6 @@ export function MessageTranscript({
   onQuoteMessage,
   onScrollToMessage,
   onFork,
-  onOpenShareImage,
 }: {
   state: CocoState;
   isRunning: boolean;
@@ -501,7 +505,6 @@ export function MessageTranscript({
     mode: "branch" | "text",
     options?: { beforeMessage?: boolean; prefillUserText?: string },
   ) => void;
-  onOpenShareImage?: (messageId: string) => void;
 }) {
   const registryVersion = useSyncExternalStore(
     subscribeToolCardRegistry,
@@ -593,7 +596,6 @@ export function MessageTranscript({
             onQuoteMessage={onQuoteMessage}
             onScrollToMessage={onScrollToMessage}
             onFork={onFork}
-            onOpenShareImage={onOpenShareImage}
           />
         ))}
 
