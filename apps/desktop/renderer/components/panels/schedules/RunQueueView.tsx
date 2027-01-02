@@ -1,5 +1,6 @@
-import { AlertCircle, ChevronRight, History, Search, X } from "lucide-react";
+import { AlertCircle, ChevronRight, Search, X } from "lucide-react";
 import { useMemo, useRef } from "react";
+import { CocoLogo } from "@/components/CocoLogo";
 import { PanelEmptyState } from "@/components/PanelLayout";
 import { DataTableSkeleton } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
@@ -102,7 +103,7 @@ export function RunQueueView({
   const hasAnyFilter = statusFilter !== "all" || query.trim().length > 0 || selectedJobId !== null;
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-1 flex-col space-y-3">
       {/* BullMQ-style status filter tabs showing active/non-zero states */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div
@@ -224,6 +225,7 @@ export function RunQueueView({
 
       {loadFailed && runs.length === 0 ? (
         <PanelEmptyState
+          centered
           icon={AlertCircle}
           title="加载失败"
           description="检查运行时状态后重试。"
@@ -237,7 +239,20 @@ export function RunQueueView({
         <DataTableSkeleton rows={4} />
       ) : filteredRuns.length === 0 ? (
         <PanelEmptyState
-          icon={hasAnyFilter ? Search : History}
+          centered={!hasAnyFilter}
+          icon={hasAnyFilter ? Search : undefined}
+          illustration={
+            hasAnyFilter ? undefined : (
+              <CocoLogo
+                size={64}
+                state="sleep"
+                expression="drowsy"
+                interactive={false}
+                label="Coco 休息中"
+                className="mb-3"
+              />
+            )
+          }
           title={hasAnyFilter ? "无匹配记录" : "暂无记录"}
           description={
             hasAnyFilter
