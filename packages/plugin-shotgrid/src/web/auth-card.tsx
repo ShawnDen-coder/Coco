@@ -8,7 +8,7 @@ import {
   OP_AUTH_USE,
   OP_CLI_STATUS,
 } from "../contract.js";
-import type { AuthProps, Invoke, ReactApi } from "./types.js";
+import type { AuthProps, Host, Invoke, ReactApi } from "./types.js";
 
 function formatExpiry(raw: unknown) {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return "";
@@ -31,7 +31,11 @@ const AUTH_METHOD_LABEL = {
   session: "会话令牌",
 };
 
-export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke) {
+export function createAuthCardComponent(
+  React: ReactApi,
+  invokeOperation: Invoke,
+  installCliDependency?: Host["installCliDependency"],
+) {
   const METHOD_OPTIONS = [
     { id: "script", label: "脚本密钥" },
     { id: "password", label: "账号密码" },
@@ -56,6 +60,7 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
     const [currentProfile, setCurrentProfile] = React.useState<string | null>(null);
     const [initialLoading, setInitialLoading] = React.useState(!props.auth);
     const [busy, setBusy] = React.useState(false);
+    const [installingCli, setInstallingCli] = React.useState(false);
     const [actionError, setActionError] = React.useState("");
     const onStatusChangeRef = React.useRef(props.onStatusChange);
     onStatusChangeRef.current = props.onStatusChange;
@@ -119,6 +124,26 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
       }
     }, []);
 
+    const handleInstallCli = React.useCallback(async () => {
+      if (!installCliDependency || installingCli) return;
+      setInstallingCli(true);
+      setBusy(true);
+      setActionError("");
+      try {
+        const res = await installCliDependency("shotgrid-cli");
+        if (!res.ok) {
+          setActionError(res.message || "安装 shotgrid-cli 失败，请重试或使用终端命令安装。");
+          return;
+        }
+        await refresh();
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setInstallingCli(false);
+        setBusy(false);
+      }
+    }, [installingCli, refresh]);
+
     React.useEffect(() => {
       if (props.auth !== undefined) {
         setAuth(props.auth);
@@ -146,9 +171,11 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
       initialLoading,
       busy,
       setBusy,
+      installingCli,
       actionError,
       setActionError,
       refresh,
+      handleInstallCli,
     };
   }
   function useConnectionForm(props: AuthProps) {
@@ -294,9 +321,11 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
       currentProfile,
       initialLoading,
       busy,
+      installingCli,
       actionError,
       setActionError,
       refresh,
+      handleInstallCli,
       confirmingLogout,
       setConfirmingLogout,
       editing,
@@ -388,20 +417,41 @@ export function createAuthCardComponent(React: ReactApi, invokeOperation: Invoke
         <div className="space-y-2 text-footnote">
           <p role="status">{cli.message}</p>
           <p>
-            使用 Node.js 22 或更高版本，在终端安装或升级：
+            使用 Node.js 22 或更高版本，
+            {installCliDependency
+              ? "可直接一键安装到 Coco 隔离目录，或在终端执行："
+              : "在终端安装或升级："}
             <code data-text-selectable="true">npm install -g shotgrid-cli</code>
           </p>
           <p className="text-caption text-muted-foreground">
-            安装后重新检查。如果修改了 PATH 或 SHOTGRID_BIN，请重启 Coco。
+            {installCliDependency
+              ? "安装后将自动重新检查并立即生效，无需重启 Coco。"
+              : "安装后重新检查。如果修改了 PATH 或 SHOTGRID_BIN，请重启 Coco。"}
           </p>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void refresh()}
-            className="underline"
-          >
-            重新检查
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            {installCliDependency && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleInstallCli()}
+                className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-footnote font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60 cursor-pointer"
+              >
+                {installingCli
+                  ? "正在安装 shotgrid-cli…"
+                  : cli.code === "CLI_INCOMPATIBLE"
+                    ? "升级 shotgrid-cli"
+                    : "安装 shotgrid-cli"}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void refresh()}
+              className="underline cursor-pointer disabled:opacity-60"
+            >
+              重新检查
+            </button>
+          </div>
           {removeSaved}
           {actionError && <p role="alert">{actionError}</p>}
         </div>

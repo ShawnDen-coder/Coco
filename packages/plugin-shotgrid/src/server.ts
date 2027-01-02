@@ -18,11 +18,10 @@ export function createShotGridServerFacet(
     version: PLUGIN_VERSION,
     declare(builder) {
       builder.openuiComponent?.(CREATE_ENTRY);
-      const client = createShotGridClient(
-        options.runCli ?? defaultRunCli,
-        options.env ?? process.env,
-        builder.connection,
-      );
+      const runCli: RunCli =
+        options.runCli ??
+        ((args, opts) => defaultRunCli(args, { ...opts, stateDir: builder.stateDir }));
+      const client = createShotGridClient(runCli, options.env ?? process.env, builder.connection);
       const declareWrites = createWriteOperations(client);
       client.declareAuth(builder);
       declareQueries(builder, client);

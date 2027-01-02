@@ -58,6 +58,32 @@ export const PluginPermissionsSchema = z
   })
   .strict();
 
+const CLI_DEP_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const NPM_PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const NPM_VERSION_RE = /^[A-Za-z0-9^~>=<.+-]{1,48}$/;
+const CLI_BIN_NAME_RE = /^[a-zA-Z0-9._-]{1,64}$/;
+const CLI_ENTRY_SCRIPT_RE = /^(?!\/)(?!.*\.\.)[a-zA-Z0-9._/-]+\.(?:js|mjs|cjs)$/;
+
+export const PluginCliDependencySchema = z
+  .object({
+    id: z.string().trim().regex(CLI_DEP_ID_RE, "Invalid CLI dependency id"),
+    package: z.string().trim().regex(NPM_PACKAGE_NAME_RE, "Invalid npm package name"),
+    version: z
+      .string()
+      .trim()
+      .regex(NPM_VERSION_RE, "Invalid package version specifier")
+      .optional(),
+    bin: z.string().trim().regex(CLI_BIN_NAME_RE, "Invalid CLI executable name"),
+    entryScript: z
+      .string()
+      .trim()
+      .regex(CLI_ENTRY_SCRIPT_RE, "entryScript must be a relative JS path")
+      .optional(),
+    minNodeMajor: z.number().int().min(18).max(99).optional(),
+  })
+  .strict();
+export type PluginCliDependencySpec = z.infer<typeof PluginCliDependencySchema>;
+
 const discovery = z
   .custom<PluginDiscovery>(isPluginDiscovery, "Invalid plugin discovery")
   .transform((value) => structuredClone(value))
@@ -75,6 +101,7 @@ export const CocoPluginExtensionSchema = z
       .optional(),
     capabilities: PluginCapabilitiesSchema.optional(),
     permissions: PluginPermissionsSchema.optional(),
+    cliDependencies: z.array(PluginCliDependencySchema).max(8).optional(),
   })
   .strict();
 
@@ -102,6 +129,7 @@ export const LegacyPluginManifestSchema = z
       .optional(),
     capabilities: PluginCapabilitiesSchema.optional(),
     permissions: PluginPermissionsSchema.optional(),
+    cliDependencies: z.array(PluginCliDependencySchema).max(8).optional(),
   })
   .strict();
 
@@ -157,6 +185,7 @@ export const PluginManifestSchema = z
       .optional(),
     capabilities: PluginCapabilitiesSchema.optional(),
     permissions: PluginPermissionsSchema.optional(),
+    cliDependencies: z.array(PluginCliDependencySchema).max(8).optional(),
     format: z.enum(["coco", "agent-plugins"]).optional(),
     $schema: z.string().optional(),
     extensions: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
@@ -340,6 +369,7 @@ export function parsePluginManifest(raw: unknown): PluginManifest {
       ...(cocoExt.icon ? { icon: cocoExt.icon } : {}),
       ...(cocoExt.capabilities ? { capabilities: cocoExt.capabilities } : {}),
       ...(cocoExt.permissions ? { permissions: cocoExt.permissions } : {}),
+      ...(cocoExt.cliDependencies ? { cliDependencies: cocoExt.cliDependencies } : {}),
       ...(parsed.data.extensions ? { extensions: parsed.data.extensions } : {}),
     };
     return normalized;

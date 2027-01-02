@@ -13,6 +13,11 @@ import type { AuditLogger } from "./audit.js";
 import type { Principal, UserPrincipal } from "./auth.js";
 import type { ConnectorRegistry } from "./connector-registry.js";
 import type { OperationDefinition, OperationRegistry } from "./operations.js";
+import {
+  type CliInstallResult,
+  cleanupPluginCliTools,
+  createPluginCliInstaller,
+} from "./plugin-cli-installer.js";
 import type { createPluginConnections } from "./plugin-connections.js";
 import {
   evaluateRunPolicy,
@@ -60,10 +65,18 @@ export interface PluginHostOptions {
   audit?: AuditLogger;
   /** Optional writable root directory for plugin runtime state (kept outside `plugins/` checksums). */
   pluginStateRootDir?: string;
+  stripEnv?: (env: NodeJS.ProcessEnv) => void;
 }
 
 export interface PluginHost {
   loadManifestFromDir(pluginDir: string, options?: { allowReserved?: boolean }): PluginManifest;
+  getManifest(pluginName: string): PluginManifest | undefined;
+  installCliDependency(
+    pluginName: string,
+    dependencyId: string,
+    options?: { actorId?: string; signal?: AbortSignal },
+  ): Promise<CliInstallResult>;
+  cleanupCliTools(pluginName: string): void;
   activate(
     manifest: PluginManifest,
     facet: ServerPluginFacet,
@@ -103,11 +116,19 @@ interface DeclaredFacetItems {
 }
 
 export function createPluginHost(options: PluginHostOptions): PluginHost {
+  const cliInstaller = options.pluginStateRootDir
+    ? createPluginCliInstaller({
+        pluginStateRootDir: options.pluginStateRootDir,
+        stripEnv: options.stripEnv,
+        audit: options.audit,
+      })
+    : null;
   const loaded = new Map<string, LoadedPluginEntry>();
   const active = new Map<
     string,
     {
       record: ActivatedPluginRecord;
+      manifest: PluginManifest;
       activation: symbol;
       openuiComponents: OpenUIComponentCatalogEntry[];
       disposers: Array<() => void>;
@@ -300,6 +321,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     };
     active.set(manifest.name, {
       record,
+      manifest,
       activation: declared.activation,
       openuiComponents: declared.openuiComponents,
       disposers: declared.disposers,
@@ -425,6 +447,39 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     },
 
     isLoaded: (pluginName) => loaded.has(pluginName) || active.has(pluginName),
+    getManifest: (pluginName) =>
+      loaded.get(pluginName)?.manifest ?? active.get(pluginName)?.manifest,
+    installCliDependency: async (pluginName, dependencyId, installOpts) => {
+      if (!cliInstaller) {
+        return { ok: false, code: "UNSUPPORTED", message: "当前运行环境不支持托管安装 CLI 工具。" };
+      }
+      const activeEntry = active.get(pluginName);
+      if (!activeEntry) {
+        return {
+          ok: false,
+          code: "PLUGIN_INACTIVE",
+          message: `插件「${pluginName}」未处于运行状态。`,
+        };
+      }
+      const dep = activeEntry.manifest.cliDependencies?.find((item) => item.id === dependencyId);
+      if (!dep) {
+        return {
+          ok: false,
+          code: "DEPENDENCY_NOT_DECLARED",
+          message: `插件「${pluginName}」未声明 CLI 依赖「${dependencyId}」。`,
+        };
+      }
+      return cliInstaller.install({
+        pluginName,
+        dep,
+        actorId: installOpts?.actorId,
+        signal: installOpts?.signal,
+      });
+    },
+    cleanupCliTools: (pluginName) => {
+      if (!options.pluginStateRootDir) return;
+      cleanupPluginCliTools(options.pluginStateRootDir, pluginName);
+    },
     listActivated: () => [...active.values()].map((entry) => entry.record),
     listOpenUIComponents: () =>
       [...active.values()]

@@ -45,6 +45,15 @@ export interface PluginManifestPermissions {
   toolsets?: string[];
 }
 
+export interface PluginCliDependency {
+  id: string;
+  package: string;
+  version?: string;
+  bin: string;
+  entryScript?: string;
+  minNodeMajor?: number;
+}
+
 /** Search hints only. No executable instructions, permissions or priority. */
 export interface PluginDiscovery {
   summary: string;
@@ -63,6 +72,7 @@ export interface PluginManifestShape {
   icon?: string;
   capabilities?: PluginManifestCapabilities;
   permissions?: PluginManifestPermissions;
+  cliDependencies?: PluginCliDependency[];
   format?: PluginManifestFormat;
   $schema?: string;
   extensions?: Record<string, Record<string, unknown>>;

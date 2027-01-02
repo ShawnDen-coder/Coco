@@ -30,6 +30,7 @@ export const ALLOWED_MANIFEST_KEYS = new Set([
   "icon",
   "capabilities",
   "permissions",
+  "cliDependencies",
 ]);
 export const ALLOWED_AGENT_PLUGIN_MANIFEST_KEYS = new Set([
   "$schema",
@@ -52,6 +53,7 @@ export const ALLOWED_COCO_EXTENSION_KEYS = new Set([
   "icon",
   "capabilities",
   "permissions",
+  "cliDependencies",
 ]);
 export const ALLOWED_CAPABILITY_KEYS = new Set(["contract", "server", "web", "skills"]);
 export const ALLOWED_PERMISSION_KEYS = new Set(["outboundUrls", "commands", "toolsets"]);

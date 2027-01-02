@@ -66,6 +66,10 @@ export interface RendererPluginHost<ReactApi = unknown, OpenUI = unknown> {
   invokeOperation(operationId: string, input?: unknown): Promise<unknown>;
   readSnapshotPage?(dataRef: string, opts?: { offset?: number; limit?: number }): Promise<unknown>;
   copyText?(text: string): Promise<void>;
+  /** Install a CLI dependency declared in this plugin's manifest into Coco's isolated tool dir. */
+  installCliDependency?(
+    dependencyId: string,
+  ): Promise<{ ok: true; installDir: string } | { ok: false; code: string; message: string }>;
   /** Read only this plugin's completed operation previews in the surrounding answer, latest first. */
   useTurnPreviews?(operationId: string): readonly unknown[];
   readonly openui?: OpenUI;

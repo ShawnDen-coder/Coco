@@ -353,6 +353,19 @@ export const pluginRouter = {
       await manager.whenComponentsReady(input.name);
       return result;
     }),
+  installCli: admin
+    .input(
+      z.strictObject({
+        pluginName: z.string().trim().min(1).max(120),
+        dependencyId: z.string().trim().min(1).max(64),
+      }),
+    )
+    .handler(({ input, context }) => {
+      const host = requireDep(context.pluginHost, "PluginHost");
+      return host.installCliDependency(input.pluginName, input.dependencyId, {
+        actorId: context.principal.actorId,
+      });
+    }),
   invokeOperation: operator
     .input(
       z.object({
