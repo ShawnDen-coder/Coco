@@ -342,7 +342,7 @@ export function SchedulesPanel({
       {!initialLoading && !isInitialFailure && (
         <Button
           type="button"
-          variant="primary"
+          variant="secondary"
           size="icon-sm"
           onClick={handleOpenCreate}
           aria-label="新建定时任务"
