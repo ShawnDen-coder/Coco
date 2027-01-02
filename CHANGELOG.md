@@ -2,6 +2,19 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.17.0](https://github.com/ShawnDen-coder/Coco/compare/ab7aa126558df251657065d3fe8035d2b4f140a1..v0.17.0) - 2027-01-02
+#### Features
+- (**sidebar**) add workspace folders, message rail, and soften dark prose - ([ab7aa12](https://github.com/ShawnDen-coder/Coco/commit/ab7aa126558df251657065d3fe8035d2b4f140a1)) - ShawnDeng-code
+#### Tests
+- (**smoke**) update expected prose line height to match CJK leading - ([50468b6](https://github.com/ShawnDen-coder/Coco/commit/50468b6b83469580c97027881fc6393c63e7d64b)) - ShawnDeng-code
+#### Refactoring
+- (**inspector**) remove side chat tab and keep single overview panel - ([f19a515](https://github.com/ShawnDen-coder/Coco/commit/f19a51570450a68b6c712377cfbe3457c75a70dd)) - ShawnDeng-code
+#### Style
+- (**inspector**) animate right panel expand and collapse - ([800887b](https://github.com/ShawnDen-coder/Coco/commit/800887b5d4d9a82fa0fd541d71cef4037be449f0)) - ShawnDeng-code
+- (**layout**) highlight open-state panel toggle buttons - ([f72255a](https://github.com/ShawnDen-coder/Coco/commit/f72255a82e0f3f56fd3dccbddf318e423e5377a1)) - ShawnDeng-code
+
+- - -
+
 ## [v0.16.0](https://github.com/ShawnDen-coder/Coco/compare/97e5d5fb52f3af35387e5dfa5e23c93d2fcf966c..v0.16.0) - 2027-01-02
 #### Features
 - (**chat**) add message timestamps, lighten transcript, and remove share image - ([8b55c48](https://github.com/ShawnDen-coder/Coco/commit/8b55c48264ca9d35bade398f921aac587fc0bb34)) - ShawnDeng-code
