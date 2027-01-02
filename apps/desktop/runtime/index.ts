@@ -23,9 +23,15 @@ let connection: Electron.MessagePortMain | undefined;
 let startup: Promise<void> | undefined;
 let stopping = false;
 let selectedPluginDir: string | undefined;
+let selectedExportDir: string | undefined;
 function consumePluginSelection(dir: string) {
   if (dir !== selectedPluginDir) return false;
   selectedPluginDir = undefined;
+  return true;
+}
+function consumeExportSelection(dir: string) {
+  if (dir !== selectedExportDir) return false;
+  selectedExportDir = undefined;
   return true;
 }
 function saveKey(provider: string, key: string | null, connectionId: string) {
@@ -130,13 +136,19 @@ parent.on("message", ({ data, ports }) => {
     case "allow-plugin":
       selectedPluginDir = command.dir;
       break;
+    case "allow-export":
+      selectedExportDir = command.dir;
+      break;
     case "connect": {
       const port = ports[0];
       if (!runtime || !port || stopping) return;
       connection?.close();
       connection = port;
       selectedPluginDir = undefined;
-      handler.upgrade(port, { context: { ...runtime.services, consumePluginSelection } });
+      selectedExportDir = undefined;
+      handler.upgrade(port, {
+        context: { ...runtime.services, consumePluginSelection, consumeExportSelection },
+      });
       port.start();
       break;
     }

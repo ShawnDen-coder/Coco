@@ -13,10 +13,16 @@ import {
   shell,
 } from "electron";
 import { isExternalHttpUrl } from "../shared/external-url.js";
-import { resolveCocoDataDir } from "./profile-path.js";
 import { registerDesktopProtocol } from "./protocol.js";
 import { createRendererHangWatchdog } from "./renderer-hang-watchdog.js";
 import { type DesktopRuntime, startRuntime } from "./runtime-manager.js";
+import {
+  recordVaultPath,
+  resolveInitialVaultDir,
+  saveVaultRegistry,
+  type VaultRegistry,
+  validateVaultSelection,
+} from "./vault-store.js";
 import {
   clampZoomFactor,
   loadWindowState,
@@ -38,6 +44,9 @@ if (dev) app.commandLine.appendSwitch("disable-http-cache");
 const startUrl = dev ? `http://127.0.0.1:${devPort}/` : "coco://app/index.html";
 let runtime: DesktopRuntime | undefined;
 let starting: Promise<DesktopRuntime> | undefined;
+let activeDataDir = "";
+let vaultIsEnvOverride = false;
+let vaultRegistry: VaultRegistry = { recentPaths: [] };
 const apiKey = dev ? process.env.DEEPSEEK_API_KEY?.trim() : undefined;
 stripSecrets(process.env);
 if (!app.isPackaged && process.env.COCO_TEST_PROFILE) {
@@ -331,6 +340,103 @@ ipcMain.handle("coco:pick-directory", async (event) => {
   return dir;
 });
 
+ipcMain.handle("coco:pick-export-directory", async (event) => {
+  if (!isFromMainWindow(event) || !mainWindow) return null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "选择快照备份保存目录",
+    properties: ["openDirectory", "createDirectory"],
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  const dir = result.filePaths[0];
+  if (!dir || !isFromMainWindow(event) || !runtime) return null;
+  runtime.allowExport(dir);
+  return dir;
+});
+
+ipcMain.handle("coco:vault-info", (event) => {
+  if (!isFromMainWindow(event)) {
+    return { currentPath: "", isEnvOverride: false, recentPaths: [] };
+  }
+  return {
+    currentPath: activeDataDir,
+    isEnvOverride: vaultIsEnvOverride,
+    recentPaths: vaultRegistry.recentPaths,
+  };
+});
+
+ipcMain.handle("coco:vault-open-explorer", async (event) => {
+  if (!isFromMainWindow(event) || !activeDataDir) {
+    return { ok: false, message: "数据目录未就绪" };
+  }
+  const error = await shell.openPath(activeDataDir);
+  if (error) return { ok: false, message: error };
+  return { ok: true };
+});
+
+ipcMain.handle("coco:vault-switch", async (event, mode: unknown) => {
+  if (!isFromMainWindow(event) || !mainWindow) {
+    return { ok: false, message: "窗口不可用" };
+  }
+  if (vaultIsEnvOverride) {
+    return { ok: false, message: "当前数据目录由 DATA_DIR 环境变量指定，无法在应用内切换。" };
+  }
+  const resolvedMode: "open" | "create" = mode === "create" ? "create" : "open";
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: resolvedMode === "create" ? "选择或新建空白 Coco 数据目录" : "打开已有 Coco 数据目录",
+    properties:
+      resolvedMode === "create" ? ["openDirectory", "createDirectory"] : ["openDirectory"],
+  });
+  if (result.canceled || result.filePaths.length === 0) {
+    return { ok: false, cancelled: true };
+  }
+  const picked = result.filePaths[0];
+  if (!picked) return { ok: false, cancelled: true };
+  try {
+    const validated = validateVaultSelection({
+      home: app.getPath("home"),
+      userData: app.getPath("userData"),
+      candidate: picked,
+      mode: resolvedMode,
+    });
+    vaultRegistry = recordVaultPath(vaultRegistry, validated);
+    saveVaultRegistry(app.getPath("userData"), vaultRegistry);
+    app.relaunch();
+    app.quit();
+    return { ok: true, path: validated };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle("coco:vault-select-recent", (event, targetPath: unknown) => {
+  if (!isFromMainWindow(event) || typeof targetPath !== "string") {
+    return { ok: false, message: "参数无效" };
+  }
+  if (vaultIsEnvOverride) {
+    return { ok: false, message: "当前数据目录由 DATA_DIR 环境变量指定，无法在应用内切换。" };
+  }
+  const normalizedTarget = resolve(targetPath);
+  const allowed = vaultRegistry.recentPaths.some((p) => resolve(p) === normalizedTarget);
+  if (!allowed) {
+    return { ok: false, message: "只能切换到最近打开过的数据目录。" };
+  }
+  try {
+    const validated = validateVaultSelection({
+      home: app.getPath("home"),
+      userData: app.getPath("userData"),
+      candidate: normalizedTarget,
+      mode: "open",
+    });
+    vaultRegistry = recordVaultPath(vaultRegistry, validated);
+    saveVaultRegistry(app.getPath("userData"), vaultRegistry);
+    app.relaunch();
+    app.quit();
+    return { ok: true, path: validated };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+});
+
 ipcMain.on("coco:app-relaunch", (event) => {
   if (!isFromMainWindow(event)) return;
   app.relaunch();
@@ -399,12 +505,20 @@ if (!hasSingleInstanceLock) {
       windowStateFilePath = join(app.getPath("userData"), "window-state.json");
       persistedState = loadWindowState(windowStateFilePath);
 
-      const dataDir = resolveCocoDataDir({
+      const testProfile = !app.isPackaged && Boolean(process.env.COCO_TEST_PROFILE);
+      const initialVault = resolveInitialVaultDir({
         home: app.getPath("home"),
         userData: app.getPath("userData"),
-        dataDir: process.env.DATA_DIR,
-        testProfile: !app.isPackaged && Boolean(process.env.COCO_TEST_PROFILE),
+        envDataDir: process.env.DATA_DIR,
+        testProfile,
       });
+      const dataDir = initialVault.dataDir;
+      activeDataDir = dataDir;
+      vaultIsEnvOverride = initialVault.isEnvOverride;
+      vaultRegistry = initialVault.registry;
+      if (!testProfile && !vaultIsEnvOverride) {
+        saveVaultRegistry(app.getPath("userData"), vaultRegistry);
+      }
       let importFrom: string | undefined;
       if (process.argv.includes("--import-data")) {
         if (existsSync(dataDir)) throw new Error("目标数据目录已存在，不能覆盖或合并。");

@@ -5,6 +5,7 @@ import {
   dataRefRouter,
   datasetRouter,
   schedulerRouter,
+  vaultRouter,
 } from "./routes/foundation.js";
 import {
   approvalRouter,
@@ -42,6 +43,7 @@ export const appRouter = {
   mcp: mcpRouter,
   dataRef: dataRefRouter,
   resources: resourceRouter,
+  vault: vaultRouter,
 };
 
 export type AppRouter = typeof appRouter;
