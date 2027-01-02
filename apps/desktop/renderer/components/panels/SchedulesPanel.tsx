@@ -407,6 +407,7 @@ export function SchedulesPanel({
         <SchedulesPanelSkeleton />
       ) : isInitialFailure ? (
         <PanelEmptyState
+          centered
           icon={AlertCircle}
           title="加载失败"
           description={error ?? "检查运行时状态后重试。"}
@@ -417,7 +418,7 @@ export function SchedulesPanel({
           }
         />
       ) : (
-        <div className="space-y-4">
+        <div className="flex flex-1 flex-col space-y-4">
           {activeTab === "jobs" ? (
             <JobListView
               jobs={jobs}
