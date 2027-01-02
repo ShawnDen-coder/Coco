@@ -258,6 +258,7 @@ export function Sidebar({
           type="button"
           title="收起侧边栏 (⌘B)"
           aria-label="收起侧边栏"
+          aria-pressed={true}
           onClick={() => {
             if (mobileOpen) {
               onCloseMobile();
@@ -265,7 +266,7 @@ export function Sidebar({
               onChangePrefs({ ...prefs, collapsed: true });
             }
           }}
-          className="coco-no-drag inline-flex h-9 w-9 items-center justify-center rounded-md text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-foreground md:h-7 md:w-7 cursor-pointer"
+          className="coco-no-drag inline-flex h-9 w-9 items-center justify-center rounded-md bg-sidebar-active/70 text-sidebar-foreground transition-colors hover:bg-sidebar-active md:h-7 md:w-7 cursor-pointer"
         >
           <SquarePaddingLeft className="h-[15px] w-[15px]" />
         </button>
