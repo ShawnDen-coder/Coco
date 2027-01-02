@@ -297,6 +297,7 @@ export function createDashboardDialogs(React: ReactApi) {
     const [theme, setTheme] = React.useState<DashboardThemeMode>("system");
     const [error, setError] = React.useState<string | null>(null);
     const [saving, setSaving] = React.useState(false);
+    const titleInputRef = React.useRef<HTMLInputElement | null>(null);
 
     React.useEffect(() => {
       if (!open) return;
@@ -317,6 +318,7 @@ export function createDashboardDialogs(React: ReactApi) {
       }
       setError(null);
       setSaving(false);
+      titleInputRef.current?.focus();
     }, [open, mode, initialBoard, defaultFolderId]);
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -365,6 +367,7 @@ export function createDashboardDialogs(React: ReactApi) {
               名称
             </label>
             <input
+              ref={titleInputRef}
               id="pd-board-title"
               value={title}
               onChange={(e) => {
@@ -375,91 +378,95 @@ export function createDashboardDialogs(React: ReactApi) {
               className={inputCls}
             />
           </div>
-          <div className="space-y-1">
-            <label htmlFor="pd-board-folder" className={labelCls}>
-              所属文件夹
-            </label>
-            <select
-              id="pd-board-folder"
-              value={folderId}
-              onChange={(e) => setFolderId(e.target.value)}
-              className={inputCls}
-            >
-              <option value="">根目录</option>
-              {folders.map((f) => (
-                <option key={f.folderId} value={f.folderId}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="pd-board-desc" className={labelCls}>
-              描述（可选）
-            </label>
-            <input
-              id="pd-board-desc"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="简短记录看板用途"
-              className={inputCls}
-            />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="pd-board-tags" className={labelCls}>
-              标签（逗号分隔，可选）
-            </label>
-            <input
-              id="pd-board-tags"
-              value={tagsText}
-              onChange={(e) => setTagsText(e.target.value)}
-              placeholder="例如：周报, 研发"
-              className={inputCls}
-            />
-          </div>
-          <div className="space-y-1">
-            <span className={labelCls}>Bento 排版</span>
-            <div className="grid grid-cols-5 gap-1 rounded-lg border border-border bg-muted/40 p-0.5">
-              {BENTO_LAYOUTS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  aria-pressed={layout === preset}
-                  title={BENTO_LAYOUT_META[preset].description}
-                  onClick={() => setLayout(preset)}
-                  className={cls(
-                    "h-7 rounded-md text-caption transition-colors cursor-pointer",
-                    layout === preset
-                      ? "bg-background font-medium text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
+          {mode === "edit" && (
+            <>
+              <div className="space-y-1">
+                <label htmlFor="pd-board-folder" className={labelCls}>
+                  所属文件夹
+                </label>
+                <select
+                  id="pd-board-folder"
+                  value={folderId}
+                  onChange={(e) => setFolderId(e.target.value)}
+                  className={inputCls}
                 >
-                  {LAYOUT_SHORT_LABELS[preset]}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="space-y-1">
-            <span className={labelCls}>外观主题</span>
-            <div className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/40 p-0.5">
-              {BOARD_THEMES.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  aria-pressed={theme === item}
-                  onClick={() => setTheme(item)}
-                  className={cls(
-                    "h-7 rounded-md text-caption transition-colors cursor-pointer",
-                    theme === item
-                      ? "bg-background font-medium text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {BOARD_THEME_META[item].label}
-                </button>
-              ))}
-            </div>
-          </div>
+                  <option value="">根目录</option>
+                  {folders.map((f) => (
+                    <option key={f.folderId} value={f.folderId}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="pd-board-desc" className={labelCls}>
+                  描述（可选）
+                </label>
+                <input
+                  id="pd-board-desc"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="简短记录看板用途"
+                  className={inputCls}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="pd-board-tags" className={labelCls}>
+                  标签（逗号分隔，可选）
+                </label>
+                <input
+                  id="pd-board-tags"
+                  value={tagsText}
+                  onChange={(e) => setTagsText(e.target.value)}
+                  placeholder="例如：周报, 研发"
+                  className={inputCls}
+                />
+              </div>
+              <div className="space-y-1">
+                <span className={labelCls}>Bento 排版</span>
+                <div className="grid grid-cols-5 gap-1 rounded-lg border border-border bg-muted/40 p-0.5">
+                  {BENTO_LAYOUTS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      aria-pressed={layout === preset}
+                      title={BENTO_LAYOUT_META[preset].description}
+                      onClick={() => setLayout(preset)}
+                      className={cls(
+                        "h-7 rounded-md text-caption transition-colors cursor-pointer",
+                        layout === preset
+                          ? "bg-background font-medium text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {LAYOUT_SHORT_LABELS[preset]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <span className={labelCls}>外观主题</span>
+                <div className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/40 p-0.5">
+                  {BOARD_THEMES.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      aria-pressed={theme === item}
+                      onClick={() => setTheme(item)}
+                      className={cls(
+                        "h-7 rounded-md text-caption transition-colors cursor-pointer",
+                        theme === item
+                          ? "bg-background font-medium text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {BOARD_THEME_META[item].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
           <div className="min-h-[1lh] text-caption text-destructive">{error}</div>
           <div className="-mx-5 -mb-5 flex justify-end gap-2 rounded-b-2xl border-t border-border/60 bg-muted/40 px-5 py-3">
             <button
