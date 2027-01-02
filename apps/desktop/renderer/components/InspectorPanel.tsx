@@ -75,7 +75,8 @@ export function InspectorPanel({
             onClick={onClose}
             title="收起面板"
             aria-label="收起会话详情面板"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+            aria-pressed={true}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-muted/80 text-foreground transition-colors hover:bg-muted cursor-pointer"
           >
             <SquarePaddingRight className="h-[15px] w-[15px]" />
           </button>
