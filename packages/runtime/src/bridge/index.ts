@@ -44,6 +44,7 @@ import type {
 } from "../rpc/types.js";
 import { SessionMetaStore } from "../session-meta.js";
 import { nowIso } from "../utils.js";
+import { WorkspaceFolderStore } from "../workspace-folders.js";
 import {
   buildSummaryFromDisk,
   buildSummaryFromSlot,
@@ -96,6 +97,7 @@ export class CocoBridge {
   private readonly ownsDomainDb: boolean;
   private readonly serverEpoch: number;
   private readonly meta: SessionMetaStore;
+  private readonly folders: WorkspaceFolderStore;
   private readonly events = new SessionEvents();
   private readonly access: SessionAccess;
   private readonly slots = new Map<string, SessionSlot>();
@@ -117,6 +119,7 @@ export class CocoBridge {
     this.ownsDomainDb = ownsDomainDb;
     this.serverEpoch = nextServerEpoch(domainDb);
     this.meta = new SessionMetaStore(domainDb, options.sessionsDir);
+    this.folders = new WorkspaceFolderStore(domainDb);
     this.access = new SessionAccess(this.meta);
     const openuiSkillPath = join(options.agentDir, "skills", "openui", "SKILL.md");
     this.cachedOpenUiSkillNote = existsSync(openuiSkillPath)
@@ -662,6 +665,51 @@ export class CocoBridge {
     this.assertSessionAccess(sessionId, actor);
     const slot = await this.ensureSlot(sessionId);
     this.meta.set(slot.sessionId, { pinned });
+    const summary = buildSummaryFromSlot(slot, this.meta);
+    this.emit({ type: "session_updated", sessionId: slot.sessionId, session: summary });
+    return summary;
+  }
+
+  listFolders() {
+    return this.folders.list();
+  }
+
+  createFolder(name: string) {
+    return this.folders.create(name);
+  }
+
+  renameFolder(folderId: string, name: string) {
+    return this.folders.rename(folderId, name);
+  }
+
+  setFolderCollapsed(folderId: string, collapsed: boolean) {
+    return this.folders.setCollapsed(folderId, collapsed);
+  }
+
+  async deleteFolder(folderId: string): Promise<{ ok: true }> {
+    const affectedIds = this.meta.clearGroup(folderId);
+    this.folders.delete(folderId);
+    for (const sessionId of affectedIds) {
+      const slot = this.slots.get(sessionId);
+      if (slot) {
+        const summary = buildSummaryFromSlot(slot, this.meta);
+        this.emit({ type: "session_updated", sessionId, session: summary });
+      }
+    }
+    return { ok: true };
+  }
+
+  async moveSessionToFolder(
+    sessionId: string,
+    folderId: string | null,
+    actor?: Principal,
+  ): Promise<SessionSummary> {
+    this.assertSessionAccess(sessionId, actor);
+    if (folderId !== null && !this.folders.get(folderId)) {
+      throw new AppError("NOT_FOUND", `文件夹不存在：${folderId}`);
+    }
+    const slot = await this.ensureSlot(sessionId);
+    this.meta.set(slot.sessionId, { groupId: folderId ?? undefined });
     const summary = buildSummaryFromSlot(slot, this.meta);
     this.emit({ type: "session_updated", sessionId: slot.sessionId, session: summary });
     return summary;

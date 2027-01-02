@@ -145,6 +145,24 @@ export class SessionMetaStore {
     this.domainDb.orm.delete(sessionMeta).where(eq(sessionMeta.sessionId, sessionId)).run();
   }
 
+  clearGroup(groupId: string): string[] {
+    return this.domainDb.runTransaction(() => {
+      const affected = this.domainDb.orm
+        .select({ sessionId: sessionMeta.sessionId })
+        .from(sessionMeta)
+        .where(eq(sessionMeta.groupId, groupId))
+        .all()
+        .map((row) => row.sessionId);
+      if (affected.length === 0) return [];
+      this.domainDb.orm
+        .update(sessionMeta)
+        .set({ groupId: null, updatedAt: nowIso() })
+        .where(eq(sessionMeta.groupId, groupId))
+        .run();
+      return affected;
+    });
+  }
+
   async flush(): Promise<void> {
     this.domainDb.checkpoint();
   }

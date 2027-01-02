@@ -1,5 +1,24 @@
-import { ChevronDown, ChevronRight, Settings, SquarePaddingLeft } from "lucide-react";
+import { Popover } from "@base-ui/react/popover";
 import {
+  Check,
+  CheckCheck,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  MoreHorizontal,
+  Pencil,
+  Settings,
+  SlidersHorizontal,
+  SquarePaddingLeft,
+  SquarePen,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  type FormEvent,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   useEffect,
@@ -8,10 +27,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import { CocoLogo } from "@/components/CocoLogo";
-import type { SessionSummary } from "@/lib/orpc";
+import { Switch } from "@/components/ui/switch";
+import type { SessionSummary, WorkspaceFolderDto } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import type { SettingsTabId } from "@/settings/destination";
-import { ensureBuiltInSidebarModules } from "./builtInModules";
+import { ensureBuiltInSidebarModules, filterSessions, SessionListBlock } from "./builtInModules";
 import {
   getAllSidebarNavItems,
   getAllSidebarSections,
@@ -37,6 +57,7 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
   sessions,
+  folders = [],
   activeSessionId,
   activeView = "chat",
   onSelectView,
@@ -50,12 +71,19 @@ export function Sidebar({
   onArchiveSession,
   onPinSession,
   onDeleteSession,
+  onMarkAllRead,
+  onCreateFolder,
+  onRenameFolder,
+  onToggleFolderCollapsed,
+  onDeleteFolder,
+  onMoveSessionToFolder,
 }: {
   prefs: SidebarPreferences;
   onChangePrefs: (next: SidebarPreferences) => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   sessions: SessionSummary[];
+  folders?: WorkspaceFolderDto[];
   activeSessionId: string;
   activeView?: WorkspaceView;
   onSelectView?: (view: WorkspaceView) => void;
@@ -63,14 +91,29 @@ export function Sidebar({
   onSetSearchOpen: (open: boolean) => void;
   hasConfiguredModel: boolean;
   onOpenSettings: (tab?: SettingsTabId) => void;
-  onCreateSession: () => Promise<void>;
+  onCreateSession: (groupId?: string) => Promise<void>;
   onSelectSession: (sessionId: string) => Promise<void>;
   onRenameSession: (sessionId: string, title: string) => Promise<void>;
   onArchiveSession: (sessionId: string, archived: boolean) => Promise<void>;
   onPinSession: (sessionId: string, pinned: boolean) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
+  onMarkAllRead?: () => Promise<void>;
+  onCreateFolder?: (name: string) => Promise<WorkspaceFolderDto | undefined>;
+  onRenameFolder?: (folderId: string, name: string) => Promise<void>;
+  onToggleFolderCollapsed?: (folderId: string, collapsed: boolean) => Promise<void>;
+  onDeleteFolder?: (folderId: string) => Promise<void>;
+  onMoveSessionToFolder?: (sessionId: string, folderId: string | null) => Promise<void>;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [sessionFilter, setSessionFilter] = useState<"all" | "unread">("all");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const newFolderInputRef = useRef<HTMLInputElement>(null);
+  const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
+  const [editingFolderName, setEditingFolderName] = useState("");
+  const editFolderInputRef = useRef<HTMLInputElement>(null);
+  const [openFolderMenuId, setOpenFolderMenuId] = useState<string | null>(null);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const latestPrefsRef = useRef(prefs);
@@ -128,12 +171,18 @@ export function Sidebar({
     }
   };
 
+  const showRelativeTime = prefs.showRelativeTime !== false;
+  const unreadCount = sessions.filter((s) => !s.archived && s.unread).length;
+
   const ctx: SidebarContextValue = {
     sessions,
+    folders,
     activeSessionId,
     activeView,
     onSelectView,
     searchQuery,
+    sessionFilter,
+    showRelativeTime,
     isSearchOpen: searchOpen,
     setSearchOpen: onSetSearchOpen,
     setSearchQuery,
@@ -143,7 +192,39 @@ export function Sidebar({
     onArchiveSession,
     onPinSession,
     onDeleteSession,
+    onMoveSessionToFolder,
+    onMarkAllRead,
     closeMobileDrawer: onCloseMobile,
+  };
+
+  useEffect(() => {
+    if (creatingFolder) {
+      newFolderInputRef.current?.focus();
+    }
+  }, [creatingFolder]);
+
+  useEffect(() => {
+    if (editingFolderId) {
+      editFolderInputRef.current?.focus();
+      editFolderInputRef.current?.select();
+    }
+  }, [editingFolderId]);
+
+  const submitCreateFolder = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const trimmed = newFolderName.trim();
+    setCreatingFolder(false);
+    setNewFolderName("");
+    if (!trimmed || !onCreateFolder) return;
+    await onCreateFolder(trimmed);
+  };
+
+  const submitRenameFolder = async (folderId: string, e?: FormEvent) => {
+    e?.preventDefault();
+    const trimmed = editingFolderName.trim();
+    setEditingFolderId(null);
+    if (!trimmed || !onRenameFolder) return;
+    await onRenameFolder(folderId, trimmed);
   };
 
   const navItems = orderByIds(getAllSidebarNavItems(), prefs.navOrder).filter(
@@ -260,19 +341,353 @@ export function Sidebar({
 
             return (
               <div key={section.id}>
-                <button
-                  type="button"
-                  onClick={() => toggleSectionCollapsed(section.id)}
-                  className="mb-1 flex w-full items-center justify-between px-2.5 py-0.5 text-caption font-medium text-sidebar-muted hover:text-sidebar-foreground cursor-pointer"
-                >
-                  <span className="flex items-center gap-1.5">
-                    {section.label}
+                <div className="mb-1 flex items-center justify-between gap-1 px-2.5 py-0.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleSectionCollapsed(section.id)}
+                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-caption font-medium text-sidebar-muted hover:text-sidebar-foreground cursor-pointer"
+                  >
+                    <span className="truncate">{section.label}</span>
+                    {sessionFilter === "unread" && section.id === "active_sessions" && (
+                      <span className="shrink-0 text-progress">· 仅未读</span>
+                    )}
                     {isCollapsed && count !== undefined && (
                       <span className="tabular-nums opacity-75">{count}</span>
                     )}
-                  </span>
-                  {isCollapsed && <ChevronRight className="h-3 w-3" />}
-                </button>
+                    {isCollapsed && <ChevronRight className="h-3 w-3 shrink-0" />}
+                  </button>
+
+                  {section.id === "active_sessions" && (
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {onCreateFolder && (
+                        <button
+                          type="button"
+                          aria-label="新建文件夹"
+                          title="新建文件夹"
+                          onClick={() => setCreatingFolder(true)}
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer"
+                        >
+                          <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                      <Popover.Root open={filterOpen} onOpenChange={setFilterOpen}>
+                        <Popover.Trigger
+                          type="button"
+                          aria-label="视图与筛选"
+                          title="视图与筛选"
+                          className={cn(
+                            "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer",
+                            sessionFilter === "unread" && "text-progress",
+                          )}
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Popover.Trigger>
+                        <Popover.Portal>
+                          <Popover.Positioner
+                            side="bottom"
+                            align="end"
+                            sideOffset={6}
+                            className="z-50"
+                          >
+                            <Popover.Popup className="coco-glass-popover w-56 rounded-xl p-1.5 text-footnote shadow-lg">
+                              <div className="px-2 py-1 text-caption text-muted-foreground">
+                                会话筛选
+                              </div>
+                              <div className="grid grid-cols-2 gap-1 px-1 pb-1.5">
+                                {(
+                                  [
+                                    ["all", "全部"],
+                                    ["unread", unreadCount > 0 ? `未读 ${unreadCount}` : "未读"],
+                                  ] as const
+                                ).map(([value, label]) => (
+                                  <button
+                                    key={value}
+                                    type="button"
+                                    aria-pressed={sessionFilter === value}
+                                    onClick={() => setSessionFilter(value)}
+                                    className={cn(
+                                      "rounded-md px-2 py-1 text-caption transition-colors tabular-nums cursor-pointer",
+                                      sessionFilter === value
+                                        ? "bg-muted font-medium text-foreground"
+                                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                                    )}
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="my-1 border-t border-border/70" />
+
+                              <div className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60">
+                                <span
+                                  id="sidebar-show-time-label"
+                                  className="flex items-center gap-2 text-foreground/90"
+                                >
+                                  <Clock
+                                    className="h-3.5 w-3.5 text-muted-foreground"
+                                    aria-hidden="true"
+                                  />
+                                  显示时间
+                                </span>
+                                <Switch
+                                  aria-labelledby="sidebar-show-time-label"
+                                  checked={showRelativeTime}
+                                  onCheckedChange={(checked) =>
+                                    onChangePrefs({ ...prefs, showRelativeTime: checked })
+                                  }
+                                />
+                              </div>
+
+                              {onMarkAllRead && (
+                                <>
+                                  <div className="my-1 border-t border-border/70" />
+                                  <button
+                                    type="button"
+                                    disabled={unreadCount === 0}
+                                    onClick={() => {
+                                      setFilterOpen(false);
+                                      void onMarkAllRead();
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-foreground/90 transition-colors hover:bg-muted/60 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                  >
+                                    <CheckCheck
+                                      className="h-3.5 w-3.5 text-muted-foreground"
+                                      aria-hidden="true"
+                                    />
+                                    <span className="flex-1">全部标为已读</span>
+                                    {unreadCount > 0 && (
+                                      <span className="text-caption text-muted-foreground tabular-nums">
+                                        {unreadCount}
+                                      </span>
+                                    )}
+                                  </button>
+                                </>
+                              )}
+                            </Popover.Popup>
+                          </Popover.Positioner>
+                        </Popover.Portal>
+                      </Popover.Root>
+                    </div>
+                  )}
+                </div>
+
+                {section.id === "active_sessions" && creatingFolder && (
+                  <form
+                    onSubmit={(e) => void submitCreateFolder(e)}
+                    className="mb-1.5 flex items-center gap-1 rounded-lg bg-sidebar-active px-2 py-1"
+                  >
+                    <Folder
+                      className="h-3.5 w-3.5 shrink-0 text-sidebar-muted"
+                      aria-hidden="true"
+                    />
+                    <input
+                      ref={newFolderInputRef}
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      placeholder="文件夹名称，如：周报"
+                      aria-label="新文件夹名称"
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          setCreatingFolder(false);
+                          setNewFolderName("");
+                        }
+                      }}
+                      className="min-w-0 flex-1 rounded bg-background px-1.5 py-0.5 text-footnote text-foreground outline-none ring-1 ring-border focus:ring-ring"
+                    />
+                    <button
+                      type="submit"
+                      aria-label="创建文件夹"
+                      className="rounded p-1 text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground cursor-pointer"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="取消新建文件夹"
+                      onClick={() => {
+                        setCreatingFolder(false);
+                        setNewFolderName("");
+                      }}
+                      className="rounded p-1 text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </form>
+                )}
+
+                {section.id === "active_sessions" && folders.length > 0 && (
+                  <div className="mb-2 space-y-1">
+                    {folders.map((folder) => {
+                      const items = filterSessions(
+                        sessions.filter(
+                          (s) => !s.archived && !s.pinned && s.groupId === folder.folderId,
+                        ),
+                        searchQuery,
+                        sessionFilter,
+                      );
+                      if (sessionFilter === "unread" && items.length === 0) return null;
+                      const isEditing = editingFolderId === folder.folderId;
+                      return (
+                        <div key={folder.folderId}>
+                          {isEditing ? (
+                            <form
+                              onSubmit={(e) => void submitRenameFolder(folder.folderId, e)}
+                              className="flex items-center gap-1 rounded-lg bg-sidebar-active px-2 py-1"
+                            >
+                              <Folder
+                                className="h-3.5 w-3.5 shrink-0 text-sidebar-muted"
+                                aria-hidden="true"
+                              />
+                              <input
+                                ref={editFolderInputRef}
+                                value={editingFolderName}
+                                onChange={(e) => setEditingFolderName(e.target.value)}
+                                aria-label="重命名文件夹"
+                                onKeyDown={(e) => {
+                                  if (e.key === "Escape") setEditingFolderId(null);
+                                }}
+                                className="min-w-0 flex-1 rounded bg-background px-1.5 py-0.5 text-footnote text-foreground outline-none ring-1 ring-border focus:ring-ring"
+                              />
+                              <button
+                                type="submit"
+                                aria-label="保存文件夹名称"
+                                className="rounded p-1 text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground cursor-pointer"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="取消重命名"
+                                onClick={() => setEditingFolderId(null)}
+                                className="rounded p-1 text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </form>
+                          ) : (
+                            <div className="group/folder flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-sidebar-hover">
+                              <button
+                                type="button"
+                                aria-expanded={!folder.collapsed}
+                                onClick={() =>
+                                  void onToggleFolderCollapsed?.(folder.folderId, !folder.collapsed)
+                                }
+                                onDoubleClick={() => {
+                                  if (!onRenameFolder) return;
+                                  setEditingFolderName(folder.name);
+                                  setEditingFolderId(folder.folderId);
+                                }}
+                                className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-subheadline font-medium text-sidebar-foreground/90 cursor-pointer"
+                              >
+                                {folder.collapsed ? (
+                                  <Folder
+                                    className="h-3.5 w-3.5 shrink-0 text-sidebar-muted"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <FolderOpen
+                                    className="h-3.5 w-3.5 shrink-0 text-sidebar-muted"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+                                {folder.collapsed && items.length > 0 && (
+                                  <span className="shrink-0 text-caption text-sidebar-muted tabular-nums">
+                                    {items.length}
+                                  </span>
+                                )}
+                              </button>
+                              <Popover.Root
+                                open={openFolderMenuId === folder.folderId}
+                                onOpenChange={(open) =>
+                                  setOpenFolderMenuId(open ? folder.folderId : null)
+                                }
+                              >
+                                <Popover.Trigger
+                                  type="button"
+                                  aria-label={`文件夹「${folder.name}」操作`}
+                                  className={cn(
+                                    "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-sidebar-muted transition-opacity hover:bg-background/60 hover:text-sidebar-foreground cursor-pointer",
+                                    openFolderMenuId === folder.folderId
+                                      ? "opacity-100"
+                                      : "opacity-0 group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 [@media(hover:none)]:opacity-100",
+                                  )}
+                                >
+                                  <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                                </Popover.Trigger>
+                                <Popover.Portal>
+                                  <Popover.Positioner
+                                    side="bottom"
+                                    align="end"
+                                    sideOffset={4}
+                                    className="z-50"
+                                  >
+                                    <Popover.Popup className="coco-glass-popover w-40 rounded-xl p-1 text-footnote shadow-lg">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenFolderMenuId(null);
+                                          onSelectView?.("chat");
+                                          void onCreateSession(folder.folderId);
+                                          onCloseMobile();
+                                        }}
+                                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-foreground hover:bg-muted cursor-pointer"
+                                      >
+                                        <SquarePen className="h-3.5 w-3.5 text-muted-foreground" />
+                                        新建对话
+                                      </button>
+                                      {onRenameFolder && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenFolderMenuId(null);
+                                            setEditingFolderName(folder.name);
+                                            setEditingFolderId(folder.folderId);
+                                          }}
+                                          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-foreground hover:bg-muted cursor-pointer"
+                                        >
+                                          <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                                          重命名
+                                        </button>
+                                      )}
+                                      {onDeleteFolder && (
+                                        <>
+                                          <div className="my-1 border-t border-border" />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenFolderMenuId(null);
+                                              if (
+                                                window.confirm(
+                                                  `确定删除文件夹「${folder.name}」吗？里面的对话会移回「对话」，不会被删除。`,
+                                                )
+                                              ) {
+                                                void onDeleteFolder(folder.folderId);
+                                              }
+                                            }}
+                                            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-destructive hover:bg-destructive/10 cursor-pointer"
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                            删除文件夹
+                                          </button>
+                                        </>
+                                      )}
+                                    </Popover.Popup>
+                                  </Popover.Positioner>
+                                </Popover.Portal>
+                              </Popover.Root>
+                            </div>
+                          )}
+                          {!folder.collapsed && (
+                            <SessionListBlock sessions={items} ctx={ctx} indented />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {!isCollapsed &&
                   section.render({
                     ctx,

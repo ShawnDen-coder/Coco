@@ -28,6 +28,7 @@ vi.mock("../renderer/lib/orpc", () => ({
     chat: { getSnapshot: harness.snapshot },
     model: { list: async () => [] },
     session: { list: async () => [], select: harness.snapshot },
+    folder: { list: async () => [] },
     action: { listUiStates: harness.list },
   },
 }));

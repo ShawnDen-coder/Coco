@@ -101,6 +101,7 @@ describe("sidebar extensible registry", () => {
     const clamped = reconcileSidebarPreferences({
       version: 1,
       width: 999,
+      showRelativeTime: false,
       navOrder: [],
       hiddenNavIds: [],
       sectionOrder: [],
@@ -108,5 +109,6 @@ describe("sidebar extensible registry", () => {
       collapsedSectionIds: [],
     });
     expect(clamped.width).toBe(SIDEBAR_MAX_WIDTH);
+    expect(clamped.showRelativeTime).toBe(false);
   });
 });

@@ -527,6 +527,39 @@ export const PinSessionInputSchema = z.object({
 });
 export type PinSessionInput = z.infer<typeof PinSessionInputSchema>;
 
+export const WorkspaceFolderDtoSchema = z.object({
+  folderId: z.string().min(1),
+  name: z.string().min(1).max(60),
+  sortOrder: z.number().int(),
+  collapsed: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type WorkspaceFolderDto = z.infer<typeof WorkspaceFolderDtoSchema>;
+
+export const CreateFolderInputSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+});
+export type CreateFolderInput = z.infer<typeof CreateFolderInputSchema>;
+
+export const RenameFolderInputSchema = z.object({
+  folderId: z.string().min(1),
+  name: z.string().trim().min(1).max(60),
+});
+export type RenameFolderInput = z.infer<typeof RenameFolderInputSchema>;
+
+export const SetFolderCollapsedInputSchema = z.object({
+  folderId: z.string().min(1),
+  collapsed: z.boolean(),
+});
+export type SetFolderCollapsedInput = z.infer<typeof SetFolderCollapsedInputSchema>;
+
+export const MoveSessionToFolderInputSchema = z.object({
+  sessionId: z.string().min(1),
+  folderId: z.string().min(1).nullable(),
+});
+export type MoveSessionToFolderInput = z.infer<typeof MoveSessionToFolderInputSchema>;
+
 export const ProviderInfoSchema = z.object({
   subscriptionLogin: z.string().optional(),
   browserLogin: z.boolean().optional(),

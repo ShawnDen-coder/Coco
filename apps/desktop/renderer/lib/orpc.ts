@@ -110,4 +110,5 @@ export type {
   WebPluginDescriptorDto,
   WithdrawQueuedOutcome,
   WithdrawQueuedResult,
+  WorkspaceFolderDto,
 } from "@coco/runtime/rpc";

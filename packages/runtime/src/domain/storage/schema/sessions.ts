@@ -39,3 +39,12 @@ export const sessionContextReceipts = sqliteTable(
     index("idx_context_receipts_session").on(table.sessionId, table.consumedAt, table.createdAt),
   ],
 );
+
+export const workspaceFolders = sqliteTable("workspace_folders", {
+  folderId: text("folder_id").primaryKey(),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  collapsed: integer("collapsed", { mode: "boolean" }).notNull().default(false),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});

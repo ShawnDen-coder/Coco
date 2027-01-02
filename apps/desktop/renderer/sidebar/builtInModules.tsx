@@ -3,6 +3,7 @@ import { lazy, useState } from "react";
 import { hasStartedSession } from "@/hooks/coco-state";
 import { DEFAULT_VISIBLE_SESSIONS_LIMIT } from "@/lib/constants";
 import type { SessionSummary } from "@/lib/orpc";
+import { cn } from "@/lib/utils";
 import { registerSidebarNavItem, registerSidebarSection } from "./registry";
 import { SessionRow } from "./SessionRow";
 import type { SidebarContextValue } from "./types";
@@ -11,29 +12,40 @@ const SchedulesPanel = lazy(() =>
   import("@/components/panels/SchedulesPanel").then((m) => ({ default: m.SchedulesPanel })),
 );
 
-function filterSessions(sessions: SessionSummary[], query: string): SessionSummary[] {
-  const started = sessions.filter(hasStartedSession);
+export function filterSessions(
+  sessions: SessionSummary[],
+  query: string,
+  filter: "all" | "unread" = "all",
+): SessionSummary[] {
+  let started = sessions.filter(hasStartedSession);
+  if (filter === "unread") {
+    started = started.filter((s) => s.unread);
+  }
   const q = query.trim().toLowerCase();
   if (!q) return started;
   return started.filter((s) => s.title.toLowerCase().includes(q));
 }
 
-function SessionListBlock({
+export function SessionListBlock({
   sessions,
   ctx,
   emptyLabel,
   collapsibleLimit,
+  indented = true,
 }: {
   sessions: SessionSummary[];
   ctx: SidebarContextValue;
   emptyLabel?: string;
   collapsibleLimit?: number;
+  indented?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
 
   if (sessions.length === 0) {
     return emptyLabel ? (
-      <div className="px-2.5 py-2 text-footnote text-sidebar-muted">{emptyLabel}</div>
+      <div className={cn("px-2.5 py-2 text-footnote text-sidebar-muted", indented && "pl-5")}>
+        {emptyLabel}
+      </div>
     ) : null;
   }
 
@@ -42,12 +54,14 @@ function SessionListBlock({
   const visible = shouldTruncate ? sessions.slice(0, limit) : sessions;
 
   return (
-    <div className="space-y-0.5">
+    <div className={cn("space-y-0.5", indented && "pl-3")}>
       {visible.map((session) => (
         <SessionRow
           key={session.sessionId}
           session={session}
           active={ctx.activeView === "chat" && session.sessionId === ctx.activeSessionId}
+          showRelativeTime={ctx.showRelativeTime}
+          folders={ctx.folders}
           onSelect={() => {
             ctx.onSelectView?.("chat");
             void ctx.onSelectSession(session.sessionId);
@@ -57,6 +71,12 @@ function SessionListBlock({
           onArchive={(archived) => ctx.onArchiveSession(session.sessionId, archived)}
           onPin={(pinned) => ctx.onPinSession(session.sessionId, pinned)}
           onDelete={() => ctx.onDeleteSession(session.sessionId)}
+          onMoveToFolder={
+            ctx.onMoveSessionToFolder
+              ? (folderId) =>
+                  ctx.onMoveSessionToFolder?.(session.sessionId, folderId) ?? Promise.resolve()
+              : undefined
+          }
         />
       ))}
       {!ctx.searchQuery.trim() && collapsibleLimit && sessions.length > collapsibleLimit && (
@@ -150,11 +170,13 @@ export function ensureBuiltInSidebarModules(): void {
       filterSessions(
         ctx.sessions.filter((s) => !s.archived && s.pinned),
         ctx.searchQuery,
+        ctx.sessionFilter,
       ).length,
     render: ({ ctx }) => {
       const items = filterSessions(
         ctx.sessions.filter((s) => !s.archived && s.pinned),
         ctx.searchQuery,
+        ctx.sessionFilter,
       );
       return <SessionListBlock sessions={items} ctx={ctx} />;
     },
@@ -169,21 +191,36 @@ export function ensureBuiltInSidebarModules(): void {
     defaultCollapsed: false,
     order: 20,
     headerVariant: "label",
-    getCount: (ctx) =>
-      filterSessions(
-        ctx.sessions.filter((s) => !s.archived && !s.pinned),
+    getCount: (ctx) => {
+      const folderIds = new Set((ctx.folders ?? []).map((f) => f.folderId));
+      return filterSessions(
+        ctx.sessions.filter(
+          (s) => !s.archived && !s.pinned && (!s.groupId || !folderIds.has(s.groupId)),
+        ),
         ctx.searchQuery,
-      ).length,
+        ctx.sessionFilter,
+      ).length;
+    },
     render: ({ ctx }) => {
+      const folderIds = new Set((ctx.folders ?? []).map((f) => f.folderId));
       const items = filterSessions(
-        ctx.sessions.filter((s) => !s.archived && !s.pinned),
+        ctx.sessions.filter(
+          (s) => !s.archived && !s.pinned && (!s.groupId || !folderIds.has(s.groupId)),
+        ),
         ctx.searchQuery,
+        ctx.sessionFilter,
       );
       return (
         <SessionListBlock
           sessions={items}
           ctx={ctx}
-          emptyLabel={ctx.searchQuery.trim() ? "没有匹配的对话" : "暂无对话"}
+          emptyLabel={
+            ctx.searchQuery.trim()
+              ? "没有匹配的对话"
+              : ctx.sessionFilter === "unread"
+                ? "暂无未读对话"
+                : "暂无对话"
+          }
           collapsibleLimit={DEFAULT_VISIBLE_SESSIONS_LIMIT}
         />
       );

@@ -1,11 +1,15 @@
 import { z } from "zod";
 import {
   ArchiveSessionInputSchema,
+  CreateFolderInputSchema,
   CreateSessionInputSchema,
   ForkSessionInputSchema,
+  MoveSessionToFolderInputSchema,
   PinMessageInputSchema,
   PinSessionInputSchema,
+  RenameFolderInputSchema,
   RenameSessionInputSchema,
+  SetFolderCollapsedInputSchema,
 } from "../types.js";
 import { base, operator } from "./shared.js";
 
@@ -77,4 +81,27 @@ export const sessionRouter = {
     .handler(({ input, context }) =>
       context.bridge.markSessionRead(input.sessionId, context.principal),
     ),
+  moveToFolder: operator
+    .input(MoveSessionToFolderInputSchema)
+    .handler(({ input, context }) =>
+      context.bridge.moveSessionToFolder(input.sessionId, input.folderId, context.principal),
+    ),
+};
+
+export const folderRouter = {
+  list: base.handler(({ context }) => context.bridge.listFolders()),
+  create: operator
+    .input(CreateFolderInputSchema)
+    .handler(({ input, context }) => context.bridge.createFolder(input.name)),
+  rename: operator
+    .input(RenameFolderInputSchema)
+    .handler(({ input, context }) => context.bridge.renameFolder(input.folderId, input.name)),
+  setCollapsed: operator
+    .input(SetFolderCollapsedInputSchema)
+    .handler(({ input, context }) =>
+      context.bridge.setFolderCollapsed(input.folderId, input.collapsed),
+    ),
+  delete: operator
+    .input(z.object({ folderId: z.string().min(1) }))
+    .handler(({ input, context }) => context.bridge.deleteFolder(input.folderId)),
 };
