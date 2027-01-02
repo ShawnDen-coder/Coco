@@ -14,24 +14,35 @@ export function PanelErrorBanner({ message }: { message: string }) {
 
 export function PanelEmptyState({
   icon: Icon,
+  illustration,
   title,
   description,
   action,
+  centered = false,
 }: {
   icon?: LucideIcon;
+  illustration?: ReactNode;
   title?: string;
   description: string;
   action?: ReactNode;
+  centered?: boolean;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-1.5 px-6 py-16 text-center">
-      {Icon && (
-        <Icon
-          className="mb-1.5 h-6 w-6 text-muted-foreground/45"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center gap-1.5 px-6 text-center",
+        centered ? "flex-1 pt-8 pb-24" : "py-16",
       )}
+    >
+      {illustration
+        ? illustration
+        : Icon && (
+            <Icon
+              className="mb-1.5 h-6 w-6 text-muted-foreground/45"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          )}
       {title && <div className="text-body font-medium text-foreground text-balance">{title}</div>}
       {description && (
         <p className="max-w-[30em] text-subheadline leading-relaxed text-muted-foreground text-pretty">
@@ -65,7 +76,13 @@ export function PanelShell({
   children: ReactNode;
 }) {
   const body = (
-    <div className={embedded ? "w-full space-y-5" : "mx-auto max-w-4xl space-y-5"}>
+    <div
+      className={
+        embedded
+          ? "w-full space-y-5"
+          : "mx-auto flex min-h-full w-full max-w-4xl flex-col space-y-5"
+      }
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-1">
           {titleNode ?? <h1 className="text-title font-semibold text-foreground">{title}</h1>}

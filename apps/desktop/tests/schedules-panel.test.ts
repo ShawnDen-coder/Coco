@@ -470,4 +470,38 @@ describe("SchedulesPanel", () => {
       );
     });
   });
+
+  it("paginates job lists larger than 10 items and resets to page 1 on filter changes", async () => {
+    const manyJobs: JobSummaryDto[] = Array.from({ length: 12 }, (_, idx) => ({
+      ...sampleJobs[0],
+      jobId: `job-${idx + 1}`,
+      title: `定时巡检任务 ${String(idx + 1).padStart(2, "0")}`,
+      nextRunAt: new Date(Date.parse("2027-01-03T01:00:00.000Z") + idx * 3_600_000).toISOString(),
+    }));
+    mocks.listJobs.mockResolvedValue(manyJobs);
+    mocks.listRuns.mockResolvedValue([]);
+
+    render(h(SchedulesPanel, { sessions: sampleSessions, models: sampleModels }));
+    expect(await screen.findByText("定时巡检任务 01")).toBeTruthy();
+    expect(screen.queryByText("定时巡检任务 11")).toBeNull();
+
+    const nav = screen.getByRole("navigation", { name: "定时任务分页" });
+    expect(within(nav).getByText("1–10 / 12")).toBeTruthy();
+    expect(
+      (within(nav).getByRole("button", { name: "上一页" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    fireEvent.click(within(nav).getByRole("button", { name: "下一页" }));
+    expect(await screen.findByText("定时巡检任务 11")).toBeTruthy();
+    expect(screen.queryByText("定时巡检任务 01")).toBeNull();
+    expect(within(nav).getByText("11–12 / 12")).toBeTruthy();
+    expect(
+      (within(nav).getByRole("button", { name: "下一页" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    // Search resets back to page 1 cleanly
+    fireEvent.change(screen.getByLabelText("筛选任务"), { target: { value: "01" } });
+    expect(await screen.findByText("定时巡检任务 01")).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "定时任务分页" })).toBeNull();
+  });
 });
