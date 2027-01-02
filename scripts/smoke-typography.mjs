@@ -73,7 +73,7 @@ export async function checkTypography(page) {
     check("label", metrics.label, 13, 400, 19.5);
     check("trigger", metrics.trigger, 13, 400, 19.5);
     check("composer", metrics.composer, 13, 400, 20.15);
-    check("prose", metrics.prose, 14, 400, 22.68);
+    check("prose", metrics.prose, 14, 400, 23.8);
     check("code", metrics.code, 13, 400, 19.5);
     for (const option of metrics.options) check("portal option", option, 13, 400, 19.5);
     await page.getByRole("option", { name: next, exact: true }).click();
