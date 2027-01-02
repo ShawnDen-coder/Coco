@@ -1,9 +1,17 @@
-import { AlertTriangle, Download, Folder, FolderOpen, FolderPlus, HardDrive } from "lucide-react";
+import {
+  AlertTriangle,
+  Download,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  HardDrive,
+  RefreshCw,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { orpc } from "@/lib/orpc";
 import type { VaultInfo } from "../../shared/desktop-api";
-import { SettingRow, SettingSection } from "./controls";
+import { SettingSection } from "./controls";
 
 interface VaultStatusState {
   dataDir: string;
@@ -18,7 +26,12 @@ interface VaultStatusState {
   }>;
 }
 
-export function VaultSection() {
+function formatVaultShortName(fullPath: string): string {
+  const parts = fullPath.replaceAll("\\", "/").split("/").filter(Boolean);
+  return parts.at(-1) || fullPath;
+}
+
+export function VaultSection({ onOpenExtensions }: { onOpenExtensions?: () => void }) {
   const [info, setInfo] = useState<VaultInfo | null>(null);
   const [status, setStatus] = useState<VaultStatusState | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -28,7 +41,7 @@ export function VaultSection() {
     try {
       const [vaultInfo, vaultStatus] = await Promise.all([
         window.cocoDesktop.getVaultInfo?.() ?? Promise.resolve(null),
-        orpc.vault.status().catch(() => null),
+        orpc.vault?.status?.().catch(() => null) ?? Promise.resolve(null),
       ]);
       if (vaultInfo) setInfo(vaultInfo);
       if (vaultStatus) setStatus(vaultStatus);
@@ -108,24 +121,32 @@ export function VaultSection() {
   );
 
   return (
-    <SettingSection title="数据目录">
-      <SettingRow
-        icon={HardDrive}
-        label="当前目录"
-        control={
-          <div className="flex min-w-0 max-w-full items-center gap-1.5">
-            {info?.isEnvOverride && (
-              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-caption text-muted-foreground">
-                DATA_DIR
-              </span>
-            )}
-            <code
-              data-text-selectable
-              title={currentPath}
-              className="max-w-[220px] truncate rounded-md bg-muted/60 px-2 py-1 font-mono text-caption text-foreground/85 sm:max-w-[280px]"
-            >
-              {currentPath || "—"}
-            </code>
+    <div className="space-y-2.5">
+      <SettingSection title="数据目录">
+        {/* Row 1: Current Vault identity + open/switch actions (wraps cleanly on narrow screens) */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <HardDrive className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-subheadline text-foreground/90">当前仓库</span>
+                {info?.isEnvOverride && (
+                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-caption text-muted-foreground">
+                    DATA_DIR
+                  </span>
+                )}
+              </div>
+              <code
+                data-text-selectable
+                title={currentPath}
+                className="block max-w-full truncate font-mono text-caption text-muted-foreground"
+              >
+                {currentPath || "—"}
+              </code>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-1">
             {window.cocoDesktop.openVaultInExplorer && (
               <Button
                 type="button"
@@ -133,95 +154,126 @@ export function VaultSection() {
                 size="sm"
                 disabled={!currentPath || busy !== null}
                 onClick={() => void handleOpenInExplorer()}
-                className="h-7 gap-1 px-2 text-caption"
+                className="h-7 gap-1 px-2 text-caption text-muted-foreground hover:text-foreground"
               >
                 <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 打开
               </Button>
             )}
-          </div>
-        }
-      />
-
-      <div className="flex flex-wrap items-center gap-1.5 py-2.5">
-        {window.cocoDesktop.switchVault && (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy !== null || info?.isEnvOverride}
-              onClick={() => void handleSwitchVault("open")}
-              className="h-7 gap-1.5 px-2.5 text-caption"
-            >
-              <Folder className="h-3.5 w-3.5" aria-hidden="true" />
-              切换目录…
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy !== null || info?.isEnvOverride}
-              onClick={() => void handleSwitchVault("create")}
-              className="h-7 gap-1.5 px-2.5 text-caption"
-            >
-              <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-              新建目录…
-            </Button>
-          </>
-        )}
-        {window.cocoDesktop.pickExportDirectory && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={busy !== null}
-            onClick={() => void handleExportSnapshot()}
-            className="h-7 gap-1.5 px-2.5 text-caption"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            {busy === "export" ? "正在导出…" : "导出快照…"}
-          </Button>
-        )}
-      </div>
-
-      {recentOthers.length > 0 && !info?.isEnvOverride && (
-        <div className="space-y-1 py-2">
-          <div className="text-caption text-muted-foreground">最近使用</div>
-          <div className="flex flex-wrap gap-1.5">
-            {recentOthers.slice(0, 4).map((p) => (
-              <button
-                key={p}
+            {window.cocoDesktop.switchVault && (
+              <Button
                 type="button"
-                disabled={busy !== null}
-                title={p}
-                onClick={() => void handleSelectRecent(p)}
-                className="max-w-full truncate rounded-md border border-border/60 bg-background/60 px-2 py-1 font-mono text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer disabled:opacity-55"
+                variant="outline"
+                size="sm"
+                disabled={busy !== null || info?.isEnvOverride}
+                title={info?.isEnvOverride ? "由 DATA_DIR 环境变量固定" : "选择后将重启 Coco"}
+                onClick={() => void handleSwitchVault("open")}
+                className="h-7 gap-1 px-2.5 text-caption"
               >
-                {p}
-              </button>
-            ))}
+                <Folder className="h-3.5 w-3.5" aria-hidden="true" />
+                切换…
+              </Button>
+            )}
           </div>
+        </div>
+
+        {/* Row 2: Create blank vault / hot snapshot export */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <Download className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div className="min-w-0 space-y-0.5">
+              <span className="block truncate text-subheadline text-foreground/90">迁移与备份</span>
+              <span className="block text-caption text-muted-foreground">
+                不含凭据与插件工具 · 切换仓库后会重启
+              </span>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            {window.cocoDesktop.switchVault && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy !== null || info?.isEnvOverride}
+                title={info?.isEnvOverride ? "由 DATA_DIR 环境变量固定" : "新建空目录并重启"}
+                onClick={() => void handleSwitchVault("create")}
+                className="h-7 gap-1 px-2 text-caption text-muted-foreground hover:text-foreground"
+              >
+                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                新建
+              </Button>
+            )}
+            {window.cocoDesktop.pickExportDirectory && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy !== null}
+                onClick={() => void handleExportSnapshot()}
+                className="h-7 min-w-[84px] gap-1 px-2.5 text-caption"
+              >
+                {busy === "export" ? (
+                  <>
+                    <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    导出中…
+                  </>
+                ) : (
+                  "导出快照…"
+                )}
+              </Button>
+            )}
+          </div>
+        </div>
+      </SettingSection>
+
+      {/* Secondary details live outside the divide-y container using proximity, not rules */}
+      {recentOthers.length > 0 && !info?.isEnvOverride && (
+        <div className="flex flex-wrap items-center gap-1.5 px-1">
+          <span className="text-caption text-muted-foreground">最近：</span>
+          {recentOthers.slice(0, 4).map((p) => (
+            <button
+              key={p}
+              type="button"
+              disabled={busy !== null}
+              title={`切换并重启到 ${p}`}
+              onClick={() => void handleSelectRecent(p)}
+              className="inline-flex max-w-[200px] items-center gap-1 rounded-md bg-muted/45 px-2 py-0.5 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer disabled:opacity-55"
+            >
+              <Folder className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate font-mono">{formatVaultShortName(p)}</span>
+            </button>
+          ))}
         </div>
       )}
 
       {hasIssues && status && (
-        <div className="my-2 space-y-1.5 rounded-lg bg-warning/10 px-3 py-2 text-caption text-warning-foreground">
-          <div className="flex items-center gap-1.5 font-medium">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
-            <span>本机环境待核对</span>
+        <div className="space-y-1.5 rounded-xl border border-warning/25 bg-warning/10 px-3.5 py-2.5 text-caption text-warning-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-medium">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+              <span>本机环境待核对</span>
+            </div>
+            {status.missingCliDeps.length > 0 && onOpenExtensions && (
+              <button
+                type="button"
+                onClick={onOpenExtensions}
+                className="rounded-md px-2 py-0.5 text-caption font-medium text-warning-foreground underline-offset-2 hover:bg-warning/20 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer"
+              >
+                前往扩展安装
+              </button>
+            )}
           </div>
           {status.missingFolders.length > 0 && (
-            <p className="truncate">
+            <p className="truncate tabular-nums">
               失效工作目录 {status.missingFolders.length} 个：
               {status.missingFolders.map((f) => f.name).join("、")}
             </p>
           )}
           {status.missingCliDeps.length > 0 && (
-            <p className="truncate">
-              待安装插件 CLI {status.missingCliDeps.length} 个：
+            <p className="truncate tabular-nums">
+              缺少插件 CLI {status.missingCliDeps.length} 个：
               {status.missingCliDeps.map((d) => d.packageName).join("、")}
-              （可在「扩展」中一键安装）
             </p>
           )}
         </div>
@@ -233,17 +285,13 @@ export function VaultSection() {
           data-text-selectable
           className={
             feedback.kind === "error"
-              ? "my-1.5 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-caption text-destructive [overflow-wrap:anywhere]"
-              : "my-1.5 rounded-lg bg-muted/60 px-2.5 py-1.5 text-caption text-foreground/85 [overflow-wrap:anywhere]"
+              ? "rounded-lg bg-destructive/10 px-3 py-2 text-caption text-destructive [overflow-wrap:anywhere]"
+              : "rounded-lg bg-muted/50 px-3 py-2 text-caption text-foreground/85 [overflow-wrap:anywhere]"
           }
         >
           {feedback.text}
         </p>
       )}
-
-      <p className="py-1.5 text-caption text-muted-foreground">
-        凭据（secrets/）与插件 CLI 工具默认不随快照导出；请避免多台设备通过云盘同时打开同一目录。
-      </p>
-    </SettingSection>
+    </div>
   );
 }

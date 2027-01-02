@@ -441,6 +441,23 @@ export function createAuthCardComponent(
         : installCliDependency
           ? "需要 Node.js 22+ · 隔离安装，免重启"
           : "需要 Node.js 22+ · 安装后重新检查";
+      const manualCmdBar = (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/70 px-2.5 py-1.5">
+          <code
+            data-text-selectable="true"
+            className="min-w-0 flex-1 truncate font-mono text-caption text-foreground/85"
+          >
+            npm install -g shotgrid-cli
+          </code>
+          <button
+            type="button"
+            onClick={() => void handleCopyInstallCmd()}
+            className="inline-flex h-6 shrink-0 items-center rounded-md px-2 text-caption text-muted-foreground whitespace-nowrap transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer"
+          >
+            {copiedCmd ? "已复制" : "复制"}
+          </button>
+        </div>
+      );
       return (
         <div className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3.5 text-footnote">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -478,21 +495,16 @@ export function createAuthCardComponent(
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/70 px-2.5 py-1.5">
-            <code
-              data-text-selectable="true"
-              className="min-w-0 flex-1 truncate font-mono text-caption text-foreground/85"
-            >
-              npm install -g shotgrid-cli
-            </code>
-            <button
-              type="button"
-              onClick={() => void handleCopyInstallCmd()}
-              className="inline-flex h-6 shrink-0 items-center rounded-md px-2 text-caption text-muted-foreground whitespace-nowrap transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer"
-            >
-              {copiedCmd ? "已复制" : "复制"}
-            </button>
-          </div>
+          {installCliDependency && !actionError ? (
+            <details className="group">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded px-0.5 text-caption text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                <span>手动安装命令</span>
+              </summary>
+              <div className="mt-2">{manualCmdBar}</div>
+            </details>
+          ) : (
+            manualCmdBar
+          )}
 
           {actionError && (
             <p
