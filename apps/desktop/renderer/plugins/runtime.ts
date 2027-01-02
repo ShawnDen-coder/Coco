@@ -135,6 +135,11 @@ export async function loadInstalledWebPlugins(options?: {
           copyText: async (text) => {
             await navigator.clipboard?.writeText(text);
           },
+          installCliDependency: (dependencyId) =>
+            orpc.plugin.installCli({
+              pluginName: descriptor.name,
+              dependencyId,
+            }),
           openui: {
             defineComponent,
             z,

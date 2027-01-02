@@ -27,7 +27,16 @@
       "permissions": {
         "commands": ["shotgrid"],
         "toolsets": ["shotgrid"]
-      }
+      },
+      "cliDependencies": [
+        {
+          "id": "shotgrid-cli",
+          "package": "shotgrid-cli",
+          "bin": "shotgrid",
+          "entryScript": "dist/main.js",
+          "minNodeMajor": 22
+        }
+      ]
     }
   }
 }

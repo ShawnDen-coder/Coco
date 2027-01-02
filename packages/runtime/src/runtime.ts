@@ -328,12 +328,16 @@ export async function createCocoRuntime(config: RuntimeConfig, saveKey?: SaveKey
       uiActions,
       audit,
       pluginStateRootDir: dirs.pluginStateDir,
+      stripEnv: stripSecrets,
       // Fail closed: allow only explicitly configured commands and outbound URL prefixes.
       policy: pluginRunPolicy,
     });
     const components = createPluginComponents(dirs.skillsDir, pluginIssues, pluginHooks, mcpHost);
     pluginManager = createPluginManager({
-      onRemove: connections?.remove,
+      onRemove: (name) => {
+        connections?.remove(name);
+        pluginHost?.cleanupCliTools(name);
+      },
       ...components.callbacks,
       dataDir: config.dataDir,
       pluginsRootDir: dirs.pluginsDir,

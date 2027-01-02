@@ -9,6 +9,7 @@ export interface CliOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   stdin?: string;
+  stateDir?: string;
 }
 export interface CliResult {
   exitCode: number | null;
@@ -96,10 +97,24 @@ export function redactDeep(value: unknown, env = process.env): unknown {
   return visit(value);
 }
 
-function resolveShotGridCommand(env = process.env) {
+function resolveShotGridCommand(env = process.env, stateDir?: string) {
   const override = env.SHOTGRID_BIN?.trim();
   if (override) {
     return { command: override, prefixArgs: [] };
+  }
+  if (stateDir) {
+    const managedEntry = join(
+      stateDir,
+      "tools",
+      "shotgrid-cli",
+      "node_modules",
+      "shotgrid-cli",
+      "dist",
+      "main.js",
+    );
+    if (existsSync(managedEntry)) {
+      return { command: process.execPath, prefixArgs: [managedEntry] };
+    }
   }
   if (process.platform === "win32") {
     const appData = env.APPDATA || "";
@@ -115,7 +130,7 @@ export function defaultRunCli(args: string[], options: CliOptions = {}): Promise
   const env = options.env ?? process.env;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const signal = options.signal;
-  const { command, prefixArgs } = resolveShotGridCommand(env);
+  const { command, prefixArgs } = resolveShotGridCommand(env, options.stateDir);
 
   if (signal?.aborted) {
     return Promise.resolve({
