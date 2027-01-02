@@ -306,7 +306,7 @@ export function PlanCard({
 export function ThinkingBlock({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="coco-surface-card mb-2 overflow-hidden rounded-xl text-footnote">
+    <div className="mb-2 overflow-hidden rounded-lg border border-border/60 bg-muted/25 text-footnote">
       <button
         type="button"
         aria-expanded={open}
@@ -432,7 +432,11 @@ export function TurnProcessSummary({
   if (!isRunning && !summaryText) return null;
 
   return (
-    <div className="mb-2 min-w-0" data-ui-kind="turn-process-summary" data-ui-owner="builtin">
+    <div
+      className="group/summary mb-1.5 min-w-0"
+      data-ui-kind="turn-process-summary"
+      data-ui-owner="builtin"
+    >
       {isRunning && statusLabel && (
         <div className="mb-1 flex items-center gap-2 text-footnote text-muted-foreground">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-indicator animate-pulse" />
@@ -447,10 +451,10 @@ export function TurnProcessSummary({
             aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
             className={cn(
-              "inline-flex min-h-[24px] max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-footnote transition-colors cursor-pointer",
+              "inline-flex min-h-[24px] max-w-full items-center gap-1.5 rounded-md py-0.5 pr-1.5 text-left text-footnote transition-colors cursor-pointer",
               hasError
                 ? "text-destructive hover:bg-destructive/10"
-                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                : "text-muted-foreground/85 hover:bg-muted/50 hover:text-foreground",
             )}
           >
             {expanded ? (
@@ -466,7 +470,12 @@ export function TurnProcessSummary({
             onClick={handleCopy}
             aria-label={copied ? "已复制执行摘要" : "复制执行摘要"}
             title={copied ? "已复制" : "复制摘要"}
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground cursor-pointer"
+            className={cn(
+              "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/75 transition-opacity hover:bg-muted/60 hover:text-foreground cursor-pointer",
+              copied
+                ? "opacity-100"
+                : "opacity-0 group-hover/summary:opacity-100 group-focus-within/summary:opacity-100 [@media(hover:none)]:opacity-100",
+            )}
           >
             {copied ? (
               <Check aria-hidden="true" className="h-3 w-3 text-success" />

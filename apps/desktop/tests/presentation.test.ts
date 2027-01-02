@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatDurationMs,
+  formatMessageTimestamp,
   formatNextRunDisplay,
   formatRelativeTime,
   formatRelativeTimeZh,
@@ -93,6 +94,21 @@ describe("web presentation helpers", () => {
     );
     expect(formatNextRunDisplay(new Date(2027, 0, 4, 9, 0, 0).toISOString(), now)).toBe(
       "01/04 09:00",
+    );
+  });
+
+  it("formats compact chat message timestamps across day and year boundaries", () => {
+    const now = new Date(2027, 0, 2, 15, 0, 0).getTime();
+    expect(formatMessageTimestamp("", now)).toBe("");
+    expect(formatMessageTimestamp("invalid", now)).toBe("");
+    expect(formatMessageTimestamp(new Date(2027, 0, 2, 14, 46, 0).toISOString(), now)).toBe(
+      "14:46",
+    );
+    expect(formatMessageTimestamp(new Date(2027, 0, 1, 9, 5, 0).toISOString(), now)).toBe(
+      "01/01 09:05",
+    );
+    expect(formatMessageTimestamp(new Date(2026, 11, 31, 23, 59, 0).toISOString(), now)).toBe(
+      "2026/12/31 23:59",
     );
   });
 });

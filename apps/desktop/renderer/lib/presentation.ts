@@ -98,6 +98,46 @@ export function formatTimeOnly(ts: number): string {
   }).format(new Date(ts));
 }
 
+/**
+ * Compact clock label for chat messages: `HH:mm` on the current day,
+ * `MM/DD HH:mm` earlier this year, and `YYYY/MM/DD HH:mm` in other years.
+ */
+export function formatMessageTimestamp(iso: string | null | undefined, nowMs = Date.now()): string {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const target = new Date(ts);
+  const now = new Date(nowMs);
+  const hhmm = new Intl.DateTimeFormat("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(target);
+  const sameDay =
+    target.getFullYear() === now.getFullYear() &&
+    target.getMonth() === now.getMonth() &&
+    target.getDate() === now.getDate();
+  if (sameDay) return hhmm;
+  const monthDay = `${String(target.getMonth() + 1).padStart(2, "0")}/${String(target.getDate()).padStart(2, "0")}`;
+  if (target.getFullYear() === now.getFullYear()) return `${monthDay} ${hhmm}`;
+  return `${target.getFullYear()}/${monthDay} ${hhmm}`;
+}
+
+export function formatMessageFullTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  return new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(new Date(ts));
+}
+
 export function formatDurationMs(
   startedAt: string | null | undefined,
   finishedAt: string | null | undefined,

@@ -490,12 +490,10 @@ textarea,
   box-shadow: var(--glass-shadow-active-pill);
 }
 
-/* Subtle calm user bubble (matches Apple/PopAgent editorial restraint; no stacked scroll blur) */
+/* Quiet flat user bubble (no heavy outer border or inset highlight) */
 .coco-user-bubble {
   background: var(--glass-bg-bubble);
   color: var(--glass-fg-bubble);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight);
 }
 
 .coco-composer-fade {
