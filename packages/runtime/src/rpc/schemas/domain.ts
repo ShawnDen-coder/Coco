@@ -15,11 +15,20 @@ import {
   PersistentApprovalStatusSchema,
   RiskLevelSchema,
   RoleSchema,
+  ScheduledModelSchema,
+  ScheduleTargetModeSchema,
   ScheduleTriggerSchema,
   UiActionStatusSchema,
 } from "../../types/primitives.js";
 
-export { ConnectorHealthSchema, MisfirePolicySchema, RiskLevelSchema, ScheduleTriggerSchema };
+export {
+  ConnectorHealthSchema,
+  MisfirePolicySchema,
+  RiskLevelSchema,
+  ScheduledModelSchema,
+  ScheduleTargetModeSchema,
+  ScheduleTriggerSchema,
+};
 
 export const DatasetSummarySchema = z.object({
   datasetId: z.string(),
@@ -50,10 +59,12 @@ export const DatasetRowsPageSchema = z.object({
 
 export const JobSummarySchema = z.object({
   jobId: z.string(),
-  operationId: z.string(),
-  extensionId: z.string().nullable(),
+  title: z.string(),
+  prompt: z.string(),
+  model: ScheduledModelSchema.nullable(),
+  targetMode: ScheduleTargetModeSchema,
+  targetSessionId: z.string().nullable(),
   ownerActorId: z.string(),
-  grantId: z.string().nullable(),
   trigger: ScheduleTriggerSchema,
   misfirePolicy: MisfirePolicySchema,
   enabled: z.boolean(),
@@ -68,6 +79,7 @@ export const JobSummarySchema = z.object({
 export const JobRunSummarySchema = z.object({
   runId: z.string(),
   jobId: z.string(),
+  sessionId: z.string().nullable(),
   scheduledFor: z.string(),
   triggerSource: z.enum(["schedule", "manual"]),
   status: JobRunStatusSchema,
@@ -292,6 +304,8 @@ export type AuditLogDto = z.infer<typeof AuditLogDtoSchema>;
 export type ConnectorHealthDto = z.infer<typeof ConnectorHealthSchema>;
 export type DatasetSummaryDto = z.infer<typeof DatasetSummarySchema>;
 export type DatasetRowsPageDto = z.infer<typeof DatasetRowsPageSchema>;
+export type ScheduledModelDto = z.infer<typeof ScheduledModelSchema>;
+export type ScheduleTargetModeDto = z.infer<typeof ScheduleTargetModeSchema>;
 export type JobSummaryDto = z.infer<typeof JobSummarySchema>;
 export type JobRunSummaryDto = z.infer<typeof JobRunSummarySchema>;
 export type PersistentApprovalDto = z.infer<typeof PersistentApprovalDtoSchema>;

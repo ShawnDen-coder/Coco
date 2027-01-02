@@ -13,6 +13,7 @@ import type { OperationRegistry } from "../domain/operations.js";
 import type { HeadlessUiBridge } from "../domain/pi-ui-bridge.js";
 import type { PluginHooksRegistry } from "../domain/plugin-hooks.js";
 import type { PluginHost } from "../domain/plugin-loader.js";
+import type { Scheduler } from "../domain/scheduler.js";
 import type { DomainDb } from "../domain/storage/db.js";
 import type {
   ActiveModel,
@@ -105,6 +106,8 @@ export interface CocoBridgeOptions {
   approvals?: PersistentApprovalStore;
   grants?: StandingGrantStore;
   changesets?: ChangeSetEngine;
+  scheduler?: Scheduler;
+  ownerActorId?: string;
   extensions?: ExtensionRegistry;
   operations?: OperationRegistry;
   pluginHost?: PluginHost;

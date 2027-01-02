@@ -39,40 +39,47 @@ export function PanelEmptyState({
 
 export function PanelShell({
   title,
+  titleNode,
   description,
   loading,
   onRefresh,
   error,
+  actions,
   embedded = false,
   children,
 }: {
   title: string;
+  titleNode?: ReactNode;
   description?: string;
   loading: boolean;
   onRefresh: () => void;
   error: string | null;
+  actions?: ReactNode;
   embedded?: boolean;
   children: ReactNode;
 }) {
   const body = (
     <div className={embedded ? "w-full space-y-5" : "mx-auto max-w-4xl space-y-5"}>
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-title font-semibold text-foreground">{title}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          {titleNode ?? <h1 className="text-title font-semibold text-foreground">{title}</h1>}
           {description && (
             <p className="text-footnote leading-relaxed text-muted-foreground">{description}</p>
           )}
         </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={loading}
-          title="刷新"
-          aria-label="刷新"
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45 cursor-pointer"
-        >
-          <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-        </button>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {actions}
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            title="刷新"
+            aria-label="刷新"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45 cursor-pointer"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+          </button>
+        </div>
       </div>
 
       {error && <PanelErrorBanner message={error} />}

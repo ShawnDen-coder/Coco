@@ -98,6 +98,9 @@ export function formatProcessSummaryText({
 
   if (parts.length === 0 && thinking) parts.push("已思考");
 
+  const errorCount = toolCalls.filter((t) => t.status === "error").length;
+  if (errorCount > 0) parts.push(`含 ${errorCount} 条失败`);
+
   const label = parts.join(" · ");
   if (!label) return "";
   if (durationMs !== undefined && durationMs > 0) {

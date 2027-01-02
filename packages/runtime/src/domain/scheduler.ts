@@ -11,20 +11,28 @@ import {
 } from "../constants.js";
 import { AppError, toErrorMessage } from "../errors.js";
 import { diagnosticErrorCode, diagnosticSubject, logDiagnostic } from "../logger.js";
-import type { JobRunStatus, MisfirePolicy, ScheduleTrigger } from "../types/primitives.js";
+import {
+  type JobRunStatus,
+  type MisfirePolicy,
+  type ScheduledModel,
+  ScheduledModelSchema,
+  type ScheduleTargetMode,
+  type ScheduleTrigger,
+} from "../types/primitives.js";
 import { clampLimit, nowIso, parseJsonOrNull } from "../utils.js";
 import type { AuditLogger } from "./audit.js";
 import { collectDueSlots, computeInitialNextRunAt, validateTrigger } from "./cron.js";
-import type { StandingGrantStore } from "./grants.js";
 import type { DomainDb } from "./storage/db.js";
 import { jobRuns, jobs } from "./storage/schema/index.js";
 
 export interface JobSummary {
   jobId: string;
-  operationId: string;
-  extensionId: string | null;
+  title: string;
+  prompt: string;
+  model: ScheduledModel | null;
+  targetMode: ScheduleTargetMode;
+  targetSessionId: string | null;
   ownerActorId: string;
-  grantId: string | null;
   trigger: ScheduleTrigger;
   misfirePolicy: MisfirePolicy;
   enabled: boolean;
@@ -39,6 +47,7 @@ export interface JobSummary {
 export interface JobRunSummary {
   runId: string;
   jobId: string;
+  sessionId: string | null;
   scheduledFor: string;
   triggerSource: "schedule" | "manual";
   status: JobRunStatus;
@@ -50,32 +59,48 @@ export interface JobRunSummary {
   finishedAt: string | null;
 }
 
-export interface OperationExecutionContext {
+export interface PromptExecutionContext {
   runId: string;
   jobId: string;
+  title: string;
+  prompt: string;
+  model: ScheduledModel | null;
+  targetMode: ScheduleTargetMode;
+  targetSessionId: string | null;
   scheduledFor: string;
   fencingToken: number;
   ownerActorId: string;
-  grantId: string | null;
   signal: AbortSignal;
+  recordSession(sessionId: string): boolean;
 }
 
-interface JobExecutionFailure {
+export interface JobExecutionFailure {
   status: "waiting_approval" | "failed" | "interrupted_unknown";
   errorMessage?: string;
 }
 
-export interface RegisteredJobOperation {
-  operationId: string;
-  hasWrites: boolean;
-  execute(ctx: OperationExecutionContext): Promise<void> | Promise<JobExecutionFailure | undefined>;
+export type PromptJobExecutor = (
+  ctx: PromptExecutionContext,
+) => Promise<void> | Promise<JobExecutionFailure | undefined>;
+
+export interface UpsertJobInput {
+  jobId?: string;
+  title: string;
+  prompt: string;
+  model?: ScheduledModel | null;
+  targetMode?: ScheduleTargetMode;
+  targetSessionId?: string | null;
+  ownerActorId: string;
+  trigger: ScheduleTrigger;
+  misfirePolicy: MisfirePolicy;
+  enabled?: boolean;
+  staleAfterMs?: number;
 }
 
 export interface SchedulerOptions {
   domainDb: DomainDb;
   audit?: AuditLogger;
-  grants?: StandingGrantStore;
-  resolveOperation?: (operationId: string) => RegisteredJobOperation | undefined;
+  executePrompt?: PromptJobExecutor;
   workerId?: string;
   leaseDurationMs?: number;
   maxConcurrentRuns?: number;
@@ -85,31 +110,23 @@ export interface SchedulerOptions {
 }
 
 export interface Scheduler {
-  registerOperation(op: RegisteredJobOperation): void;
-  upsertJob(input: {
-    jobId: string;
-    operationId: string;
-    extensionId?: string;
-    ownerActorId: string;
-    grantId?: string | null;
-    trigger: ScheduleTrigger;
-    misfirePolicy: MisfirePolicy;
-    enabled?: boolean;
-    staleAfterMs?: number;
-  }): JobSummary;
+  setPromptExecutor(executor: PromptJobExecutor): void;
+  upsertJob(input: UpsertJobInput): JobSummary;
   setEnabled(jobId: string, enabled: boolean): JobSummary;
+  deleteJob(jobId: string): JobSummary;
   listJobs(): JobSummary[];
   listRuns(jobId?: string, limit?: number): JobRunSummary[];
   triggerManual(jobId: string, actorId: string): JobRunSummary;
   claimRun(runId: string, workerId?: string): JobRunSummary | null;
   renewLease(runId: string, fencingToken: number, workerId?: string): boolean;
+  recordRunSession(runId: string, fencingToken: number, sessionId: string): boolean;
   settleRun(
     runId: string,
     fencingToken: number,
     status: Exclude<JobRunStatus, "pending" | "running">,
     errorMessage?: string,
   ): boolean;
-  recoverOnStartup(nowMs?: number): { abortedReadOnly: number; interruptedUnknown: number };
+  recoverOnStartup(nowMs?: number): { interruptedUnknown: number };
   tick(nowMs?: number): Promise<{ enqueued: number; dispatched: number }>;
   start(): void;
   stop(): Promise<void>;
@@ -117,6 +134,14 @@ export interface Scheduler {
 
 type JobRow = typeof jobs.$inferSelect;
 type JobRunRow = typeof jobRuns.$inferSelect;
+
+function parseScheduledModel(raw: string | null): ScheduledModel | null {
+  if (!raw) return null;
+  const parsed = parseJsonOrNull<unknown>(raw);
+  if (!parsed) return null;
+  const res = ScheduledModelSchema.safeParse(parsed);
+  return res.success ? res.data : null;
+}
 
 function rowToJob(row: JobRow, nowMs: number): JobSummary {
   const trigger = JSON.parse(row.triggerJson) as ScheduleTrigger;
@@ -126,10 +151,12 @@ function rowToJob(row: JobRow, nowMs: number): JobSummary {
       : !row.lastSuccessAt || nowMs - Date.parse(row.lastSuccessAt) > row.staleAfterMs;
   return {
     jobId: row.jobId,
-    operationId: row.operationId,
-    extensionId: row.extensionId,
+    title: row.title || row.jobId,
+    prompt: row.prompt,
+    model: parseScheduledModel(row.modelJson),
+    targetMode: row.targetMode,
+    targetSessionId: row.targetSessionId,
     ownerActorId: row.ownerActorId,
-    grantId: row.grantId,
     trigger,
     misfirePolicy: row.misfirePolicy,
     enabled: row.enabled,
@@ -146,6 +173,7 @@ function rowToRun(row: JobRunRow): JobRunSummary {
   return {
     runId: row.runId,
     jobId: row.jobId,
+    sessionId: row.sessionId,
     scheduledFor: row.scheduledFor,
     triggerSource: row.triggerSource,
     status: row.status,
@@ -211,6 +239,21 @@ function createRunLeases(
     return Number(res.changes) > 0;
   };
 
+  const recordRunSession = (runId: string, fencingToken: number, sessionId: string): boolean => {
+    const res = domainDb.orm
+      .update(jobRuns)
+      .set({ sessionId })
+      .where(
+        and(
+          eq(jobRuns.runId, runId),
+          eq(jobRuns.status, "running"),
+          eq(jobRuns.fencingToken, fencingToken),
+        ),
+      )
+      .run();
+    return Number(res.changes) > 0;
+  };
+
   const settleRun = (
     runId: string,
     fencingToken: number,
@@ -264,14 +307,16 @@ function createRunLeases(
       return true;
     });
   };
-  return { claimRun, renewLease, settleRun };
+  return { claimRun, renewLease, recordRunSession, settleRun };
 }
+
 /**
- * In-process single-instance scheduler backed by SQLite `jobs` and `job_runs` via Drizzle ORM.
+ * In-process single-instance scheduler for Coco prompt tasks backed by SQLite
+ * `jobs` and `job_runs` via Drizzle ORM.
  * Guarantees:
  * - at-most-once enqueue per `(job_id, scheduled_for)` via UNIQUE constraint
- * - monotonic `fencing_token` checked on every lease renewal and completion write
- * - crash recovery marks read-only runs `aborted` and write runs `interrupted_unknown`
+ * - monotonic `fencing_token` checked on every lease renewal, session link, and completion write
+ * - fail-closed crash recovery marks dangling runs `interrupted_unknown` (never blind replay)
  */
 export function createScheduler(options: SchedulerOptions): Scheduler {
   const { domainDb } = options;
@@ -282,14 +327,10 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const tickIntervalMs = options.tickIntervalMs ?? DEFAULT_SCHEDULER_TICK_INTERVAL_MS;
   const now = options.now ?? (() => Date.now());
 
-  // Standalone embedders can supply job callbacks instead of a live domain registry.
-  const callbacks = options.resolveOperation
-    ? undefined
-    : new Map<string, RegisteredJobOperation>();
-  const resolveOperation = options.resolveOperation ?? ((id: string) => callbacks?.get(id));
+  let promptExecutor = options.executePrompt;
   const activeControllers = new Map<
     string,
-    { controller: AbortController; hasWrites: boolean; promise: Promise<void> }
+    { jobId: string; controller: AbortController; promise: Promise<void> }
   >();
   let timer: NodeJS.Timeout | undefined;
   let stopping = false;
@@ -315,7 +356,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     return row;
   };
 
-  const { claimRun, renewLease, settleRun } = createRunLeases(
+  const { claimRun, renewLease, recordRunSession, settleRun } = createRunLeases(
     domainDb,
     workerId,
     leaseDurationMs,
@@ -323,32 +364,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   );
 
   const dispatchClaimedRun = (run: JobRunSummary, job: JobRow) => {
-    const op = resolveOperation(job.operationId);
-    if (!op) {
-      settleRun(
-        run.runId,
-        run.fencingToken,
-        "failed",
-        `Operation not registered: ${job.operationId}`,
-      );
+    if (!promptExecutor) {
+      settleRun(run.runId, run.fencingToken, "failed", "任务执行器未就绪");
       return;
-    }
-
-    if (job.grantId && options.grants) {
-      const grant = options.grants.get(job.grantId);
-      if (grant && grant.ownerActorId !== job.ownerActorId) {
-        settleRun(run.runId, run.fencingToken, "failed", "Standing grant owner mismatch");
-        return;
-      }
-      if (!grant || grant.revokedAt || Date.parse(grant.expiresAt) <= now()) {
-        const reason = !grant
-          ? `Standing grant "${job.grantId}" not found`
-          : grant.revokedAt
-            ? `Standing grant "${job.grantId}" has been revoked`
-            : `Standing grant "${job.grantId}" has expired`;
-        settleRun(run.runId, run.fencingToken, "failed", reason);
-        return;
-      }
     }
 
     const controller = new AbortController();
@@ -361,55 +379,82 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }, heartbeatMs);
     heartbeat.unref?.();
 
+    const executor = promptExecutor;
     const promise = (async () => {
       try {
-        const result = await op.execute({
+        const result = await executor({
           runId: run.runId,
           jobId: job.jobId,
+          title: job.title || job.jobId,
+          prompt: job.prompt,
+          model: parseScheduledModel(job.modelJson),
+          targetMode: job.targetMode,
+          targetSessionId: job.targetSessionId,
           scheduledFor: run.scheduledFor,
           fencingToken: run.fencingToken,
           ownerActorId: job.ownerActorId,
-          grantId: job.grantId,
           signal: controller.signal,
+          recordSession: (sessionId) => recordRunSession(run.runId, run.fencingToken, sessionId),
         });
         settleRun(run.runId, run.fencingToken, result?.status ?? "succeeded", result?.errorMessage);
       } catch (err) {
         const message = toErrorMessage(err, String(err));
-        if (controller.signal.aborted && !op.hasWrites) {
-          settleRun(run.runId, run.fencingToken, "aborted", "Aborted during shutdown");
-        } else if (op.hasWrites) {
-          settleRun(run.runId, run.fencingToken, "interrupted_unknown", message);
-        } else {
-          settleRun(run.runId, run.fencingToken, "failed", message);
-        }
+        settleRun(
+          run.runId,
+          run.fencingToken,
+          controller.signal.aborted ? "interrupted_unknown" : "failed",
+          message,
+        );
       } finally {
         clearInterval(heartbeat);
         activeControllers.delete(run.runId);
       }
     })();
 
-    activeControllers.set(run.runId, { controller, hasWrites: op.hasWrites, promise });
+    activeControllers.set(run.runId, {
+      jobId: job.jobId,
+      controller,
+      promise,
+    });
   };
 
   return {
-    registerOperation: (op) => {
-      if (!callbacks)
-        throw new AppError(
-          "CONFLICT",
-          "Register operations with the configured operation registry",
-        );
-      callbacks.set(op.operationId, op);
+    setPromptExecutor: (executor) => {
+      promptExecutor = executor;
     },
 
     upsertJob: (input) => {
+      const title = input.title.trim();
+      const prompt = input.prompt.trim();
+      if (!title) {
+        throw new AppError("BAD_REQUEST", "请填写任务名称");
+      }
+      if (!prompt) {
+        throw new AppError("BAD_REQUEST", "请填写提示词");
+      }
+      const targetMode: ScheduleTargetMode = input.targetMode ?? "new_session";
+      const targetSessionId =
+        targetMode === "existing_session" ? (input.targetSessionId?.trim() ?? null) : null;
+      if (targetMode === "existing_session" && !targetSessionId) {
+        throw new AppError("BAD_REQUEST", "请选择目标对话");
+      }
+      if (input.model) {
+        const parsed = ScheduledModelSchema.safeParse(input.model);
+        if (!parsed.success) {
+          throw new AppError("BAD_REQUEST", "模型配置无效");
+        }
+      }
       validateTrigger(input.trigger);
+      const jobId = input.jobId?.trim() || `job-${randomUUID().slice(0, 8)}`;
       const nowMs = now();
       const values = {
-        jobId: input.jobId,
-        operationId: input.operationId,
-        extensionId: input.extensionId ?? null,
+        jobId,
+        title,
+        prompt,
+        modelJson: input.model ? JSON.stringify(input.model) : null,
+        targetMode,
+        targetSessionId,
         ownerActorId: input.ownerActorId,
-        grantId: input.grantId ?? null,
         triggerJson: JSON.stringify(input.trigger),
         misfirePolicy: input.misfirePolicy,
         enabled: input.enabled !== false,
@@ -423,10 +468,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         .onConflictDoUpdate({
           target: jobs.jobId,
           set: {
-            operationId: values.operationId,
-            extensionId: values.extensionId,
+            title: values.title,
+            prompt: values.prompt,
+            modelJson: values.modelJson,
+            targetMode: values.targetMode,
+            targetSessionId: values.targetSessionId,
             ownerActorId: values.ownerActorId,
-            grantId: values.grantId,
             triggerJson: values.triggerJson,
             misfirePolicy: values.misfirePolicy,
             enabled: values.enabled,
@@ -436,7 +483,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           },
         })
         .run();
-      return rowToJob(getJobRow(input.jobId), nowMs);
+      return rowToJob(getJobRow(jobId), nowMs);
     },
 
     setEnabled: (jobId, enabled) => {
@@ -455,6 +502,21 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         .where(eq(jobs.jobId, jobId))
         .run();
       return rowToJob(getJobRow(jobId), nowMs);
+    },
+
+    deleteJob: (jobId) => {
+      const existing = getJobRow(jobId);
+      for (const entry of activeControllers.values()) {
+        if (entry.jobId === jobId) {
+          throw new AppError("CONFLICT", "任务正在运行中，请等待结束后再删除");
+        }
+      }
+      const deleted = rowToJob(existing, now());
+      domainDb.runTransaction(() => {
+        domainDb.orm.delete(jobRuns).where(eq(jobRuns.jobId, jobId)).run();
+        domainDb.orm.delete(jobs).where(eq(jobs.jobId, jobId)).run();
+      });
+      return deleted;
     },
 
     listJobs: () => {
@@ -488,7 +550,6 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       options.audit?.record({
         actorId,
         ownerActorId: job.ownerActorId,
-        grantId: job.grantId ?? undefined,
         action: "scheduler.triggerManual",
         targetUri: `coco:job:${job.jobId}`,
         outcome: "ok",
@@ -506,11 +567,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
     claimRun,
     renewLease,
+    recordRunSession,
     settleRun,
 
     recoverOnStartup: (nowMs = now()) => {
       const currentIso = nowIso(() => nowMs);
-      let abortedReadOnly = 0;
       let interruptedUnknown = 0;
 
       domainDb.runTransaction(() => {
@@ -518,7 +579,6 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           .select({
             runId: jobRuns.runId,
             jobId: jobRuns.jobId,
-            operationId: jobs.operationId,
             ownerActorId: jobs.ownerActorId,
           })
           .from(jobRuns)
@@ -527,17 +587,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           .all();
 
         for (const row of dangling) {
-          const op = resolveOperation(row.operationId);
-          const isReadOnly = Boolean(op && !op.hasWrites);
-          const nextStatus: JobRunStatus = isReadOnly ? "aborted" : "interrupted_unknown";
-          const reason = isReadOnly
-            ? "Aborted read-only run after restart"
-            : "Interrupted write-capable run after restart; manual verification required";
+          const reason = "应用重启导致运行中断，请打开对应对话核验后再决定是否重跑";
 
           domainDb.orm
             .update(jobRuns)
             .set({
-              status: nextStatus,
+              status: "interrupted_unknown",
               errorMessage: reason,
               leaseOwner: null,
               leaseExpiresAt: null,
@@ -546,32 +601,28 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
             .where(eq(jobRuns.runId, row.runId))
             .run();
 
-          if (isReadOnly) {
-            abortedReadOnly += 1;
-          } else {
-            interruptedUnknown += 1;
-            domainDb.orm
-              .update(jobs)
-              .set({
-                consecutiveFailures: sql`${jobs.consecutiveFailures} + 1`,
-                updatedAt: currentIso,
-              })
-              .where(eq(jobs.jobId, row.jobId))
-              .run();
-          }
+          interruptedUnknown += 1;
+          domainDb.orm
+            .update(jobs)
+            .set({
+              consecutiveFailures: sql`${jobs.consecutiveFailures} + 1`,
+              updatedAt: currentIso,
+            })
+            .where(eq(jobs.jobId, row.jobId))
+            .run();
 
           options.audit?.record({
             actorId: `scheduler:${row.jobId}`,
             ownerActorId: row.ownerActorId,
             action: "scheduler.recover",
             targetUri: `coco:job:${row.jobId}`,
-            outcome: isReadOnly ? "ok" : "unknown",
-            detail: { runId: row.runId, status: nextStatus },
+            outcome: "unknown",
+            detail: { runId: row.runId, status: "interrupted_unknown" },
           });
         }
       });
 
-      return { abortedReadOnly, interruptedUnknown };
+      return { interruptedUnknown };
     },
 
     tick: runTick,
@@ -594,9 +645,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       }
       const inFlight = [...activeControllers.values()];
       for (const entry of inFlight) {
-        if (!entry.hasWrites) {
-          entry.controller.abort();
-        }
+        entry.controller.abort();
       }
       await Promise.allSettled(inFlight.map((entry) => entry.promise));
     },
@@ -660,7 +709,6 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       .select({
         runId: jobRuns.runId,
         jobId: jobRuns.jobId,
-        operationId: jobs.operationId,
       })
       .from(jobRuns)
       .innerJoin(jobs, eq(jobs.jobId, jobRuns.jobId))
@@ -669,40 +717,37 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
     for (const expired of expiredRunningRows) {
       if (activeControllers.has(expired.runId)) continue;
-      const op = resolveOperation(expired.operationId);
-      if (!op || op.hasWrites) {
-        // Fail closed: never auto-replay a write-capable run whose lease expired.
-        domainDb.runTransaction(() => {
-          const res = domainDb.orm
-            .update(jobRuns)
+      // Fail closed: never auto-replay a prompt run whose lease expired.
+      domainDb.runTransaction(() => {
+        const res = domainDb.orm
+          .update(jobRuns)
+          .set({
+            status: "interrupted_unknown",
+            errorMessage: "租约过期，请打开对应对话核验后再决定是否重跑",
+            leaseOwner: null,
+            leaseExpiresAt: null,
+            finishedAt: currentIso,
+          })
+          .where(and(eq(jobRuns.runId, expired.runId), eq(jobRuns.status, "running")))
+          .run();
+        if (Number(res.changes) > 0) {
+          domainDb.orm
+            .update(jobs)
             .set({
-              status: "interrupted_unknown",
-              errorMessage: "Lease expired before completion; manual verification required",
-              leaseOwner: null,
-              leaseExpiresAt: null,
-              finishedAt: currentIso,
+              consecutiveFailures: sql`${jobs.consecutiveFailures} + 1`,
+              updatedAt: currentIso,
             })
-            .where(and(eq(jobRuns.runId, expired.runId), eq(jobRuns.status, "running")))
+            .where(eq(jobs.jobId, expired.jobId))
             .run();
-          if (Number(res.changes) > 0) {
-            domainDb.orm
-              .update(jobs)
-              .set({
-                consecutiveFailures: sql`${jobs.consecutiveFailures} + 1`,
-                updatedAt: currentIso,
-              })
-              .where(eq(jobs.jobId, expired.jobId))
-              .run();
-            options.audit?.record({
-              actorId: `scheduler:${expired.jobId}`,
-              action: "scheduler.lease_expired",
-              targetUri: `coco:job:${expired.jobId}`,
-              outcome: "unknown",
-              detail: { runId: expired.runId, status: "interrupted_unknown" },
-            });
-          }
-        });
-      }
+          options.audit?.record({
+            actorId: `scheduler:${expired.jobId}`,
+            action: "scheduler.lease_expired",
+            targetUri: `coco:job:${expired.jobId}`,
+            outcome: "unknown",
+            detail: { runId: expired.runId, status: "interrupted_unknown" },
+          });
+        }
+      });
     }
 
     const availableSlots = Math.max(0, maxConcurrentRuns - activeControllers.size);

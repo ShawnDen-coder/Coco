@@ -1,8 +1,16 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import type { SessionSummary } from "@/lib/orpc";
+import type { ModelInfo, SessionSummary } from "@/lib/orpc";
+import type { SettingsDestination } from "@/settings/destination";
 
 export type WorkspaceView = string;
+
+export interface SidebarViewContext {
+  sessions: SessionSummary[];
+  models: ModelInfo[];
+  onSelectSession: (sessionId: string) => Promise<void>;
+  onOpenSettings: (destination?: SettingsDestination) => void;
+}
 
 /**
  * Shared context passed to extensible sidebar nav items and sections.
@@ -37,7 +45,9 @@ export interface SidebarNavItemDefinition {
   order: number;
   ownerId?: string;
   /** Optional main workspace view rendered when this nav item is selected. */
-  renderView?: () => ReactNode;
+  renderView?: (ctx?: SidebarViewContext) => ReactNode;
+  /** Suppress the overlay ChatHeader viewTitle when the rendered view provides its own heading. */
+  hideHeaderTitle?: boolean;
   /** Optional custom handler; receives the sidebar context. */
   onSelect: (ctx: SidebarContextValue) => void;
   /** Optional predicate to highlight the item as currently active. */
