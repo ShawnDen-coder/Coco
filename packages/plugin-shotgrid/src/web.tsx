@@ -20,7 +20,12 @@ export const webFacet: RendererPluginFacet<Builder, Host> = {
   declare(builder, host) {
     const React = host.React;
     const invoke = host.invokeOperation;
-    const ShotGridAuthCard = createAuthCardComponent(React, invoke, host.installCliDependency);
+    const ShotGridAuthCard = createAuthCardComponent(
+      React,
+      invoke,
+      host.installCliDependency,
+      host.copyText,
+    );
     const ShotGridSchemaForm = createSchemaFormComponent(React, invoke);
     const { Create, Review } = createRecordViews(React, ShotGridSchemaForm);
     if (host.renderViewLink) {
