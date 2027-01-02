@@ -74,6 +74,7 @@
   --color-warning-foreground: var(--warning-foreground);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
+  --color-progress: var(--progress);
   --color-border: var(--border);
   --color-ring: var(--ring);
   --color-indicator: var(--indicator);
@@ -150,6 +151,7 @@
   --warning-foreground: hsl(32 82% 30%);
   --info: hsl(0 0% 34%);
   --info-foreground: hsl(0 0% 20%);
+  --progress: hsl(204 82% 44%);
   --border: hsl(0 0% 91.6%);
   --ring: hsl(0 0% 11% / 0.52);
   --indicator: hsl(0 0% 34%);
@@ -236,6 +238,7 @@
   --warning-foreground: hsl(38 92% 72%);
   --info: hsl(0 0% 76%);
   --info-foreground: hsl(0 0% 90%);
+  --progress: hsl(202 88% 74%);
   --border: hsl(0 0% 15.7%);
   --ring: hsl(0 0% 100% / 0.45);
   --indicator: hsl(0 0% 80%);
@@ -513,6 +516,18 @@ textarea,
     -webkit-backdrop-filter: none;
     background: var(--background);
   }
+}
+
+@keyframes coco-progress-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.coco-progress-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: coco-progress-spin 2.4s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
