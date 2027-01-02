@@ -24,7 +24,7 @@
   --text-title--line-height: calc(24 / 18);
   --leading-row: calc(18 / 13);
   --leading-composer: 1.55;
-  --leading-reading: 1.62;
+  --leading-reading: 1.7;
 
   --tracking-ui: -0.008em;
   --tracking-code: -0.01em;
@@ -210,19 +210,19 @@
   color-scheme: dark;
   --focus-ring-width: 2px;
   --background: hsl(0 0% 8.6%);
-  --foreground: hsl(0 0% 96%);
+  --foreground: hsl(0 0% 89%);
   --sidebar: hsl(0 0% 6.3%);
   --sidebar-hover: hsl(0 0% 100% / 0.055);
   --sidebar-active: hsl(0 0% 13.7%);
   --sidebar-border: hsl(0 0% 15.7%);
-  --sidebar-foreground: hsl(0 0% 92%);
+  --sidebar-foreground: hsl(0 0% 90%);
   --sidebar-muted: hsl(0 0% 62.7%);
   --card: hsl(0 0% 10.6%);
-  --card-foreground: hsl(0 0% 96%);
+  --card-foreground: hsl(0 0% 89%);
   --muted: hsl(0 0% 15.7%);
   --muted-foreground: hsl(0 0% 62.7%);
   --accent: hsl(0 0% 13.7%);
-  --accent-foreground: hsl(0 0% 100%);
+  --accent-foreground: hsl(0 0% 94%);
   --primary: hsl(0 0% 94%);
   --primary-foreground: hsl(0 0% 6.3%);
   --destructive: hsl(0 100% 75%);
@@ -271,7 +271,7 @@
   --glass-bg-sheet: hsl(0 0% 10.6% / 0.94);
   --glass-bg-popover: hsl(0 0% 13.7% / 0.96);
   --glass-bg-bubble: hsl(0 0% 100% / 0.07);
-  --glass-fg-bubble: hsl(0 0% 96%);
+  --glass-fg-bubble: hsl(0 0% 89%);
   --glass-border: hsl(0 0% 100% / 0.075);
   --glass-highlight: inset 0 1px 0 hsl(0 0% 100% / 0.045);
   --glass-shadow-card: var(--shadow-card);
@@ -528,6 +528,20 @@ textarea,
   animation: coco-progress-spin 2.4s linear infinite;
 }
 
+@keyframes coco-dot-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.coco-dot-pulse {
+  animation: coco-dot-pulse 1.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -584,6 +598,10 @@ textarea,
 .coco-prose {
   @apply text-body leading-reading tracking-reading;
   overflow-wrap: anywhere;
+}
+.coco-prose strong,
+.coco-prose b {
+  font-weight: var(--font-weight-semibold);
 }
 .coco-prose p + p {
   margin-top: 0.72em;

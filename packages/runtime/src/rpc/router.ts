@@ -18,12 +18,13 @@ import {
 } from "./routes/governance.js";
 import { modelRouter, providerRouter } from "./routes/model.js";
 import { resourceRouter } from "./routes/resources.js";
-import { sessionRouter } from "./routes/session.js";
+import { folderRouter, sessionRouter } from "./routes/session.js";
 
 export type { RpcContext } from "./routes/shared.js";
 
 export const appRouter = {
   session: sessionRouter,
+  folder: folderRouter,
   chat: chatRouter,
   action: actionRouter,
   model: modelRouter,
@@ -60,6 +61,7 @@ export type {
   CocoEvent,
   CocoSnapshot,
   ConnectorHealthDto,
+  CreateFolderInput,
   CreateSessionInput,
   DataSnapshotPageDto,
   DatasetRowsPageDto,
@@ -76,6 +78,7 @@ export type {
   JobSummaryDto,
   MessageQuote,
   ModelInfo,
+  MoveSessionToFolderInput,
   PersistentApprovalDto,
   PinMessageInput,
   PinSessionInput,
@@ -90,6 +93,7 @@ export type {
   RemoveQueuedInput,
   RemoveQueuedOutcome,
   RemoveQueuedResult,
+  RenameFolderInput,
   RenameSessionInput,
   ReorderQueuedInput,
   ReorderQueuedOutcome,
@@ -105,6 +109,7 @@ export type {
   SessionStatus,
   SessionSummary,
   SetApiKeyInput,
+  SetFolderCollapsedInput,
   StandingGrantDto,
   ThinkingLevel,
   ToolCallView,
@@ -124,4 +129,5 @@ export type {
   WithdrawQueuedInput,
   WithdrawQueuedOutcome,
   WithdrawQueuedResult,
+  WorkspaceFolderDto,
 } from "./types.js";

@@ -23,6 +23,7 @@ import {
   type UiActionPayload,
   type UiActionStateDto,
   type UpdateQueuedResult,
+  type WorkspaceFolderDto,
 } from "@/lib/orpc";
 import { readSessionMcpSelection, writeSessionMcpSelection } from "@/lib/session-mcp";
 
@@ -172,10 +173,25 @@ export function useCoco() {
   } = useCocoConnection();
   const creatingSessionRef = useRef(false);
   const stateRef = useRef<CocoState>(state);
+  const [folders, setFolders] = useState<WorkspaceFolderDto[]>([]);
 
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  useEffect(() => {
+    if (state.startup !== "ready") return;
+    let cancelled = false;
+    void orpc.folder
+      .list()
+      .then((list) => {
+        if (!cancelled) setFolders(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [state.startup]);
 
   const clearError = useCallback(() => {
     setState((prev) => (prev.error ? { ...prev, error: null } : prev));
@@ -221,30 +237,33 @@ export function useCoco() {
     [activeSessionIdRef, beginSnapshot, cancelSnapshot, commitSnapshot, runAction],
   );
 
-  const createSession = useCallback(async () => {
-    if (creatingSessionRef.current) return;
-    creatingSessionRef.current = true;
-    const request = beginSnapshot();
-    try {
-      const res = await runAction(
-        () => orpc.session.create({ reuseEmpty: true }),
-        "创建新对话失败",
-      );
-      if (!res) return;
-      const snapshot = await runAction(
-        () => orpc.chat.getSnapshot({ sessionId: res.sessionId }),
-        "加载新对话失败",
-      );
-      if (snapshot)
-        commitSnapshot(request, snapshot, [], (prev) => ({
-          ...prev,
-          sessions: upsertSession(prev.sessions, res.session),
-        }));
-    } finally {
-      cancelSnapshot(request);
-      creatingSessionRef.current = false;
-    }
-  }, [runAction, beginSnapshot, cancelSnapshot, commitSnapshot]);
+  const createSession = useCallback(
+    async (groupId?: string) => {
+      if (creatingSessionRef.current) return;
+      creatingSessionRef.current = true;
+      const request = beginSnapshot();
+      try {
+        const res = await runAction(
+          () => orpc.session.create(groupId ? { groupId } : { reuseEmpty: true }),
+          "创建新对话失败",
+        );
+        if (!res) return;
+        const snapshot = await runAction(
+          () => orpc.chat.getSnapshot({ sessionId: res.sessionId }),
+          "加载新对话失败",
+        );
+        if (snapshot)
+          commitSnapshot(request, snapshot, [], (prev) => ({
+            ...prev,
+            sessions: upsertSession(prev.sessions, res.session),
+          }));
+      } finally {
+        cancelSnapshot(request);
+        creatingSessionRef.current = false;
+      }
+    },
+    [runAction, beginSnapshot, cancelSnapshot, commitSnapshot],
+  );
 
   const renameSession = useCallback(
     async (sessionId: string, title: string) => {
@@ -284,6 +303,84 @@ export function useCoco() {
       const updated = await runAction(
         () => orpc.session.pin({ sessionId, pinned }),
         pinned ? "置顶失败" : "取消置顶失败",
+      );
+      if (updated) {
+        setState((prev) => ({
+          ...prev,
+          sessions: upsertSession(prev.sessions, updated),
+        }));
+      }
+    },
+    [runAction, setState],
+  );
+
+  const markAllRead = useCallback(async () => {
+    const unreadIds = state.sessions.filter((s) => !s.archived && s.unread).map((s) => s.sessionId);
+    if (unreadIds.length === 0) return;
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) => (s.unread ? { ...s, unread: false } : s)),
+    }));
+    await Promise.allSettled(unreadIds.map((sessionId) => orpc.session.markRead({ sessionId })));
+  }, [state.sessions, setState]);
+
+  const createFolder = useCallback(
+    async (name: string): Promise<WorkspaceFolderDto | undefined> => {
+      const created = await runAction(() => orpc.folder.create({ name }), "创建文件夹失败");
+      if (created) setFolders((prev) => [...prev, created]);
+      return created;
+    },
+    [runAction],
+  );
+
+  const renameFolder = useCallback(
+    async (folderId: string, name: string) => {
+      const updated = await runAction(
+        () => orpc.folder.rename({ folderId, name }),
+        "重命名文件夹失败",
+      );
+      if (updated) {
+        setFolders((prev) => prev.map((f) => (f.folderId === folderId ? updated : f)));
+      }
+    },
+    [runAction],
+  );
+
+  const toggleFolderCollapsed = useCallback(
+    async (folderId: string, collapsed: boolean) => {
+      setFolders((prev) => prev.map((f) => (f.folderId === folderId ? { ...f, collapsed } : f)));
+      const updated = await runAction(
+        () => orpc.folder.setCollapsed({ folderId, collapsed }),
+        "更新文件夹状态失败",
+      );
+      if (updated) {
+        setFolders((prev) => prev.map((f) => (f.folderId === folderId ? updated : f)));
+      }
+    },
+    [runAction],
+  );
+
+  const deleteFolder = useCallback(
+    async (folderId: string) => {
+      const res = await runAction(() => orpc.folder.delete({ folderId }), "删除文件夹失败");
+      if (res?.ok) {
+        setFolders((prev) => prev.filter((f) => f.folderId !== folderId));
+        setState((prev) => ({
+          ...prev,
+          sessions: prev.sessions.map((s) =>
+            s.groupId === folderId ? { ...s, groupId: undefined } : s,
+          ),
+        }));
+      }
+    },
+    [runAction, setState],
+  );
+
+  const moveSessionToFolder = useCallback(
+    async (sessionId: string, folderId: string | null) => {
+      const updated = await runAction(
+        () => orpc.session.moveToFolder({ sessionId, folderId }),
+        "移动对话失败",
       );
       if (updated) {
         setState((prev) => ({
@@ -556,6 +653,7 @@ export function useCoco() {
   return useMemo(
     () => ({
       state,
+      folders,
       retryConnect: initialize,
       clearError,
       createSession,
@@ -563,6 +661,12 @@ export function useCoco() {
       renameSession,
       archiveSession,
       pinSession,
+      markAllRead,
+      createFolder,
+      renameFolder,
+      toggleFolderCollapsed,
+      deleteFolder,
+      moveSessionToFolder,
       pinMessage,
       forkSession,
       deleteSession,
@@ -582,6 +686,7 @@ export function useCoco() {
     }),
     [
       state,
+      folders,
       initialize,
       clearError,
       createSession,
@@ -589,6 +694,12 @@ export function useCoco() {
       renameSession,
       archiveSession,
       pinSession,
+      markAllRead,
+      createFolder,
+      renameFolder,
+      toggleFolderCollapsed,
+      deleteFolder,
+      moveSessionToFolder,
       pinMessage,
       forkSession,
       deleteSession,

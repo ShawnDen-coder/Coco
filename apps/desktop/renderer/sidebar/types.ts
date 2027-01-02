@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import type { ModelInfo, SessionSummary } from "@/lib/orpc";
+import type { ModelInfo, SessionSummary, WorkspaceFolderDto } from "@/lib/orpc";
 import type { SettingsDestination } from "@/settings/destination";
 
 export type WorkspaceView = string;
@@ -19,19 +19,24 @@ export interface SidebarViewContext {
  */
 export interface SidebarContextValue {
   sessions: SessionSummary[];
+  folders?: WorkspaceFolderDto[];
   activeSessionId: string;
   activeView?: WorkspaceView;
   onSelectView?: (view: WorkspaceView) => void;
   searchQuery: string;
+  sessionFilter?: "all" | "unread";
+  showRelativeTime?: boolean;
   isSearchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
   setSearchQuery: (query: string) => void;
-  onCreateSession: () => Promise<void>;
+  onCreateSession: (groupId?: string) => Promise<void>;
   onSelectSession: (sessionId: string) => Promise<void>;
   onRenameSession: (sessionId: string, title: string) => Promise<void>;
   onArchiveSession: (sessionId: string, archived: boolean) => Promise<void>;
   onPinSession: (sessionId: string, pinned: boolean) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
+  onMoveSessionToFolder?: (sessionId: string, folderId: string | null) => Promise<void>;
+  onMarkAllRead?: () => Promise<void>;
   closeMobileDrawer: () => void;
 }
 
@@ -91,6 +96,7 @@ export interface SidebarPreferences {
   version: 1;
   collapsed: boolean;
   width?: number;
+  showRelativeTime?: boolean;
   navOrder: string[];
   hiddenNavIds: string[];
   sectionOrder: string[];

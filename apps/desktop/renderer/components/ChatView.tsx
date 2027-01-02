@@ -16,6 +16,7 @@ import {
 import { CommandSearchDialog } from "@/components/CommandSearchDialog";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Composer } from "@/components/chat/Composer";
+import { MessageRail } from "@/components/chat/MessageRail";
 import { MessageTranscript } from "@/components/chat/MessageTranscript";
 import { PinnedMessageBanner } from "@/components/chat/PinnedMessageBanner";
 import { SelectionQuoteTooltip } from "@/components/chat/SelectionQuoteTooltip";
@@ -44,6 +45,7 @@ import {
   type SelectModelInput,
   type UiActionPayload,
   type UpdateQueuedResult,
+  type WorkspaceFolderDto,
 } from "@/lib/orpc";
 import type { AppPreferences } from "@/lib/preferences";
 import { createRpcActionHandlers } from "@/lib/rpc-action-handlers";
@@ -398,6 +400,7 @@ export function ChatView({
   appPrefs,
   onChangeAppPrefs,
   state,
+  folders,
   onSend,
   onWithdrawQueued,
   onReorderQueued,
@@ -416,6 +419,12 @@ export function ChatView({
   onRenameSession,
   onArchiveSession,
   onPinSession,
+  onMarkAllRead,
+  onCreateFolder,
+  onRenameFolder,
+  onToggleFolderCollapsed,
+  onDeleteFolder,
+  onMoveSessionToFolder,
   onPinMessage,
   onForkSession,
   onDeleteSession,
@@ -423,6 +432,7 @@ export function ChatView({
   appPrefs: AppPreferences;
   onChangeAppPrefs: (next: AppPreferences) => void;
   state: CocoState;
+  folders?: WorkspaceFolderDto[];
   onSend: (
     text: string,
     options?: {
@@ -444,11 +454,17 @@ export function ChatView({
   onUploadFile: (file: File) => Promise<AttachmentRef>;
   onRefresh: () => Promise<void>;
   onClearError?: () => void;
-  onCreateSession: () => Promise<void>;
+  onCreateSession: (groupId?: string) => Promise<void>;
   onSelectSession: (sessionId: string) => Promise<void>;
   onRenameSession: (sessionId: string, title: string) => Promise<void>;
   onArchiveSession: (sessionId: string, archived: boolean) => Promise<void>;
   onPinSession: (sessionId: string, pinned: boolean) => Promise<void>;
+  onMarkAllRead?: () => Promise<void>;
+  onCreateFolder?: (name: string) => Promise<WorkspaceFolderDto | undefined>;
+  onRenameFolder?: (folderId: string, name: string) => Promise<void>;
+  onToggleFolderCollapsed?: (folderId: string, collapsed: boolean) => Promise<void>;
+  onDeleteFolder?: (folderId: string) => Promise<void>;
+  onMoveSessionToFolder?: (sessionId: string, folderId: string | null) => Promise<void>;
   onPinMessage?: (historyId: string | null) => Promise<void>;
   onForkSession?: (
     upToMessageId: string,
@@ -861,6 +877,7 @@ export function ChatView({
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
         sessions={state.sessions}
+        folders={folders}
         activeSessionId={state.sessionId}
         activeView={activeView}
         onSelectView={(nextView) => {
@@ -879,6 +896,12 @@ export function ChatView({
         onArchiveSession={onArchiveSession}
         onPinSession={onPinSession}
         onDeleteSession={onDeleteSession}
+        onMarkAllRead={onMarkAllRead}
+        onCreateFolder={onCreateFolder}
+        onRenameFolder={onRenameFolder}
+        onToggleFolderCollapsed={onToggleFolderCollapsed}
+        onDeleteFolder={onDeleteFolder}
+        onMoveSessionToFolder={onMoveSessionToFolder}
       />
 
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Window-level file drop zone */}
@@ -974,6 +997,14 @@ export function ChatView({
               onQuoteMessage={handleQuoteMessage}
               onScrollToMessage={scrollToMessage}
               onFork={onForkSession ? handleFork : undefined}
+            />
+
+            <MessageRail
+              messages={state.messages}
+              scrollContainerRef={scrollContainerRef}
+              topOffsetPx={hasPinnedBanner ? 92 : 56}
+              bottomOffsetPx={Math.max(116, composerHeight + 20)}
+              onScrollToMessage={scrollToMessage}
             />
 
             <SelectionQuoteTooltip

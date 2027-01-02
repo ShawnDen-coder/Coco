@@ -91,6 +91,7 @@ export function App() {
       appPrefs={appPrefs}
       onChangeAppPrefs={handleChangeAppPrefs}
       state={coco.state}
+      folders={coco.folders}
       onSend={coco.send}
       onWithdrawQueued={coco.withdrawQueued}
       onReorderQueued={coco.reorderQueued}
@@ -109,6 +110,12 @@ export function App() {
       onRenameSession={coco.renameSession}
       onArchiveSession={coco.archiveSession}
       onPinSession={coco.pinSession}
+      onMarkAllRead={coco.markAllRead}
+      onCreateFolder={coco.createFolder}
+      onRenameFolder={coco.renameFolder}
+      onToggleFolderCollapsed={coco.toggleFolderCollapsed}
+      onDeleteFolder={coco.deleteFolder}
+      onMoveSessionToFolder={coco.moveSessionToFolder}
       onPinMessage={coco.pinMessage}
       onForkSession={coco.forkSession}
       onDeleteSession={coco.deleteSession}
