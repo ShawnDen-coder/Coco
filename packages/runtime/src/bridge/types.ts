@@ -25,6 +25,7 @@ import type {
   SendResult,
   SessionStatus,
   ToolCallView,
+  TurnAttention,
   TurnDebugContext,
   TurnFailure,
 } from "../rpc/types.js";
@@ -40,6 +41,7 @@ export interface TrackedQueuedMessage extends QueuedMessage {
 
 export interface SessionSlot {
   sessionId: string;
+  cwd: string;
   session: AgentSession;
   selection: ActiveModel | null;
   sessionManager: SessionManager;
@@ -81,6 +83,8 @@ export interface SessionSlot {
   messageCount: number;
   lastError?: string;
   lastTurnFailure?: TurnFailure;
+  activeTurnAttention?: TurnAttention;
+  lastTurnAttention?: TurnAttention;
   diskPath?: string;
 }
 

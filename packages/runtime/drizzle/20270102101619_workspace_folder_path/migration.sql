@@ -1,0 +1,1 @@
+ALTER TABLE `workspace_folders` ADD `path` text;

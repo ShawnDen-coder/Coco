@@ -8,6 +8,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  MessageSquare,
   MoreHorizontal,
   Pencil,
   Settings,
@@ -76,7 +77,6 @@ export function Sidebar({
   onRenameFolder,
   onToggleFolderCollapsed,
   onDeleteFolder,
-  onMoveSessionToFolder,
 }: {
   prefs: SidebarPreferences;
   onChangePrefs: (next: SidebarPreferences) => void;
@@ -98,18 +98,14 @@ export function Sidebar({
   onPinSession: (sessionId: string, pinned: boolean) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
   onMarkAllRead?: () => Promise<void>;
-  onCreateFolder?: (name: string) => Promise<WorkspaceFolderDto | undefined>;
+  onCreateFolder?: (path: string, name?: string) => Promise<WorkspaceFolderDto | undefined>;
   onRenameFolder?: (folderId: string, name: string) => Promise<void>;
   onToggleFolderCollapsed?: (folderId: string, collapsed: boolean) => Promise<void>;
   onDeleteFolder?: (folderId: string) => Promise<void>;
-  onMoveSessionToFolder?: (sessionId: string, folderId: string | null) => Promise<void>;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [sessionFilter, setSessionFilter] = useState<"all" | "unread">("all");
   const [filterOpen, setFilterOpen] = useState(false);
-  const [creatingFolder, setCreatingFolder] = useState(false);
-  const [newFolderName, setNewFolderName] = useState("");
-  const newFolderInputRef = useRef<HTMLInputElement>(null);
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
   const [editingFolderName, setEditingFolderName] = useState("");
   const editFolderInputRef = useRef<HTMLInputElement>(null);
@@ -192,16 +188,9 @@ export function Sidebar({
     onArchiveSession,
     onPinSession,
     onDeleteSession,
-    onMoveSessionToFolder,
     onMarkAllRead,
     closeMobileDrawer: onCloseMobile,
   };
-
-  useEffect(() => {
-    if (creatingFolder) {
-      newFolderInputRef.current?.focus();
-    }
-  }, [creatingFolder]);
 
   useEffect(() => {
     if (editingFolderId) {
@@ -210,13 +199,11 @@ export function Sidebar({
     }
   }, [editingFolderId]);
 
-  const submitCreateFolder = async (e?: FormEvent) => {
-    e?.preventDefault();
-    const trimmed = newFolderName.trim();
-    setCreatingFolder(false);
-    setNewFolderName("");
-    if (!trimmed || !onCreateFolder) return;
-    await onCreateFolder(trimmed);
+  const handleAddWorkspaceFolder = async () => {
+    if (!onCreateFolder) return;
+    const picked = await window.cocoDesktop?.pickDirectory?.();
+    if (!picked) return;
+    await onCreateFolder(picked);
   };
 
   const submitRenameFolder = async (folderId: string, e?: FormEvent) => {
@@ -363,9 +350,9 @@ export function Sidebar({
                       {onCreateFolder && (
                         <button
                           type="button"
-                          aria-label="新建文件夹"
-                          title="新建文件夹"
-                          onClick={() => setCreatingFolder(true)}
+                          aria-label="添加工作目录"
+                          title="添加工作目录"
+                          onClick={() => void handleAddWorkspaceFolder()}
                           className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer"
                         >
                           <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -473,50 +460,6 @@ export function Sidebar({
                   )}
                 </div>
 
-                {section.id === "active_sessions" && creatingFolder && (
-                  <form
-                    onSubmit={(e) => void submitCreateFolder(e)}
-                    className="mb-1.5 flex items-center gap-1 rounded-lg bg-sidebar-active px-2 py-1"
-                  >
-                    <Folder
-                      className="h-3.5 w-3.5 shrink-0 text-sidebar-muted"
-                      aria-hidden="true"
-                    />
-                    <input
-                      ref={newFolderInputRef}
-                      value={newFolderName}
-                      onChange={(e) => setNewFolderName(e.target.value)}
-                      placeholder="文件夹名称，如：周报"
-                      aria-label="新文件夹名称"
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape") {
-                          setCreatingFolder(false);
-                          setNewFolderName("");
-                        }
-                      }}
-                      className="min-w-0 flex-1 rounded bg-background px-1.5 py-0.5 text-footnote text-foreground outline-none ring-1 ring-border focus:ring-ring"
-                    />
-                    <button
-                      type="submit"
-                      aria-label="创建文件夹"
-                      className="rounded p-1 text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground cursor-pointer"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="取消新建文件夹"
-                      onClick={() => {
-                        setCreatingFolder(false);
-                        setNewFolderName("");
-                      }}
-                      className="rounded p-1 text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </form>
-                )}
-
                 {section.id === "active_sessions" && folders.length > 0 && (
                   <div className="mb-2 space-y-1">
                     {folders.map((folder) => {
@@ -579,6 +522,7 @@ export function Sidebar({
                                   setEditingFolderName(folder.name);
                                   setEditingFolderId(folder.folderId);
                                 }}
+                                title={folder.path}
                                 className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-subheadline font-medium text-sidebar-foreground/90 cursor-pointer"
                               >
                                 {folder.collapsed ? (
@@ -661,7 +605,7 @@ export function Sidebar({
                                               setOpenFolderMenuId(null);
                                               if (
                                                 window.confirm(
-                                                  `确定删除文件夹「${folder.name}」吗？里面的对话会移回「对话」，不会被删除。`,
+                                                  `确定移除工作目录「${folder.name}」吗？磁盘目录和对话记录不会被删除，里面的对话会移回「未分组」。`,
                                                 )
                                               ) {
                                                 void onDeleteFolder(folder.folderId);
@@ -670,7 +614,7 @@ export function Sidebar({
                                             className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-destructive hover:bg-destructive/10 cursor-pointer"
                                           >
                                             <Trash2 className="h-3.5 w-3.5" />
-                                            删除文件夹
+                                            移除工作目录
                                           </button>
                                         </>
                                       )}
@@ -689,12 +633,57 @@ export function Sidebar({
                   </div>
                 )}
 
-                {!isCollapsed &&
-                  section.render({
-                    ctx,
-                    collapsed: isCollapsed,
-                    onToggleCollapse: () => toggleSectionCollapsed(section.id),
-                  })}
+                {section.id === "active_sessions" && folders.length > 0
+                  ? !isCollapsed &&
+                    (() => {
+                      const folderIds = new Set(folders.map((f) => f.folderId));
+                      const ungroupedCount = filterSessions(
+                        sessions.filter(
+                          (s) =>
+                            !s.archived && !s.pinned && (!s.groupId || !folderIds.has(s.groupId)),
+                        ),
+                        searchQuery,
+                        sessionFilter,
+                      ).length;
+                      if (ungroupedCount === 0) return null;
+                      const ungroupedId = "ungrouped_sessions";
+                      const ungroupedCollapsed = prefs.collapsedSectionIds.includes(ungroupedId);
+                      return (
+                        <div className="space-y-1">
+                          <div className="group/folder flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-sidebar-hover">
+                            <button
+                              type="button"
+                              aria-expanded={!ungroupedCollapsed}
+                              onClick={() => toggleSectionCollapsed(ungroupedId)}
+                              className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-subheadline font-medium text-sidebar-foreground/90 cursor-pointer"
+                            >
+                              <MessageSquare
+                                className="h-3.5 w-3.5 shrink-0 text-sidebar-muted"
+                                aria-hidden="true"
+                              />
+                              <span className="min-w-0 flex-1 truncate">未分组</span>
+                              {ungroupedCollapsed && (
+                                <span className="shrink-0 text-caption text-sidebar-muted tabular-nums">
+                                  {ungroupedCount}
+                                </span>
+                              )}
+                            </button>
+                          </div>
+                          {!ungroupedCollapsed &&
+                            section.render({
+                              ctx,
+                              collapsed: false,
+                              onToggleCollapse: () => toggleSectionCollapsed(ungroupedId),
+                            })}
+                        </div>
+                      );
+                    })()
+                  : !isCollapsed &&
+                    section.render({
+                      ctx,
+                      collapsed: isCollapsed,
+                      onToggleCollapse: () => toggleSectionCollapsed(section.id),
+                    })}
               </div>
             );
           })}

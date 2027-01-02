@@ -172,6 +172,16 @@ export const TurnFailureSchema = z.object({
 });
 export type TurnFailure = z.infer<typeof TurnFailureSchema>;
 
+export const TurnAttentionKindSchema = z.enum(["blocked", "tool_error"]);
+export type TurnAttentionKind = z.infer<typeof TurnAttentionKindSchema>;
+
+export const TurnAttentionSchema = z.object({
+  kind: TurnAttentionKindSchema,
+  message: z.string(),
+  at: z.string(),
+});
+export type TurnAttention = z.infer<typeof TurnAttentionSchema>;
+
 export const QueuedMessageSchema = z.object({
   id: z.string(),
   text: z.string(),
@@ -191,6 +201,7 @@ export const SessionSummarySchema = z.object({
   title: z.string(),
   customTitle: z.string().optional(),
   groupId: z.string().optional(),
+  cwd: z.string().optional(),
   parentSessionId: z.string().optional(),
   placement: z.enum(["side-panel"]).optional(),
   forkedFromSessionId: z.string().optional(),
@@ -206,6 +217,7 @@ export const SessionSummarySchema = z.object({
   queuedCount: z.number().default(0),
   lastError: z.string().optional(),
   lastTurnFailure: TurnFailureSchema.optional(),
+  lastTurnAttention: TurnAttentionSchema.optional(),
 });
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;
 
@@ -256,6 +268,7 @@ export const CocoSnapshotSchema = z.object({
   queuedMessages: z.array(QueuedMessageSchema).default([]),
   startingSince: z.string().optional(),
   lastTurnFailure: TurnFailureSchema.optional(),
+  lastTurnAttention: TurnAttentionSchema.optional(),
   activeModel: ActiveModelSchema.nullable(),
   serverEpoch: z.number().int().nonnegative().default(0),
   lastSeq: z.number(),
@@ -372,6 +385,11 @@ export const CocoEventSchema = z.discriminatedUnion("type", [
     ...EventBase,
     type: z.literal("turn_failure"),
     failure: TurnFailureSchema.nullable(),
+  }),
+  z.object({
+    ...EventBase,
+    type: z.literal("turn_attention"),
+    attention: TurnAttentionSchema.nullable(),
   }),
   z.object({
     ...EventBase,
@@ -530,6 +548,7 @@ export type PinSessionInput = z.infer<typeof PinSessionInputSchema>;
 export const WorkspaceFolderDtoSchema = z.object({
   folderId: z.string().min(1),
   name: z.string().min(1).max(60),
+  path: z.string().min(1),
   sortOrder: z.number().int(),
   collapsed: z.boolean(),
   createdAt: z.string(),
@@ -538,7 +557,8 @@ export const WorkspaceFolderDtoSchema = z.object({
 export type WorkspaceFolderDto = z.infer<typeof WorkspaceFolderDtoSchema>;
 
 export const CreateFolderInputSchema = z.object({
-  name: z.string().trim().min(1).max(60),
+  path: z.string().trim().min(1).max(1024),
+  name: z.string().trim().min(1).max(60).optional(),
 });
 export type CreateFolderInput = z.infer<typeof CreateFolderInputSchema>;
 
@@ -553,12 +573,6 @@ export const SetFolderCollapsedInputSchema = z.object({
   collapsed: z.boolean(),
 });
 export type SetFolderCollapsedInput = z.infer<typeof SetFolderCollapsedInputSchema>;
-
-export const MoveSessionToFolderInputSchema = z.object({
-  sessionId: z.string().min(1),
-  folderId: z.string().min(1).nullable(),
-});
-export type MoveSessionToFolderInput = z.infer<typeof MoveSessionToFolderInputSchema>;
 
 export const ProviderInfoSchema = z.object({
   subscriptionLogin: z.string().optional(),

@@ -17,6 +17,7 @@ export const sessionMeta = sqliteTable(
     placement: text("placement"),
     inFlightTurnJson: text("in_flight_turn_json"),
     lastTurnFailureJson: text("last_turn_failure_json"),
+    lastTurnAttentionJson: text("last_turn_attention_json"),
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [index("idx_session_meta_entity").on(table.entityUri)],
@@ -43,6 +44,7 @@ export const sessionContextReceipts = sqliteTable(
 export const workspaceFolders = sqliteTable("workspace_folders", {
   folderId: text("folder_id").primaryKey(),
   name: text("name").notNull(),
+  path: text("path"),
   sortOrder: integer("sort_order").notNull().default(0),
   collapsed: integer("collapsed", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull(),

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { count, eq } from "drizzle-orm";
 import type { DomainDb } from "./domain/storage/db.js";
 import { sessionMeta } from "./domain/storage/schema/index.js";
-import type { TurnFailure } from "./rpc/types.js";
+import type { TurnAttention, TurnFailure } from "./rpc/types.js";
 import { nowIso, parseJsonOrUndefined } from "./utils.js";
 
 export interface InFlightTurnMeta {
@@ -24,6 +24,7 @@ export interface SessionMetaEntry {
   placement?: "side-panel";
   inFlightTurn?: InFlightTurnMeta;
   lastTurnFailure?: TurnFailure;
+  lastTurnAttention?: TurnAttention;
 }
 
 export type SessionMetaMap = Record<string, SessionMetaEntry>;
@@ -49,6 +50,8 @@ function rowToEntry(row: SessionMetaRow): SessionMetaEntry {
   if (inFlightTurn) entry.inFlightTurn = inFlightTurn;
   const lastTurnFailure = parseJsonOrUndefined<TurnFailure>(row.lastTurnFailureJson);
   if (lastTurnFailure) entry.lastTurnFailure = lastTurnFailure;
+  const lastTurnAttention = parseJsonOrUndefined<TurnAttention>(row.lastTurnAttentionJson);
+  if (lastTurnAttention) entry.lastTurnAttention = lastTurnAttention;
   return entry;
 }
 
@@ -131,6 +134,7 @@ export class SessionMetaStore {
       if (!next.placement) delete next.placement;
       if (!next.inFlightTurn) delete next.inFlightTurn;
       if (!next.lastTurnFailure) delete next.lastTurnFailure;
+      if (!next.lastTurnAttention) delete next.lastTurnAttention;
 
       if (Object.keys(next).length === 0) {
         this.domainDb.orm.delete(sessionMeta).where(eq(sessionMeta.sessionId, sessionId)).run();
@@ -183,6 +187,9 @@ export class SessionMetaStore {
       placement: entry.placement ?? null,
       inFlightTurnJson: entry.inFlightTurn ? JSON.stringify(entry.inFlightTurn) : null,
       lastTurnFailureJson: entry.lastTurnFailure ? JSON.stringify(entry.lastTurnFailure) : null,
+      lastTurnAttentionJson: entry.lastTurnAttention
+        ? JSON.stringify(entry.lastTurnAttention)
+        : null,
       updatedAt: nowIso(),
     };
     this.domainDb.orm
@@ -204,6 +211,7 @@ export class SessionMetaStore {
           placement: values.placement,
           inFlightTurnJson: values.inFlightTurnJson,
           lastTurnFailureJson: values.lastTurnFailureJson,
+          lastTurnAttentionJson: values.lastTurnAttentionJson,
           updatedAt: values.updatedAt,
         },
       })

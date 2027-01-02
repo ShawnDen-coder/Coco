@@ -1,4 +1,4 @@
-import { CheckCircle2, RotateCcw, Undo2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, RotateCcw, Undo2 } from "lucide-react";
 import { memo, type RefObject, useCallback, useMemo, useSyncExternalStore } from "react";
 import { CocoLogo } from "@/components/CocoLogo";
 import { CollapsibleUserText } from "@/components/chat/CollapsibleUserText";
@@ -681,6 +681,16 @@ export function MessageTranscript({
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {!state.lastTurnFailure && state.lastTurnAttention && !isRunning && (
+          <div className="coco-surface-card flex items-center gap-2.5 rounded-xl border-warning/30 bg-warning/10 px-3.5 py-2.5 text-footnote text-warning-foreground">
+            <AlertCircle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+            <span data-text-selectable className="min-w-0 flex-1 break-words">
+              {state.lastTurnAttention.kind === "blocked" ? "任务受阻：" : ""}
+              {state.lastTurnAttention.message}
+            </span>
           </div>
         )}
 

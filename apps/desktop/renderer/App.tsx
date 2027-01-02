@@ -115,7 +115,6 @@ export function App() {
       onRenameFolder={coco.renameFolder}
       onToggleFolderCollapsed={coco.toggleFolderCollapsed}
       onDeleteFolder={coco.deleteFolder}
-      onMoveSessionToFolder={coco.moveSessionToFolder}
       onPinMessage={coco.pinMessage}
       onForkSession={coco.forkSession}
       onDeleteSession={coco.deleteSession}

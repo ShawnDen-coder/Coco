@@ -2,7 +2,6 @@ import {
   Archive,
   ArchiveRestore,
   Check,
-  Folder,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -11,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import type { SessionSummary, WorkspaceFolderDto } from "@/lib/orpc";
+import type { SessionSummary } from "@/lib/orpc";
 import { formatRelativeTime } from "@/lib/presentation";
 import { cn } from "@/lib/utils";
 
@@ -43,24 +42,20 @@ export function SessionRow({
   session,
   active,
   showRelativeTime = true,
-  folders,
   onSelect,
   onRename,
   onArchive,
   onPin,
   onDelete,
-  onMoveToFolder,
 }: {
   session: SessionSummary;
   active: boolean;
   showRelativeTime?: boolean;
-  folders?: readonly WorkspaceFolderDto[];
   onSelect: () => void;
   onRename: (title: string) => Promise<void>;
   onArchive: (archived: boolean) => Promise<void>;
   onPin: (pinned: boolean) => Promise<void>;
   onDelete: () => Promise<void>;
-  onMoveToFolder?: (folderId: string | null) => Promise<void>;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -160,13 +155,47 @@ export function SessionRow({
       >
         {session.status === "waiting_approval" ? (
           <span
-            className="inline-flex h-2 w-2 rounded-full bg-amber-400 animate-pulse"
+            role="img"
+            aria-label="等待审批"
+            className="inline-flex h-2 w-2 rounded-full bg-warning animate-pulse"
             title="等待审批"
           />
         ) : session.status === "running" ? (
           <RunningDotsIcon />
+        ) : session.lastTurnFailure ? (
+          session.lastTurnFailure.reason === "interrupted_by_restart" ? (
+            <span
+              role="img"
+              aria-label="运行中断"
+              className="inline-flex h-2 w-2 rounded-full bg-warning"
+              title={`运行中断：${session.lastTurnFailure.message}`}
+            />
+          ) : (
+            <span
+              role="img"
+              aria-label="任务失败"
+              className="inline-flex h-2 w-2 rounded-full bg-destructive"
+              title={`任务失败：${session.lastTurnFailure.message}`}
+            />
+          )
+        ) : session.lastTurnAttention ? (
+          <span
+            role="img"
+            aria-label={session.lastTurnAttention.kind === "blocked" ? "任务受阻" : "含工具失败"}
+            className="inline-flex h-2 w-2 rounded-full bg-warning"
+            title={
+              session.lastTurnAttention.kind === "blocked"
+                ? `任务受阻：${session.lastTurnAttention.message}`
+                : session.lastTurnAttention.message
+            }
+          />
         ) : session.unread && !active ? (
-          <span className="inline-flex h-2 w-2 rounded-full bg-progress" title="有新回复" />
+          <span
+            role="img"
+            aria-label="有新回复"
+            className="inline-flex h-2 w-2 rounded-full bg-progress"
+            title="有新回复"
+          />
         ) : null}
         {showRelativeTime && <span>{formatRelativeTime(session.updatedAt)}</span>}
       </div>
@@ -236,42 +265,6 @@ export function SessionRow({
               )}
               {session.archived ? "恢复对话" : "归档"}
             </button>
-            {onMoveToFolder && folders && folders.length > 0 && !session.archived && (
-              <>
-                <div className="my-1 border-t border-border" />
-                <div className="px-2 py-1 text-caption text-muted-foreground">移到文件夹</div>
-                {folders.map((folder) => {
-                  const inFolder = session.groupId === folder.folderId;
-                  return (
-                    <button
-                      key={folder.folderId}
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        void onMoveToFolder(inFolder ? null : folder.folderId);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-foreground hover:bg-muted cursor-pointer"
-                    >
-                      <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-                      {inFolder && <Check className="h-3.5 w-3.5 shrink-0 text-progress" />}
-                    </button>
-                  );
-                })}
-                {session.groupId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void onMoveToFolder(null);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-                  >
-                    移出文件夹
-                  </button>
-                )}
-              </>
-            )}
             <div className="my-1 border-t border-border" />
             <button
               type="button"

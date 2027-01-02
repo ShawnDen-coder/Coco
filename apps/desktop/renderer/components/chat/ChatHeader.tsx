@@ -31,7 +31,13 @@ export function ChatHeader({
   inspectorOpen: boolean;
   showInspectorToggle?: boolean;
   showSessionTitle?: boolean;
-  backgroundActivity: { waiting: boolean; running: boolean; unread: boolean };
+  backgroundActivity: {
+    failed?: boolean;
+    waiting: boolean;
+    attention?: boolean;
+    running: boolean;
+    unread: boolean;
+  };
   onOpenMobileSidebar: () => void;
   onExpandSidebar: () => void;
   onCreateSession: () => Promise<void>;
@@ -64,7 +70,18 @@ export function ChatHeader({
   };
 
   const hasBgDot =
-    backgroundActivity.waiting || backgroundActivity.running || backgroundActivity.unread;
+    backgroundActivity.failed ||
+    backgroundActivity.waiting ||
+    backgroundActivity.attention ||
+    backgroundActivity.running ||
+    backgroundActivity.unread;
+  const bgDotClass = backgroundActivity.failed
+    ? "bg-destructive"
+    : backgroundActivity.waiting
+      ? "bg-warning animate-pulse"
+      : backgroundActivity.attention
+        ? "bg-warning"
+        : "bg-indicator";
 
   return (
     <header className="coco-glass-bar pointer-events-none absolute inset-x-0 top-0 z-20 flex h-12 shrink-0 items-start">
@@ -88,10 +105,7 @@ export function ChatHeader({
             <SquarePaddingLeft className="h-[15px] w-[15px]" />
             {hasBgDot && (
               <span
-                className={cn(
-                  "absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full",
-                  backgroundActivity.waiting ? "bg-amber-400 animate-pulse" : "bg-indicator",
-                )}
+                className={cn("absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full", bgDotClass)}
               />
             )}
           </button>
@@ -108,10 +122,7 @@ export function ChatHeader({
                 <SquarePaddingLeft className="h-[15px] w-[15px]" />
                 {hasBgDot && (
                   <span
-                    className={cn(
-                      "absolute right-1 top-1 h-1.5 w-1.5 rounded-full",
-                      backgroundActivity.waiting ? "bg-amber-400 animate-pulse" : "bg-indicator",
-                    )}
+                    className={cn("absolute right-1 top-1 h-1.5 w-1.5 rounded-full", bgDotClass)}
                   />
                 )}
               </button>

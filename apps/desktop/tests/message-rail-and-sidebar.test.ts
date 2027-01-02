@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { buildMessageRailItems, MessageRail } from "../renderer/components/chat/MessageRail";
@@ -108,13 +108,89 @@ describe("SessionRow status icons and time toggle", () => {
     const { container } = render(createElement(RunningDotsIcon));
     expect(container.querySelectorAll(".coco-dot-pulse").length).toBe(9);
   });
+
+  it("surfaces failure, interruption, blocked, and tool_error indicators even when active", () => {
+    const noop = vi.fn();
+    const { rerender } = render(
+      createElement(SessionRow, {
+        session: makeSession({
+          status: "idle",
+          lastTurnFailure: { reason: "prompt_failed", message: "请求超时", at: ts },
+        }),
+        active: true,
+        onSelect: noop,
+        onRename: noop,
+        onArchive: noop,
+        onPin: noop,
+        onDelete: noop,
+      }),
+    );
+    expect(screen.getByRole("img", { name: "任务失败" }).getAttribute("title")).toBe(
+      "任务失败：请求超时",
+    );
+
+    rerender(
+      createElement(SessionRow, {
+        session: makeSession({
+          status: "idle",
+          lastTurnFailure: { reason: "interrupted_by_restart", message: "服务重启", at: ts },
+        }),
+        active: true,
+        onSelect: noop,
+        onRename: noop,
+        onArchive: noop,
+        onPin: noop,
+        onDelete: noop,
+      }),
+    );
+    expect(screen.getByRole("img", { name: "运行中断" }).getAttribute("title")).toBe(
+      "运行中断：服务重启",
+    );
+
+    rerender(
+      createElement(SessionRow, {
+        session: makeSession({
+          status: "idle",
+          lastTurnAttention: { kind: "blocked", message: "缺少 GITHUB_TOKEN", at: ts },
+        }),
+        active: true,
+        onSelect: noop,
+        onRename: noop,
+        onArchive: noop,
+        onPin: noop,
+        onDelete: noop,
+      }),
+    );
+    expect(screen.getByRole("img", { name: "任务受阻" }).getAttribute("title")).toBe(
+      "任务受阻：缺少 GITHUB_TOKEN",
+    );
+
+    rerender(
+      createElement(SessionRow, {
+        session: makeSession({
+          status: "idle",
+          lastTurnAttention: { kind: "tool_error", message: "工具执行失败：bash", at: ts },
+        }),
+        active: false,
+        onSelect: noop,
+        onRename: noop,
+        onArchive: noop,
+        onPin: noop,
+        onDelete: noop,
+      }),
+    );
+    expect(screen.getByRole("img", { name: "含工具失败" }).getAttribute("title")).toBe(
+      "工具执行失败：bash",
+    );
+  });
 });
 
 describe("Sidebar folders and indented session rows", () => {
-  it("groups sessions under workspace folders, indents ungrouped rows, and supports moving", () => {
+  it("groups sessions under workspace directory folders, indents ungrouped rows, and picks directory on add", async () => {
     const folder: WorkspaceFolderDto = {
       folderId: "fld_1",
       name: "周报",
+      path: "C:/work/weekly-report",
       sortOrder: 0,
       collapsed: false,
       createdAt: ts,
@@ -123,6 +199,11 @@ describe("Sidebar folders and indented session rows", () => {
     const grouped = makeSession({ sessionId: "s-in", title: "本周总结", groupId: "fld_1" });
     const ungrouped = makeSession({ sessionId: "s-out", title: "随手问答" });
     const onCreateFolder = vi.fn().mockResolvedValue(undefined);
+    const pickDirectory = vi.fn().mockResolvedValue("C:/work/demo");
+    Object.defineProperty(window, "cocoDesktop", {
+      value: { pickDirectory },
+      configurable: true,
+    });
 
     const { container } = render(
       createElement(Sidebar, {
@@ -147,11 +228,66 @@ describe("Sidebar folders and indented session rows", () => {
       }),
     );
 
-    expect(screen.getByText("周报")).toBeTruthy();
+    const folderBtn = screen.getByRole("button", { name: "周报" });
+    expect(folderBtn.getAttribute("title")).toBe("C:/work/weekly-report");
     expect(screen.getByText("本周总结")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "未分组" }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
     expect(screen.getByText("随手问答")).toBeTruthy();
     // Both folder children and ungrouped session rows are indented under their headings.
     expect(container.querySelectorAll(".pl-3").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByLabelText("新建文件夹")).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText("添加工作目录"));
+    await vi.waitFor(() => {
+      expect(pickDirectory).toHaveBeenCalledTimes(1);
+      expect(onCreateFolder).toHaveBeenCalledWith("C:/work/demo");
+    });
+  });
+
+  it("hides the ungrouped heading when there are no folders and supports collapsing it", () => {
+    const ungrouped = makeSession({ sessionId: "s-out", title: "随手问答" });
+    const baseProps = {
+      prefs: createDefaultSidebarPreferences(),
+      onChangePrefs: vi.fn(),
+      mobileOpen: false,
+      onCloseMobile: vi.fn(),
+      sessions: [ungrouped],
+      activeSessionId: "s-out",
+      searchOpen: false,
+      onSetSearchOpen: vi.fn(),
+      hasConfiguredModel: true,
+      onOpenSettings: vi.fn(),
+      onCreateSession: vi.fn().mockResolvedValue(undefined),
+      onSelectSession: vi.fn().mockResolvedValue(undefined),
+      onRenameSession: vi.fn().mockResolvedValue(undefined),
+      onArchiveSession: vi.fn().mockResolvedValue(undefined),
+      onPinSession: vi.fn().mockResolvedValue(undefined),
+      onDeleteSession: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const { container, rerender } = render(createElement(Sidebar, { ...baseProps, folders: [] }));
+    const scoped = within(container);
+    expect(scoped.queryByRole("button", { name: "未分组" })).toBeNull();
+    expect(scoped.getByText("随手问答")).toBeTruthy();
+
+    const folder: WorkspaceFolderDto = {
+      folderId: "fld_1",
+      name: "周报",
+      path: "C:/work/weekly-report",
+      sortOrder: 0,
+      collapsed: false,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    const onChangePrefs = vi.fn();
+    rerender(createElement(Sidebar, { ...baseProps, folders: [folder], onChangePrefs }));
+    const toggle = scoped.getByRole("button", { name: "未分组" });
+    fireEvent.click(toggle);
+    expect(onChangePrefs).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collapsedSectionIds: expect.arrayContaining(["ungrouped_sessions"]),
+      }),
+    );
   });
 });
