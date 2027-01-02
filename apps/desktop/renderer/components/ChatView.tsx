@@ -643,6 +643,81 @@ export function ChatView({
     applyThemePreference(next);
   };
 
+  // Sync portable UI preferences (`theme`, `appPrefs`, `sidebarPrefs`) with `<vault>/ui-prefs.json`.
+  const vaultPrefsLoadedRef = useRef(false);
+  const vaultSyncTimerRef = useRef<number | null>(null);
+  const latestUiPrefsRef = useRef({ theme, appPrefs, sidebarPrefs });
+  latestUiPrefsRef.current = { theme, appPrefs, sidebarPrefs };
+  const onChangeAppPrefsRef = useRef(onChangeAppPrefs);
+  onChangeAppPrefsRef.current = onChangeAppPrefs;
+  useEffect(() => {
+    const getPrefs = orpc.vault?.getPrefs;
+    if (!getPrefs) {
+      vaultPrefsLoadedRef.current = true;
+      return;
+    }
+    let cancelled = false;
+    void getPrefs()
+      .then((saved) => {
+        if (cancelled) return;
+        vaultPrefsLoadedRef.current = true;
+        if (!saved) {
+          const current = latestUiPrefsRef.current;
+          void orpc.vault
+            ?.savePrefs?.({
+              version: 1,
+              theme: current.theme,
+              appPrefs: current.appPrefs as unknown as Record<string, unknown>,
+              sidebarPrefs: current.sidebarPrefs as unknown as Record<string, unknown>,
+            })
+            .catch(() => {});
+          return;
+        }
+        if (saved.theme === "light" || saved.theme === "dark" || saved.theme === "system") {
+          setTheme(saved.theme);
+          applyThemePreference(saved.theme);
+        }
+        if (saved.appPrefs) {
+          onChangeAppPrefsRef.current({
+            ...latestUiPrefsRef.current.appPrefs,
+            ...(saved.appPrefs as Partial<AppPreferences>),
+          });
+        }
+        if (saved.sidebarPrefs) {
+          const merged = {
+            ...latestUiPrefsRef.current.sidebarPrefs,
+            ...(saved.sidebarPrefs as Partial<SidebarPreferences>),
+          };
+          setSidebarPrefs(merged);
+          saveSidebarPreferences(merged);
+        }
+      })
+      .catch(() => {
+        vaultPrefsLoadedRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!vaultPrefsLoadedRef.current || !orpc.vault?.savePrefs) return;
+    if (vaultSyncTimerRef.current !== null) window.clearTimeout(vaultSyncTimerRef.current);
+    vaultSyncTimerRef.current = window.setTimeout(() => {
+      void orpc.vault
+        ?.savePrefs?.({
+          version: 1,
+          theme,
+          appPrefs: appPrefs as unknown as Record<string, unknown>,
+          sidebarPrefs: sidebarPrefs as unknown as Record<string, unknown>,
+        })
+        .catch(() => {});
+    }, 350);
+    return () => {
+      if (vaultSyncTimerRef.current !== null) window.clearTimeout(vaultSyncTimerRef.current);
+    };
+  }, [theme, appPrefs, sidebarPrefs]);
+
   useEffect(() => {
     if (theme !== "system" || !window.matchMedia) return;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");

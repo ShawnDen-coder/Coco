@@ -11,6 +11,7 @@ export type RuntimeCommand =
     }
   | { type: "connect" }
   | { type: "allow-plugin"; dir: string }
+  | { type: "allow-export"; dir: string }
   | { type: "asset"; id: number; name: string; checksum: string; path: string }
   | { type: "plugin-credential-result"; id: number; value?: string }
   | { type: "saved"; id: number; ok: boolean }

@@ -159,6 +159,9 @@ export async function startRuntime(options: {
     allowPlugin(dir: string) {
       send({ type: "allow-plugin", dir });
     },
+    allowExport(dir: string) {
+      send({ type: "allow-export", dir });
+    },
     connect(contents: WebContents) {
       if (dead || stopping) return;
       const { port1, port2 } = new MessageChannelMain();

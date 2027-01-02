@@ -705,6 +705,10 @@ export class CocoBridge {
     return this.folders.list();
   }
 
+  get folderStore() {
+    return this.folders;
+  }
+
   createFolder(path: string, name?: string) {
     return this.folders.create(path, name);
   }

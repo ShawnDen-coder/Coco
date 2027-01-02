@@ -41,6 +41,11 @@ const bridge: CocoDesktopBridge = {
     };
   },
   pickDirectory: () => electron.ipcRenderer.invoke("coco:pick-directory"),
+  pickExportDirectory: () => electron.ipcRenderer.invoke("coco:pick-export-directory"),
+  getVaultInfo: () => electron.ipcRenderer.invoke("coco:vault-info"),
+  openVaultInExplorer: () => electron.ipcRenderer.invoke("coco:vault-open-explorer"),
+  switchVault: (mode) => electron.ipcRenderer.invoke("coco:vault-switch", mode),
+  selectRecentVault: (path) => electron.ipcRenderer.invoke("coco:vault-select-recent", path),
   relaunchApp: () => {
     electron.ipcRenderer.send("coco:app-relaunch");
   },

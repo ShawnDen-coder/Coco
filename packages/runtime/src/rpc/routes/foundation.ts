@@ -1,12 +1,20 @@
 import { z } from "zod";
 import { MAX_LIST_LIMIT, MAX_RUN_LIST_LIMIT } from "../../constants.js";
+import { AppError } from "../../errors.js";
 import {
   MisfirePolicySchema,
   ScheduledModelSchema,
   ScheduleTargetModeSchema,
   ScheduleTriggerSchema,
 } from "../../types/primitives.js";
-import { base, operator, requireDep } from "./shared.js";
+import {
+  exportVaultSnapshot,
+  inspectVaultStatus,
+  readVaultUiPrefs,
+  VaultUiPrefsSchema,
+  writeVaultUiPrefs,
+} from "../../vault.js";
+import { admin, base, operator, requireDep } from "./shared.js";
 
 export const connectorRouter = {
   listHealth: base.handler(({ context }) => context.connectors?.listHealth() ?? []),
@@ -167,4 +175,50 @@ export const dataRefRouter = {
         limit: input.limit,
       }),
     ),
+};
+
+export const vaultRouter = {
+  status: base.handler(({ context }) => {
+    const dataDir = requireDep(context.dataDir, "Vault dataDir");
+    const secretsDir = requireDep(context.secretsDir, "Vault secretsDir");
+    const pluginStateRootDir = requireDep(context.pluginStateRootDir, "Vault pluginStateDir");
+    return inspectVaultStatus({
+      dataDir,
+      secretsDir,
+      pluginStateRootDir,
+      folders: context.folders,
+      pluginHost: context.pluginHost,
+    });
+  }),
+  getPrefs: base.handler(({ context }) => {
+    const dataDir = requireDep(context.dataDir, "Vault dataDir");
+    return readVaultUiPrefs(dataDir);
+  }),
+  savePrefs: operator.input(VaultUiPrefsSchema).handler(({ input, context }) => {
+    const dataDir = requireDep(context.dataDir, "Vault dataDir");
+    return writeVaultUiPrefs(dataDir, input);
+  }),
+  exportSnapshot: admin
+    .input(z.strictObject({ destDir: z.string().trim().min(1).max(1024) }))
+    .handler(async ({ input, context }) => {
+      if (!context.consumeExportSelection?.(input.destDir)) {
+        throw new AppError("BAD_REQUEST", "请通过系统文件夹选择器选择导出目录。");
+      }
+      const dataDir = requireDep(context.dataDir, "Vault dataDir");
+      const domainDb = requireDep(context.domainDb, "Domain database");
+      const result = await exportVaultSnapshot({
+        domainDb,
+        dataDir,
+        destRootDir: input.destDir,
+        folders: context.folders,
+      });
+      context.audit?.record({
+        actorId: context.principal.actorId,
+        action: "vault.exportSnapshot",
+        targetUri: "coco:vault:current",
+        outcome: "ok",
+        detail: { includedEntries: result.includedEntries },
+      });
+      return result;
+    }),
 };

@@ -18,15 +18,23 @@ import type { PluginHooksRegistry } from "../../domain/plugin-hooks.js";
 import type { PluginHost } from "../../domain/plugin-loader.js";
 import type { PluginManager } from "../../domain/plugin-manager.js";
 import type { Scheduler } from "../../domain/scheduler.js";
+import type { DomainDb } from "../../domain/storage/db.js";
 import type { UiActionRegistry } from "../../domain/ui-actions.js";
 import { AppError } from "../../errors.js";
 import type { ProviderController } from "../../providers.js";
 import type { Role } from "../../types/primitives.js";
+import type { WorkspaceFolderStore } from "../../workspace-folders.js";
 
 export interface RpcContext {
   principal: UserPrincipal;
   inboxDir: string;
+  dataDir?: string;
+  secretsDir?: string;
+  pluginStateRootDir?: string;
+  domainDb?: DomainDb;
+  folders?: WorkspaceFolderStore;
   consumePluginSelection?: (dir: string) => boolean;
+  consumeExportSelection?: (dir: string) => boolean;
   audit?: AuditLogger;
   connectors?: ConnectorRegistry;
   datasets?: DatasetStore;

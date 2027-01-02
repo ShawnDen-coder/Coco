@@ -29,6 +29,7 @@ import {
 } from "@/sidebar/registry";
 import type { SidebarPreferences } from "@/sidebar/types";
 import { SettingRow, SettingSection, ToggleSwitch } from "./controls";
+import { VaultSection } from "./VaultSection";
 
 const THEME_LABELS: Record<ThemePreference, string> = {
   dark: "深色",
@@ -404,6 +405,8 @@ export function PreferencesPane({
           })}
         </ul>
       </SettingSection>
+
+      <VaultSection />
 
       <div>
         <button

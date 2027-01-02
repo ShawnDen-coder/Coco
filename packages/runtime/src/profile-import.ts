@@ -20,9 +20,9 @@ const entries = [
   "plugins",
   "plugins.lock.json",
   "plugin-state",
+  "ui-prefs.json",
   "snapshots",
   // Historical SQLite backups can contain device-bound plugin credentials.
-  "tools",
 ];
 
 function assertDatabaseIntegrity(db: DatabaseSync) {
@@ -73,6 +73,7 @@ export async function importPersonalProfile(sourceDir: string, dataDir: string) 
         async filter(path) {
           const entryPath = relative(source, path).split(sep).join("/").toLowerCase();
           if (entryPath === "agent/auth.json" || entryPath === "brain/.pi/auth.json") return false;
+          if (/^plugin-state\/[^/]+\/tools(?:\/|$)/.test(entryPath)) return false;
           const stat = await lstat(path);
           if (!stat.isFile() && !stat.isDirectory())
             throw new Error("备份中包含链接或特殊文件，无法安全导入。");
