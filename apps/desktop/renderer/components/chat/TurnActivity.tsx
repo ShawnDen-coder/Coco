@@ -127,18 +127,28 @@ export function formatPlanCopyText(steps: readonly PlanStep[]): string {
 function ProgressPie({
   ratio,
   size = 15,
+  spin = false,
   className,
 }: {
   ratio: number;
   size?: number;
+  spin?: boolean;
   className?: string;
 }) {
   const clamped = Math.max(0, Math.min(1, ratio));
-  const radius = size / 2 - 1.5;
   const cx = size / 2;
   const cy = size / 2;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - clamped);
+  const ringRadius = size / 2 - 1;
+  const pieRadius = Math.max(1, ringRadius - 1.2);
+  const angle = clamped * 360;
+  const radians = (angle * Math.PI) / 180;
+  const endX = cx + pieRadius * Math.sin(radians);
+  const endY = cy - pieRadius * Math.cos(radians);
+  const largeArc = angle > 180 ? 1 : 0;
+  const wedgePath =
+    clamped > 0 && clamped < 1
+      ? `M ${cx} ${cy} L ${cx} ${cy - pieRadius} A ${pieRadius} ${pieRadius} 0 ${largeArc} 1 ${endX.toFixed(3)} ${endY.toFixed(3)} Z`
+      : null;
 
   return (
     <svg
@@ -151,25 +161,17 @@ function ProgressPie({
       <circle
         cx={cx}
         cy={cy}
-        r={radius}
+        r={ringRadius}
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.5"
-        strokeOpacity="0.28"
+        strokeWidth="1.25"
+        strokeOpacity="0.85"
       />
-      {clamped > 0 && (
-        <circle
-          cx={cx}
-          cy={cy}
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-          strokeLinecap="round"
-          transform={`rotate(-90 ${cx} ${cy})`}
-        />
+      {clamped >= 1 && <circle cx={cx} cy={cy} r={pieRadius} fill="currentColor" />}
+      {wedgePath && (
+        <g className={spin ? "coco-progress-spin" : undefined}>
+          <path d={wedgePath} fill="currentColor" />
+        </g>
       )}
     </svg>
   );
@@ -180,11 +182,7 @@ function StepStatusIcon({ status }: { status: PlanStep["status"] }) {
     case "done":
       return <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" />;
     case "in_progress":
-      return (
-        <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-foreground">
-          <ProgressPie ratio={0.5} size={14} />
-        </span>
-      );
+      return <ProgressPie ratio={0.42} size={14} spin className="text-progress" />;
     case "failed":
       return <XCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-destructive" />;
     case "skipped":
@@ -193,7 +191,7 @@ function StepStatusIcon({ status }: { status: PlanStep["status"] }) {
       );
     default:
       return (
-        <Circle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
+        <Circle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground/55" />
       );
   }
 }
@@ -222,7 +220,7 @@ export function PlanCard({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex min-h-[36px] w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/40 cursor-pointer"
+        className="flex min-h-[38px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-muted/40 cursor-pointer"
       >
         <span className="flex min-w-0 items-center gap-2">
           {allDone ? (
@@ -231,9 +229,18 @@ export function PlanCard({
             <XCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-destructive" />
           ) : (
             <ProgressPie
-              ratio={totalCount > 0 ? doneCount / totalCount : 0}
+              ratio={
+                totalCount > 0
+                  ? doneCount > 0
+                    ? doneCount / totalCount
+                    : hasInProgress
+                      ? 0.14
+                      : 0
+                  : 0
+              }
               size={14}
-              className={hasInProgress ? "text-foreground" : "text-muted-foreground"}
+              spin={hasInProgress && doneCount === 0}
+              className={hasInProgress || doneCount > 0 ? "text-progress" : "text-muted-foreground"}
             />
           )}
           <span className="text-subheadline font-medium text-foreground">计划</span>
@@ -251,7 +258,7 @@ export function PlanCard({
       </button>
 
       {open && (
-        <ul className="space-y-1.5 border-t border-border/60 px-3 py-2.5">
+        <ul className="space-y-2 border-t border-border/60 px-3.5 py-2.5">
           {(() => {
             const seen = new Map<string, number>();
             return steps.map((step) => {
@@ -259,7 +266,11 @@ export function PlanCard({
               seen.set(step.title, count + 1);
               const stepKey = count === 0 ? step.title : `${step.title}#${count}`;
               return (
-                <li key={stepKey} className="flex items-start gap-2 text-subheadline leading-row">
+                <li
+                  key={stepKey}
+                  data-step-status={step.status}
+                  className="flex items-start gap-2.5 text-subheadline leading-row"
+                >
                   <span className="mt-[2px] flex shrink-0">
                     <StepStatusIcon status={step.status} />
                   </span>
@@ -267,12 +278,14 @@ export function PlanCard({
                     className={cn(
                       "min-w-0 flex-1 break-words",
                       step.status === "in_progress"
-                        ? "font-medium text-foreground"
+                        ? "font-semibold text-foreground"
                         : step.status === "failed"
                           ? "font-medium text-destructive"
-                          : step.status === "skipped"
-                            ? "text-muted-foreground/75 line-through"
-                            : "text-muted-foreground",
+                          : step.status === "done"
+                            ? "text-muted-foreground"
+                            : step.status === "skipped"
+                              ? "text-muted-foreground/75 line-through"
+                              : "text-foreground/85",
                     )}
                   >
                     {step.title}

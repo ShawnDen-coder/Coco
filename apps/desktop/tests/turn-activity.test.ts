@@ -106,7 +106,7 @@ describe("PlanCard and TurnProcessSummary rendering", () => {
     { title: "Run checks and verify visually", status: "pending" },
   ];
 
-  it("renders PlanCard expanded with progress count and statuses", () => {
+  it("renders PlanCard expanded with filled pie progress, count, and distinct step states", () => {
     const html = renderToStaticMarkup(createElement(PlanCard, { steps, defaultOpen: true }));
     expect(html).toContain('data-ui-kind="plan-card"');
     expect(html).toContain("计划");
@@ -114,6 +114,13 @@ describe("PlanCard and TurnProcessSummary rendering", () => {
     expect(html).toContain("Inspect runtime and schedule UI files");
     expect(html).toContain("Add scheduler delete and upsert RPCs");
     expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('data-step-status="done"');
+    expect(html).toContain('data-step-status="in_progress"');
+    expect(html).toContain('data-step-status="pending"');
+    expect(html).toContain("text-progress");
+    expect(html).toContain("coco-progress-spin");
+    expect(html).toContain("font-semibold text-foreground");
+    expect(html).toContain("text-foreground/85");
   });
 
   it("renders PlanCard collapsed when defaultOpen is false", () => {
