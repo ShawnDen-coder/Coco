@@ -39,6 +39,86 @@ describe("Coco Vault utilities", () => {
     });
   });
 
+  it("ignores malformed, unknown-key, or oversized ui-prefs.json and rejects invalid writes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coco-vault-prefs-bad-"));
+    dirs.push(dir);
+    const prefsPath = join(dir, "ui-prefs.json");
+
+    writeFileSync(prefsPath, "{not-json", "utf8");
+    expect(await readVaultUiPrefs(dir)).toBeNull();
+
+    writeFileSync(prefsPath, JSON.stringify({ version: 1, extra: "nope" }), "utf8");
+    expect(await readVaultUiPrefs(dir)).toBeNull();
+
+    writeFileSync(prefsPath, "x".repeat(33 * 1024), "utf8");
+    expect(await readVaultUiPrefs(dir)).toBeNull();
+
+    await expect(
+      writeVaultUiPrefs(dir, {
+        version: 1,
+        appPrefs: { blob: "y".repeat(33 * 1024) },
+      }),
+    ).rejects.toThrow(/过大/);
+    expect(existsSync(`${prefsPath}.tmp`)).toBe(false);
+
+    await expect(writeVaultUiPrefs(dir, { version: 2 as 1, theme: "dark" })).rejects.toThrow(
+      /格式无效/,
+    );
+  });
+
+  it("reports missing managed CLI dependencies until their entry script exists", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coco-vault-cli-"));
+    dirs.push(dir);
+    const pluginStateRootDir = join(dir, "plugin-state");
+    const dep = {
+      id: "shotgrid-cli",
+      package: "shotgrid-cli",
+      bin: "shotgrid",
+      entryScript: "dist/main.js",
+    };
+    const fakeHost = {
+      listActivated: () => [{ name: "studio.shotgrid", title: "ShotGrid" }],
+      getManifest: () => ({ cliDependencies: [dep] }),
+    } as never;
+
+    const before = await inspectVaultStatus({
+      dataDir: dir,
+      secretsDir: join(dir, "secrets"),
+      pluginStateRootDir,
+      pluginHost: fakeHost,
+    });
+    expect(before.missingCliDeps).toEqual([
+      {
+        pluginName: "studio.shotgrid",
+        pluginTitle: "ShotGrid",
+        dependencyId: "shotgrid-cli",
+        packageName: "shotgrid-cli",
+        installed: false,
+      },
+    ]);
+
+    const entry = join(
+      pluginStateRootDir,
+      "studio.shotgrid",
+      "tools",
+      "shotgrid-cli",
+      "node_modules",
+      "shotgrid-cli",
+      "dist",
+      "main.js",
+    );
+    mkdirSync(join(entry, ".."), { recursive: true });
+    writeFileSync(entry, "// installed", "utf8");
+
+    const after = await inspectVaultStatus({
+      dataDir: dir,
+      secretsDir: join(dir, "secrets"),
+      pluginStateRootDir,
+      pluginHost: fakeHost,
+    });
+    expect(after.missingCliDeps).toEqual([]);
+  });
+
   it("reports missing workspace folders and secrets presence in inspectVaultStatus", async () => {
     const dir = mkdtempSync(join(tmpdir(), "coco-vault-status-"));
     dirs.push(dir);

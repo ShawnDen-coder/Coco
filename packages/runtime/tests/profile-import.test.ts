@@ -131,6 +131,33 @@ it("refuses active, nested, and corrupt profiles", async () => {
   await expect(importPersonalProfile(source, target)).rejects.toThrow(/备份数据库校验失败/);
   expect(existsSync(target)).toBe(false);
 });
+it("imports ui-prefs.json and excludes top-level tools/ and plugin-state/*/tools/", async () => {
+  const { source, target } = await profile();
+  writeFileSync(join(source, "ui-prefs.json"), JSON.stringify({ version: 1, theme: "dark" }));
+  mkdirSync(join(source, "tools", "bin"), { recursive: true });
+  writeFileSync(join(source, "tools", "bin", "global-cli"), "skip");
+  mkdirSync(join(source, "plugin-state", "studio.shotgrid", "tools", "shotgrid-cli"), {
+    recursive: true,
+  });
+  writeFileSync(
+    join(source, "plugin-state", "studio.shotgrid", "tools", "shotgrid-cli", "main.js"),
+    "skip",
+  );
+  writeFileSync(join(source, "plugin-state", "studio.shotgrid", "state.json"), '{"ok":true}');
+
+  await importPersonalProfile(source, target);
+
+  expect(JSON.parse(readFileSync(join(target, "ui-prefs.json"), "utf8"))).toEqual({
+    version: 1,
+    theme: "dark",
+  });
+  expect(existsSync(join(target, "tools"))).toBe(false);
+  expect(existsSync(join(target, "plugin-state", "studio.shotgrid", "tools"))).toBe(false);
+  expect(readFileSync(join(target, "plugin-state", "studio.shotgrid", "state.json"), "utf8")).toBe(
+    '{"ok":true}',
+  );
+});
+
 it("refuses forged references and redirected inboxes", async () => {
   const { source, target, root } = await profile();
   const ref = await importAttachment(source, new File(["hi"], "a.txt"));
